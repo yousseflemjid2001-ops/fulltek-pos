@@ -103,6 +103,52 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
     });
   }
 
+  Future<void> _confirmAbandonCart() async {
+    if (_cart.isEmpty) return;
+    final p = FullTekThemes.paletteOf(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Row(
+          children: [
+            Icon(Icons.cancel_outlined, color: p.danger, size: 26),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Abandonner la commande ? · إلغاء الطلب؟',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Voulez-vous annuler toute votre commande et recommencer ?\nهل تريد إلغاء الطلب بالكامل والبدء من جديد؟',
+          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Non · لا'),
+          ),
+          ElevatedButton.icon(
+            key: const Key('kiosk_confirm_abandon_btn'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: p.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.delete_sweep_rounded, size: 18),
+            label: const Text('Oui, abandonner · نعم، إلغاء'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      setState(() => _cart.clear());
+    }
+  }
+
   Future<void> _confirmKioskOrder() async {
     if (_cart.isEmpty || _submitting) return;
     setState(() => _submitting = true);
@@ -892,12 +938,12 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           Row(
             children: [
               Expanded(
-                flex: 4,
+                flex: 3,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isAr ? 'الإجمالي (الدفع بالصندوق)' : 'Total à régler en caisse',
+                      'Total caisse · الإجمالي',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -907,7 +953,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                     Text(
                       '${_cartTotal.toStringAsFixed(0)} MRU',
                       style: TextStyle(
-                        fontSize: 24,
+                        fontSize: 22,
                         fontWeight: FontWeight.w900,
                         color: p.primary,
                       ),
@@ -915,8 +961,38 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                   ],
                 ),
               ),
+              if (_cart.isNotEmpty) ...[
+                SizedBox(
+                  height: 58,
+                  child: OutlinedButton.icon(
+                    key: const Key('kiosk_abandon_vertical_btn'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.danger,
+                      side: BorderSide(color: p.danger, width: 1.8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: _confirmAbandonCart,
+                    icon: const Icon(Icons.cancel_outlined, size: 20),
+                    label: const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Abandonner',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w900)),
+                        Text('إلغاء الطلب',
+                            style: TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w900)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
-                flex: 6,
+                flex: 5,
                 child: SizedBox(
                   height: 58,
                   child: ElevatedButton.icon(
@@ -1305,6 +1381,29 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
             ],
           ),
           const SizedBox(height: 10),
+          if (_cart.isNotEmpty) ...[
+            SizedBox(
+              height: 42,
+              child: OutlinedButton.icon(
+                key: const Key('kiosk_abandon_side_btn'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: p.danger,
+                  side: BorderSide(color: p.danger, width: 1.5),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: _confirmAbandonCart,
+                icon: const Icon(Icons.delete_sweep_rounded, size: 18),
+                label: const Text(
+                  'Abandonner toute la commande · إلغاء الطلب',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           SizedBox(
             height: 60,
             child: ElevatedButton.icon(
