@@ -1,4 +1,5 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
+import 'dart:async';
 import 'dart:convert';
 import 'dart:html' as html;
 
@@ -122,12 +123,40 @@ bool platformOpenExternalUrl(String url) {
 
 Future<String?> platformRequestCurrentGpsMapsUrl() async {
   try {
-    final pos = await html.window.navigator.geolocation.getCurrentPosition(
-      enableHighAccuracy: true,
-      timeout: const Duration(seconds: 12),
-      maximumAge: Duration.zero,
+    html.Geoposition? bestPos;
+    double bestAcc = 999999;
+    final completer = Completer<html.Geoposition?>();
+    StreamSubscription<html.Geoposition>? sub;
+
+    sub = html.window.navigator.geolocation
+        .watchPosition(
+          enableHighAccuracy: true,
+          timeout: const Duration(seconds: 12),
+          maximumAge: Duration.zero,
+        )
+        .listen(
+      (pos) {
+        final acc = (pos.coords?.accuracy ?? 9999).toDouble();
+        if (bestPos == null || acc <= bestAcc) {
+          bestPos = pos;
+          bestAcc = acc;
+        }
+        if (acc <= 18 && !completer.isCompleted) {
+          completer.complete(bestPos);
+        }
+      },
+      onError: (_) {
+        if (!completer.isCompleted) completer.complete(bestPos);
+      },
     );
-    final coords = pos.coords;
+
+    Future.delayed(const Duration(milliseconds: 3500), () {
+      if (!completer.isCompleted) completer.complete(bestPos);
+    });
+
+    final pos = await completer.future;
+    await sub.cancel();
+    final coords = pos?.coords;
     final lat = coords?.latitude;
     final lng = coords?.longitude;
     if (lat == null || lng == null) return null;

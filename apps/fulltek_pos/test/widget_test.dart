@@ -599,5 +599,121 @@ void main() {
         containsAll(['FT-HIER-01', 'FT-SEM-02', 'FT-MOIS-03']),
       );
     });
+
+    test(
+        'Bons Cuisine séparés (Cuisine/Bar/Grill), Remises (% & MRU, Article & Globale), Carte Privilège, Verrouillage commande payée & Purge options',
+        () async {
+      final store = PosStore(enablePersistence: false);
+      store.loginWithPin('7410'); // Owner
+      store.setServiceMode(ServiceMode.delivery);
+      store.setDeliveryInfo(
+        customerName: 'Sidi',
+        customerPhone: '36112233',
+        deliveryAddress: 'Tevragh Zeina',
+        deliveryDriverName: 'Moussa',
+        deliveryDriverPhone: '46998877',
+      );
+
+      final notifyUrl =
+          store.activeOrder!.whatsappCustomerDriverNotifyUrl('Karim Resto');
+      expect(notifyUrl, contains('wa.me/22236112233'));
+      expect(Uri.decodeComponent(notifyUrl), contains('Moussa'));
+      expect(Uri.decodeComponent(notifyUrl), contains('46998877'));
+
+      // Add items from different stations: KITCHEN, GRILL, BAR
+      const itemCuisine = MenuItem(
+        id: 'Test-K',
+        categoryId: 'cat-1',
+        sku: 'SK-K',
+        nameFr: 'Thieboudienne Royal',
+        nameAr: 'تيبودين',
+        nameEn: 'Thieb',
+        priceMru: 400,
+        kitchenStation: 'KITCHEN',
+      );
+      const itemGrill = MenuItem(
+        id: 'Test-G',
+        categoryId: 'cat-1',
+        sku: 'SK-G',
+        nameFr: 'Brochettes Grill',
+        nameAr: 'مشاوي',
+        nameEn: 'Grill',
+        priceMru: 300,
+        kitchenStation: 'GRILL',
+      );
+      const itemBar = MenuItem(
+        id: 'Test-B',
+        categoryId: 'cat-1',
+        sku: 'SK-B',
+        nameFr: 'Jus Bissap',
+        nameAr: 'بيساب',
+        nameEn: 'Bissap',
+        priceMru: 100,
+        kitchenStation: 'BAR',
+      );
+
+      store.addItemToActiveOrder(itemCuisine);
+      store.addItemToActiveOrder(itemGrill);
+      store.addItemToActiveOrder(itemBar);
+
+      final kds = ReceiptFormatter.formatKitchenTicket(
+        order: store.activeOrder!,
+        newItems: store.activeOrder!.items,
+      );
+      expect(kds, contains('*** BON CUISINE ***'));
+      expect(kds, contains('*** BON CUISINE GRILL ***'));
+      expect(kds, contains('*** BON BAR / BOISSONS ***'));
+      expect(kds, contains('DECOUPER ICI'));
+
+      // Line discount (MRU) + Global fixed discount (MRU) + Privilege card
+      final firstLineId = store.activeOrder!.items.first.lineId;
+      store.applyLineDiscount(lineId: firstLineId, amountMru: 50);
+      expect(store.activeOrder!.lineDiscountsTotalMru, 50);
+      expect(store.activeOrder!.subtotal, 750); // (400-50) + 300 + 100
+
+      store.applyOrderFixedDiscountMru(100);
+      expect(store.activeOrder!.discountAmount, 100);
+
+      final vipCard = store.savePrivilegeCard(
+        name: 'Client Or',
+        phone: '36000001',
+        cardCode: 'VIP-777',
+        tier: 'Or',
+        discountPercent: 10,
+      );
+      store.applyPrivilegeCardToActiveOrder(vipCard);
+      expect(store.activeOrder!.privilegeCardCode, 'VIP-777');
+      expect(store.activeOrder!.discountPercent, 10);
+
+      // Online paid order lock & unlock for supplement
+      store.saveOrderPaymentProof(
+        store.activeOrder!,
+        method: 'Bankily',
+        ref: 'BKL-900',
+        receiptDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        paidMru: store.activeOrder!.netTotal,
+        unlocked: false,
+      );
+      expect(store.isActiveOrderLockedOnlinePaid, isTrue);
+      expect(store.addItemToActiveOrder(itemBar), isFalse);
+
+      store.unlockOnlinePaidOrder(store.activeOrder!);
+      expect(store.isActiveOrderLockedOnlinePaid, isFalse);
+      expect(store.addItemToActiveOrder(itemBar), isTrue);
+
+      // Stock reset to zero & selective purge keeping catalog and clients
+      final menuCountBefore = store.menuItems.length;
+      final cardsCountBefore = store.privilegeCards.length;
+      await store.purgeDatabaseWithOptions(
+        purgeSales: true,
+        zeroStock: true,
+        purgeClients: false,
+        purgeCatalog: false,
+      );
+      expect(store.completedOrders, isEmpty);
+      expect(store.ingredients.every((i) => i.currentStock == 0), isTrue);
+      expect(store.menuItems.length, menuCountBefore);
+      expect(store.privilegeCards.length, cardsCountBefore);
+    });
   });
 }

@@ -331,6 +331,23 @@ class _PosRegisterViewState extends State<PosRegisterView> {
 
   Future<void> _onTapItem(MenuItem item) async {
     if (!item.available) return;
+    if (widget.store.isActiveOrderLockedOnlinePaid) {
+      final order = widget.store.activeOrder;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            '🔒 Commande déjà réglée en ligne. Déverrouillez-la pour ajouter un supplément.',
+          ),
+          action: order != null
+              ? SnackBarAction(
+                  label: '🔓 Déverrouiller',
+                  onPressed: () => widget.store.unlockOnlinePaidOrder(order),
+                )
+              : null,
+        ),
+      );
+      return;
+    }
     double? customPrice;
     if (item.manualPrice) {
       customPrice = await _promptManualPrice(item);
@@ -432,6 +449,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final addrCtrl = TextEditingController(text: order?.deliveryAddress ?? '');
     final driverCtrl =
         TextEditingController(text: order?.deliveryDriverName ?? '');
+    final driverPhoneCtrl =
+        TextEditingController(text: order?.deliveryDriverPhone ?? '');
     DeliveryZone? selectedZone = order?.deliveryZone ??
         store.selectedDeliveryZone ??
         (store.deliveryZones.isNotEmpty ? store.deliveryZones.first : null);
@@ -647,14 +666,45 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    key: const Key('delivery_driver_input'),
-                    controller: driverCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Livreur assigné',
-                      hintText: 'Ex: Moussa, Livreur Moto 1...',
-                      prefixIcon: Icon(Icons.two_wheeler_rounded),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          key: const Key('delivery_driver_input'),
+                          controller: driverCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Livreur assigné',
+                            hintText: 'Ex: Moussa, Moto 1...',
+                            prefixIcon: Icon(Icons.two_wheeler_rounded),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          key: const Key('delivery_driver_phone_input'),
+                          controller: driverPhoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: InputDecoration(
+                            labelText: 'Tél. Livreur',
+                            hintText: '+222 36...',
+                            prefixIcon: const Icon(Icons.phone_in_talk_rounded),
+                            suffixIcon: IconButton(
+                              tooltip: 'Pavé tactile',
+                              icon: const Icon(Icons.dialpad_rounded, size: 17),
+                              onPressed: () => showTouchNumpad(
+                                context: ctx,
+                                controller: driverPhoneCtrl,
+                                title: 'Téléphone Livreur',
+                                allowDecimal: false,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -689,10 +739,43 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               onPressed: () => Navigator.of(ctx).pop(false),
               child: Text(i18n.t('cancel')),
             ),
+            if (order != null)
+              OutlinedButton.icon(
+                key: const Key('dialog_notify_customer_driver_btn'),
+                onPressed: () {
+                  final drv = driverCtrl.text.trim();
+                  final drvPhone = driverPhoneCtrl.text.trim();
+                  final parsedFee = double.tryParse(
+                      feeCtrl.text.trim().replaceAll(',', '.'));
+                  store.setDeliveryInfo(
+                    customerName: nameCtrl.text.trim(),
+                    customerPhone: phoneCtrl.text.trim(),
+                    deliveryAddress: addrCtrl.text.trim(),
+                    deliveryDriverName: drv.isEmpty ? null : drv,
+                    deliveryDriverPhone: drvPhone.isEmpty ? null : drvPhone,
+                    clearDeliveryDriver: drv.isEmpty,
+                    zone: selectedZone,
+                    customDeliveryFeeMru: parsedFee,
+                  );
+                  openExternalUrl(
+                    order.whatsappCustomerDriverNotifyUrl(store.tenantName),
+                  );
+                },
+                icon: Icon(Icons.send_to_mobile_rounded,
+                    size: 16, color: p.success),
+                label: Text(
+                  '📲 Informer Client (Livreur)',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: p.success),
+                ),
+              ),
             ElevatedButton.icon(
               key: const Key('save_delivery_info_btn'),
               onPressed: () {
                 final drv = driverCtrl.text.trim();
+                final drvPhone = driverPhoneCtrl.text.trim();
                 final parsedFee = double.tryParse(
                     feeCtrl.text.trim().replaceAll(',', '.'));
                 store.setDeliveryInfo(
@@ -700,6 +783,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   customerPhone: phoneCtrl.text.trim(),
                   deliveryAddress: addrCtrl.text.trim(),
                   deliveryDriverName: drv.isEmpty ? null : drv,
+                  deliveryDriverPhone: drvPhone.isEmpty ? null : drvPhone,
                   clearDeliveryDriver: drv.isEmpty,
                   zone: selectedZone,
                   customDeliveryFeeMru: parsedFee,
@@ -719,8 +803,708 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     phoneCtrl.dispose();
     addrCtrl.dispose();
     driverCtrl.dispose();
+    driverPhoneCtrl.dispose();
     feeCtrl.dispose();
     return saved == true;
+  }
+
+  Future<void> _openAttachOnlineReceiptDialog(PosOrder order) async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    final existing = store.paymentProofForOrder(order);
+    String method = existing?.method ?? 'Bankily';
+    final refCtrl = TextEditingController(text: existing?.ref ?? '');
+    final paidCtrl = TextEditingController(
+      text: (existing?.paidMru ?? order.netTotal).toStringAsFixed(0),
+    );
+    final dataUrlCtrl =
+        TextEditingController(text: existing?.receiptDataUrl ?? '');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          title: Row(
+            children: [
+              Icon(Icons.receipt_long_rounded, color: p.success, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Archiver Règlement / Capture · ${order.ticketNumber}',
+                  style: const TextStyle(
+                      fontSize: 15.5, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Conservez la référence ou capture de paiement en ligne (Bankily, Masrvi, Sedad...) pour la retrouver à tout moment dans les Rapports.',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      'Bankily',
+                      'Masrvi',
+                      'Sedad',
+                      'Bimbank',
+                      'Click',
+                      'Amanty'
+                    ].map((w) {
+                      final sel = method.toLowerCase() == w.toLowerCase();
+                      return ChoiceChip(
+                        label: Text(w,
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w800)),
+                        selected: sel,
+                        onSelected: (_) => setD(() => method = w),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: refCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'N° Transaction / Réf. Règlement',
+                            hintText: 'Ex: BKL-984512 ou Tél client',
+                            prefixIcon: Icon(Icons.tag_rounded),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 135,
+                        child: TextField(
+                          controller: paidCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Montant réglé',
+                            suffixText: 'MRU',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: dataUrlCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: 'Capture / Image (URL ou data:image/...)',
+                      hintText:
+                          'Collez le lien ou data:image de la capture WhatsApp...',
+                      suffixIcon: IconButton(
+                        tooltip: 'Coller depuis le presse-papiers',
+                        icon: const Icon(Icons.content_paste_rounded, size: 18),
+                        onPressed: () async {
+                          final clip = await Clipboard.getData('text/plain');
+                          if ((clip?.text ?? '').trim().isNotEmpty) {
+                            setD(() => dataUrlCtrl.text = clip!.text!.trim());
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(store.i18n.t('cancel')),
+            ),
+            ElevatedButton.icon(
+              key: const Key('save_payment_proof_btn'),
+              onPressed: () {
+                final paid = double.tryParse(
+                        paidCtrl.text.trim().replaceAll(',', '.')) ??
+                    order.netTotal;
+                store.saveOrderPaymentProof(
+                  order,
+                  method: method,
+                  ref: refCtrl.text.trim(),
+                  receiptDataUrl: dataUrlCtrl.text.trim(),
+                  paidMru: paid,
+                  unlocked: existing?.unlocked ?? false,
+                );
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      '✅ Preuve de règlement $method (${paid.toStringAsFixed(0)} MRU) archivée pour ${order.ticketNumber}.',
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.save_rounded, size: 17),
+              label: const Text('Archiver Règlement'),
+            ),
+          ],
+        ),
+      ),
+    );
+    refCtrl.dispose();
+    paidCtrl.dispose();
+    dataUrlCtrl.dispose();
+  }
+
+  Future<void> _openDiscountAndPrivilegeDialog({OrderItem? initialLine}) async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    final order = store.activeOrder;
+    if (order == null) return;
+
+    int tabIdx = initialLine != null ? 1 : 0; // 0=Global, 1=Par Article, 2=Carte Privilège
+    bool isPercent = true;
+    String selectedLineId = initialLine?.lineId ??
+        (_selectedLineId != null &&
+                order.items.any((l) => l.lineId == _selectedLineId)
+            ? _selectedLineId!
+            : (order.items.isNotEmpty ? order.items.first.lineId : ''));
+
+    final valCtrl = TextEditingController(
+      text: order.discountAmountFixedMru > 0
+          ? order.discountAmountFixedMru.toStringAsFixed(0)
+          : (order.discountPercent > 0
+              ? order.discountPercent.toStringAsFixed(0)
+              : ''),
+    );
+    if (order.discountAmountFixedMru > 0 && initialLine == null) {
+      isPercent = false;
+    }
+
+    // New Privilege Card controllers
+    bool showNewCardForm = false;
+    final cardNameCtrl = TextEditingController();
+    final cardPhoneCtrl = TextEditingController(text: '+222 ');
+    final cardCodeCtrl = TextEditingController(
+      text: 'VIP-${1000 + store.privilegeCards.length + 1}',
+    );
+    String cardTier = 'Or';
+    final cardPctCtrl = TextEditingController(text: '10');
+    String cardSearch = '';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final currentOrder = store.activeOrder;
+          final items = currentOrder?.items ?? const [];
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.local_offer_rounded, color: p.vipGold, size: 22),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Remises (% / MRU) & Cartes Clients Privilège',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 3 Tabs
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            key: const Key('discount_tab_global'),
+                            selected: tabIdx == 0,
+                            onSelected: (_) => setD(() => tabIdx = 0),
+                            label: const Center(
+                              child: Text('🏷️ Facture Globale',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: ChoiceChip(
+                            key: const Key('discount_tab_line'),
+                            selected: tabIdx == 1,
+                            onSelected: (_) => setD(() => tabIdx = 1),
+                            label: const Center(
+                              child: Text('🍽️ Par Article',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: ChoiceChip(
+                            key: const Key('discount_tab_privilege'),
+                            selected: tabIdx == 2,
+                            onSelected: (_) => setD(() => tabIdx = 2),
+                            label: const Center(
+                              child: Text('💳 Carte Privilège',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (tabIdx == 0 || tabIdx == 1) ...[
+                      if (tabIdx == 1) ...[
+                        if (items.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(
+                              'Ajoutez d\'abord un article dans le panier.',
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                          )
+                        else ...[
+                          DropdownButtonFormField<String>(
+                            initialValue: items.any((l) => l.lineId == selectedLineId)
+                                ? selectedLineId
+                                : items.first.lineId,
+                            decoration: const InputDecoration(
+                              labelText: 'Article à remiser',
+                              prefixIcon: Icon(Icons.restaurant_menu_rounded),
+                            ),
+                            items: items.map((l) {
+                              return DropdownMenuItem(
+                                value: l.lineId,
+                                child: Text(
+                                  '${l.quantity}x ${l.item.nameFr} (${l.grossLineTotal.toStringAsFixed(0)} MRU${l.lineDiscountMru > 0 ? ' · Remise -${l.lineDiscountMru.toStringAsFixed(0)}' : ''})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => selectedLineId = v);
+                            },
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                      ],
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ChoiceChip(
+                              key: const Key('discount_mode_percent'),
+                              selected: isPercent,
+                              onSelected: (_) => setD(() => isPercent = true),
+                              label: const Center(
+                                child: Text('En Pourcentage (%)',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w800)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ChoiceChip(
+                              key: const Key('discount_mode_fixed_mru'),
+                              selected: !isPercent,
+                              onSelected: (_) => setD(() => isPercent = false),
+                              label: const Center(
+                                child: Text('En Montant (MRU)',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w800)),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const Key('discount_value_input'),
+                        controller: valCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: isPercent
+                              ? 'Pourcentage de remise (%)'
+                              : 'Montant de la remise (MRU)',
+                          suffixText: isPercent ? '%' : 'MRU',
+                          prefixIcon: Icon(isPercent
+                              ? Icons.percent_rounded
+                              : Icons.money_off_csred_rounded),
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.dialpad_rounded, size: 19),
+                            onPressed: () => showTouchNumpad(
+                              context: ctx,
+                              controller: valCtrl,
+                              title: isPercent
+                                  ? 'Remise en %'
+                                  : 'Remise en MRU',
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: (isPercent
+                                ? const [5, 10, 15, 20, 25, 50]
+                                : const [50, 100, 150, 200, 300, 500])
+                            .map((preset) {
+                          return ActionChip(
+                            label: Text(
+                              isPercent ? '-$preset%' : '-$preset MRU',
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w800),
+                            ),
+                            onPressed: () =>
+                                setD(() => valCtrl.text = '$preset'),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              if (tabIdx == 0) {
+                                store.applyOrderDiscount(0);
+                                store.applyOrderFixedDiscountMru(0);
+                                store.applyPrivilegeCardToActiveOrder(null);
+                              } else if (selectedLineId.isNotEmpty) {
+                                store.applyLineDiscount(
+                                    lineId: selectedLineId, amountMru: 0);
+                              }
+                              setD(() => valCtrl.text = '0');
+                            },
+                            icon: const Icon(Icons.clear_rounded, size: 16),
+                            label: const Text('Supprimer remise'),
+                          ),
+                          const Spacer(),
+                          ElevatedButton.icon(
+                            key: const Key('apply_discount_confirm_btn'),
+                            onPressed: () {
+                              final v = double.tryParse(valCtrl.text
+                                      .trim()
+                                      .replaceAll(',', '.')) ??
+                                  0.0;
+                              if (tabIdx == 0) {
+                                if (isPercent) {
+                                  store.applyOrderDiscount(v);
+                                } else {
+                                  store.applyOrderFixedDiscountMru(v);
+                                }
+                              } else if (selectedLineId.isNotEmpty) {
+                                if (isPercent) {
+                                  store.applyLineDiscount(
+                                      lineId: selectedLineId, percent: v);
+                                } else {
+                                  store.applyLineDiscount(
+                                      lineId: selectedLineId, amountMru: v);
+                                }
+                              }
+                              Navigator.of(ctx).pop();
+                            },
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            label: Text(tabIdx == 0
+                                ? 'Appliquer à la facture'
+                                : 'Appliquer à l\'article'),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      // Tab 2: Carte Client Privilège
+                      if ((currentOrder?.privilegeCardCode ?? '')
+                          .trim()
+                          .isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: p.vipGold.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: p.vipGold),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.workspace_premium_rounded,
+                                  color: p.vipGold),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Carte active : ${currentOrder!.privilegeCardCode} · ${currentOrder.customerName ?? ''} (-${currentOrder.discountPercent.toStringAsFixed(0)}%)',
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.textPrimary),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  store.applyPrivilegeCardToActiveOrder(null);
+                                  setD(() {});
+                                },
+                                child: const Text('Retirer'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              onChanged: (v) => setD(() => cardSearch = v),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                hintText:
+                                    'Rechercher client, code VIP ou téléphone...',
+                                prefixIcon: Icon(Icons.search_rounded, size: 18),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            key: const Key('new_privilege_card_toggle_btn'),
+                            onPressed: () => setD(
+                                () => showNewCardForm = !showNewCardForm),
+                            icon: Icon(
+                                showNewCardForm
+                                    ? Icons.close_rounded
+                                    : Icons.add_card_rounded,
+                                size: 17),
+                            label: Text(showNewCardForm
+                                ? 'Fermer'
+                                : '+ Nouvelle Carte'),
+                          ),
+                        ],
+                      ),
+                      if (showNewCardForm) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: p.vipGold),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 2,
+                                    child: TextField(
+                                      key: const Key('priv_card_code_input'),
+                                      controller: cardCodeCtrl,
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText: 'Code Carte *',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 3,
+                                    child: TextField(
+                                      key: const Key('priv_card_name_input'),
+                                      controller: cardNameCtrl,
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText: 'Nom du Client VIP *',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: TextField(
+                                      key: const Key('priv_card_phone_input'),
+                                      controller: cardPhoneCtrl,
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText: 'Téléphone',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 2,
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: cardTier,
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText: 'Niveau',
+                                      ),
+                                      items: const ['Or', 'Platine', 'Privilège']
+                                          .map((t) => DropdownMenuItem(
+                                                value: t,
+                                                child: Text(t),
+                                              ))
+                                          .toList(),
+                                      onChanged: (v) {
+                                        if (v == null) return;
+                                        setD(() {
+                                          cardTier = v;
+                                          cardPctCtrl.text = v == 'Privilège'
+                                              ? '20'
+                                              : (v == 'Platine' ? '15' : '10');
+                                        });
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 80,
+                                    child: TextField(
+                                      key: const Key('priv_card_pct_input'),
+                                      controller: cardPctCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText: 'Remise %',
+                                        suffixText: '%',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              ElevatedButton.icon(
+                                key: const Key('save_new_privilege_card_btn'),
+                                onPressed: () {
+                                  if (cardNameCtrl.text.trim().isEmpty) return;
+                                  final pct = double.tryParse(cardPctCtrl.text
+                                          .trim()
+                                          .replaceAll(',', '.')) ??
+                                      10.0;
+                                  store.savePrivilegeCard(
+                                    cardCode: cardCodeCtrl.text.trim(),
+                                    name: cardNameCtrl.text.trim(),
+                                    phone: cardPhoneCtrl.text.trim(),
+                                    tier: cardTier,
+                                    discountPercent: pct,
+                                  );
+                                  final created =
+                                      store.privilegeCards.lastOrNull;
+                                  if (created != null) {
+                                    store.applyPrivilegeCardToActiveOrder(
+                                        created);
+                                  }
+                                  setD(() => showNewCardForm = false);
+                                },
+                                icon: const Icon(Icons.check_rounded, size: 16),
+                                label: const Text(
+                                    'Créer & Appliquer sur cette commande'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      ...store.privilegeCards.where((c) {
+                        final q = cardSearch.trim().toLowerCase();
+                        if (q.isEmpty) return true;
+                        return c.name.toLowerCase().contains(q) ||
+                            c.cardCode.toLowerCase().contains(q) ||
+                            c.phone.toLowerCase().contains(q);
+                      }).map((c) {
+                        final isApplied =
+                            currentOrder?.privilegeCardCode == c.cardCode;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: isApplied
+                                ? p.vipGold.withValues(alpha: 0.16)
+                                : p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: isApplied ? p.vipGold : p.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.credit_card_rounded,
+                                  color: p.vipGold, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${c.name} · ${c.cardCode} (${c.tier})',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w900,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      '📞 ${c.phone} · Remise -${c.discountPercent.toStringAsFixed(0)}% · ⭐ ${c.points} pts · Cumul ${c.totalSpentMru.toStringAsFixed(0)} MRU',
+                                      style: TextStyle(
+                                          fontSize: 11, color: p.textMuted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ElevatedButton(
+                                key: Key('apply_priv_card_${c.cardCode}'),
+                                onPressed: () {
+                                  store.applyPrivilegeCardToActiveOrder(c);
+                                  Navigator.of(ctx).pop();
+                                },
+                                child: Text(
+                                  '-${c.discountPercent.toStringAsFixed(0)}%',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    valCtrl.dispose();
+    cardNameCtrl.dispose();
+    cardPhoneCtrl.dispose();
+    cardCodeCtrl.dispose();
+    cardPctCtrl.dispose();
   }
 
   Future<void> _openManageDeliveryZonesDialog() async {
@@ -3304,8 +4088,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                     (order?.deliveryDriverName ?? '')
                                             .trim()
                                             .isNotEmpty
-                                        ? order!.deliveryDriverName!.trim()
-                                        : 'Livreur',
+                                        ? '${order!.deliveryDriverName!.trim()}${(order.deliveryDriverPhone ?? '').trim().isNotEmpty ? ' · ${order.deliveryDriverPhone!.trim()}' : ''}'
+                                        : 'Livreur & Tél',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -3341,7 +4125,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 6),
+                                horizontal: 6, vertical: 6),
                             decoration: BoxDecoration(
                               color: order?.gpsMapsUrl != null
                                   ? p.success.withValues(alpha: 0.16)
@@ -3358,12 +4142,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                               children: [
                                 Icon(
                                   Icons.location_on_rounded,
-                                  size: 15,
+                                  size: 14,
                                   color: order?.gpsMapsUrl != null
                                       ? p.success
                                       : p.primary,
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 3),
                                 Flexible(
                                   child: Text(
                                     order?.gpsMapsUrl != null
@@ -3372,7 +4156,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 10.5,
                                       fontWeight: FontWeight.w900,
                                       color: order?.gpsMapsUrl != null
                                           ? p.success
@@ -3385,7 +4169,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: InkWell(
                           key: const Key('cart_delivery_share_driver_btn'),
@@ -3409,7 +4193,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 6),
+                                horizontal: 6, vertical: 6),
                             decoration: BoxDecoration(
                               color: p.primary.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(9),
@@ -3420,17 +4204,72 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(Icons.share_location_rounded,
-                                    size: 15, color: p.primary),
-                                const SizedBox(width: 4),
+                                    size: 14, color: p.primary),
+                                const SizedBox(width: 3),
                                 Flexible(
                                   child: Text(
                                     'GPS → Livreur',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 10.5,
                                       fontWeight: FontWeight.w900,
                                       color: p.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: InkWell(
+                          key: const Key(
+                              'cart_delivery_notify_client_driver_btn'),
+                          borderRadius: BorderRadius.circular(9),
+                          onTap: () async {
+                            if (order == null) return;
+                            if ((order.deliveryDriverName ?? '')
+                                    .trim()
+                                    .isEmpty &&
+                                (order.deliveryDriverPhone ?? '')
+                                    .trim()
+                                    .isEmpty) {
+                              final ok =
+                                  await _openDeliveryClientDriverDialog();
+                              if (!ok || !mounted) return;
+                            }
+                            openExternalUrl(
+                              order.whatsappCustomerDriverNotifyUrl(
+                                  store.tenantName),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: p.success.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(
+                                  color: p.success.withValues(alpha: 0.6)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.send_to_mobile_rounded,
+                                    size: 14, color: p.success),
+                                const SizedBox(width: 3),
+                                Flexible(
+                                  child: Text(
+                                    'Livreur → Client',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.success,
                                     ),
                                   ),
                                 ),
@@ -3445,108 +4284,240 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               ),
             ),
           ],
-          if (order != null &&
-              (store.onlinePaymentProofsByKey[order.id] != null ||
-                  store.onlinePaymentProofsByKey[order.ticketNumber] != null)) ...[
+          if (order != null && store.paymentProofForOrder(order) != null) ...[
             const SizedBox(height: 6),
             Builder(builder: (_) {
-              final proof = store.onlinePaymentProofsByKey[order.id] ??
-                  store.onlinePaymentProofsByKey[order.ticketNumber]!;
-              return InkWell(
-                key: const Key('cart_online_receipt_btn'),
-                borderRadius: BorderRadius.circular(10),
-                onTap: () {
-                  Uint8List? bytes;
-                  if (proof.receiptDataUrl.startsWith('data:image/') &&
-                      proof.receiptDataUrl.contains(',')) {
-                    try {
-                      bytes =
-                          base64Decode(proof.receiptDataUrl.split(',').last);
-                    } catch (_) {}
-                  }
-                  showDialog<void>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      backgroundColor: p.surface,
-                      title: Text(
-                          '🧾 Reçu Paiement En Ligne · ${order.ticketNumber}'),
-                      content: SizedBox(
-                        width: 400,
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                'Mode : ${proof.method} · ${order.netTotal.toStringAsFixed(0)} MRU',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    color: p.success),
+              final proof = store.paymentProofForOrder(order)!;
+              final paidOnline =
+                  proof.paidMru > 0 ? proof.paidMru : order.netTotal;
+              final supplement = (order.netTotal - paidOnline) > 0.01
+                  ? (order.netTotal - paidOnline)
+                  : 0.0;
+              return Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: proof.unlocked
+                      ? p.warning.withValues(alpha: 0.14)
+                      : p.success.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: proof.unlocked ? p.warning : p.success),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          proof.unlocked
+                              ? Icons.lock_open_rounded
+                              : Icons.lock_rounded,
+                          size: 15,
+                          color: proof.unlocked ? p.warning : p.success,
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: InkWell(
+                            key: const Key('cart_online_receipt_btn'),
+                            onTap: () {
+                              Uint8List? bytes;
+                              if (proof.receiptDataUrl
+                                      .startsWith('data:image/') &&
+                                  proof.receiptDataUrl.contains(',')) {
+                                try {
+                                  bytes = base64Decode(
+                                      proof.receiptDataUrl.split(',').last);
+                                } catch (_) {}
+                              }
+                              showDialog<void>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  backgroundColor: p.surface,
+                                  title: Text(
+                                      '🧾 Reçu Paiement En Ligne · ${order.ticketNumber}'),
+                                  content: SizedBox(
+                                    width: 400,
+                                    child: SingleChildScrollView(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          Text(
+                                            'Mode : ${proof.method} · Payé : ${paidOnline.toStringAsFixed(0)} MRU',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                color: p.success),
+                                          ),
+                                          if (proof.ref.isNotEmpty)
+                                            Text('Réf : ${proof.ref}',
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    color: p.textPrimary)),
+                                          const SizedBox(height: 10),
+                                          if (bytes != null)
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              child: Image.memory(bytes,
+                                                  fit: BoxFit.contain),
+                                            )
+                                          else
+                                            Text('Aucune image jointe.',
+                                                style: TextStyle(
+                                                    color: p.textMuted)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () {
+                                        Navigator.of(ctx).pop();
+                                        _openAttachOnlineReceiptDialog(order);
+                                      },
+                                      child: const Text('Modifier / Remplacer'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(),
+                                      child: const Text('Fermer'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                            child: Text(
+                              '💳 ${proof.method} (${paidOnline.toStringAsFixed(0)} MRU)${proof.ref.isNotEmpty ? ' · ${proof.ref}' : ''} · Voir ↗',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w900,
+                                color: p.success,
                               ),
-                              if (proof.ref.isNotEmpty)
-                                Text('Réf : ${proof.ref}',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: p.textPrimary)),
-                              const SizedBox(height: 10),
-                              if (bytes != null)
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: Image.memory(bytes, fit: BoxFit.contain),
-                                )
-                              else
-                                Text('Aucune image jointe.',
-                                    style: TextStyle(color: p.textMuted)),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                      actions: [
-                        FilledButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: const Text('Fermer'),
-                        ),
+                        const SizedBox(width: 6),
+                        if (!proof.unlocked)
+                          InkWell(
+                            key: const Key('unlock_online_paid_order_btn'),
+                            borderRadius: BorderRadius.circular(7),
+                            onTap: () => store.unlockOnlinePaidOrder(order),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: p.warning,
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: const Text(
+                                '🔓 Déverrouiller (Ajout)',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.black,
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
-                  );
-                },
+                    if (proof.unlocked && supplement > 0) ...[
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '💰 Supplément reste à encaisser : +${supplement.toStringAsFixed(0)} MRU',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w900,
+                                color: p.warning,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () {
+                              final rawPhone = (order.customerPhone ?? '')
+                                  .replaceAll(RegExp(r'[^0-9]'), '');
+                              final cleanPhone = rawPhone.length == 8
+                                  ? '222$rawPhone'
+                                  : rawPhone;
+                              final msg =
+                                  '🧾 *${store.tenantName} — Modification Commande ${order.ticketNumber}*\n'
+                                  '• Déjà réglé (${proof.method}) : *${paidOnline.toStringAsFixed(0)} MRU*\n'
+                                  '• Nouveau total : *${order.netTotal.toStringAsFixed(0)} MRU*\n'
+                                  '👉 *Supplément à régler : +${supplement.toStringAsFixed(0)} MRU*';
+                              final url = cleanPhone.isNotEmpty
+                                  ? 'https://wa.me/$cleanPhone?text=${Uri.encodeComponent(msg)}'
+                                  : 'https://wa.me/?text=${Uri.encodeComponent(msg)}';
+                              openExternalUrl(url);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: p.success,
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: const Text(
+                                '📲 WhatsApp Supplément',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+          ] else if (order != null &&
+              items.isNotEmpty &&
+              (store.serviceMode == ServiceMode.delivery ||
+                  store.serviceMode == ServiceMode.takeaway)) ...[
+            const SizedBox(height: 5),
+            Align(
+              alignment: Alignment.centerRight,
+              child: InkWell(
+                key: const Key('attach_online_receipt_btn'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _openAttachOnlineReceiptDialog(order),
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: p.success.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: p.success),
+                    color: p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.border),
                   ),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.verified_rounded, size: 16, color: p.success),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '💳 Reçu ${proof.method} joint${proof.ref.isNotEmpty ? ' (${proof.ref})' : ''}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w900,
-                            color: p.success,
-                          ),
-                        ),
-                      ),
+                      Icon(Icons.add_photo_alternate_outlined,
+                          size: 14, color: p.primary),
+                      const SizedBox(width: 4),
                       Text(
-                        'Voir ↗',
+                        'Archiver Capture / Réf. Règlement',
                         style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w900,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
                           color: p.primary,
                         ),
                       ),
                     ],
                   ),
                 ),
-              );
-            }),
+              ),
+            ),
           ],
           const SizedBox(height: 8),
           Divider(height: 1, color: p.border),
@@ -3657,6 +4628,32 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                               : p.primary,
                                         ),
                                       ),
+                                      if (line.lineDiscountMru > 0)
+                                        InkWell(
+                                          onTap: () =>
+                                              _openDiscountAndPrivilegeDialog(
+                                                  initialLine: line),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 7, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: p.success
+                                                  .withValues(alpha: 0.15),
+                                              borderRadius:
+                                                  BorderRadius.circular(7),
+                                              border:
+                                                  Border.all(color: p.success),
+                                            ),
+                                            child: Text(
+                                              '🏷️ -${line.lineDiscountMru.toStringAsFixed(0)} MRU',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: p.success,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                       InkWell(
                                         key: Key('line_mode_${line.lineId}'),
                                         borderRadius: BorderRadius.circular(8),
@@ -3828,7 +4825,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                               child: Text(
                                 (order?.orderComment ?? '').trim().isNotEmpty
                                     ? '💬 ${order!.orderComment!.trim()}'
-                                    : 'Ajouter un commentaire cuisine...',
+                                    : 'Commentaire cuisine...',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -3853,7 +4850,29 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
+                  OutlinedButton.icon(
+                    key: const Key('cart_discount_vip_btn'),
+                    onPressed: () => _openDiscountAndPrivilegeDialog(),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 8),
+                      side: BorderSide(color: p.vipGold, width: 1.4),
+                      foregroundColor: p.vipGold,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.local_offer_rounded, size: 15),
+                    label: Text(
+                      (order?.privilegeCardCode ?? '').trim().isNotEmpty
+                          ? 'VIP ${order!.privilegeCardCode}'
+                          : 'Remise / VIP',
+                      style: const TextStyle(
+                          fontSize: 11.5, fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
                   OutlinedButton.icon(
                     key: const Key('cart_qty_btn'),
                     onPressed: () {
@@ -3865,18 +4884,18 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     },
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 8),
+                          horizontal: 9, vertical: 8),
                       side: BorderSide(color: p.primary, width: 1.4),
                       foregroundColor: p.primary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    icon: const Icon(Icons.dialpad_rounded, size: 16),
+                    icon: const Icon(Icons.dialpad_rounded, size: 15),
                     label: const Text(
-                      'Quantité',
+                      'Qté',
                       style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.w900),
+                          TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
                     ),
                   ),
                 ],
@@ -3884,7 +4903,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             ),
           ],
 
-          // Totals + Dont TVA 16 % + Delivery Fee
+          // Totals + Dont TVA 16 % + Delivery Fee + Discounts
           Container(
             padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
@@ -3896,6 +4915,24 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               children: [
                 _totalRow(i18n.t('subtotal'),
                     '${(order?.subtotal ?? 0).toStringAsFixed(0)} MRU', p),
+                if ((order?.lineDiscountsTotalMru ?? 0) > 0)
+                  _totalRow(
+                    'Remises articles',
+                    '-${order!.lineDiscountsTotalMru.toStringAsFixed(0)} MRU',
+                    p,
+                    color: p.success,
+                  ),
+                if ((order?.discountAmount ?? 0) > 0)
+                  _totalRow(
+                    (order?.privilegeCardCode ?? '').trim().isNotEmpty
+                        ? '💳 Carte Privilège (${order!.privilegeCardCode} · -${order.discountPercent.toStringAsFixed(0)}%)'
+                        : (order!.discountAmountFixedMru > 0
+                            ? 'Remise globale (MRU)'
+                            : 'Remise globale (-${order.discountPercent.toStringAsFixed(0)}%)'),
+                    '-${order.discountAmount.toStringAsFixed(0)} MRU',
+                    p,
+                    color: p.vipGold,
+                  ),
                 if ((order?.deliveryFeeMru ?? 0) > 0)
                   _totalRow(
                     i18n.t('delivery_fee'),

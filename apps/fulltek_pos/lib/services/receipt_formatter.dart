@@ -103,6 +103,10 @@ class ReceiptFormatter {
         order.customerPhone!.trim().isNotEmpty) {
       buf.writeln('Tel: ${order.customerPhone!.trim()}');
     }
+    if (order.privilegeCardCode != null &&
+        order.privilegeCardCode!.trim().isNotEmpty) {
+      buf.writeln('Carte Privilege: ${order.privilegeCardCode!.trim()}');
+    }
     if (order.serviceMode == ServiceMode.delivery) {
       if (order.cleanDeliveryAddress.isNotEmpty) {
         for (final l in _wrapLines('Adresse: ${order.cleanDeliveryAddress}',
@@ -160,6 +164,10 @@ class ReceiptFormatter {
             m.extraPriceMru > 0 ? ' (+${formatMru(m.extraPriceMru)})' : '';
         buf.writeln('   + ${m.nameFr}$extra');
       }
+      if (!line.isComp && line.lineDiscountMru > 0) {
+        buf.writeln(
+            '   Remise article: -${formatMru(line.lineDiscountMru)}');
+      }
       if (line.kitchenNote != null && line.kitchenNote!.isNotEmpty) {
         for (final l in _wrapLines('* ${line.kitchenNote!}')) {
           buf.writeln(l);
@@ -177,8 +185,11 @@ class ReceiptFormatter {
     buf.writeln(_line());
     buf.writeln(_padRow('Sous-total / المجموع:', formatMru(order.subtotal)));
     if (order.discountAmount > 0) {
+      final discLabel = order.discountAmountFixedMru > 0
+          ? 'Remise globale:'
+          : 'Remise (${order.discountPercent.toStringAsFixed(0)}%):';
       buf.writeln(_padRow(
-        'Remise (${order.discountPercent.toStringAsFixed(0)}%):',
+        discLabel,
         '-${formatMru(order.discountAmount)}',
       ));
     }
@@ -314,6 +325,10 @@ class ReceiptFormatter {
         order.customerPhone!.trim().isNotEmpty) {
       buf.writeln('Tel: ${order.customerPhone!.trim()}');
     }
+    if (order.privilegeCardCode != null &&
+        order.privilegeCardCode!.trim().isNotEmpty) {
+      buf.writeln('Carte Privilege: ${order.privilegeCardCode!.trim()}');
+    }
     if (order.serviceMode == ServiceMode.delivery) {
       if (order.cleanDeliveryAddress.isNotEmpty) {
         for (final l
@@ -355,8 +370,11 @@ class ReceiptFormatter {
     buf.writeln(_line());
     buf.writeln(_padRow('Sous-total / المجموع:', formatMru(order.subtotal)));
     if (order.discountAmount > 0) {
+      final discLabel = order.discountAmountFixedMru > 0
+          ? 'Remise globale:'
+          : 'Remise (${order.discountPercent.toStringAsFixed(0)}%):';
       buf.writeln(_padRow(
-        'Remise (${order.discountPercent.toStringAsFixed(0)}%):',
+        discLabel,
         '-${formatMru(order.discountAmount)}',
       ));
     }
@@ -402,12 +420,6 @@ class ReceiptFormatter {
       return sp >= 1 ? '$left${' ' * sp}$right' : '$left $right';
     }
 
-    final buf = StringBuffer();
-    buf.writeln(kLine('='));
-    if (order.isTraining) {
-      buf.writeln('*** FORMATION ***');
-    }
-    buf.writeln('*** BON CUISINE / KDS ***');
     final targetLabel = switch (order.serviceMode) {
       ServiceMode.dineIn =>
         order.tableCode != null ? 'TABLE: ${order.tableCode}' : 'COMPTOIR',
@@ -416,51 +428,100 @@ class ReceiptFormatter {
       ServiceMode.delivery =>
         'LIVRAISON - ${order.deliveryZone?.nameFr ?? 'Nouakchott'}',
     };
-    buf.writeln(kPad(targetLabel, order.ticketNumber));
     final kitchenServer =
         (order.serverName != null && order.serverName!.trim().isNotEmpty)
             ? order.serverName!.trim()
             : order.staffName;
-    buf.writeln(kPad(
-      'Serveur: $kitchenServer',
-      '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
-    ));
-    if (order.customerName != null && order.customerName!.trim().isNotEmpty) {
-      buf.writeln('Client: ${order.customerName!.trim()}');
+    final nowTime =
+        '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}';
+
+    // Group items by kitchen station: Cuisine / Bar / Cuisine Grill
+    final byStation = <String, List<OrderItem>>{};
+    for (final item in newItems) {
+      final st = item.item.kitchenStation.trim().isEmpty
+          ? 'KITCHEN'
+          : item.item.kitchenStation.trim().toUpperCase();
+      byStation.putIfAbsent(st, () => []).add(item);
     }
-    if (order.customerPhone != null &&
-        order.customerPhone!.trim().isNotEmpty) {
-      buf.writeln('Tel: ${order.customerPhone!.trim()}');
-    }
-    if (order.serviceMode == ServiceMode.delivery &&
-        order.deliveryDriverName != null &&
-        order.deliveryDriverName!.trim().isNotEmpty) {
-      buf.writeln('Livreur: ${order.deliveryDriverName!.trim()}');
-    }
-    if (order.orderComment != null && order.orderComment!.trim().isNotEmpty) {
-      buf.writeln(kLine());
-      buf.writeln('COMMENTAIRE: ${order.orderComment!.trim()}');
-    }
-    buf.writeln(kLine('='));
-    for (final i in newItems) {
-      final takeawayTag =
-          (i.isTakeaway && order.serviceMode != ServiceMode.takeaway)
-              ? ' [EMPORTER]'
-              : '';
-      buf.writeln(
-          '[${i.item.kitchenStation}] ${i.quantity}x ${i.item.nameFr.toUpperCase()}$takeawayTag');
-      if (i.item.nameAr.trim().isNotEmpty) {
-        buf.writeln('   ${i.item.nameAr}');
+
+    String stationLabel(String st) {
+      switch (st) {
+        case 'BAR':
+          return 'BON BAR / BOISSONS';
+        case 'GRILL':
+        case 'CUISINE GRILL':
+        case 'CUISINE_GRILL':
+          return 'BON CUISINE GRILL';
+        case 'PASTRY':
+          return 'BON PATISSERIE / DESSERT';
+        case 'KITCHEN':
+        case 'CUISINE':
+        default:
+          return 'BON CUISINE';
       }
-      for (final m in i.selectedModifiers) {
-        buf.writeln('   + ${m.nameFr}');
-      }
-      if (i.kitchenNote != null && i.kitchenNote!.isNotEmpty) {
-        buf.writeln('   >>> ${i.kitchenNote}');
-      }
-      buf.writeln(kLine('-'));
     }
-    buf.writeln(kLine('='));
+
+    final buf = StringBuffer();
+    var stationIndex = 0;
+    for (final entry in byStation.entries) {
+      if (stationIndex > 0) {
+        buf.writeln('');
+        buf.writeln('........ DECOUPER ICI ........');
+        buf.writeln('');
+      }
+      stationIndex++;
+      buf.writeln(kLine('='));
+      if (order.isTraining) {
+        buf.writeln('*** FORMATION ***');
+      }
+      buf.writeln('*** ${stationLabel(entry.key)} ***');
+      buf.writeln(kPad(targetLabel, order.ticketNumber));
+      buf.writeln(kPad('Serveur: $kitchenServer', nowTime));
+      if (order.customerName != null && order.customerName!.trim().isNotEmpty) {
+        buf.writeln('Client: ${order.customerName!.trim()}');
+      }
+      if (order.customerPhone != null &&
+          order.customerPhone!.trim().isNotEmpty) {
+        buf.writeln('Tel: ${order.customerPhone!.trim()}');
+      }
+      if (order.privilegeCardCode != null &&
+          order.privilegeCardCode!.trim().isNotEmpty) {
+        buf.writeln('Carte Privilege: ${order.privilegeCardCode!.trim()}');
+      }
+      if (order.serviceMode == ServiceMode.delivery &&
+          order.deliveryDriverName != null &&
+          order.deliveryDriverName!.trim().isNotEmpty) {
+        final drvPhone = (order.deliveryDriverPhone != null &&
+                order.deliveryDriverPhone!.trim().isNotEmpty)
+            ? ' (${order.deliveryDriverPhone!.trim()})'
+            : '';
+        buf.writeln('Livreur: ${order.deliveryDriverName!.trim()}$drvPhone');
+      }
+      if (order.orderComment != null && order.orderComment!.trim().isNotEmpty) {
+        buf.writeln(kLine());
+        buf.writeln('COMMENTAIRE: ${order.orderComment!.trim()}');
+      }
+      buf.writeln(kLine('='));
+      for (final i in entry.value) {
+        final takeawayTag =
+            (i.isTakeaway && order.serviceMode != ServiceMode.takeaway)
+                ? ' [EMPORTER]'
+                : '';
+        buf.writeln(
+            '[${i.item.kitchenStation}] ${i.quantity}x ${i.item.nameFr.toUpperCase()}$takeawayTag');
+        if (i.item.nameAr.trim().isNotEmpty) {
+          buf.writeln('   ${i.item.nameAr}');
+        }
+        for (final m in i.selectedModifiers) {
+          buf.writeln('   + ${m.nameFr}');
+        }
+        if (i.kitchenNote != null && i.kitchenNote!.isNotEmpty) {
+          buf.writeln('   >>> ${i.kitchenNote}');
+        }
+        buf.writeln(kLine('-'));
+      }
+      buf.writeln(kLine('='));
+    }
     return buf.toString();
   }
 

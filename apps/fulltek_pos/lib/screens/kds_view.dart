@@ -19,6 +19,7 @@ class KdsView extends StatefulWidget {
 
 class _KdsViewState extends State<KdsView> {
   KdsStationFilter _filter = KdsStationFilter.all;
+  bool _showCustomerCallScreen = false;
   Timer? _ticker;
 
   @override
@@ -92,18 +93,39 @@ class _KdsViewState extends State<KdsView> {
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
-                    children: _visibleFilters(store).map((f) {
-                      final sel = _filter == f;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          key: Key('kds_filter_${f.name}'),
-                          label: Text(_stationLabel(f)),
-                          selected: sel,
-                          onSelected: (_) => setState(() => _filter = f),
+                    children: [
+                      ..._visibleFilters(store).map((f) {
+                        final sel = !_showCustomerCallScreen && _filter == f;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            key: Key('kds_filter_${f.name}'),
+                            label: Text(_stationLabel(f)),
+                            selected: sel,
+                            onSelected: (_) => setState(() {
+                              _showCustomerCallScreen = false;
+                              _filter = f;
+                            }),
+                          ),
+                        );
+                      }),
+                      ChoiceChip(
+                        key: const Key('kds_customer_call_screen_btn'),
+                        selected: _showCustomerCallScreen,
+                        selectedColor: p.success,
+                        label: Text(
+                          '📺 Écran Appel Client (Comptoir)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: _showCustomerCallScreen
+                                ? Colors.white
+                                : p.textPrimary,
+                          ),
                         ),
-                      );
-                    }).toList(),
+                        onSelected: (_) => setState(() =>
+                            _showCustomerCallScreen = !_showCustomerCallScreen),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -114,6 +136,9 @@ class _KdsViewState extends State<KdsView> {
             ],
           ),
           const SizedBox(height: 10),
+          if (_showCustomerCallScreen)
+            Expanded(child: _buildCustomerCallScreen(store, p))
+          else ...[
           if (out.isNotEmpty)
             Container(
               key: const Key('kds_rupture_banner'),
@@ -177,8 +202,197 @@ class _KdsViewState extends State<KdsView> {
               );
             }),
           ),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _buildCustomerCallScreen(PosStore store, PosPalette p) {
+    final activeKds = store.activeKdsTickets();
+    final preparingCodes = <String, String>{};
+    for (final t in activeKds) {
+      preparingCodes[t.orderCode] = t.tableOrTargetLabel;
+    }
+    for (final o in store.waitingOrders.where((o) => o.status != 'ready')) {
+      preparingCodes.putIfAbsent(
+        o.ticketNumber,
+        () => (o.customerName ?? '').trim().isNotEmpty
+            ? o.customerName!.trim()
+            : (o.tableCode != null
+                ? 'Table ${o.tableCode}'
+                : o.serviceMode.label(store.lang)),
+      );
+    }
+
+    final readyCodes = <String, String>{};
+    for (final o in store.waitingOrders.where((o) => o.status == 'ready')) {
+      preparingCodes.remove(o.ticketNumber);
+      readyCodes[o.ticketNumber] = (o.customerName ?? '').trim().isNotEmpty
+          ? o.customerName!.trim()
+          : (o.tableCode != null
+              ? 'Table ${o.tableCode}'
+              : o.serviceMode.label(store.lang));
+    }
+
+    Widget buildColumn({
+      required String title,
+      required String subtitle,
+      required Color accent,
+      required Map<String, String> entries,
+      required IconData icon,
+    }) {
+      return Container(
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: accent, width: 2),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.16),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(16)),
+              ),
+              child: Row(
+                children: [
+                  Icon(icon, color: accent, size: 28),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                            color: accent,
+                          ),
+                        ),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: p.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${entries.length}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: entries.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Aucune commande',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: p.textMuted,
+                        ),
+                      ),
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(14),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 2.2,
+                      ),
+                      itemCount: entries.length,
+                      itemBuilder: (_, idx) {
+                        final entry = entries.entries.elementAt(idx);
+                        return Container(
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: accent, width: 1.8),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                entry.key,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                entry.value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: accent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          child: buildColumn(
+            title: '🍳 EN PRÉPARATION',
+            subtitle: 'Commandes en cours en cuisine / grill / bar',
+            accent: p.warning,
+            entries: preparingCodes,
+            icon: Icons.soup_kitchen_rounded,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: buildColumn(
+            title: '✅ PRÊTES À RETIRER !',
+            subtitle: 'Veuillez récupérer votre commande au comptoir',
+            accent: p.success,
+            entries: readyCodes,
+            icon: Icons.notifications_active_rounded,
+          ),
+        ),
+      ],
     );
   }
 

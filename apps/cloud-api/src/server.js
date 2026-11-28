@@ -753,6 +753,19 @@ function handlePosSyncItem(database, tenantId, item, nowIso, insertAudit) {
 
     applyOrderKarniCharges(orderId);
 
+    const syncReceiptUrl = String(pick(p, 'payment_receipt_url', 'paymentReceiptUrl') ?? '').trim();
+    const syncPayRef = String(pick(p, 'payment_ref', 'paymentRef') ?? '').trim();
+    if (syncReceiptUrl || syncPayRef) {
+      try {
+        ensureQrMenuSchema(database);
+        database.prepare(`
+          INSERT OR REPLACE INTO qr_payment_receipts (
+            order_id, tenant_id, pay_method, payment_ref, receipt_image_data, verified, created_at
+          ) VALUES (?, ?, ?, ?, ?, 1, ?)
+        `).run(orderId, tenantId, payMethod, syncPayRef, syncReceiptUrl, orderCreatedAt);
+      } catch {}
+    }
+
     insertAudit.run(
       tenantId,
       actor,
@@ -1102,15 +1115,20 @@ function handlePosSyncItem(database, tenantId, item, nowIso, insertAudit) {
 }
 
 function loadHistoricalOrdersForTenant(database, tenantId, limit = 1500) {
+  ensureQrMenuSchema(database);
   const safeLimit = Math.max(1, Math.min(5000, Number(limit) || 1500));
   const orderRows = database
     .prepare(`
-      SELECT *
-      FROM orders
-      WHERE tenant_id = ?
-        AND COALESCE(is_training, 0) = 0
-        AND UPPER(status) = 'PAID'
-      ORDER BY created_at DESC, id DESC
+      SELECT o.*,
+             r.pay_method AS receipt_pay_method,
+             r.payment_ref AS receipt_ref,
+             r.receipt_image_data AS receipt_image_data
+      FROM orders o
+      LEFT JOIN qr_payment_receipts r ON r.order_id = o.id
+      WHERE o.tenant_id = ?
+        AND COALESCE(o.is_training, 0) = 0
+        AND UPPER(o.status) = 'PAID'
+      ORDER BY o.created_at DESC, o.id DESC
       LIMIT ?
     `)
     .all(tenantId, safeLimit);
@@ -1207,11 +1225,16 @@ function loadHistoricalOrdersForTenant(database, tenantId, limit = 1500) {
         : 0);
 
     const staffName = String(
-      ap.staff_name || ap.staffName || (audit && audit.actor) || 'Caisse',
+      ap.cashier_name || ap.cashierName || ap.server_name || ap.serverName || ap.staff_name || ap.staffName || (audit && audit.actor) || 'Caisse',
     ).trim() || 'Caisse';
+    const cashierName = String(ap.cashier_name || ap.cashierName || staffName).trim() || staffName;
+    const serverName = String(ap.server_name || ap.serverName || '').trim();
 
     const createdAt = String(ap.created_at || ap.createdAt || o.created_at || '').trim();
     const paidAt = String(ap.paid_at || ap.paidAt || o.created_at || createdAt).trim();
+    const receiptImg = String(o.receipt_image_data || ap.payment_receipt_url || ap.paymentReceiptUrl || '').trim();
+    const receiptRef = String(o.receipt_ref || ap.payment_ref || ap.paymentRef || '').trim();
+    const onlinePayMethod = String(o.receipt_pay_method || ap.online_pay_method || o.pay_method || '').trim();
 
     return {
       id: String(ap.id || `ORD-CLOUD-${o.id}`),
@@ -1219,6 +1242,8 @@ function loadHistoricalOrdersForTenant(database, tenantId, limit = 1500) {
       order_code: code,
       table_code: o.table_name || ap.table_code || 'COMPTOIR',
       staff_name: staffName,
+      cashier_name: cashierName,
+      ...(serverName ? { server_name: serverName } : {}),
       service_mode: o.service_mode || o.channel || ap.service_mode || 'DINE_IN',
       delivery_zone: o.delivery_zone || ap.delivery_zone || '',
       delivery_fee_mru: Number(o.delivery_fee_mru ?? ap.delivery_fee_mru ?? 0),
@@ -1226,6 +1251,7 @@ function loadHistoricalOrdersForTenant(database, tenantId, limit = 1500) {
       customer_phone: o.customer_phone || ap.customer_phone || '',
       delivery_address: o.delivery_address || ap.delivery_address || '',
       delivery_driver: ap.delivery_driver || '',
+      delivery_driver_phone: ap.delivery_driver_phone || '',
       notes: o.notes || ap.notes || '',
       discount_mru: discountMru,
       discount_percent: computedDiscPct,
@@ -1233,6 +1259,9 @@ function loadHistoricalOrdersForTenant(database, tenantId, limit = 1500) {
       total_mru: totalMru,
       tva_mru: Number(o.tva_mru ?? 0),
       pay_method: o.pay_method || 'Cash',
+      ...(receiptImg ? { payment_receipt_url: receiptImg } : {}),
+      ...(receiptRef ? { payment_ref: receiptRef } : {}),
+      ...(onlinePayMethod ? { online_pay_method: onlinePayMethod } : {}),
       payments,
       status: 'paid',
       created_at: createdAt,
@@ -2684,6 +2713,65 @@ function createApp(options = {}) {
           orders,
           remakes,
         });
+      }
+
+      if (req.method === 'POST' && p === '/api/pos/backoffice/purge') {
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const tenantId = currentTenant.id;
+        ensureQrMenuSchema(database);
+
+        const purgeSales = b.purgeSales === true;
+        const zeroStock = b.zeroStock === true;
+        const purgePurchasesExpenses = b.purgePurchasesExpenses === true;
+        const purgeClients = b.purgeClients === true;
+        const purgeSuppliers = b.purgeSuppliers === true;
+        const purgeCatalog = b.purgeCatalog === true;
+
+        database.exec('BEGIN IMMEDIATE');
+        try {
+          if (purgeSales) {
+            database.prepare('DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE tenant_id = ?)').run(tenantId);
+            database.prepare('DELETE FROM qr_payment_receipts WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM qr_order_driver WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM qr_alerts WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM returns_remakes_comps WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM orders WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM cash_closings_z WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM audit_logs WHERE tenant_id = ?').run(tenantId);
+          }
+          if (zeroStock) {
+            database.prepare('UPDATE ingredients SET current_stock = 0, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ?').run(tenantId);
+            database.prepare('UPDATE products SET is_out_of_stock = 0, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ?').run(tenantId);
+          }
+          if (purgePurchasesExpenses) {
+            database.prepare('DELETE FROM resto_purchases WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM resto_expenses WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM resto_b2b_invoices WHERE tenant_id = ?').run(tenantId);
+            if (!purgeSuppliers) {
+              database.prepare('UPDATE resto_suppliers SET balance_due_mru = 0 WHERE tenant_id = ?').run(tenantId);
+            }
+          }
+          if (purgeClients) {
+            database.prepare('DELETE FROM karni_transactions WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM customer_credits_karni WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM reservations_vip WHERE tenant_id = ?').run(tenantId);
+          }
+          if (purgeSuppliers) {
+            database.prepare('DELETE FROM resto_suppliers WHERE tenant_id = ?').run(tenantId);
+          }
+          if (purgeCatalog) {
+            database.prepare('DELETE FROM recipes_bom WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE tenant_id = ?)').run(tenantId);
+            database.prepare('DELETE FROM products WHERE tenant_id = ?').run(tenantId);
+            database.prepare('DELETE FROM categories WHERE tenant_id = ?').run(tenantId);
+          }
+          database.exec('COMMIT');
+        } catch (err) {
+          try { database.exec('ROLLBACK'); } catch {}
+          throw err;
+        }
+        return sendJson(res, 200, { ok: true });
       }
 
       if (req.method === 'POST' && p === '/api/pos/backoffice/suppliers') {

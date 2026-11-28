@@ -442,6 +442,19 @@ class _PosShellScreenState extends State<PosShellScreen> {
                                 store.fetchCloudCatalog();
                               },
                             ),
+                            if (canBackOffice)
+                              _buildFunctionTile(
+                                p: p,
+                                icon: Icons.delete_forever_rounded,
+                                title: 'Purge & Mise à zéro Stock',
+                                subtitle:
+                                    'Purge totale ou avec options (conserver articles/clients)',
+                                color: p.danger,
+                                onTap: () {
+                                  Navigator.of(ctx).pop();
+                                  showPurgeDatabaseDialog(context, store);
+                                },
+                              ),
                           ],
                         ),
                         const SizedBox(height: 14),

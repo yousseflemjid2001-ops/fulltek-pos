@@ -68,6 +68,14 @@ function ensureQrMenuSchema(database) {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS qr_order_driver (
+      order_id INTEGER PRIMARY KEY,
+      tenant_id INTEGER NOT NULL,
+      driver_name TEXT NOT NULL DEFAULT '',
+      driver_phone TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_qr_alerts_tenant_status
       ON qr_alerts (tenant_id, status, created_at DESC);
   `);
@@ -891,31 +899,62 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         return;
       }
       btn.disabled = true;
-      lbl.textContent = lang === 'fr' ? 'Localisation GPS en cours...' : 'جاري تحديد موقعك...';
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          btn.disabled = false;
-          const lat = Number(pos.coords.latitude.toFixed(6));
-          const lng = Number(pos.coords.longitude.toFixed(6));
-          const url = 'https://maps.google.com/?q=' + lat + ',' + lng;
-          deliveryGps = { lat, lng, url };
-          lbl.textContent = lang === 'fr' ? 'Actualiser ma position GPS' : 'تحديث موقعي الجغرافي GPS';
-          const box = document.getElementById('gpsStatusBox');
-          box.classList.remove('hidden');
-          document.getElementById('gpsStatusText').textContent =
-            (lang === 'fr' ? '✅ Position GPS prête (' : '✅ تم تحديد الموقع (') + lat.toFixed(5) + ', ' + lng.toFixed(5) + ')';
-          document.getElementById('gpsMapLink').href = url;
-          showToast(lang === 'fr' ? '📍 Position GPS jointe à votre commande !' : '📍 تم إرفاق موقعك الجغرافي بالطلب!');
-        },
-        (err) => {
-          btn.disabled = false;
+      let bestPos = null;
+      let watchId = null;
+      let done = false;
+      const startTime = Date.now();
+      lbl.textContent = lang === 'fr'
+        ? '🛰️ Calibration satellite GPS haute précision (3s)...'
+        : '🛰️ جاري معايرة موقعك بدقة عالية عبر الأقمار الصناعية...';
+
+      const finalizeGps = () => {
+        if (done) return;
+        done = true;
+        if (watchId !== null) {
+          try { navigator.geolocation.clearWatch(watchId); } catch {}
+        }
+        btn.disabled = false;
+        if (!bestPos) {
           lbl.textContent = lang === 'fr' ? 'Partager ma position GPS exacte' : 'مشاركة موقعي الجغرافي GPS';
           showToast(lang === 'fr'
             ? 'Autorisez la localisation GPS dans votre navigateur ou collez un lien Maps dans Adresse.'
             : 'يرجى السماح بتحديد الموقع الجغرافي في المتصفح');
+          return;
+        }
+        const lat = Number(bestPos.coords.latitude.toFixed(6));
+        const lng = Number(bestPos.coords.longitude.toFixed(6));
+        const acc = Math.max(1, Math.round(bestPos.coords.accuracy || 15));
+        const url = 'https://maps.google.com/?q=' + lat + ',' + lng;
+        deliveryGps = { lat, lng, accuracy: acc, url };
+        lbl.textContent = lang === 'fr' ? '🔄 Recalibrer ma position GPS (±' + acc + 'm)' : '🔄 إعادة معايرة موقعي (±' + acc + 'م)';
+        const box = document.getElementById('gpsStatusBox');
+        box.classList.remove('hidden');
+        document.getElementById('gpsStatusText').textContent =
+          (lang === 'fr' ? '✅ GPS précis ±' + acc + 'm (' : '✅ موقع دقيق ±' + acc + 'م (') + lat.toFixed(5) + ', ' + lng.toFixed(5) + ')';
+        document.getElementById('gpsMapLink').href = url;
+        showToast(lang === 'fr' ? '📍 Position GPS haute précision (±' + acc + 'm) verrouillée !' : '📍 تم تثبيت موقعك بدقة عالية!');
+      };
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const acc = Number(pos.coords.accuracy || 9999);
+          if (!bestPos || acc <= Number(bestPos.coords.accuracy || 9999)) {
+            bestPos = pos;
+          }
+          const bestAcc = Math.max(1, Math.round(bestPos.coords.accuracy || 50));
+          lbl.textContent = lang === 'fr'
+            ? '🛰️ Calibration GPS en cours... (±' + bestAcc + 'm)'
+            : '🛰️ معايرة GPS... (±' + bestAcc + 'م)';
+          if (bestAcc <= 16 && (Date.now() - startTime) >= 1200) {
+            finalizeGps();
+          }
+        },
+        () => {
+          if (bestPos) finalizeGps();
         },
         { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
       );
+      setTimeout(finalizeGps, 3800);
     }
 
     function clearGpsLocation() {
@@ -1305,6 +1344,12 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         const payTag = (d.payMethod && d.payMethod !== 'PENDING')
           ? '<span style="font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(16,185,129,0.16);color:var(--primary);font-weight:800;">💳 ' + escapeAttr(d.payMethod) + (d.hasReceipt ? ' · Reçu joint' : '') + '</span>'
           : '';
+        const driverHtml = (d.driverName || d.driverPhone)
+          ? '<div style="margin-top:8px;padding:8px 11px;border-radius:11px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.38);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">' +
+              '<span>🛵 <b>' + (lang === 'fr' ? 'Livreur : ' : 'الموصل : ') + escapeAttr(d.driverName || 'Livreur') + '</b>' + (d.driverPhone ? ' · 📞 ' + escapeAttr(d.driverPhone) : '') + '</span>' +
+              (d.driverPhone ? '<a href="tel:' + escapeAttr(d.driverPhone) + '" class="action-chip gold" style="text-decoration:none;padding:4px 10px;">📞 ' + (lang === 'fr' ? 'Appeler' : 'اتصال') + '</a>' : '') +
+            '</div>'
+          : '';
         box.innerHTML =
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
             '<span style="font-size:12px;color:var(--muted);font-weight:800;">SUIVI · ' + escapeAttr(d.orderCode) + '</span>' +
@@ -1314,6 +1359,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
           (d.status === 'CANCELLED'
             ? '<div style="color:var(--danger);font-weight:900;margin:10px 0;">❌ Commande annulée</div>'
             : '<div class="steps">' + stepsHtml + '</div>') +
+          driverHtml +
           '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">' +
             '<button class="action-chip gold" onclick="openReceiptModal()">🧾 ' + (lang === 'fr' ? 'Voir Reçu' : 'عرض الإيصال') + '</button>' +
             ((d.status === 'PAID' || d.status === 'CANCELLED')
@@ -1621,6 +1667,9 @@ async function handlePublicQrRoute({
     const receiptRow = database
       .prepare('SELECT pay_method, payment_ref, receipt_image_data FROM qr_payment_receipts WHERE order_id = ? LIMIT 1')
       .get(order.id);
+    const driverRow = database
+      .prepare('SELECT driver_name, driver_phone FROM qr_order_driver WHERE order_id = ? LIMIT 1')
+      .get(order.id);
     const items = database
       .prepare(`
         SELECT oi.qty, oi.unit_price, p.name_fr, p.name_ar
@@ -1652,6 +1701,8 @@ async function handlePublicQrRoute({
       paymentRef: receiptRow?.payment_ref || '',
       hasReceipt: Boolean(receiptRow?.receipt_image_data),
       receiptImageData: receiptRow?.receipt_image_data || '',
+      driverName: driverRow?.driver_name || '',
+      driverPhone: driverRow?.driver_phone || '',
       items,
       createdAt: order.created_at,
     });
@@ -1762,11 +1813,18 @@ async function handlePosQrRoute({
         SELECT o.*,
                r.pay_method AS receipt_pay_method,
                r.payment_ref AS receipt_ref,
-               r.receipt_image_data AS receipt_image_data
+               r.receipt_image_data AS receipt_image_data,
+               d.driver_name AS driver_name,
+               d.driver_phone AS driver_phone
         FROM orders o
         LEFT JOIN qr_payment_receipts r ON r.order_id = o.id
-        WHERE o.tenant_id = ? AND o.status = 'QR_PENDING'
-        ORDER BY o.created_at DESC
+        LEFT JOIN qr_order_driver d ON d.order_id = o.id
+        WHERE o.tenant_id = ?
+          AND (
+            o.status = 'QR_PENDING'
+            OR (o.order_code LIKE 'QR-%' AND o.status IN ('OPEN', 'KDS_PREP', 'READY'))
+          )
+        ORDER BY CASE WHEN o.status = 'QR_PENDING' THEN 0 ELSE 1 END ASC, o.created_at DESC
         LIMIT 50
       `)
       .all(currentTenant.id);
@@ -1791,6 +1849,7 @@ async function handlePosQrRoute({
     const formattedOrders = orders.map((o) => ({
       id: o.id,
       orderCode: o.order_code,
+      status: o.status || 'QR_PENDING',
       tableName: o.table_name || '',
       channel: o.channel || 'QR_TABLE',
       serviceMode: o.service_mode || 'dine_in',
@@ -1801,6 +1860,8 @@ async function handlePosQrRoute({
       customerName: o.customer_name || '',
       customerPhone: o.customer_phone || '',
       deliveryAddress: o.delivery_address || '',
+      driverName: o.driver_name || '',
+      driverPhone: o.driver_phone || '',
       gpsUrl: extractGpsUrl(o.delivery_address),
       payMethod: o.receipt_pay_method || o.pay_method || 'PENDING',
       paymentRef: o.receipt_ref || '',
@@ -1875,20 +1936,38 @@ async function handlePosQrRoute({
     }
     const b = (await readJsonBody(req, standardLimit)) || {};
     const allowed = ['QR_PENDING', 'OPEN', 'KDS_PREP', 'READY', 'PAID', 'CANCELLED'];
-    const nextStatus = String(b.status || '').trim().toUpperCase();
-    if (!allowed.includes(nextStatus)) {
+    const rawStatus = String(b.status || '').trim().toUpperCase();
+    const nextStatus = allowed.includes(rawStatus) ? rawStatus : null;
+    if (nextStatus) {
+      database
+        .prepare('UPDATE orders SET status = ? WHERE id = ?')
+        .run(nextStatus, row.id);
+      if (nextStatus === 'READY' || nextStatus === 'PAID') {
+        database
+          .prepare("UPDATE order_items SET kds_status = 'READY' WHERE order_id = ?")
+          .run(row.id);
+      }
+    }
+    if (b.driverName !== undefined || b.driverPhone !== undefined) {
+      database
+        .prepare(`
+          INSERT OR REPLACE INTO qr_order_driver (
+            order_id, tenant_id, driver_name, driver_phone, updated_at
+          ) VALUES (?, ?, ?, ?, ?)
+        `)
+        .run(
+          row.id,
+          currentTenant.id,
+          String(b.driverName || '').trim().slice(0, 80),
+          String(b.driverPhone || '').trim().slice(0, 40),
+          new Date().toISOString()
+        );
+    }
+    if (!nextStatus && b.driverName === undefined && b.driverPhone === undefined) {
       sendJson(res, 400, { error: 'Statut invalide' });
       return true;
     }
-    database
-      .prepare('UPDATE orders SET status = ? WHERE id = ?')
-      .run(nextStatus, row.id);
-    if (nextStatus === 'READY' || nextStatus === 'PAID') {
-      database
-        .prepare("UPDATE order_items SET kds_status = 'READY' WHERE order_id = ?")
-        .run(row.id);
-    }
-    sendJson(res, 200, { ok: true, orderCode, status: nextStatus });
+    sendJson(res, 200, { ok: true, orderCode, status: nextStatus || 'UPDATED' });
     return true;
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/receipt_formatter.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/touch_numpad.dart';
@@ -22,6 +23,206 @@ class _ClosingZViewState extends State<ClosingZView> {
   final _bimbankCtrl = TextEditingController(text: '0');
   final _clickCtrl = TextEditingController(text: '0');
   final Map<String, TextEditingController> _otherWalletCtrls = {};
+
+  // Period filter for Rapport Z / X consultation (today | yesterday | week | month | year | all | custom)
+  String _zPeriod = 'today';
+  DateTime _zFromDate = DateTime(
+      DateTime.now().year, DateTime.now().month, DateTime.now().day);
+  DateTime _zToDate = DateTime.now();
+
+  void _selectZPeriod(String preset) {
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    setState(() {
+      _zPeriod = preset;
+      switch (preset) {
+        case 'today':
+          _zFromDate = todayStart;
+          _zToDate = now;
+          break;
+        case 'yesterday':
+          final y = todayStart.subtract(const Duration(days: 1));
+          _zFromDate = y;
+          _zToDate = y;
+          break;
+        case 'week':
+          _zFromDate = todayStart.subtract(const Duration(days: 6));
+          _zToDate = now;
+          break;
+        case 'month':
+          _zFromDate = todayStart.subtract(const Duration(days: 29));
+          _zToDate = now;
+          break;
+        case 'year':
+          _zFromDate = DateTime(now.year, 1, 1);
+          _zToDate = now;
+          break;
+        case 'all':
+          _zFromDate = DateTime(2020, 1, 1);
+          _zToDate = now;
+          break;
+      }
+    });
+  }
+
+  bool _inZPeriod(DateTime dt) {
+    if (_zPeriod == 'all') return true;
+    final local = dt.toLocal();
+    final start =
+        DateTime(_zFromDate.year, _zFromDate.month, _zFromDate.day);
+    final end = DateTime(
+        _zToDate.year, _zToDate.month, _zToDate.day, 23, 59, 59, 999);
+    return !local.isBefore(start) && !local.isAfter(end);
+  }
+
+  String _fmtDate(DateTime d) {
+    final local = d.toLocal();
+    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
+  }
+
+  void _printPeriodZReport(PosStore store) {
+    final orders = store.completedOrders
+        .where((o) => !o.isTraining && _inZPeriod(o.paidAt ?? o.createdAt))
+        .toList();
+    final remakes = store.remakeRecords
+        .where((r) => _inZPeriod(r.createdAt))
+        .toList();
+    double cash = 0,
+        bankily = 0,
+        masrivi = 0,
+        sedad = 0,
+        bimbank = 0,
+        click = 0,
+        karni = 0;
+    final otherWallets = <String, double>{};
+    for (final o in orders) {
+      for (final p in o.payments) {
+        final lbl = (p.walletLabel ?? '').trim();
+        if (lbl.isNotEmpty) {
+          otherWallets[lbl] = (otherWallets[lbl] ?? 0) + p.amountMru;
+          continue;
+        }
+        switch (p.method) {
+          case PaymentMethod.cash:
+            cash += p.amountMru;
+          case PaymentMethod.bankily:
+            bankily += p.amountMru;
+          case PaymentMethod.masrivi:
+            masrivi += p.amountMru;
+          case PaymentMethod.sedad:
+            sedad += p.amountMru;
+          case PaymentMethod.bimbank:
+            bimbank += p.amountMru;
+          case PaymentMethod.click:
+            click += p.amountMru;
+          case PaymentMethod.karni:
+            karni += p.amountMru;
+          case PaymentMethod.otherWallet:
+            final wName = lbl.isNotEmpty ? lbl : 'Autre Wallet';
+            otherWallets[wName] = (otherWallets[wName] ?? 0) + p.amountMru;
+        }
+      }
+      if (o.changeDue > 0) {
+        cash = (cash - o.changeDue).clamp(0, double.infinity);
+      }
+    }
+
+    final byFamily = <String, ({int qty, double totalMru})>{};
+    final byArticle = <String, ({int qty, double totalMru})>{};
+    final byCustomer = <String, ({int tickets, double totalMru})>{};
+    final catNames = {
+      for (final c in store.categories) c.id: c.nameFr,
+    };
+    for (final o in orders) {
+      final cust = (o.customerName != null && o.customerName!.trim().isNotEmpty)
+          ? o.customerName!.trim()
+          : (o.tableCode != null ? 'Table ${o.tableCode}' : 'Clients Comptoir');
+      final prevCust = byCustomer[cust];
+      byCustomer[cust] = (
+        tickets: (prevCust?.tickets ?? 0) + 1,
+        totalMru: (prevCust?.totalMru ?? 0) + o.netTotal,
+      );
+      for (final line in o.items) {
+        if (line.isComp) continue;
+        final fam = catNames[line.item.categoryId] ?? 'Autres';
+        final prevFam = byFamily[fam];
+        byFamily[fam] = (
+          qty: (prevFam?.qty ?? 0) + line.quantity,
+          totalMru: (prevFam?.totalMru ?? 0) + line.lineTotal,
+        );
+        final art = line.item.nameFr;
+        final prevArt = byArticle[art];
+        byArticle[art] = (
+          qty: (prevArt?.qty ?? 0) + line.quantity,
+          totalMru: (prevArt?.totalMru ?? 0) + line.lineTotal,
+        );
+      }
+    }
+
+    final periodTitle = _zPeriod == 'today'
+        ? "AUJOURD'HUI (${_fmtDate(_zFromDate)})"
+        : (_zPeriod == 'yesterday'
+            ? 'HIER (${_fmtDate(_zFromDate)})'
+            : (_zFromDate.year == _zToDate.year &&
+                    _zFromDate.month == _zToDate.month &&
+                    _zFromDate.day == _zToDate.day
+                ? 'JOUR PRECIS : ${_fmtDate(_zFromDate)}'
+                : 'DU ${_fmtDate(_zFromDate)} AU ${_fmtDate(_zToDate)}'));
+
+    final reportText = ReceiptFormatter.formatReportX80mm(
+      scopeLabel:
+          '$periodTitle · ${store.currentStaff?.name ?? 'Gérant'}',
+      restaurantName: store.tenantName,
+      ordersCount: orders.length,
+      openTablesCount: store.waitingOrders.length,
+      remakesCount: remakes.length,
+      cashMru: cash,
+      bankilyMru: bankily,
+      masriviMru: masrivi,
+      sedadMru: sedad,
+      bimbankMru: bimbank,
+      clickMru: click,
+      karniMru: karni,
+      otherWallets: otherWallets,
+      compCount: remakes
+          .where((r) => r.type == 'comp')
+          .fold<int>(0, (s, r) => s + r.quantity),
+      compTotalMru: remakes
+          .where((r) => r.type == 'comp')
+          .fold<double>(0.0, (s, r) => s + r.amountMru),
+      returnCount: remakes
+          .where((r) => r.type == 'return' || r.type == 'void_kitchen')
+          .fold<int>(0, (s, r) => s + r.quantity),
+      returnTotalMru: remakes
+          .where((r) => r.type == 'return' || r.type == 'void_kitchen')
+          .fold<double>(0.0, (s, r) => s + r.amountMru),
+      showByFamily: store.xzShowByFamily,
+      showByArticle: store.xzShowByArticle,
+      showByCustomer: store.xzShowByCustomer,
+      byFamily: [
+        for (final e in byFamily.entries)
+          (name: e.key, qty: e.value.qty, totalMru: e.value.totalMru),
+      ],
+      byArticle: [
+        for (final e in byArticle.entries)
+          (name: e.key, qty: e.value.qty, totalMru: e.value.totalMru),
+      ],
+      byCustomer: [
+        for (final e in byCustomer.entries)
+          (
+            name: e.key,
+            ordersCount: e.value.tickets,
+            totalMru: e.value.totalMru
+          ),
+      ],
+    );
+
+    showReceiptPreviewDialog(
+      context,
+      title: 'Rapport Z / X · $periodTitle',
+      receiptText: reportText,
+    );
+  }
 
   TextEditingController _ctrlForOtherWallet(String wallet) {
     return _otherWalletCtrls.putIfAbsent(
@@ -349,11 +550,126 @@ class _ClosingZViewState extends State<ClosingZView> {
                   ? i18n.t('submit_closing_z')
                   : i18n.t('rbac_denied')),
             ),
+            const SizedBox(height: 14),
+            // Barre de sélection de période pour Rapport Z / X (Aujourd'hui, Hier, Semaine, Mois, Année, Jour précis)
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.primary.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.primary.withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.date_range_rounded,
+                          size: 16, color: p.primary),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Rapport Z / X par période (Aujourd\'hui, Semaine, Mois, Jour précis)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final preset in const [
+                        ('today', "Aujourd'hui"),
+                        ('yesterday', 'Hier'),
+                        ('week', 'Semaine (7j)'),
+                        ('month', 'Mois (30j)'),
+                        ('year', 'Année'),
+                        ('all', 'Tout'),
+                      ])
+                        ChoiceChip(
+                          key: Key('z_period_chip_${preset.$1}'),
+                          visualDensity: VisualDensity.compact,
+                          selected: _zPeriod == preset.$1,
+                          onSelected: (_) => _selectZPeriod(preset.$1),
+                          label: Text(
+                            preset.$2,
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      OutlinedButton.icon(
+                        key: const Key('z_exact_day_btn'),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                        ),
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _zFromDate,
+                            firstDate: DateTime(2020),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 365)),
+                          );
+                          if (picked != null) {
+                            setState(() {
+                              _zPeriod = 'custom';
+                              _zFromDate = picked;
+                              _zToDate = picked;
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.event_available_rounded,
+                            size: 14),
+                        label: Text(
+                          _zPeriod == 'custom' &&
+                                  _zFromDate.year == _zToDate.year &&
+                                  _zFromDate.month == _zToDate.month &&
+                                  _zFromDate.day == _zToDate.day
+                              ? 'Jour : ${_fmtDate(_zFromDate)}'
+                              : 'Jour précis',
+                          style: const TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        key: const Key('print_period_xz_report_btn'),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                        ),
+                        onPressed: () => _printPeriodZReport(store),
+                        icon: const Icon(Icons.print_rounded, size: 15),
+                        label: Text(
+                          '🖨️ Rapport Z/X (${store.completedOrders.where((o) => !o.isTraining && _inZPeriod(o.paidAt ?? o.createdAt)).length} tickets · ${store.completedOrders.where((o) => !o.isTraining && _inZPeriod(o.paidAt ?? o.createdAt)).fold<double>(0.0, (s, o) => s + o.netTotal).toStringAsFixed(0)} MRU)',
+                          style: const TextStyle(
+                              fontSize: 11.5, fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
             if (store.closingsZ.isNotEmpty) ...[
               const SizedBox(height: 16),
               Divider(color: p.border),
               const SizedBox(height: 8),
-              ...store.closingsZ.take(3).map((z) {
+              ...(store.closingsZ
+                      .where((z) => _inZPeriod(z.closedAt))
+                      .isNotEmpty
+                  ? store.closingsZ.where((z) => _inZPeriod(z.closedAt))
+                  : store.closingsZ.take(5))
+                  .map((z) {
                 final varianceColor = z.cashVarianceMru == 0
                     ? p.success
                     : (z.cashVarianceMru > 0 ? p.primary : p.danger);
@@ -361,7 +677,7 @@ class _ClosingZViewState extends State<ClosingZView> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    '${z.id} · ${z.cashierName} (${z.ordersCount} tickets)',
+                    '${z.id} · ${_fmtDate(z.closedAt)} · ${z.cashierName} (${z.ordersCount} tickets)',
                     style: TextStyle(
                         fontWeight: FontWeight.w800, color: p.textPrimary),
                   ),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
@@ -466,21 +467,25 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
     final allSellers = <String>{
       'ALL',
       ...store.staff.map((s) => s.name),
-      ...combined.map((e) => e.order.cashierName ?? e.order.staffName),
-    }.toList();
+      ...combined.map((e) => (e.order.serverName ?? e.order.cashierName ?? e.order.staffName).trim()),
+      ...combined.map((e) => (e.order.cashierName ?? e.order.staffName).trim()),
+    }.where((s) => s.isNotEmpty).toList();
 
     final q = _salesQuery.trim().toLowerCase();
     final filtered = combined.where((entry) {
       final o = entry.order;
       final dt = o.paidAt ?? o.createdAt;
       if (!_inSelectedPeriod(dt)) return false;
-      final seller = (o.cashierName ?? o.staffName).trim();
-      if (_salesStaffFilter != 'ALL' && seller != _salesStaffFilter) {
+      final seller = (o.serverName ?? o.cashierName ?? o.staffName).trim();
+      final cashier = (o.cashierName ?? o.staffName).trim();
+      if (_salesStaffFilter != 'ALL' &&
+          seller != _salesStaffFilter &&
+          cashier != _salesStaffFilter) {
         return false;
       }
       if (q.isNotEmpty) {
         final hay =
-            '${o.ticketNumber} ${o.customerName ?? ''} ${o.tableCode ?? ''} $seller'
+            '${o.ticketNumber} ${o.customerName ?? ''} ${o.tableCode ?? ''} $seller $cashier'
                 .toLowerCase();
         if (!hay.contains(q)) return false;
       }
@@ -593,11 +598,28 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(o.ticketNumber,
-                                        style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: p.textPrimary)),
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(o.ticketNumber,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: p.textPrimary)),
+                                        ),
+                                        if (store.paymentProofForOrder(o) !=
+                                            null) ...[
+                                          const SizedBox(width: 4),
+                                          Tooltip(
+                                            message:
+                                                'Preuve de règlement / capture archivée',
+                                            child: Icon(Icons.verified_rounded,
+                                                size: 14, color: p.success),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                     Text(_fmtDateTime(dt),
                                         style: TextStyle(
                                             fontSize: 10.5,
@@ -623,7 +645,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                               Expanded(
                                 flex: 2,
                                 child: Text(
-                                  o.cashierName ?? o.staffName,
+                                  o.serverName ?? o.cashierName ?? o.staffName,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                       fontSize: 11.5, color: p.textMuted),
@@ -721,6 +743,8 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
             showTva: store.tvaEnabled,
             tvaRatePercent: store.tvaRatePercent,
           );
+    final selectedProof =
+        selectedOrder != null ? store.paymentProofForOrder(selectedOrder) : null;
 
     final previewPane = Container(
       padding: const EdgeInsets.all(14),
@@ -732,8 +756,11 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
             children: [
               Text(
                 selectedOrder == null
@@ -745,15 +772,107 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                     color: p.textPrimary),
               ),
               if (selectedOrder != null)
-                OutlinedButton.icon(
-                  onPressed: () => printThermal80mm(
-                    'Duplicata ${selectedOrder.ticketNumber}',
-                    previewText,
-                    logoDataUrl: store.receiptLogoDataUrl,
-                    logoPosition: store.receiptLogoPosition,
-                  ),
-                  icon: const Icon(Icons.print_rounded, size: 15),
-                  label: const Text('Duplicata 80mm'),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (selectedProof != null) ...[
+                      FilledButton.tonalIcon(
+                        key: const Key('report_view_payment_proof_btn'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.success.withValues(alpha: 0.16),
+                          foregroundColor: p.success,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 6),
+                        ),
+                        onPressed: () {
+                          Uint8List? bytes;
+                          if (selectedProof.receiptDataUrl
+                                  .startsWith('data:image/') &&
+                              selectedProof.receiptDataUrl.contains(',')) {
+                            try {
+                              bytes = base64Decode(
+                                  selectedProof.receiptDataUrl.split(',').last);
+                            } catch (_) {}
+                          }
+                          showDialog<void>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              backgroundColor: p.surface,
+                              title: Text(
+                                '🧾 Capture Règlement · ${selectedOrder.ticketNumber}',
+                              ),
+                              content: SizedBox(
+                                width: 420,
+                                child: SingleChildScrollView(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        'Mode : ${selectedProof.method} · Payé : ${selectedProof.paidMru.toStringAsFixed(0)} MRU',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            color: p.success),
+                                      ),
+                                      if (selectedProof.ref.isNotEmpty)
+                                        Text('Référence : ${selectedProof.ref}',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                color: p.textPrimary)),
+                                      const SizedBox(height: 10),
+                                      if (bytes != null)
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          child: Image.memory(bytes,
+                                              fit: BoxFit.contain),
+                                        )
+                                      else if (selectedProof.receiptDataUrl
+                                          .startsWith('http'))
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          child: Image.network(
+                                              selectedProof.receiptDataUrl,
+                                              fit: BoxFit.contain),
+                                        )
+                                      else
+                                        Text(
+                                            'Aucune image jointe (Réf : ${selectedProof.ref.isEmpty ? 'N/A' : selectedProof.ref}).',
+                                            style:
+                                                TextStyle(color: p.textMuted)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              actions: [
+                                FilledButton(
+                                  onPressed: () => Navigator.of(ctx).pop(),
+                                  child: const Text('Fermer'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.verified_rounded, size: 15),
+                        label: Text('Capture ${selectedProof.method}',
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w900)),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    OutlinedButton.icon(
+                      onPressed: () => printThermal80mm(
+                        'Duplicata ${selectedOrder.ticketNumber}',
+                        previewText,
+                        logoDataUrl: store.receiptLogoDataUrl,
+                        logoPosition: store.receiptLogoPosition,
+                      ),
+                      icon: const Icon(Icons.print_rounded, size: 15),
+                      label: const Text('Duplicata 80mm'),
+                    ),
+                  ],
                 ),
             ],
           ),
@@ -1112,6 +1231,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
     final orders = _ordersInSelectedPeriod(store);
     final buckets = <String, double>{};
 
+    final sellerTicketsCount = <String, int>{};
     if (_chartType == 'hourly') {
       for (final o in orders) {
         final h = (o.paidAt ?? o.createdAt).toLocal().hour;
@@ -1169,10 +1289,17 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
         buckets[k] = (buckets[k] ?? 0) + o.netTotal;
       }
     } else {
-      // seller
+      // seller (Résultats par Vendeur / Serveur / Caissier)
+      for (final s in store.staff.where((s) => s.isActive)) {
+        buckets[s.name.trim()] = 0.0;
+        sellerTicketsCount[s.name.trim()] = 0;
+      }
       for (final o in orders) {
-        final k = (o.cashierName ?? o.staffName).trim();
+        final srv = (o.serverName ?? '').trim();
+        final csh = (o.cashierName ?? o.staffName).trim();
+        final k = srv.isNotEmpty ? srv : (csh.isNotEmpty ? csh : 'Caisse');
         buckets[k] = (buckets[k] ?? 0) + o.netTotal;
+        sellerTicketsCount[k] = (sellerTicketsCount[k] ?? 0) + 1;
       }
     }
 
@@ -1287,7 +1414,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: p.border),
             ),
-            child: entries.isEmpty || sumVal <= 0
+            child: entries.isEmpty || (sumVal <= 0 && _chartType != 'seller')
                 ? Center(
                     child: Text(
                       'Aucune vente clôturée disponible pour ce graphique.',
@@ -1301,6 +1428,9 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                       final e = entries[idx];
                       final pct = sumVal > 0 ? (e.value / sumVal * 100) : 0.0;
                       final ratio = maxVal > 0 ? (e.value / maxVal) : 0.0;
+                      final sellerCnt = sellerTicketsCount[e.key] ?? 0;
+                      final sellerAvg =
+                          sellerCnt > 0 ? (e.value / sellerCnt) : 0.0;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -1309,7 +1439,9 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  e.key,
+                                  _chartType == 'seller'
+                                      ? '👤 ${e.key} · $sellerCnt ticket(s) · Panier moy. ${sellerAvg.toStringAsFixed(0)} MRU'
+                                      : e.key,
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,

@@ -356,8 +356,9 @@ class _MenuStockViewState extends State<MenuStockView> {
             : 'sans-famille');
     const stationItems = <DropdownMenuItem<String>>[
       DropdownMenuItem(value: 'KITCHEN', child: Text('Cuisine')),
-      DropdownMenuItem(value: 'GRILL', child: Text('Grill')),
+      DropdownMenuItem(value: 'GRILL', child: Text('Cuisine Grill')),
       DropdownMenuItem(value: 'BAR', child: Text('Bar')),
+      DropdownMenuItem(value: 'PASTRY', child: Text('Pâtisserie')),
       DropdownMenuItem(value: 'POULET', child: Text('Poulet')),
       DropdownMenuItem(value: 'PIZZA', child: Text('Pizza')),
       DropdownMenuItem(value: 'SNACK', child: Text('Snack')),
@@ -1100,11 +1101,13 @@ class _MenuStockViewState extends State<MenuStockView> {
                 selected: {_subTab},
                 onSelectionChanged: (s) => setState(() => _subTab = s.first),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SizedBox(
-                    width: 220,
+                    width: 200,
                     child: TextField(
                       onChanged: (v) => setState(() => _query = v),
                       decoration: const InputDecoration(
@@ -1114,7 +1117,42 @@ class _MenuStockViewState extends State<MenuStockView> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    key: const Key('reset_all_stock_zero_btn'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.warning,
+                      side: BorderSide(color: p.warning),
+                    ),
+                    onPressed: () async {
+                      final ok = await _confirmDelete(
+                        title: 'Mise à zéro de tout le stock',
+                        message:
+                            'Voulez-vous remettre à 0 la quantité en stock de tous les ingrédients (${store.ingredients.length} articles) ?\nVos fiches ingrédients et votre menu seront conservés.',
+                      );
+                      if (!ok) return;
+                      store.resetAllStockToZero();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                                '✅ Toutes les quantités en stock ont été remises à zéro (0).'),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.exposure_zero_rounded, size: 17),
+                    label: const Text('Mise à zéro Stock'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('open_purge_db_dialog_btn'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.danger,
+                      side: BorderSide(color: p.danger),
+                    ),
+                    onPressed: () => showPurgeDatabaseDialog(context, store),
+                    icon: const Icon(Icons.delete_forever_rounded, size: 17),
+                    label: const Text('Purge Totale / Options'),
+                  ),
                   ElevatedButton.icon(
                     key: Key(_subTab == 0
                         ? 'add_dish_btn'
@@ -1401,4 +1439,227 @@ class _MenuStockViewState extends State<MenuStockView> {
       },
     );
   }
+}
+
+Future<void> showPurgeDatabaseDialog(
+    BuildContext context, PosStore store) async {
+  final p = FullTekThemes.paletteOf(context);
+  bool purgeSales = true;
+  bool zeroStock = true;
+  bool purgePurchasesExpenses = false;
+  bool purgeClients = false;
+  bool purgeSuppliers = false;
+  bool purgeCatalog = false;
+  final pinCtrl = TextEditingController();
+  String? err;
+  bool busy = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Row(
+          children: [
+            Icon(Icons.delete_forever_rounded, color: p.danger, size: 24),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Purge Base de Données (Totale ou avec Options)',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Cochez les éléments à vider / remettre à zéro. Décochez ce que vous souhaitez conserver (ex: garder le catalogue d\'articles, les clients ou les fournisseurs) :',
+                  style: TextStyle(fontSize: 12, color: p.textMuted),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      key: const Key('purge_preset_sales_stock_btn'),
+                      label: const Text(
+                        '🧹 Ventes + Stock (Garder Articles & Clients)',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: () => setD(() {
+                        purgeSales = true;
+                        zeroStock = true;
+                        purgePurchasesExpenses = false;
+                        purgeClients = false;
+                        purgeSuppliers = false;
+                        purgeCatalog = false;
+                      }),
+                    ),
+                    ActionChip(
+                      key: const Key('purge_preset_total_btn'),
+                      backgroundColor: p.danger.withValues(alpha: 0.14),
+                      side: BorderSide(color: p.danger),
+                      label: Text(
+                        '⚠️ Tout cocher (Purge Totale)',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            color: p.danger),
+                      ),
+                      onPressed: () => setD(() {
+                        purgeSales = true;
+                        zeroStock = true;
+                        purgePurchasesExpenses = true;
+                        purgeClients = true;
+                        purgeSuppliers = true;
+                        purgeCatalog = true;
+                      }),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  key: const Key('purge_opt_sales'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgeSales,
+                  onChanged: (v) => setD(() => purgeSales = v ?? false),
+                  title: const Text(
+                    'Ventes, Tickets, Clôtures Z, Offerts & Journal d\'Audit',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_zero_stock'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: zeroStock,
+                  onChanged: (v) => setD(() => zeroStock = v ?? false),
+                  title: const Text(
+                    'Mise à zéro des quantités en Stock (conserve les fiches ingrédients)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_purchases'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgePurchasesExpenses,
+                  onChanged: (v) =>
+                      setD(() => purgePurchasesExpenses = v ?? false),
+                  title: const Text(
+                    'Achats, Charges, Factures B2B & Pertes Stock',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_clients'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgeClients,
+                  onChanged: (v) => setD(() => purgeClients = v ?? false),
+                  title: const Text(
+                    'Clients Karni & Cartes Privilège (décoché = garder les clients)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_suppliers'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgeSuppliers,
+                  onChanged: (v) => setD(() => purgeSuppliers = v ?? false),
+                  title: const Text(
+                    'Fournisseurs (décoché = garder les fournisseurs)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_catalog'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgeCatalog,
+                  onChanged: (v) => setD(() => purgeCatalog = v ?? false),
+                  title: Text(
+                    'Catalogue Articles & Familles (décoché = garder votre menu)',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: purgeCatalog ? p.danger : p.textPrimary),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('purge_manager_pin_input'),
+                  controller: pinCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Code PIN Gérant / Propriétaire *',
+                    prefixIcon: const Icon(Icons.vpn_key_outlined),
+                    errorText: err,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+            child: Text(store.i18n.t('cancel')),
+          ),
+          ElevatedButton.icon(
+            key: const Key('confirm_purge_db_btn'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: p.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: busy
+                ? null
+                : () async {
+                    final mgr = store.verifyManagerPin(pinCtrl.text.trim());
+                    if (mgr == null &&
+                        store.currentStaff?.role != PosRole.owner) {
+                      setD(() => err = 'Code PIN Gérant/Propriétaire requis.');
+                      return;
+                    }
+                    setD(() {
+                      busy = true;
+                      err = null;
+                    });
+                    await store.purgeDatabaseWithOptions(
+                      purgeSales: purgeSales,
+                      zeroStock: zeroStock,
+                      purgePurchasesExpenses: purgePurchasesExpenses,
+                      purgeClients: purgeClients,
+                      purgeSuppliers: purgeSuppliers,
+                      purgeCatalog: purgeCatalog,
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                              '✅ Purge exécutée avec succès selon les options choisies.'),
+                        ),
+                      );
+                    }
+                  },
+            icon: const Icon(Icons.delete_forever_rounded, size: 18),
+            label: Text(busy ? 'Purge en cours...' : 'Exécuter la Purge'),
+          ),
+        ],
+      ),
+    ),
+  );
+  pinCtrl.dispose();
 }

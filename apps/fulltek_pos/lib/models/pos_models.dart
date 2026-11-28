@@ -958,6 +958,7 @@ class OrderItem {
   final bool isComp;
   final bool isTakeaway;
   final List<SelectedModifier> selectedModifiers;
+  final double lineDiscountMru;
 
   const OrderItem({
     required this.lineId,
@@ -968,6 +969,7 @@ class OrderItem {
     this.isComp = false,
     this.isTakeaway = false,
     this.selectedModifiers = const [],
+    this.lineDiscountMru = 0,
   });
 
   double get modifiersTotalMru =>
@@ -975,7 +977,13 @@ class OrderItem {
 
   double get unitPriceWithModifiers => item.priceMru + modifiersTotalMru;
 
-  double get lineTotal => isComp ? 0 : unitPriceWithModifiers * quantity;
+  double get grossLineTotal => unitPriceWithModifiers * quantity;
+
+  double get lineTotal {
+    if (isComp) return 0;
+    final v = grossLineTotal - lineDiscountMru;
+    return v < 0 ? 0 : v;
+  }
 
   OrderItem copyWith({
     int? quantity,
@@ -984,6 +992,7 @@ class OrderItem {
     bool? isComp,
     bool? isTakeaway,
     List<SelectedModifier>? selectedModifiers,
+    double? lineDiscountMru,
   }) {
     return OrderItem(
       lineId: lineId,
@@ -994,6 +1003,7 @@ class OrderItem {
       isComp: isComp ?? this.isComp,
       isTakeaway: isTakeaway ?? this.isTakeaway,
       selectedModifiers: selectedModifiers ?? this.selectedModifiers,
+      lineDiscountMru: lineDiscountMru ?? this.lineDiscountMru,
     );
   }
 
@@ -1007,6 +1017,7 @@ class OrderItem {
       'base_price': item.priceMru,
       'modifiers_total_mru': modifiersTotalMru,
       'unit_price': unitPriceWithModifiers,
+      'line_discount_mru': lineDiscountMru,
       'line_total': lineTotal,
       'is_comp': isComp,
       'is_takeaway': isTakeaway,
@@ -1167,6 +1178,7 @@ class PosOrder {
   final String? cashierName;
   final List<OrderItem> items;
   final double discountPercent;
+  final double discountAmountFixedMru;
   final double arbounDepositMru;
   final List<PaymentEntry> payments;
   final String status; // open | paid | voided
@@ -1179,6 +1191,8 @@ class PosOrder {
   final String? customerPhone;
   final String? deliveryAddress;
   final String? deliveryDriverName;
+  final String? deliveryDriverPhone;
+  final String? privilegeCardCode;
   final String? orderComment;
   final bool isTraining;
   final int? takeawayNumber;
@@ -1193,6 +1207,7 @@ class PosOrder {
     this.cashierName,
     required this.items,
     this.discountPercent = 0,
+    this.discountAmountFixedMru = 0,
     this.arbounDepositMru = 0,
     this.payments = const [],
     this.status = 'open',
@@ -1205,13 +1220,19 @@ class PosOrder {
     this.customerPhone,
     this.deliveryAddress,
     this.deliveryDriverName,
+    this.deliveryDriverPhone,
+    this.privilegeCardCode,
     this.orderComment,
     this.isTraining = false,
     this.takeawayNumber,
   });
 
   double get subtotal => items.fold(0.0, (s, e) => s + e.lineTotal);
-  double get discountAmount => subtotal * (discountPercent / 100.0);
+  double get lineDiscountsTotalMru =>
+      items.fold(0.0, (s, e) => s + (e.isComp ? 0.0 : e.lineDiscountMru));
+  double get discountAmount => discountAmountFixedMru > 0
+      ? (discountAmountFixedMru > subtotal ? subtotal : discountAmountFixedMru)
+      : subtotal * (discountPercent / 100.0);
 
   /// Full TTC consumption value before deducting any prior Arboun deposit.
   double get grossTotal {
@@ -1293,6 +1314,27 @@ class PosOrder {
     return 'https://wa.me/?text=${Uri.encodeComponent(lines.join('\n'))}';
   }
 
+  /// WhatsApp link to send the delivery driver's name & phone directly to the customer.
+  String whatsappCustomerDriverNotifyUrl(String restaurantName) {
+    final digits = (customerPhone ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    final phoneTarget = digits.isEmpty
+        ? ''
+        : (digits.startsWith('222') ? digits : '222$digits');
+    final drvName = (deliveryDriverName ?? '').trim().isNotEmpty
+        ? deliveryDriverName!.trim()
+        : 'Livreur';
+    final drvPhone = (deliveryDriverPhone ?? '').trim();
+    final msg = [
+      '🛵 *Bonjour ${(customerName ?? '').trim().isNotEmpty ? customerName!.trim() : 'Cher client'} !*',
+      'Votre commande *$ticketNumber* chez *$restaurantName* est prête / en route.',
+      '🏍️ *Livreur :* $drvName',
+      if (drvPhone.isNotEmpty) '📞 *Téléphone livreur :* $drvPhone',
+      '💰 *Montant :* ${netTotal.toStringAsFixed(0)} MRU',
+      'Merci de votre confiance !',
+    ].join('\n');
+    return 'https://wa.me/$phoneTarget?text=${Uri.encodeComponent(msg)}';
+  }
+
   PosOrder copyWith({
     String? ticketNumber,
     String? tableId,
@@ -1302,6 +1344,7 @@ class PosOrder {
     String? cashierName,
     List<OrderItem>? items,
     double? discountPercent,
+    double? discountAmountFixedMru,
     double? arbounDepositMru,
     List<PaymentEntry>? payments,
     String? status,
@@ -1314,7 +1357,10 @@ class PosOrder {
     String? customerPhone,
     String? deliveryAddress,
     String? deliveryDriverName,
+    String? deliveryDriverPhone,
     bool clearDeliveryDriver = false,
+    String? privilegeCardCode,
+    bool clearPrivilegeCard = false,
     String? orderComment,
     bool clearOrderComment = false,
     bool? isTraining,
@@ -1330,6 +1376,8 @@ class PosOrder {
       cashierName: cashierName ?? this.cashierName,
       items: items ?? this.items,
       discountPercent: discountPercent ?? this.discountPercent,
+      discountAmountFixedMru:
+          discountAmountFixedMru ?? this.discountAmountFixedMru,
       arbounDepositMru: arbounDepositMru ?? this.arbounDepositMru,
       payments: payments ?? this.payments,
       status: status ?? this.status,
@@ -1345,6 +1393,12 @@ class PosOrder {
       deliveryDriverName: clearDeliveryDriver
           ? null
           : (deliveryDriverName ?? this.deliveryDriverName),
+      deliveryDriverPhone: clearDeliveryDriver
+          ? null
+          : (deliveryDriverPhone ?? this.deliveryDriverPhone),
+      privilegeCardCode: clearPrivilegeCard
+          ? null
+          : (privilegeCardCode ?? this.privilegeCardCode),
       orderComment:
           clearOrderComment ? null : (orderComment ?? this.orderComment),
       isTraining: isTraining ?? this.isTraining,
@@ -1354,11 +1408,16 @@ class PosOrder {
 
   Map<String, dynamic> toSyncJson() {
     final paymentsList = payments.map((p) => p.toJson()).toList();
+    final effectiveStaff = cashierName ?? serverName ?? staffName;
     return {
       'id': id,
       'ticket_number': ticketNumber,
       'table_code': tableCode ?? 'COMPTOIR',
-      'staff_name': staffName,
+      'staff_name': effectiveStaff,
+      if (cashierName != null && cashierName!.isNotEmpty)
+        'cashier_name': cashierName,
+      if (serverName != null && serverName!.isNotEmpty)
+        'server_name': serverName,
       'service_mode': serviceMode.apiValue,
       'channel': serviceMode.apiValue,
       if (deliveryZone != null) 'delivery_zone': deliveryZone!.nameFr,
@@ -1369,6 +1428,10 @@ class PosOrder {
       if (deliveryAddress != null) 'delivery_address': deliveryAddress,
       if (deliveryDriverName != null && deliveryDriverName!.isNotEmpty)
         'delivery_driver': deliveryDriverName,
+      if (deliveryDriverPhone != null && deliveryDriverPhone!.isNotEmpty)
+        'delivery_driver_phone': deliveryDriverPhone,
+      if (privilegeCardCode != null && privilegeCardCode!.isNotEmpty)
+        'privilege_card_code': privilegeCardCode,
       if (orderComment != null && orderComment!.trim().isNotEmpty)
         'notes': orderComment!.trim(),
       if (takeawayNumber != null) 'takeaway_number': takeawayNumber,
@@ -1377,6 +1440,8 @@ class PosOrder {
       'subtotal_ht_mru': subtotalHtMru,
       'tva_mru': tvaAmountMru,
       'discount_percent': discountPercent,
+      'discount_fixed_mru': discountAmountFixedMru,
+      'discount_mru': discountAmount,
       'arboun_mru': arbounDepositMru,
       'total_mru': netTotal,
       'status': status,
@@ -1387,6 +1452,78 @@ class PosOrder {
       'payments_json': paymentsList,
     };
   }
+}
+
+class PrivilegeCardCustomer {
+  final String id;
+  final String cardCode;
+  final String name;
+  final String phone;
+  final String tier; // Or | Platine | Privilège
+  final double discountPercent;
+  final int points;
+  final double totalSpentMru;
+  final bool isActive;
+
+  const PrivilegeCardCustomer({
+    required this.id,
+    required this.cardCode,
+    required this.name,
+    required this.phone,
+    this.tier = 'Or',
+    this.discountPercent = 10.0,
+    this.points = 0,
+    this.totalSpentMru = 0.0,
+    this.isActive = true,
+  });
+
+  PrivilegeCardCustomer copyWith({
+    String? cardCode,
+    String? name,
+    String? phone,
+    String? tier,
+    double? discountPercent,
+    int? points,
+    double? totalSpentMru,
+    bool? isActive,
+  }) {
+    return PrivilegeCardCustomer(
+      id: id,
+      cardCode: cardCode ?? this.cardCode,
+      name: name ?? this.name,
+      phone: phone ?? this.phone,
+      tier: tier ?? this.tier,
+      discountPercent: discountPercent ?? this.discountPercent,
+      points: points ?? this.points,
+      totalSpentMru: totalSpentMru ?? this.totalSpentMru,
+      isActive: isActive ?? this.isActive,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'cardCode': cardCode,
+        'name': name,
+        'phone': phone,
+        'tier': tier,
+        'discountPercent': discountPercent,
+        'points': points,
+        'totalSpentMru': totalSpentMru,
+        'isActive': isActive,
+      };
+
+  factory PrivilegeCardCustomer.fromJson(Map<String, dynamic> m) =>
+      PrivilegeCardCustomer(
+        id: '${m['id'] ?? 'VIP-${DateTime.now().millisecondsSinceEpoch}'}',
+        cardCode: '${m['cardCode'] ?? 'VIP-1001'}',
+        name: '${m['name'] ?? ''}',
+        phone: '${m['phone'] ?? ''}',
+        tier: '${m['tier'] ?? 'Or'}',
+        discountPercent: ((m['discountPercent'] ?? 10) as num).toDouble(),
+        points: ((m['points'] ?? 0) as num).toInt(),
+        totalSpentMru: ((m['totalSpentMru'] ?? 0) as num).toDouble(),
+        isActive: m['isActive'] != false,
+      );
 }
 
 class KarniCustomer {
