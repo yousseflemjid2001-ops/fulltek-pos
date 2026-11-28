@@ -329,7 +329,8 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                           ),
                           Container(width: 1.5, color: p.border),
                           SizedBox(
-                            width: 340,
+                            width: (constraints.maxWidth * 0.29)
+                                .clamp(260.0, 335.0),
                             child: _buildSideCartSection(p, isAr),
                           ),
                         ],
@@ -379,9 +380,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                   ),
                 ),
                 Text(
-                  isAr
-                      ? '🖥️ جهاز الطلب الذاتي · اطلب هنا ثم ادفع بالصندوق'
-                      : '🖥️ Borne Tactile · Commandez ici, réglez en caisse',
+                  '🖥️ Borne Tactile · Commandez ici  |  اطلب هنا ثم ادفع بالصندوق',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -517,12 +516,15 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
     bool isAr,
   ) {
     final cats = <({String id, String icon, String label})>[
-      (id: 'all', icon: '🍽️', label: isAr ? 'الكل' : 'Tout'),
+      (id: 'all', icon: '🍽️', label: 'Tout / الكل'),
       for (final c in store.categories)
         (
           id: c.id,
           icon: c.icon.isEmpty ? '🍽️' : c.icon,
-          label: c.label(store.lang),
+          label: (c.nameAr.trim().isNotEmpty &&
+                  c.nameAr.trim().toLowerCase() != c.nameFr.trim().toLowerCase())
+              ? '${c.nameFr}\n${c.nameAr}'
+              : c.nameFr,
         ),
     ];
 
@@ -587,15 +589,21 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           _catChip(
             p: p,
             selected: _selectedCatId == 'all',
-            label: isAr ? '🍽️ الكل' : '🍽️ Tout le Menu',
+            label: '🍽️ Tout · الكل',
             onTap: () => setState(() => _selectedCatId = 'all'),
           ),
-          ...store.categories.map((c) => _catChip(
-                p: p,
-                selected: _selectedCatId == c.id,
-                label: '${c.icon} ${c.label(store.lang)}',
-                onTap: () => setState(() => _selectedCatId = c.id),
-              )),
+          ...store.categories.map((c) {
+            final hasAr = c.nameAr.trim().isNotEmpty &&
+                c.nameAr.trim().toLowerCase() != c.nameFr.trim().toLowerCase();
+            return _catChip(
+              p: p,
+              selected: _selectedCatId == c.id,
+              label: hasAr
+                  ? '${c.icon} ${c.nameFr} · ${c.nameAr}'
+                  : '${c.icon} ${c.nameFr}',
+              onTap: () => setState(() => _selectedCatId = c.id),
+            );
+          }),
         ],
       ),
     );
@@ -692,15 +700,34 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          item.label(store.lang),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            color: p.textPrimary,
-                          ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.nameFr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w900,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            if (item.nameAr.trim().isNotEmpty &&
+                                item.nameAr.trim().toLowerCase() !=
+                                    item.nameFr.trim().toLowerCase())
+                              Text(
+                                item.nameAr.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textDirection: TextDirection.rtl,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: p.textMuted,
+                                ),
+                              ),
+                          ],
                         ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -906,15 +933,30 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                         : _confirmKioskOrder,
                     icon: const Icon(Icons.confirmation_number_rounded,
                         size: 24),
-                    label: Text(
-                      _submitting
-                          ? (isAr ? 'جاري الإرسال...' : 'Envoi...')
-                          : (isAr
-                              ? 'تأكيد وطباعة رقم الطلب'
-                              : 'CONFIRMER & IMPRIMER MON N°'),
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w900,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _submitting
+                                ? 'Envoi en cours...'
+                                : 'CONFIRMER & IMPRIMER MON N°',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          Text(
+                            _submitting
+                                ? 'جاري الإرسال...'
+                                : 'تأكيد وطباعة رقم الطلب',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1113,13 +1155,15 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
         children: [
           Row(
             children: [
-              Icon(Icons.shopping_bag_rounded, color: p.primary, size: 22),
-              const SizedBox(width: 8),
+              Icon(Icons.shopping_bag_rounded, color: p.primary, size: 20),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  isAr ? 'طلبك ($_cartCount)' : 'Votre Commande ($_cartCount)',
+                  'Votre Commande · طلبك ($_cartCount)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w900,
                     color: p.textPrimary,
                   ),
@@ -1129,7 +1173,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                 TextButton(
                   onPressed: () => setState(() => _cart.clear()),
                   child: Text(
-                    isAr ? 'مسح' : 'Vider',
+                    'Vider · مسح',
                     style:
                         TextStyle(color: p.danger, fontWeight: FontWeight.w800),
                   ),
@@ -1141,9 +1185,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
             child: _cart.isEmpty
                 ? Center(
                     child: Text(
-                      isAr
-                          ? 'المس أي صنف لإضافته إلى طلبك'
-                          : 'Touchez un article pour commencer votre commande',
+                      'Touchez un article pour commander\nالمس أي صنف لإضافته إلى طلبك',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 13, color: p.textMuted),
                     ),
@@ -1208,18 +1250,22 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                isAr ? 'الإجمالي (الدفع بالصندوق)' : 'Total à régler en caisse',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                  color: p.textMuted,
+              Expanded(
+                child: Text(
+                  'Total caisse · الإجمالي',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: p.textMuted,
+                  ),
                 ),
               ),
               Text(
                 '${_cartTotal.toStringAsFixed(0)} MRU',
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 19,
                   fontWeight: FontWeight.w900,
                   color: p.primary,
                 ),
@@ -1228,26 +1274,38 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 54,
+            height: 60,
             child: ElevatedButton.icon(
               key: const Key('kiosk_confirm_order_btn'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: p.success,
                 foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14)),
               ),
               onPressed:
                   (_cart.isEmpty || _submitting) ? null : _confirmKioskOrder,
-              icon: const Icon(Icons.confirmation_number_rounded, size: 22),
-              label: Text(
-                _submitting
-                    ? (isAr ? 'جاري الإرسال...' : 'Envoi en cours...')
-                    : (isAr
-                        ? 'تأكيد وطباعة رقم الطلب'
-                        : 'CONFIRMER & IMPRIMER MON N°'),
-                style: const TextStyle(
-                    fontSize: 14.5, fontWeight: FontWeight.w900),
+              icon: const Icon(Icons.confirmation_number_rounded, size: 20),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _submitting
+                          ? 'Envoi en cours...'
+                          : 'CONFIRMER & IMPRIMER MON N°',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w900),
+                    ),
+                    Text(
+                      _submitting ? 'جاري الإرسال...' : 'تأكيد وطباعة رقم الطلب',
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w900),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
