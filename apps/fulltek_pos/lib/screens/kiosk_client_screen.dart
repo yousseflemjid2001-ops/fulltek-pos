@@ -10,10 +10,10 @@ import 'checkout_dialog.dart';
 import 'modifiers_dialog.dart';
 
 /// Écran dédié « Borne de Commande Client (Kiosk) » :
-/// - Interface 100 % tactile verrouillée pour les clients (aucun accès caisse/Z/paramètres).
-/// - Le client compose sa commande, clique « Confirmer & Imprimer mon numéro » (SANS encaisser).
-/// - Un ticket spécial avec TRÈS GRAND NUMÉRO D'ORDRE (B-001, B-002...) est généré et envoyé
-///   dans la file « Commandes Borne » du caissier.
+/// - Optimisé en priorité pour les Bornes Tactiles Verticales 21.5" / 23.8" FHD (9:16 Portrait) :
+///   Header → Bannière d'accueil → Colonne Catégories à gauche + Grille Produits à droite → Panier épinglé en bas.
+/// - S'adapte aussi automatiquement en mode Paysage (tablettes / PC horizontaux).
+/// - Le client compose sa commande, clique « Confirmer & Imprimer mon N° » (SANS encaisser).
 /// - Sortie protégée par Code PIN Administrateur / Gérant.
 class KioskClientScreen extends StatefulWidget {
   final PosStore store;
@@ -44,11 +44,9 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
     super.dispose();
   }
 
-  double get _cartTotal =>
-      _cart.fold<double>(0.0, (s, l) => s + l.lineTotal);
+  double get _cartTotal => _cart.fold<double>(0.0, (s, l) => s + l.lineTotal);
 
-  int get _cartCount =>
-      _cart.fold<int>(0, (s, l) => s + l.quantity);
+  int get _cartCount => _cart.fold<int>(0, (s, l) => s + l.quantity);
 
   Future<void> _addItem(MenuItem item) async {
     if (!item.available) return;
@@ -71,7 +69,8 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
             l.item.id == item.id &&
             l.kitchenNote == note &&
             l.selectedModifiers.length == mods.length &&
-            l.selectedModifiers.every((m) => mods.any((x) => x.optionId == m.optionId)),
+            l.selectedModifiers
+                .every((m) => mods.any((x) => x.optionId == m.optionId)),
       );
       if (existingIdx != -1) {
         final cur = _cart[existingIdx];
@@ -145,7 +144,8 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
     showReceiptPreviewDialog(
       context,
       title: '🎫 Ticket Borne · N° ${order.ticketNumber}',
-      subtitle: 'À présenter à la caisse pour régler · Puis suivez votre N° sur l\'écran TV',
+      subtitle:
+          'À présenter à la caisse pour régler · Puis suivez votre N° sur l\'écran TV',
       receiptText: ticketText,
       logoDataUrl: store.receiptLogoDataUrl,
       logoPosition: store.receiptLogoPosition,
@@ -254,151 +254,675 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
       child: Scaffold(
         backgroundColor: p.bg,
         body: SafeArea(
-          child: Column(
-            children: [
-              // Kiosk Header Bar
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                decoration: BoxDecoration(
-                  color: p.surface,
-                  border: Border(bottom: BorderSide(color: p.border, width: 1.5)),
-                ),
-                child: Row(
-                  children: [
-                    const FullTekLogo(size: 36, variant: 'Resto'),
-                    const SizedBox(width: 12),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Vertical 21.5" / 23.8" Portrait Kiosk detection (height > width)
+              final isVerticalKiosk =
+                  constraints.maxHeight > constraints.maxWidth * 1.05;
+
+              return Column(
+                children: [
+                  _buildHeader(store, p, lang, isAr, isVerticalKiosk),
+                  if (_confirmedOrder != null)
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            store.tenantName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w900,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            isAr
-                                ? '🖥️ جهاز الطلب الذاتي — اختر وجبتك ثم ادفع عند الصندوق'
-                                : '🖥️ Borne de Commande Client — Commandez ici, réglez en caisse avec votre N°',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: p.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Mode toggle: Emporter vs Sur place
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: p.surfaceAlt,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: p.border),
-                      ),
+                      child: _buildConfirmedScreen(_confirmedOrder!, p, isAr),
+                    )
+                  else if (isVerticalKiosk) ...[
+                    // 21.5" / 23.8" VERTICAL KIOSK LAYOUT (9:16 Portrait)
+                    _buildVerticalHeroBanner(store, p, isAr),
+                    Expanded(
                       child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _modeChip(
-                            p: p,
-                            active: _kioskMode == ServiceMode.takeaway,
-                            label: isAr ? '🛍️ سفري' : '🛍️ Emporter',
-                            onTap: () =>
-                                setState(() => _kioskMode = ServiceMode.takeaway),
+                          // Left Vertical Categories Sidebar (TaixunPOS style)
+                          SizedBox(
+                            width: (constraints.maxWidth * 0.24)
+                                .clamp(138.0, 220.0),
+                            child: _buildVerticalCategorySidebar(
+                                store, p, isAr),
                           ),
-                          const SizedBox(width: 4),
-                          _modeChip(
-                            p: p,
-                            active: _kioskMode == ServiceMode.dineIn,
-                            label: isAr ? '🍽️ بالصالة' : '🍽️ Sur place',
-                            onTap: () =>
-                                setState(() => _kioskMode = ServiceMode.dineIn),
+                          Container(width: 1.5, color: p.border),
+                          // Right 2-3 Column Product Grid
+                          Expanded(
+                            child: _buildProductGrid(
+                              store,
+                              visibleItems,
+                              p,
+                              isAr,
+                              crossAxisCount:
+                                  constraints.maxWidth >= 760 ? 3 : 2,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    // Language toggle
-                    for (final code in const ['fr', 'ar', 'en'])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: InkWell(
-                          onTap: () => store.setLanguage(code),
-                          borderRadius: BorderRadius.circular(8),
+                    Container(height: 2, color: p.border),
+                    // Bottom Pinned Cart Summary Bar (Your Order + Total + Confirm)
+                    _buildBottomVerticalCartBar(
+                      p,
+                      isAr,
+                      maxHeight: (constraints.maxHeight * 0.26)
+                          .clamp(195.0, 290.0),
+                    ),
+                  ] else
+                    // LANDSCAPE LAYOUT (Horizontal tablet / PC)
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 7,
+                            child: Column(
+                              children: [
+                                _buildHorizontalCategoryStrip(store, p, isAr),
+                                Expanded(
+                                  child: _buildProductGrid(
+                                    store,
+                                    visibleItems,
+                                    p,
+                                    isAr,
+                                    crossAxisCount:
+                                        constraints.maxWidth >= 1200 ? 4 : 3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(width: 1.5, color: p.border),
+                          SizedBox(
+                            width: 340,
+                            child: _buildSideCartSection(p, isAr),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(
+    PosStore store,
+    PosPalette p,
+    String lang,
+    bool isAr,
+    bool isVertical,
+  ) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: isVertical ? 16 : 18,
+        vertical: isVertical ? 12 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(bottom: BorderSide(color: p.border, width: 1.5)),
+      ),
+      child: Row(
+        children: [
+          const FullTekLogo(size: 36, variant: 'Resto'),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  store.tenantName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: isVertical ? 20 : 18,
+                    fontWeight: FontWeight.w900,
+                    color: p.textPrimary,
+                  ),
+                ),
+                Text(
+                  isAr
+                      ? '🖥️ جهاز الطلب الذاتي · اطلب هنا ثم ادفع بالصندوق'
+                      : '🖥️ Borne Tactile · Commandez ici, réglez en caisse',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: p.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Language switcher
+          for (final code in const ['fr', 'ar', 'en'])
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: InkWell(
+                onTap: () => store.setLanguage(code),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: lang == code ? p.primary : p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Text(
+                    code.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: lang == code ? p.onPrimary : p.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          const SizedBox(width: 4),
+          IconButton(
+            key: const Key('kiosk_admin_lock_btn'),
+            tooltip: 'Quitter le mode Borne (PIN Gérant)',
+            onPressed: _promptAdminExit,
+            icon: Icon(Icons.lock_outline_rounded, color: p.textMuted, size: 22),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Sleek Hero Promo / Service-Mode Banner at the top of 21.5" / 23.8" Vertical Kiosk
+  Widget _buildVerticalHeroBanner(PosStore store, PosPalette p, bool isAr) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            p.primary.withValues(alpha: 0.24),
+            p.accent.withValues(alpha: 0.16),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.primary.withValues(alpha: 0.45), width: 1.5),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAr ? 'مرحباً بكم في ${store.tenantName}' : 'BIENVENUE · COMMANDE RAPIDE',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    color: p.textPrimary,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  isAr
+                      ? '1. اختر وجبتك  ·  2. اطبع رقمك  ·  3. ادفع عند الصندوق'
+                      : '1. Choisissez vos plats  ·  2. Imprimez votre N°  ·  3. Réglez en caisse',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Large Emporter / Sur place toggle right on the hero banner
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _modeChip(
+                  p: p,
+                  active: _kioskMode == ServiceMode.takeaway,
+                  label: isAr ? '🛍️ سفري' : '🛍️ Emporter',
+                  onTap: () =>
+                      setState(() => _kioskMode = ServiceMode.takeaway),
+                ),
+                const SizedBox(width: 4),
+                _modeChip(
+                  p: p,
+                  active: _kioskMode == ServiceMode.dineIn,
+                  label: isAr ? '🍽️ بالصالة' : '🍽️ Sur place',
+                  onTap: () => setState(() => _kioskMode = ServiceMode.dineIn),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVerticalCategorySidebar(
+    PosStore store,
+    PosPalette p,
+    bool isAr,
+  ) {
+    final cats = <({String id, String icon, String label})>[
+      (id: 'all', icon: '🍽️', label: isAr ? 'الكل' : 'Tout'),
+      for (final c in store.categories)
+        (
+          id: c.id,
+          icon: c.icon.isEmpty ? '🍽️' : c.icon,
+          label: c.label(store.lang),
+        ),
+    ];
+
+    return Container(
+      color: p.surface.withValues(alpha: 0.65),
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        itemCount: cats.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (_, idx) {
+          final c = cats[idx];
+          final selected = _selectedCatId == c.id;
+          return InkWell(
+            onTap: () => setState(() => _selectedCatId = c.id),
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+              decoration: BoxDecoration(
+                color: selected ? p.primary : p.surfaceAlt,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: selected ? p.primary : p.border,
+                  width: selected ? 2 : 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Text(c.icon, style: const TextStyle(fontSize: 20)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      c.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w900,
+                        color: selected ? p.onPrimary : p.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildHorizontalCategoryStrip(
+    PosStore store,
+    PosPalette p,
+    bool isAr,
+  ) {
+    return SizedBox(
+      height: 62,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        children: [
+          _catChip(
+            p: p,
+            selected: _selectedCatId == 'all',
+            label: isAr ? '🍽️ الكل' : '🍽️ Tout le Menu',
+            onTap: () => setState(() => _selectedCatId = 'all'),
+          ),
+          ...store.categories.map((c) => _catChip(
+                p: p,
+                selected: _selectedCatId == c.id,
+                label: '${c.icon} ${c.label(store.lang)}',
+                onTap: () => setState(() => _selectedCatId = c.id),
+              )),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProductGrid(
+    PosStore store,
+    List<MenuItem> items,
+    PosPalette p,
+    bool isAr, {
+    required int crossAxisCount,
+  }) {
+    if (items.isEmpty) {
+      return Center(
+        child: Text(
+          isAr ? 'لا توجد أصناف متاحة حالياً.' : 'Aucun article disponible.',
+          style: TextStyle(fontSize: 16, color: p.textMuted),
+        ),
+      );
+    }
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.80,
+      ),
+      itemCount: items.length,
+      itemBuilder: (_, idx) {
+        final item = items[idx];
+        final inCartQty = _cart
+            .where((l) => l.item.id == item.id)
+            .fold<int>(0, (s, l) => s + l.quantity);
+        return InkWell(
+          key: Key('kiosk_item_${item.id}'),
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _addItem(item),
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: inCartQty > 0 ? p.primary : p.border,
+                width: inCartQty > 0 ? 2.5 : 1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 6,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(17)),
+                        child: DishImage(
+                          imageUrl: item.imageUrl,
+                          fallbackIcon: item.icon,
+                          fallbackFontSize: 44,
+                        ),
+                      ),
+                      if (inCartQty > 0)
+                        Positioned(
+                          top: 8,
+                          right: 8,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 9, vertical: 6),
+                                horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: lang == code ? p.primary : p.surfaceAlt,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: p.border),
+                              color: p.primary,
+                              borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
-                              code.toUpperCase(),
+                              '×$inCartQty',
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 13.5,
                                 fontWeight: FontWeight.w900,
-                                color:
-                                    lang == code ? p.onPrimary : p.textMuted,
+                                color: p.onPrimary,
                               ),
                             ),
                           ),
                         ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  flex: 4,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          item.label(store.lang),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${item.priceMru.toStringAsFixed(0)} MRU',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w900,
+                                color: p.primary,
+                              ),
+                            ),
+                            Container(
+                              width: 34,
+                              height: 34,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: p.primary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 22,
+                                color: p.onPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Bottom Pinned Order Summary for 21.5" / 23.8" Vertical Kiosks (TaixunPOS style)
+  Widget _buildBottomVerticalCartBar(
+    PosPalette p,
+    bool isAr, {
+    required double maxHeight,
+  }) {
+    return Container(
+      constraints: BoxConstraints(maxHeight: maxHeight, minHeight: 150),
+      color: p.surface,
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.shopping_bag_rounded, color: p.primary, size: 20),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  isAr
+                      ? 'طلبك ($_cartCount)'
+                      : 'Votre Commande ($_cartCount article${_cartCount > 1 ? 's' : ''})',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+              if (_cart.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => setState(() => _cart.clear()),
+                  icon: Icon(Icons.delete_outline_rounded,
+                      size: 17, color: p.danger),
+                  label: Text(
+                    isAr ? 'مسح الكل' : 'Vider',
+                    style: TextStyle(
+                      color: p.danger,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const Divider(height: 8),
+          Expanded(
+            child: _cart.isEmpty
+                ? Center(
+                    child: Text(
+                      isAr
+                          ? 'المس أي وجبة أعلاه لإضافتها إلى طلبك'
+                          : 'Touchez un plat ci-dessus pour composer votre commande',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.textMuted,
                       ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      key: const Key('kiosk_admin_lock_btn'),
-                      tooltip: 'Quitter le mode Borne (PIN Gérant)',
-                      onPressed: _promptAdminExit,
-                      icon: Icon(Icons.lock_outline_rounded,
-                          color: p.textMuted, size: 22),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: _cart.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 6, color: p.border),
+                    itemBuilder: (_, idx) {
+                      final l = _cart[idx];
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              l.item.label(widget.store.lang),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 92,
+                            child: Text(
+                              '${l.lineTotal.toStringAsFixed(0)} MRU',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: p.primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _changeQty(l.lineId, -1),
+                            icon: const Icon(
+                                Icons.remove_circle_outline_rounded,
+                                size: 24),
+                          ),
+                          SizedBox(
+                            width: 24,
+                            child: Text(
+                              '${l.quantity}',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 15, fontWeight: FontWeight.w900),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _changeQty(l.lineId, 1),
+                            icon: Icon(Icons.add_circle_rounded,
+                                size: 24, color: p.primary),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isAr ? 'الإجمالي (الدفع بالصندوق)' : 'Total à régler en caisse',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: p.textMuted,
+                      ),
+                    ),
+                    Text(
+                      '${_cartTotal.toStringAsFixed(0)} MRU',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                        color: p.primary,
+                      ),
                     ),
                   ],
                 ),
               ),
-
-              // Main Content: Either Confirmation Big Number OR Ordering UI
               Expanded(
-                child: _confirmedOrder != null
-                    ? _buildConfirmedScreen(_confirmedOrder!, p, isAr)
-                    : LayoutBuilder(
-                        builder: (context, constraints) {
-                          final wide = constraints.maxWidth >= 820;
-                          final menuSection = _buildMenuSection(
-                            store,
-                            visibleItems,
-                            p,
-                            isAr,
-                          );
-                          final cartSection = _buildCartSection(p, isAr);
-                          if (wide) {
-                            return Row(
-                              children: [
-                                Expanded(flex: 7, child: menuSection),
-                                Container(width: 1.5, color: p.border),
-                                SizedBox(width: 340, child: cartSection),
-                              ],
-                            );
-                          }
-                          return Column(
-                            children: [
-                              Expanded(child: menuSection),
-                              Container(height: 1.5, color: p.border),
-                              SizedBox(height: 220, child: cartSection),
-                            ],
-                          );
-                        },
+                flex: 6,
+                child: SizedBox(
+                  height: 58,
+                  child: ElevatedButton.icon(
+                    key: const Key('kiosk_confirm_order_btn'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: p.success,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
                       ),
+                    ),
+                    onPressed: (_cart.isEmpty || _submitting)
+                        ? null
+                        : _confirmKioskOrder,
+                    icon: const Icon(Icons.confirmation_number_rounded,
+                        size: 24),
+                    label: Text(
+                      _submitting
+                          ? (isAr ? 'جاري الإرسال...' : 'Envoi...')
+                          : (isAr
+                              ? 'تأكيد وطباعة رقم الطلب'
+                              : 'CONFIRMER & IMPRIMER MON N°'),
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -411,17 +935,17 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
         decoration: BoxDecoration(
           color: active ? p.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w900,
             color: active ? p.onPrimary : p.textMuted,
           ),
@@ -435,62 +959,62 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 560),
-          padding: const EdgeInsets.all(28),
+          constraints: const BoxConstraints(maxWidth: 580),
+          padding: const EdgeInsets.all(32),
           decoration: BoxDecoration(
             color: p.surface,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(26),
             border: Border.all(color: p.success, width: 2.5),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.check_circle_rounded, color: p.success, size: 64),
-              const SizedBox(height: 10),
+              Icon(Icons.check_circle_rounded, color: p.success, size: 72),
+              const SizedBox(height: 12),
               Text(
                 isAr ? 'تم تسجيل طلبك بنجاح!' : 'COMMANDE ENREGISTRÉE !',
                 style: TextStyle(
-                  fontSize: 22,
+                  fontSize: 24,
                   fontWeight: FontWeight.w900,
                   color: p.textPrimary,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Text(
                 isAr ? 'رقم طلبك :' : 'VOTRE NUMÉRO D\'ORDRE :',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: FontWeight.w800,
                   color: p.textMuted,
                   letterSpacing: 1.2,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 36, vertical: 16),
+                    const EdgeInsets.symmetric(horizontal: 42, vertical: 18),
                 decoration: BoxDecoration(
                   color: p.primary.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: p.primary, width: 2.5),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: p.primary, width: 3),
                 ),
                 child: Text(
                   order.ticketNumber,
                   key: const Key('kiosk_confirmed_number'),
                   style: TextStyle(
-                    fontSize: 68,
+                    fontSize: 76,
                     fontWeight: FontWeight.w900,
                     color: p.primary,
                     letterSpacing: 3,
                   ),
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
               Container(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: p.warning.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: p.warning.withValues(alpha: 0.5)),
                 ),
                 child: Text(
@@ -499,30 +1023,31 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                       : '👉 Présentez votre ticket N° ${order.ticketNumber} à la CAISSE pour régler ${order.netTotal.toStringAsFixed(0)} MRU.\nDès le règlement, votre commande part en cuisine et s\'affiche sur l\'écran TV !',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: p.textPrimary,
-                    height: 1.4,
+                    height: 1.45,
                   ),
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 24),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   OutlinedButton.icon(
                     onPressed: () => _showKioskTicketPreview(order),
                     icon: const Icon(Icons.print_rounded),
-                    label: Text(isAr ? 'إعادة طباعة التذكرة' : 'Réimprimer Ticket'),
+                    label: Text(
+                        isAr ? 'إعادة طباعة التذكرة' : 'Réimprimer Ticket'),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 14),
                   ElevatedButton.icon(
                     key: const Key('kiosk_new_order_btn'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: p.success,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 22, vertical: 14),
+                          horizontal: 24, vertical: 16),
                     ),
                     onPressed: () {
                       _autoResetTimer?.cancel();
@@ -532,7 +1057,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                     label: Text(
                       isAr ? 'طلب جديد' : 'Nouvelle Commande',
                       style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w900),
+                          fontSize: 16, fontWeight: FontWeight.w900),
                     ),
                   ),
                 ],
@@ -541,180 +1066,6 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildMenuSection(
-    PosStore store,
-    List<MenuItem> items,
-    PosPalette p,
-    bool isAr,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Categories horizontal strip
-        SizedBox(
-          height: 62,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            children: [
-              _catChip(
-                p: p,
-                selected: _selectedCatId == 'all',
-                label: isAr ? '🍽️ الكل' : '🍽️ Tout le Menu',
-                onTap: () => setState(() => _selectedCatId = 'all'),
-              ),
-              ...store.categories.map((c) => _catChip(
-                    p: p,
-                    selected: _selectedCatId == c.id,
-                    label: '${c.icon} ${c.label(store.lang)}',
-                    onTap: () => setState(() => _selectedCatId = c.id),
-                  )),
-            ],
-          ),
-        ),
-        Expanded(
-          child: items.isEmpty
-              ? Center(
-                  child: Text(
-                    isAr ? 'لا توجد أصناف متاحة حالياً.' : 'Aucun article disponible.',
-                    style: TextStyle(fontSize: 16, color: p.textMuted),
-                  ),
-                )
-              : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 215,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 0.86,
-                  ),
-                  itemCount: items.length,
-                  itemBuilder: (_, idx) {
-                    final item = items[idx];
-                    final inCartQty = _cart
-                        .where((l) => l.item.id == item.id)
-                        .fold<int>(0, (s, l) => s + l.quantity);
-                    return InkWell(
-                      key: Key('kiosk_item_${item.id}'),
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => _addItem(item),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: p.surface,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: inCartQty > 0 ? p.primary : p.border,
-                            width: inCartQty > 0 ? 2.2 : 1,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              flex: 5,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: const BorderRadius.vertical(
-                                        top: Radius.circular(17)),
-                                    child: DishImage(
-                                      imageUrl: item.imageUrl,
-                                      fallbackIcon: item.icon,
-                                      fallbackFontSize: 42,
-                                    ),
-                                  ),
-                                  if (inCartQty > 0)
-                                    Positioned(
-                                      top: 8,
-                                      right: 8,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 9, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: p.primary,
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                        ),
-                                        child: Text(
-                                          '×$inCartQty',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w900,
-                                            color: p.onPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            Expanded(
-                              flex: 4,
-                              child: Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      item.label(store.lang),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: p.textPrimary,
-                                      ),
-                                    ),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          '${item.priceMru.toStringAsFixed(0)} MRU',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w900,
-                                            color: p.primary,
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 9, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: p.primary
-                                                .withValues(alpha: 0.16),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                          ),
-                                          child: Text(
-                                            isAr ? '+ إضافة' : '+ Ajouter',
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w900,
-                                              color: p.primary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
     );
   }
 
@@ -753,7 +1104,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
     );
   }
 
-  Widget _buildCartSection(PosPalette p, bool isAr) {
+  Widget _buildSideCartSection(PosPalette p, bool isAr) {
     return Container(
       color: p.surface,
       padding: const EdgeInsets.all(14),
@@ -766,9 +1117,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  isAr
-                      ? 'طلبك ($_cartCount)'
-                      : 'Votre Commande ($_cartCount)',
+                  isAr ? 'طلبك ($_cartCount)' : 'Votre Commande ($_cartCount)',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w900,
@@ -781,7 +1130,8 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                   onPressed: () => setState(() => _cart.clear()),
                   child: Text(
                     isAr ? 'مسح' : 'Vider',
-                    style: TextStyle(color: p.danger, fontWeight: FontWeight.w800),
+                    style:
+                        TextStyle(color: p.danger, fontWeight: FontWeight.w800),
                   ),
                 ),
             ],
@@ -834,7 +1184,8 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             onPressed: () => _changeQty(l.lineId, -1),
-                            icon: const Icon(Icons.remove_circle_outline_rounded,
+                            icon: const Icon(
+                                Icons.remove_circle_outline_rounded,
                                 size: 22),
                           ),
                           Text(
