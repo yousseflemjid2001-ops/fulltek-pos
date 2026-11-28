@@ -441,6 +441,7 @@ class ReceiptFormatter {
     buf.writeln('');
     buf.writeln(_center('PRESENTEZ CE TICKET EN CAISSE'));
     buf.writeln(_center('POUR REGLER ET LANCER LA CUISINE'));
+    buf.writeln(_center('قدم هذه التذكرة عند الصندوق للدفع'));
     buf.writeln(_line('='));
     buf.writeln(_padRow('Date/Heure:', dtStr));
     buf.writeln(_padRow(

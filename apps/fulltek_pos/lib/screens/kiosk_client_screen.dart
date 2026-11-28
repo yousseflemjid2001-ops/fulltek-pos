@@ -997,12 +997,13 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
   }
 
   Widget _buildConfirmedScreen(PosOrder order, PosPalette p, bool isAr) {
+    final totalStr = order.netTotal.toStringAsFixed(0);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 580),
-          padding: const EdgeInsets.all(32),
+          constraints: const BoxConstraints(maxWidth: 620),
+          padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
             color: p.surface,
             borderRadius: BorderRadius.circular(26),
@@ -1011,30 +1012,43 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.check_circle_rounded, color: p.success, size: 72),
-              const SizedBox(height: 12),
+              Icon(Icons.check_circle_rounded, color: p.success, size: 68),
+              const SizedBox(height: 10),
               Text(
-                isAr ? 'تم تسجيل طلبك بنجاح!' : 'COMMANDE ENREGISTRÉE !',
+                'COMMANDE ENREGISTRÉE !',
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 24,
+                  fontSize: 22,
                   fontWeight: FontWeight.w900,
                   color: p.textPrimary,
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 2),
               Text(
-                isAr ? 'رقم طلبك :' : 'VOTRE NUMÉRO D\'ORDRE :',
+                'تم تسجيل طلبك بنجاح!',
+                textAlign: TextAlign.center,
+                textDirection: TextDirection.rtl,
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: p.success,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'VOTRE NUMÉRO D\'ORDRE  ·  رقم طلبك :',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w800,
                   color: p.textMuted,
-                  letterSpacing: 1.2,
+                  letterSpacing: 0.8,
                 ),
               ),
               const SizedBox(height: 10),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 42, vertical: 18),
+                    const EdgeInsets.symmetric(horizontal: 42, vertical: 16),
                 decoration: BoxDecoration(
                   color: p.primary.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(22),
@@ -1044,14 +1058,14 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                   order.ticketNumber,
                   key: const Key('kiosk_confirmed_number'),
                   style: TextStyle(
-                    fontSize: 76,
+                    fontSize: 74,
                     fontWeight: FontWeight.w900,
                     color: p.primary,
                     letterSpacing: 3,
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -1059,47 +1073,65 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: p.warning.withValues(alpha: 0.5)),
                 ),
-                child: Text(
-                  isAr
-                      ? '👉 توجه إلى الصندوق مع تذكرتك رقم ${order.ticketNumber} لدفع ${order.netTotal.toStringAsFixed(0)} أوقية، ثم تابع رقمك على الشاشة!'
-                      : '👉 Présentez votre ticket N° ${order.ticketNumber} à la CAISSE pour régler ${order.netTotal.toStringAsFixed(0)} MRU.\nDès le règlement, votre commande part en cuisine et s\'affiche sur l\'écran TV !',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: p.textPrimary,
-                    height: 1.45,
-                  ),
+                child: Column(
+                  children: [
+                    Text(
+                      '👉 Présentez votre ticket N° ${order.ticketNumber} à la CAISSE pour régler $totalStr MRU.\nDès le règlement, votre commande part en cuisine et s\'affiche sur l\'écran TV !',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: p.textPrimary,
+                        height: 1.4,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Divider(
+                          height: 1, color: p.warning.withValues(alpha: 0.45)),
+                    ),
+                    Text(
+                      '👈 قدم تذكرتك رقم ${order.ticketNumber} عند الصندوق لدفع $totalStr أوقية.\nفور الدفع يبدأ التحضير بالمطبخ ويظهر رقمك على شاشة الانتظار!',
+                      textAlign: TextAlign.center,
+                      textDirection: TextDirection.rtl,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: p.textPrimary,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              const SizedBox(height: 22),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
                   OutlinedButton.icon(
                     onPressed: () => _showKioskTicketPreview(order),
                     icon: const Icon(Icons.print_rounded),
-                    label: Text(
-                        isAr ? 'إعادة طباعة التذكرة' : 'Réimprimer Ticket'),
+                    label: const Text('Réimprimer · إعادة طباعة'),
                   ),
-                  const SizedBox(width: 14),
                   ElevatedButton.icon(
                     key: const Key('kiosk_new_order_btn'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: p.success,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 16),
+                          horizontal: 22, vertical: 15),
                     ),
                     onPressed: () {
                       _autoResetTimer?.cancel();
                       setState(() => _confirmedOrder = null);
                     },
                     icon: const Icon(Icons.add_shopping_cart_rounded),
-                    label: Text(
-                      isAr ? 'طلب جديد' : 'Nouvelle Commande',
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w900),
+                    label: const Text(
+                      'Nouvelle Commande · طلب جديد',
+                      style: TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w900),
                     ),
                   ),
                 ],
