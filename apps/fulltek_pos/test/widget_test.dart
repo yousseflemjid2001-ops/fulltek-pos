@@ -714,6 +714,49 @@ void main() {
       expect(store.ingredients.every((i) => i.currentStock == 0), isTrue);
       expect(store.menuItems.length, menuCountBefore);
       expect(store.privilegeCards.length, cardsCountBefore);
+
+      // Business Day Cutoff Hour (05:00 AM) -> 27/11 at 02:30 AM belongs to 26/11
+      store.setXzReportSettings(cutoffHour: 5, blockWhenOpenTables: true);
+      final lateNightSale = DateTime(2026, 11, 27, 2, 30);
+      expect(
+        store.businessDateOf(lateNightSale),
+        DateTime(2026, 11, 26),
+      );
+      expect(
+        store.isInBusinessPeriod(
+          lateNightSale,
+          DateTime(2026, 11, 26),
+          DateTime(2026, 11, 26),
+        ),
+        isTrue,
+      );
+
+      // Open table blocking Z & Admin purge of open tables before Closing Z
+      store.loginWithPin('1234'); // Cashier
+      store.openOrSelectTable(store.tables.first.id);
+      store.addItemToActiveOrder(itemCuisine);
+      store.sendActiveOrderToKitchenAndPark();
+      expect(store.waitingOrders, isNotEmpty);
+
+      // Cashier without Admin PIN cannot purge open tables
+      expect(
+        store.purgeOpenTablesForClosingZ(
+          reason: 'Fin de service',
+          managerPin: '0000',
+        ),
+        isNotNull,
+      );
+      expect(store.waitingOrders, isNotEmpty);
+
+      // With Manager/Admin PIN (9999), open tables are purged and logged
+      expect(
+        store.purgeOpenTablesForClosingZ(
+          reason: 'Fin de service',
+          managerPin: '9999',
+        ),
+        isNull,
+      );
+      expect(store.waitingOrders, isEmpty);
     });
   });
 }

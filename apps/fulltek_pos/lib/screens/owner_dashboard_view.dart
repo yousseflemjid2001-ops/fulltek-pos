@@ -49,35 +49,28 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
   };
 
   bool _matchesPeriod(DateTime rawDt) {
-    final dt = rawDt.toLocal();
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
-    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+    final todayStart = widget.store.currentBusinessDate;
     switch (_period) {
       case _DashboardPeriod.today:
-        return !dt.isBefore(todayStart) && !dt.isAfter(todayEnd);
+        return widget.store.isInBusinessPeriod(rawDt, todayStart, todayStart);
       case _DashboardPeriod.yesterday:
         final yStart = todayStart.subtract(const Duration(days: 1));
-        final yEnd =
-            DateTime(yStart.year, yStart.month, yStart.day, 23, 59, 59, 999);
-        return !dt.isBefore(yStart) && !dt.isAfter(yEnd);
+        return widget.store.isInBusinessPeriod(rawDt, yStart, yStart);
       case _DashboardPeriod.week:
         final wStart = todayStart.subtract(const Duration(days: 6));
-        return !dt.isBefore(wStart) && !dt.isAfter(todayEnd);
+        return widget.store.isInBusinessPeriod(rawDt, wStart, todayStart);
       case _DashboardPeriod.month:
         final mStart = todayStart.subtract(const Duration(days: 29));
-        return !dt.isBefore(mStart) && !dt.isAfter(todayEnd);
+        return widget.store.isInBusinessPeriod(rawDt, mStart, todayStart);
       case _DashboardPeriod.year:
         final yrStart = todayStart.subtract(const Duration(days: 364));
-        return !dt.isBefore(yrStart) && !dt.isAfter(todayEnd);
+        return widget.store.isInBusinessPeriod(rawDt, yrStart, todayStart);
       case _DashboardPeriod.custom:
         final d0 = DateTime(_customFrom.year, _customFrom.month, _customFrom.day);
         final d1 = DateTime(_customTo.year, _customTo.month, _customTo.day);
         final start = d0.isBefore(d1) ? d0 : d1;
-        final end = d0.isBefore(d1)
-            ? DateTime(d1.year, d1.month, d1.day, 23, 59, 59, 999)
-            : DateTime(d0.year, d0.month, d0.day, 23, 59, 59, 999);
-        return !dt.isBefore(start) && !dt.isAfter(end);
+        final end = d0.isBefore(d1) ? d1 : d0;
+        return widget.store.isInBusinessPeriod(rawDt, start, end);
       case _DashboardPeriod.all:
         return true;
     }

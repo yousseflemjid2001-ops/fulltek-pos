@@ -31,35 +31,34 @@ class _ClosingZViewState extends State<ClosingZView> {
   DateTime _zToDate = DateTime.now();
 
   void _selectZPeriod(String preset) {
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
+    final todayBiz = widget.store.currentBusinessDate;
     setState(() {
       _zPeriod = preset;
       switch (preset) {
         case 'today':
-          _zFromDate = todayStart;
-          _zToDate = now;
+          _zFromDate = todayBiz;
+          _zToDate = todayBiz;
           break;
         case 'yesterday':
-          final y = todayStart.subtract(const Duration(days: 1));
+          final y = todayBiz.subtract(const Duration(days: 1));
           _zFromDate = y;
           _zToDate = y;
           break;
         case 'week':
-          _zFromDate = todayStart.subtract(const Duration(days: 6));
-          _zToDate = now;
+          _zFromDate = todayBiz.subtract(const Duration(days: 6));
+          _zToDate = todayBiz;
           break;
         case 'month':
-          _zFromDate = todayStart.subtract(const Duration(days: 29));
-          _zToDate = now;
+          _zFromDate = todayBiz.subtract(const Duration(days: 29));
+          _zToDate = todayBiz;
           break;
         case 'year':
-          _zFromDate = DateTime(now.year, 1, 1);
-          _zToDate = now;
+          _zFromDate = DateTime(todayBiz.year, 1, 1);
+          _zToDate = todayBiz;
           break;
         case 'all':
           _zFromDate = DateTime(2020, 1, 1);
-          _zToDate = now;
+          _zToDate = todayBiz;
           break;
       }
     });
@@ -67,12 +66,7 @@ class _ClosingZViewState extends State<ClosingZView> {
 
   bool _inZPeriod(DateTime dt) {
     if (_zPeriod == 'all') return true;
-    final local = dt.toLocal();
-    final start =
-        DateTime(_zFromDate.year, _zFromDate.month, _zFromDate.day);
-    final end = DateTime(
-        _zToDate.year, _zToDate.month, _zToDate.day, 23, 59, 59, 999);
-    return !local.isBefore(start) && !local.isAfter(end);
+    return widget.store.isInBusinessPeriod(dt, _zFromDate, _zToDate);
   }
 
   String _fmtDate(DateTime d) {
@@ -272,7 +266,16 @@ class _ClosingZViewState extends State<ClosingZView> {
     super.dispose();
   }
 
-  void _submitZ() {
+  Future<void> _submitZ() async {
+    final store = widget.store;
+    if (store.blockZWhenOpenTables && store.waitingOrders.isNotEmpty) {
+      final proceed = await _showOpenTablesBlockingZDialog();
+      if (proceed != true || !mounted) return;
+    }
+    _executeClosingZ();
+  }
+
+  void _executeClosingZ() {
     final otherCounted = <String, double>{};
     for (final w in widget.store.activeAdditionalWalletsForZ) {
       final v = double.tryParse(_ctrlForOtherWallet(w).text.trim()) ?? 0;
@@ -301,6 +304,212 @@ class _ClosingZViewState extends State<ClosingZView> {
       title: widget.store.i18n.t('closing_z_report'),
       receiptText: widget.store.formatClosingZ80mm(z),
     );
+  }
+
+  Future<bool?> _showOpenTablesBlockingZDialog() async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    final reasonCtrl =
+        TextEditingController(text: 'Purge fin de journée (Clôture Z)');
+    final pinCtrl = TextEditingController();
+    final needsPin = !store.canCurrent(PosPermission.voidOrComp) &&
+        store.currentStaff?.role != PosRole.owner;
+    String? err;
+
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final waiting = store.waitingOrders;
+          if (waiting.isEmpty) {
+            return AlertDialog(
+              backgroundColor: p.surface,
+              title: const Text('✅ Toutes les tables sont clôturées'),
+              content: const Text(
+                  'Il n\'y a plus aucune table ou commande ouverte. Vous pouvez valider la Clôture Z.'),
+              actions: [
+                ElevatedButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Valider la Clôture Z'),
+                ),
+              ],
+            );
+          }
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: p.danger, size: 24),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Clôture Z bloquée : ${waiting.length} table(s) / commande(s) en cours',
+                    style: const TextStyle(
+                        fontSize: 15.5, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 500,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Impossible de clôturer la journée (Z) tant que des tables ou commandes sont encore ouvertes.\n'
+                      'Encaissez-les ci-dessous, ou purgez-les avec l\'autorisation de l\'Administrateur :',
+                      style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 190),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: waiting.length,
+                        separatorBuilder: (_, _) =>
+                            Divider(height: 1, color: p.border),
+                        itemBuilder: (_, idx) {
+                          final o = waiting[idx];
+                          final label = o.tableCode != null
+                              ? 'Table ${o.tableCode}'
+                              : '${o.serviceMode.emoji} ${o.serviceMode.label(store.lang)}';
+                          return ListTile(
+                            dense: true,
+                            title: Text(
+                              '${o.ticketNumber} · $label · ${o.netTotal.toStringAsFixed(0)} MRU',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            subtitle: Text(
+                              'Serveur : ${o.serverName ?? o.staffName} · ${o.items.length} article(s)',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            trailing: FilledButton.tonal(
+                              onPressed: () async {
+                                store.resumeWaitingOrder(o.id);
+                                await showDialog<PosOrder>(
+                                  context: ctx,
+                                  builder: (_) => CheckoutDialog(store: store),
+                                );
+                                setD(() {});
+                              },
+                              child: const Text('Encaisser',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.danger.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: p.danger.withValues(alpha: 0.4)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            '🔐 Purge par l\'Administrateur / Gérant',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w900,
+                              color: p.danger,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextField(
+                            key: const Key('z_purge_open_tables_reason_input'),
+                            controller: reasonCtrl,
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Motif de suppression / purge *',
+                            ),
+                          ),
+                          if (needsPin) ...[
+                            const SizedBox(height: 8),
+                            TextField(
+                              key: const Key('z_purge_open_tables_pin_input'),
+                              controller: pinCtrl,
+                              obscureText: true,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                labelText:
+                                    'Code PIN Administrateur / Gérant *',
+                                prefixIcon: Icon(Icons.vpn_key_outlined),
+                              ),
+                            ),
+                          ],
+                          if (err != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              err!,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: p.danger,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          ElevatedButton.icon(
+                            key: const Key('confirm_z_purge_open_tables_btn'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: p.danger,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () {
+                              final msg = store.purgeOpenTablesForClosingZ(
+                                reason: reasonCtrl.text,
+                                managerPin: pinCtrl.text,
+                              );
+                              if (msg != null) {
+                                setD(() => err = msg);
+                                return;
+                              }
+                              Navigator.of(ctx).pop(true);
+                            },
+                            icon: const Icon(Icons.delete_forever_rounded,
+                                size: 17),
+                            label: const Text(
+                              'Purger les tables en cours & Clôturer le Z',
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w900),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(store.i18n.t('cancel')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    reasonCtrl.dispose();
+    pinCtrl.dispose();
+    return res;
   }
 
   @override
@@ -1029,6 +1238,52 @@ Future<void> showXzReportSettingsDialog(
                 value: store.xzShowByCustomer,
                 onChanged: (v) {
                   setD(() => store.setXzReportSettings(byCustomer: v));
+                },
+              ),
+              const Divider(height: 16),
+              SwitchListTile(
+                key: const Key('xz_block_open_tables_switch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Interdire Clôture Z si tables ouvertes',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                subtitle: const Text(
+                  'Exige d\'encaisser les tables ou de les purger par l\'Administrateur avant de clôturer le Z',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                value: store.blockZWhenOpenTables,
+                onChanged: (v) {
+                  setD(() =>
+                      store.setXzReportSettings(blockWhenOpenTables: v));
+                },
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                key: const Key('xz_cutoff_hour_dropdown'),
+                initialValue: store.businessDayCutoffHour.clamp(0, 8),
+                decoration: const InputDecoration(
+                  labelText: '🌙 Heure de fin de journée commerciale',
+                  helperText:
+                      'Ex: 05h00 = les ventes entre 00h et 05h comptent dans la journée de la veille',
+                  prefixIcon: Icon(Icons.nightlight_round),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                      value: 0, child: Text('00h00 (Minuit exact)')),
+                  DropdownMenuItem(value: 2, child: Text('02h00 du matin')),
+                  DropdownMenuItem(value: 3, child: Text('03h00 du matin')),
+                  DropdownMenuItem(value: 4, child: Text('04h00 du matin')),
+                  DropdownMenuItem(
+                      value: 5,
+                      child: Text('05h00 du matin (Recommandé Resto)')),
+                  DropdownMenuItem(value: 6, child: Text('06h00 du matin')),
+                  DropdownMenuItem(value: 7, child: Text('07h00 du matin')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setD(() => store.setXzReportSettings(cutoffHour: v));
+                  }
                 },
               ),
             ],

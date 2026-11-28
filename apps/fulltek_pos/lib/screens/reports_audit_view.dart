@@ -62,6 +62,8 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
   void initState() {
     super.initState();
     _tabIndex = widget.initialTab;
+    _fromDate = widget.store.currentBusinessDate;
+    _toDate = widget.store.currentBusinessDate;
     Future.microtask(() => widget.store.fetchBackOfficeData());
   }
 
@@ -81,8 +83,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
   }
 
   void _applyPresetPeriod(String preset) {
-    final now = DateTime.now();
-    final todayStart = DateTime(now.year, now.month, now.day);
+    final todayStart = widget.store.currentBusinessDate;
     setState(() {
       _period = preset;
       switch (preset) {
@@ -111,14 +112,11 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
 
   bool _inSelectedPeriod(DateTime rawDt) {
     if (_period == 'all') return true;
-    final dt = rawDt.toLocal();
     final d0 = DateTime(_fromDate.year, _fromDate.month, _fromDate.day);
     final d1 = DateTime(_toDate.year, _toDate.month, _toDate.day);
     final start = d0.isBefore(d1) ? d0 : d1;
-    final end = d0.isBefore(d1)
-        ? DateTime(d1.year, d1.month, d1.day, 23, 59, 59, 999)
-        : DateTime(d0.year, d0.month, d0.day, 23, 59, 59, 999);
-    return !dt.isBefore(start) && !dt.isAfter(end);
+    final end = d0.isBefore(d1) ? d1 : d0;
+    return widget.store.isInBusinessPeriod(rawDt, start, end);
   }
 
   String _esc(String s) => const HtmlEscape().convert(s);
@@ -252,6 +250,62 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
             label: Text(
               'Au : ${_fmtDate(_toDate)}',
               style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+          PopupMenuButton<int>(
+            key: const Key('reports_cutoff_hour_menu'),
+            tooltip:
+                'Heure de clôture de la journée commerciale (ventes après minuit)',
+            onSelected: (h) {
+              setState(() {
+                store.setXzReportSettings(cutoffHour: h);
+                if (_period != 'custom') {
+                  _applyPresetPeriod(_period);
+                }
+              });
+            },
+            itemBuilder: (_) => [0, 2, 3, 4, 5, 6, 7]
+                .map(
+                  (h) => PopupMenuItem<int>(
+                    value: h,
+                    child: Text(
+                      h == 0
+                          ? '00h00 (Minuit exact)'
+                          : '🌙 Fin journée : ${h.toString().padLeft(2, '0')}h00 du matin',
+                      style: TextStyle(
+                        fontWeight: store.businessDayCutoffHour == h
+                            ? FontWeight.w900
+                            : FontWeight.w600,
+                        color: store.businessDayCutoffHour == h
+                            ? p.primary
+                            : p.textPrimary,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: p.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: p.primary.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.nightlight_round, size: 13, color: p.primary),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Fin journée : ${store.businessDayCutoffHour.toString().padLeft(2, '0')}h00',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      color: p.primary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           IconButton(

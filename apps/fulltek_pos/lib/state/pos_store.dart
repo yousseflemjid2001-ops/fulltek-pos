@@ -75,6 +75,8 @@ class PosStore extends ChangeNotifier {
   bool xzShowByFamily = false;
   bool xzShowByArticle = false;
   bool xzShowByCustomer = false;
+  int businessDayCutoffHour = 5; // 5h00 du matin par défaut (ventes entre 00h et 05h rattachées à la journée de la veille)
+  bool blockZWhenOpenTables = true; // Interdit la clôture Z s'il reste des tables ou commandes en cours
   double uiZoom = 1.0;
   List<Ingredient> ingredients = [];
   List<RecipeBomLine> recipesBom = [];
@@ -223,6 +225,8 @@ class PosStore extends ChangeNotifier {
         'xzShowByFamily': xzShowByFamily,
         'xzShowByArticle': xzShowByArticle,
         'xzShowByCustomer': xzShowByCustomer,
+        'businessDayCutoffHour': businessDayCutoffHour,
+        'blockZWhenOpenTables': blockZWhenOpenTables,
         'uiZoom': uiZoom,
         'registerName': registerName,
         'registerHandlesDineIn': registerHandlesDineIn,
@@ -355,6 +359,13 @@ class PosStore extends ChangeNotifier {
         }
         if (map['xzShowByCustomer'] is bool) {
           xzShowByCustomer = map['xzShowByCustomer'] == true;
+        }
+        if (map['businessDayCutoffHour'] is num) {
+          businessDayCutoffHour =
+              (map['businessDayCutoffHour'] as num).toInt().clamp(0, 10);
+        }
+        if (map['blockZWhenOpenTables'] is bool) {
+          blockZWhenOpenTables = map['blockZWhenOpenTables'] == true;
         }
         if (map['uiZoom'] is num) {
           uiZoom = (map['uiZoom'] as num).toDouble().clamp(0.80, 1.30);
@@ -821,11 +832,107 @@ class PosStore extends ChangeNotifier {
     bool? byFamily,
     bool? byArticle,
     bool? byCustomer,
+    int? cutoffHour,
+    bool? blockWhenOpenTables,
   }) {
     if (byFamily != null) xzShowByFamily = byFamily;
     if (byArticle != null) xzShowByArticle = byArticle;
     if (byCustomer != null) xzShowByCustomer = byCustomer;
+    if (cutoffHour != null) {
+      businessDayCutoffHour = cutoffHour.clamp(0, 10);
+    }
+    if (blockWhenOpenTables != null) {
+      blockZWhenOpenTables = blockWhenOpenTables;
+    }
     notifyListeners();
+  }
+
+  /// Retourne la date commerciale (Business Day) d'un horodatage [dt] en tenant compte
+  /// de l'heure de clôture de journée [businessDayCutoffHour] (ex. 05h00 du matin :
+  /// une vente le 27/11 à 02h30 du matin appartient à la journée commerciale du 26/11).
+  DateTime businessDateOf(DateTime dt) {
+    final local = dt.toLocal();
+    final shifted = businessDayCutoffHour > 0
+        ? local.subtract(Duration(hours: businessDayCutoffHour))
+        : local;
+    return DateTime(shifted.year, shifted.month, shifted.day);
+  }
+
+  DateTime get currentBusinessDate => businessDateOf(DateTime.now());
+
+  bool isInBusinessPeriod(DateTime dt, DateTime fromDate, DateTime toDate) {
+    final bDate = businessDateOf(dt);
+    final start = DateTime(fromDate.year, fromDate.month, fromDate.day);
+    final end = DateTime(toDate.year, toDate.month, toDate.day);
+    return !bDate.isBefore(start) && !bDate.isAfter(end);
+  }
+
+  /// Purge / annule toutes les tables et commandes en cours avec autorisation Administrateur / Gérant
+  /// afin de débloquer la Clôture Z de fin de journée.
+  String? purgeOpenTablesForClosingZ({
+    required String reason,
+    String? managerPin,
+  }) {
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      return 'Veuillez saisir un motif de purge des tables ouvertes.';
+    }
+    String? approver;
+    if (canCurrent(PosPermission.voidOrComp) ||
+        _currentStaff?.role == PosRole.owner) {
+      approver = _currentStaff?.name ?? 'Administrateur';
+    } else if (managerPin != null && managerPin.trim().isNotEmpty) {
+      final mgr = verifyManagerPin(managerPin.trim());
+      if (mgr == null) return 'Code PIN Administrateur / Gérant invalide.';
+      approver = mgr.name;
+    } else {
+      return 'Code PIN Administrateur / Gérant requis pour purger les tables ouvertes.';
+    }
+
+    final openList = List<PosOrder>.from(waitingOrders);
+    final now = DateTime.now();
+    for (final ord in openList) {
+      for (final line in ord.items) {
+        if (!ord.isTraining) {
+          final rec = ReturnRemakeCompRecord(
+            id: 'VOID-Z-${now.millisecondsSinceEpoch}-${line.lineId}',
+            type: 'void_kitchen',
+            orderTicket: ord.ticketNumber,
+            itemName: line.item.nameFr,
+            quantity: line.quantity,
+            amountMru: line.lineTotal,
+            reason: 'Purge Clôture Z : $cleanReason',
+            staffName: _currentStaff?.name ?? ord.staffName,
+            approvedBy: approver,
+            createdAt: now,
+          );
+          _remakeRecords.insert(0, rec);
+        }
+      }
+      logAuditEvent(
+        action: 'ANNULATION',
+        ticketNumber: ord.ticketNumber,
+        comment:
+            'Purge avant Clôture Z (${ord.tableCode != null ? 'Table ${ord.tableCode}' : ord.serviceMode.name}) · ${ord.netTotal.toStringAsFixed(0)} MRU · Motif: $cleanReason (Validé: $approver)',
+      );
+    }
+
+    _openOrdersById.clear();
+    _kdsTickets.clear();
+    tables = tables
+        .map((t) => t.copyWith(
+              status: TableStatus.free,
+              guests: 0,
+              clearOrder: true,
+              clearOccupied: true,
+              clearServer: true,
+              waitAlert: false,
+              arbounMru: 0,
+            ))
+        .toList();
+    startCounterOrder();
+    notifyListeners();
+    return null;
   }
 
   void setUiZoom(double nextZoom) {
@@ -5209,8 +5316,11 @@ class PosStore extends ChangeNotifier {
 
   // --- Owner Live KPIs & Food Cost ---
 
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  bool _isSameDay(DateTime a, DateTime b) {
+    final ba = businessDateOf(a);
+    final bb = businessDateOf(b);
+    return ba.year == bb.year && ba.month == bb.month && ba.day == bb.day;
+  }
 
   List<PosOrder> get _todayRealOrders {
     final now = DateTime.now();
