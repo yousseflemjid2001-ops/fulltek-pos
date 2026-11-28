@@ -1110,10 +1110,10 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       const cur = (document.getElementById('tableInput')?.value || '').trim().toLowerCase();
       box.innerHTML = list.map(t => {
         const code = String(t.code || '').trim();
-        const isNum = /^\d+$/.test(code);
+        const isNum = /^\\d+$/.test(code);
         const label = isNum ? ((lang === 'fr' ? 'Table ' : 'طاولة ') + code) : code;
         const active = cur === code.toLowerCase() || (isNum && cur === ('table ' + code).toLowerCase());
-        return '<button type="button" class="action-chip ' + (active ? 'gold' : '') + '" data-table-code="' + escapeAttr(code) + '" style="padding:6px 11px;font-size:12px;font-weight:900;' + (active ? 'background:var(--primary);color:#04130d;border-color:var(--primary);' : '') + '" onclick="pickTableChip(\'' + escapeAttr(code).replace(/'/g, "\\'") + '\')">🪑 ' + escapeAttr(label) + '</button>';
+        return '<button type="button" class="action-chip ' + (active ? 'gold' : '') + '" data-table-code="' + escapeAttr(code) + '" style="padding:6px 11px;font-size:12px;font-weight:900;' + (active ? 'background:var(--primary);color:#04130d;border-color:var(--primary);' : '') + '" onclick="pickTableChip(this.dataset.tableCode)">🪑 ' + escapeAttr(label) + '</button>';
       }).join('');
     }
 
