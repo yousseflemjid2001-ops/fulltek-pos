@@ -1383,7 +1383,7 @@ class _PosShellScreenState extends State<PosShellScreen> {
                           onTap: () => setState(() => _activeViewId = 'pos'),
                         ),
                       if (tabs.any((t) => t.id == 'floor')) ...[
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         _topTouchNavButton(
                           key: const Key('nav_tab_floor'),
                           p: p,
@@ -1396,7 +1396,7 @@ class _PosShellScreenState extends State<PosShellScreen> {
                           onTap: () => setState(() => _activeViewId = 'floor'),
                         ),
                       ],
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       _topTouchNavButton(
                         key: const Key('nav_tab_kds'),
                         p: p,
@@ -1411,7 +1411,7 @@ class _PosShellScreenState extends State<PosShellScreen> {
                         onTap: () => setState(() => _activeViewId = 'kds'),
                       ),
                       if (tabs.any((t) => t.id == 'closing')) ...[
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         _topTouchNavButton(
                           key: const Key('nav_tab_closing'),
                           p: p,
@@ -1721,10 +1721,10 @@ class _PosShellScreenState extends State<PosShellScreen> {
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
         decoration: BoxDecoration(
           color: active ? p.primary : p.surfaceAlt,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(11),
           border: Border.all(
             color: active
                 ? p.primary
@@ -1736,14 +1736,14 @@ class _PosShellScreenState extends State<PosShellScreen> {
           children: [
             Icon(
               icon,
-              size: 17,
+              size: 16,
               color: active ? p.onPrimary : (badgeColor ?? p.textPrimary),
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 4),
             Text(
               label,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w900,
                 color: active ? p.onPrimary : p.textPrimary,
               ),

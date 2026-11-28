@@ -375,10 +375,16 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   }
 
   void _handlePostCheckoutReceipt(PosOrder closed) {
-    final receipt = buildReceiptForClosedOrder(closed, store: widget.store);
+    final baseReceipt = buildReceiptForClosedOrder(closed, store: widget.store);
+    final kitchenSlip = widget.store.lastCheckoutKitchenTicketText;
+    final receipt = (kitchenSlip != null && kitchenSlip.trim().isNotEmpty)
+        ? '$baseReceipt\n\n..... DECOUPER (BON PREPARATION) .....\n\n$kitchenSlip'
+        : baseReceipt;
     final changeBanner = closed.changeDue > 0
         ? '💰 MONNAIE À RENDRE : ${closed.changeDue.toStringAsFixed(0)} MRU'
-        : widget.store.i18n.t('open_drawer');
+        : (kitchenSlip != null
+            ? '🍳 Envoyé en Cuisine + Écran Appel Client · ${widget.store.i18n.t('open_drawer')}'
+            : widget.store.i18n.t('open_drawer'));
     if (widget.store.shouldAutoPrintLastReceipt) {
       showReceiptPreviewDialog(
         context,

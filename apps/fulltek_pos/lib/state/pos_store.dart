@@ -3310,6 +3310,7 @@ class PosStore extends ChangeNotifier {
   double tvaRatePercent = 16.0;
   final Set<String> _notePrintedOrderIds = {};
   bool lastCheckoutHadNote = false;
+  String? lastCheckoutKitchenTicketText;
 
   bool hasNotePrinted(String orderId) => _notePrintedOrderIds.contains(orderId);
 
@@ -5337,6 +5338,7 @@ class PosStore extends ChangeNotifier {
     }
 
     lastCheckoutHadNote = _notePrintedOrderIds.remove(order.id);
+    lastCheckoutKitchenTicketText = null;
 
     final closed = order.copyWith(
       payments: payments,
@@ -5347,51 +5349,58 @@ class PosStore extends ChangeNotifier {
 
     _openOrdersById.remove(order.id);
 
-    // Borne Client (Kiosk) workflow: when the cashier collects payment on an unpaid Kiosk ticket
-    // (B-001, B-002...), automatically fire all items to Kitchen / KDS so the order appears
-    // immediately in "EN PRÉPARATION" on the Customer Call TV Screen!
     final isKioskOrder =
         order.ticketNumber.startsWith('B-') || order.status == 'kiosk_unpaid';
     if (isKioskOrder) {
       incomingKioskOrders.removeWhere(
         (k) => '${k['orderCode'] ?? ''}'.trim() == order.ticketNumber,
       );
-      final unsentKiosk = order.items.where((i) => !i.sentToKitchen).toList();
-      if (unsentKiosk.isNotEmpty) {
-        _kdsTickets.insert(
-          0,
-          KdsTicket(
-            id: 'KDS-${_kdsCounter++}',
-            orderId: closed.id,
-            orderCode: closed.ticketNumber,
-            tableCode: closed.tableCode,
-            serviceMode: closed.serviceMode,
-            takeawayNumber: closed.takeawayNumber ??
-                int.tryParse(closed.ticketNumber.replaceAll(RegExp(r'[^0-9]'), '')),
-            staffName: 'Borne · ${closed.cashierName ?? closed.staffName}',
-            orderComment: closed.orderComment,
-            isTraining: closed.isTraining,
-            sentAt: DateTime.now(),
-            items: unsentKiosk
-                .map(
-                  (l) => KdsTicketItem(
-                    lineId: l.lineId,
-                    productId: l.item.id,
-                    sku: l.item.sku,
-                    nameFr: l.item.nameFr,
-                    nameAr: l.item.nameAr,
-                    nameEn: l.item.nameEn,
-                    quantity: l.quantity,
-                    kitchenStation: l.item.kitchenStation,
-                    selectedModifiers: l.selectedModifiers,
-                    kitchenNote: l.kitchenNote,
-                  ),
-                )
-                .toList(),
-          ),
-        );
-      }
       updateCloudKioskOrderStatus(closed.ticketNumber, 'KDS_PREP');
+    }
+
+    // Auto-send any unsent items to Kitchen / KDS + TV Call Screen on direct checkout
+    // (covers Vente Comptoir directe, Emporter direct, AND Borne Client orders!)
+    final unsentOnPay = order.items.where((i) => !i.sentToKitchen).toList();
+    if (unsentOnPay.isNotEmpty) {
+      _kdsTickets.insert(
+        0,
+        KdsTicket(
+          id: 'KDS-${_kdsCounter++}',
+          orderId: closed.id,
+          orderCode: closed.ticketNumber,
+          tableCode: closed.tableCode,
+          serviceMode: closed.serviceMode,
+          deliveryZoneName: closed.deliveryZone?.nameFr,
+          takeawayNumber: closed.takeawayNumber ??
+              int.tryParse(closed.ticketNumber.replaceAll(RegExp(r'[^0-9]'), '')),
+          staffName: isKioskOrder
+              ? 'Borne · ${closed.cashierName ?? closed.staffName}'
+              : (closed.serverName ?? closed.cashierName ?? closed.staffName),
+          orderComment: closed.orderComment,
+          isTraining: closed.isTraining,
+          sentAt: DateTime.now(),
+          items: unsentOnPay
+              .map(
+                (l) => KdsTicketItem(
+                  lineId: l.lineId,
+                  productId: l.item.id,
+                  sku: l.item.sku,
+                  nameFr: l.item.nameFr,
+                  nameAr: l.item.nameAr,
+                  nameEn: l.item.nameEn,
+                  quantity: l.quantity,
+                  kitchenStation: l.item.kitchenStation,
+                  selectedModifiers: l.selectedModifiers,
+                  kitchenNote: l.kitchenNote,
+                ),
+              )
+              .toList(),
+        ),
+      );
+      lastCheckoutKitchenTicketText = ReceiptFormatter.formatKitchenTicket(
+        order: closed,
+        newItems: unsentOnPay,
+      );
     }
 
     // Free table only if this order was the table's primary activeOrderId
