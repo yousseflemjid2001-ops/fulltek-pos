@@ -235,6 +235,8 @@ class PosStore extends ChangeNotifier {
       'registerHandlesDineIn': registerHandlesDineIn,
       'registerHandlesTakeaway': registerHandlesTakeaway,
       'registerHandlesDelivery': registerHandlesDelivery,
+      'registerIsKioskMode': registerIsKioskMode,
+      'registerHandlesKioskCheckout': registerHandlesKioskCheckout,
       'deliveryZones': deliveryZones.map((z) => z.toJson()).toList(),
       'cloudJwtToken': cloudJwtToken,
       'enabledThemeCodes': enabledThemeCodes,
@@ -450,6 +452,13 @@ class PosStore extends ChangeNotifier {
         }
         if (map['registerHandlesDelivery'] is bool) {
           registerHandlesDelivery = map['registerHandlesDelivery'] == true;
+        }
+        if (map['registerIsKioskMode'] is bool) {
+          registerIsKioskMode = map['registerIsKioskMode'] == true;
+        }
+        if (map['registerHandlesKioskCheckout'] is bool) {
+          registerHandlesKioskCheckout =
+              map['registerHandlesKioskCheckout'] == true;
         }
         if (!registerHandlesDineIn &&
             !registerHandlesTakeaway &&
@@ -5324,6 +5333,53 @@ class PosStore extends ChangeNotifier {
 
     _openOrdersById.remove(order.id);
 
+    // Borne Client (Kiosk) workflow: when the cashier collects payment on an unpaid Kiosk ticket
+    // (B-001, B-002...), automatically fire all items to Kitchen / KDS so the order appears
+    // immediately in "EN PRÉPARATION" on the Customer Call TV Screen!
+    final isKioskOrder =
+        order.ticketNumber.startsWith('B-') || order.status == 'kiosk_unpaid';
+    if (isKioskOrder) {
+      incomingKioskOrders.removeWhere(
+        (k) => '${k['orderCode'] ?? ''}'.trim() == order.ticketNumber,
+      );
+      final unsentKiosk = order.items.where((i) => !i.sentToKitchen).toList();
+      if (unsentKiosk.isNotEmpty) {
+        _kdsTickets.insert(
+          0,
+          KdsTicket(
+            id: 'KDS-${_kdsCounter++}',
+            orderId: closed.id,
+            orderCode: closed.ticketNumber,
+            tableCode: closed.tableCode,
+            serviceMode: closed.serviceMode,
+            takeawayNumber: closed.takeawayNumber ??
+                int.tryParse(closed.ticketNumber.replaceAll(RegExp(r'[^0-9]'), '')),
+            staffName: 'Borne · ${closed.cashierName ?? closed.staffName}',
+            orderComment: closed.orderComment,
+            isTraining: closed.isTraining,
+            sentAt: DateTime.now(),
+            items: unsentKiosk
+                .map(
+                  (l) => KdsTicketItem(
+                    lineId: l.lineId,
+                    productId: l.item.id,
+                    sku: l.item.sku,
+                    nameFr: l.item.nameFr,
+                    nameAr: l.item.nameAr,
+                    nameEn: l.item.nameEn,
+                    quantity: l.quantity,
+                    kitchenStation: l.item.kitchenStation,
+                    selectedModifiers: l.selectedModifiers,
+                    kitchenNote: l.kitchenNote,
+                  ),
+                )
+                .toList(),
+          ),
+        );
+      }
+      updateCloudKioskOrderStatus(closed.ticketNumber, 'KDS_PREP');
+    }
+
     // Free table only if this order was the table's primary activeOrderId
     if (order.tableId != null) {
       final tIdx = tables.indexWhere((t) => t.id == order.tableId);
@@ -7075,6 +7131,14 @@ class PosStore extends ChangeNotifier {
   bool registerHandlesDineIn = true;
   bool registerHandlesTakeaway = true;
   bool registerHandlesDelivery = true;
+  bool registerIsKioskMode = false; // Poste dédié BORNE CLIENT (Kiosk tactile verrouillé)
+  bool registerHandlesKioskCheckout = true; // Cette caisse peut encaisser les commandes Borne (B-xxx)
+
+  int _kioskSeqCounter = 1;
+  List<Map<String, dynamic>> incomingKioskOrders = [];
+
+  int get incomingKioskCount =>
+      registerHandlesKioskCheckout ? incomingKioskOrders.length : 0;
 
   bool registerAllowsServiceMode(ServiceMode mode) => switch (mode) {
         ServiceMode.dineIn => registerHandlesDineIn,
@@ -7102,15 +7166,29 @@ class PosStore extends ChangeNotifier {
     bool? dineIn,
     bool? takeaway,
     bool? delivery,
+    bool? isKioskMode,
+    bool? kioskCheckout,
   }) {
     if (name != null && name.trim().isNotEmpty) {
       registerName = name.trim();
     }
+    if (isKioskMode != null) {
+      registerIsKioskMode = isKioskMode;
+    }
+    if (kioskCheckout != null) {
+      registerHandlesKioskCheckout = kioskCheckout;
+    }
     final nextDine = dineIn ?? registerHandlesDineIn;
     final nextTake = takeaway ?? registerHandlesTakeaway;
     final nextDeliv = delivery ?? registerHandlesDelivery;
-    // Prevent turning off all 3 channels
-    if (!nextDine && !nextTake && !nextDeliv) return;
+    // Prevent turning off all channels unless this is a dedicated Kiosk or Kiosk-checkout register
+    if (!nextDine &&
+        !nextTake &&
+        !nextDeliv &&
+        !registerIsKioskMode &&
+        !registerHandlesKioskCheckout) {
+      return;
+    }
     registerHandlesDineIn = nextDine;
     registerHandlesTakeaway = nextTake;
     registerHandlesDelivery = nextDeliv;
@@ -7121,6 +7199,241 @@ class PosStore extends ChangeNotifier {
     } else {
       notifyListeners();
     }
+  }
+
+  /// Called by the Self-Order Kiosk (Borne Client) when the customer confirms their order
+  /// (WITHOUT payment). Prints a big-number ticket (B-001...) and sends it to the Cashier's
+  /// "Commandes Borne" queue. Does NOT launch Kitchen/KDS until paid at the cashier!
+  Future<PosOrder> submitKioskOrderFromCustomer({
+    required List<OrderItem> items,
+    ServiceMode mode = ServiceMode.takeaway,
+    String? note,
+  }) async {
+    String kioskCode = 'B-${(_kioskSeqCounter++).toString().padLeft(3, '0')}';
+    final now = DateTime.now();
+
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/kiosk/orders',
+          headers: {
+            'Authorization': 'Bearer $cloudJwtToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'serviceMode': mode == ServiceMode.dineIn ? 'dine_in' : 'takeaway',
+            'notes': (note ?? '').trim(),
+            'items': items
+                .map((l) => {
+                      'productId': int.tryParse(l.item.id),
+                      'sku': l.item.sku,
+                      'nameFr': l.item.nameFr,
+                      'qty': l.quantity,
+                      'unitPrice': l.unitPriceWithModifiers,
+                      'kitchenStation': l.item.kitchenStation,
+                      'note': [
+                        if (l.selectedModifiers.isNotEmpty)
+                          l.selectedModifiers.map((m) => m.nameFr).join(', '),
+                        if ((l.kitchenNote ?? '').trim().isNotEmpty)
+                          l.kitchenNote!.trim(),
+                      ].join(' · '),
+                    })
+                .toList(),
+          }),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final remoteCode = '${data['orderCode'] ?? ''}'.trim();
+          if (remoteCode.isNotEmpty) kioskCode = remoteCode;
+        }
+      } catch (_) {}
+    }
+
+    final created = PosOrder(
+      id: 'KIOSK-${now.millisecondsSinceEpoch}',
+      ticketNumber: kioskCode,
+      takeawayNumber: int.tryParse(kioskCode.replaceAll(RegExp(r'[^0-9]'), '')),
+      staffName: 'Borne Client',
+      items: items
+          .map((l) => l.copyWith(sentToKitchen: false, isTakeaway: mode == ServiceMode.takeaway))
+          .toList(),
+      createdAt: now,
+      serviceMode: mode,
+      customerName: 'Client Borne $kioskCode',
+      orderComment: (note ?? '').trim().isNotEmpty
+          ? 'BORNE $kioskCode · ${note!.trim()}'
+          : 'BORNE $kioskCode',
+      status: 'kiosk_unpaid',
+    );
+
+    incomingKioskOrders.insert(0, {
+      'orderCode': kioskCode,
+      'status': 'KIOSK_UNPAID',
+      'serviceMode': mode == ServiceMode.dineIn ? 'dine_in' : 'takeaway',
+      'totalMru': created.netTotal,
+      'notes': (note ?? '').trim(),
+      'createdAt': now.toIso8601String(),
+      'items': items
+          .map((l) => {
+                'sku': l.item.sku,
+                'nameFr': l.item.nameFr,
+                'nameAr': l.item.nameAr,
+                'qty': l.quantity,
+                'unitPrice': l.unitPriceWithModifiers,
+                'kitchenStation': l.item.kitchenStation,
+                'kitchenNote': l.kitchenNote ?? '',
+              })
+          .toList(),
+    });
+    notifyListeners();
+    return created;
+  }
+
+  Future<void> fetchIncomingKioskOrders() async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return;
+    }
+    try {
+      final res = await _httpRequest(
+        'GET',
+        '$apiBaseUrl/api/pos/kiosk/orders',
+        headers: {'Authorization': 'Bearer $cloudJwtToken'},
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final remote = ((data['orders'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .where((o) => !_completedOrders.any(
+                (c) => c.ticketNumber == '${o['orderCode'] ?? ''}'.trim()))
+            .toList();
+        // Merge remote with any local-only offline kiosk orders
+        final seen = <String>{
+          for (final r in remote) '${r['orderCode'] ?? ''}'.trim(),
+        };
+        final localOnly = incomingKioskOrders
+            .where((l) => !seen.contains('${l['orderCode'] ?? ''}'.trim()))
+            .toList();
+        incomingKioskOrders = [...remote, ...localOnly];
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> updateCloudKioskOrderStatus(
+    String orderCode,
+    String status,
+  ) async {
+    final code = orderCode.trim();
+    if (code.isEmpty || cloudJwtToken == null || cloudJwtToken!.isEmpty) return;
+    try {
+      await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/kiosk/orders/${Uri.encodeComponent(code)}/status',
+        headers: {
+          'Authorization': 'Bearer $cloudJwtToken',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({'status': status}),
+      );
+    } catch (_) {}
+  }
+
+  /// Loads an unpaid Borne order (B-001...) into the Cashier's active register cart
+  /// ready for immediate checkout (which will then launch Kitchen / KDS & TV Call Screen).
+  PosOrder openKioskOrderForCheckout(Map<String, dynamic> kioskOrder) {
+    final code = '${kioskOrder['orderCode'] ?? ''}'.trim();
+    final existing = _openOrdersById.values
+        .where((o) => o.ticketNumber == code)
+        .firstOrNull;
+    if (existing != null) {
+      _activeOrderId = existing.id;
+      _serviceMode = existing.serviceMode;
+      notifyListeners();
+      return existing;
+    }
+
+    final modeStr = '${kioskOrder['serviceMode'] ?? 'takeaway'}'.toLowerCase();
+    final mode = modeStr == 'dine_in' ? ServiceMode.dineIn : ServiceMode.takeaway;
+    final rawItems = (kioskOrder['items'] as List?) ?? const [];
+    final builtItems = <OrderItem>[];
+    for (final raw in rawItems) {
+      if (raw is! Map) continue;
+      final m = raw.cast<String, dynamic>();
+      final sku = '${m['sku'] ?? ''}'.trim();
+      final nameFr = '${m['nameFr'] ?? 'Article'}'.trim();
+      final nameAr = '${m['nameAr'] ?? nameFr}'.trim();
+      final qty = (m['qty'] is num) ? (m['qty'] as num).toInt() : 1;
+      final unitPrice =
+          (m['unitPrice'] is num) ? (m['unitPrice'] as num).toDouble() : 0.0;
+      final itemNote = '${m['kitchenNote'] ?? ''}'.trim();
+      final st = '${m['kitchenStation'] ?? 'KITCHEN'}'.trim();
+
+      final matched = menuItems.cast<MenuItem?>().firstWhere(
+            (mi) =>
+                mi != null &&
+                ((sku.isNotEmpty && mi.sku == sku) ||
+                    (nameFr.isNotEmpty &&
+                        mi.nameFr.toLowerCase() == nameFr.toLowerCase())),
+            orElse: () => null,
+          );
+      final menuItem = matched ??
+          MenuItem(
+            id: 'KIOSK-ITEM-${_lineCounter++}',
+            categoryId: categories.isNotEmpty ? categories.first.id : 'cat-1',
+            sku: sku.isNotEmpty ? sku : 'KIOSK-SKU',
+            nameFr: nameFr,
+            nameAr: nameAr,
+            nameEn: nameFr,
+            priceMru: unitPrice,
+            kitchenStation: st.isNotEmpty ? st : 'KITCHEN',
+          );
+      builtItems.add(
+        OrderItem(
+          lineId: 'LN-${_lineCounter++}',
+          item: unitPrice > 0 && matched != null && matched.priceMru != unitPrice
+              ? menuItem.copyWith(priceMru: unitPrice)
+              : menuItem,
+          quantity: qty < 1 ? 1 : qty,
+          kitchenNote: itemNote.isNotEmpty ? itemNote : null,
+          isTakeaway: mode == ServiceMode.takeaway,
+          sentToKitchen: false,
+        ),
+      );
+    }
+
+    final id = 'ORD-${++_ticketCounter}';
+    final note = '${kioskOrder['notes'] ?? ''}'.trim();
+    final created = PosOrder(
+      id: id,
+      ticketNumber: code,
+      takeawayNumber: int.tryParse(code.replaceAll(RegExp(r'[^0-9]'), '')),
+      staffName: _currentStaff?.name ?? 'Caisse',
+      cashierName: _currentStaff?.name ?? 'Caisse',
+      items: builtItems,
+      createdAt:
+          DateTime.tryParse('${kioskOrder['createdAt'] ?? ''}')?.toLocal() ??
+              DateTime.now(),
+      serviceMode: mode,
+      customerName: 'Client Borne $code',
+      orderComment: note.isNotEmpty ? 'BORNE $code · $note' : 'BORNE $code',
+      status: 'kiosk_unpaid',
+    );
+    _openOrdersById[id] = created;
+    _activeOrderId = id;
+    _serviceMode = mode;
+    notifyListeners();
+    return created;
+  }
+
+  Future<void> cancelKioskOrder(String orderCode) async {
+    final code = orderCode.trim();
+    if (code.isEmpty) return;
+    incomingKioskOrders.removeWhere((k) => '${k['orderCode'] ?? ''}'.trim() == code);
+    _openOrdersById.removeWhere((_, o) => o.ticketNumber == code);
+    await updateCloudKioskOrderStatus(code, 'CANCELLED');
+    notifyListeners();
   }
 
   bool qrMenuEnabled = true;

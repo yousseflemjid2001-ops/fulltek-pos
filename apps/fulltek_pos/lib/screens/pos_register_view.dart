@@ -2719,6 +2719,200 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
   }
 
+  Future<void> _openKioskOrdersDialog() async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    await store.fetchIncomingKioskOrders();
+    if (!mounted) return;
+    String search = '';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final q = search.trim().toLowerCase();
+          final list = store.incomingKioskOrders.where((o) {
+            if (q.isEmpty) return true;
+            return '${o['orderCode'] ?? ''}'.toLowerCase().contains(q);
+          }).toList();
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.tablet_mac_rounded, color: p.primary, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '🖥️ Commandes Borne à encaisser (${list.length})',
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Actualiser',
+                  onPressed: () async {
+                    await store.fetchIncomingKioskOrders();
+                    setD(() {});
+                  },
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 560,
+              height: 410,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    onChanged: (v) => setD(() => search = v),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: 'Rechercher N° ticket Borne (ex: B-001 ou 014)...',
+                      prefixIcon: Icon(Icons.search_rounded, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: list.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Aucune commande Borne en attente d\'encaissement.',
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: list.length,
+                            separatorBuilder: (_, _) =>
+                                Divider(height: 1, color: p.border),
+                            itemBuilder: (_, idx) {
+                              final ko = list[idx];
+                              final code = '${ko['orderCode'] ?? 'B-001'}';
+                              final total =
+                                  ((ko['totalMru'] ?? 0) as num).toDouble();
+                              final itemsList = (ko['items'] as List?) ?? const [];
+                              final summary = itemsList
+                                  .whereType<Map>()
+                                  .map((it) =>
+                                      '${it['qty'] ?? 1}x ${it['nameFr'] ?? 'Article'}')
+                                  .join(', ');
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 8),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            p.primary.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                            color: p.primary, width: 1.5),
+                                      ),
+                                      child: Text(
+                                        code,
+                                        style: TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w900,
+                                          color: p.primary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${total.toStringAsFixed(0)} MRU · ${itemsList.length} article(s)',
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w900,
+                                              color: p.textPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            summary,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: p.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Annuler ticket Borne',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () async {
+                                        await store.cancelKioskOrder(code);
+                                        setD(() {});
+                                      },
+                                      icon: Icon(Icons.delete_outline_rounded,
+                                          size: 19, color: p.danger),
+                                    ),
+                                    OutlinedButton(
+                                      onPressed: () {
+                                        store.openKioskOrderForCheckout(ko);
+                                        Navigator.of(ctx).pop();
+                                      },
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 9, vertical: 6),
+                                      ),
+                                      child: const Text('Ouvrir',
+                                          style: TextStyle(fontSize: 11.5)),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    FilledButton.icon(
+                                      key: Key('kiosk_pay_$code'),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: p.success,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 6),
+                                      ),
+                                      onPressed: () {
+                                        store.openKioskOrderForCheckout(ko);
+                                        Navigator.of(ctx).pop();
+                                        _openCheckout();
+                                      },
+                                      icon: const Icon(
+                                          Icons.point_of_sale_rounded,
+                                          size: 15),
+                                      label: const Text(
+                                        'Encaisser',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w900),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _openWaitingOrdersDialog() async {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
@@ -3786,6 +3980,55 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   ),
                 ),
               ),
+              if (store.registerHandlesKioskCheckout) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: 'Commandes Borne Client à encaisser (B-xxx)',
+                  child: InkWell(
+                    key: const Key('kiosk_orders_btn'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: _openKioskOrdersDialog,
+                    child: Container(
+                      height: 42,
+                      padding: const EdgeInsets.symmetric(horizontal: 9),
+                      decoration: BoxDecoration(
+                        color: store.incomingKioskOrders.isNotEmpty
+                            ? p.primary.withValues(alpha: 0.2)
+                            : p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: store.incomingKioskOrders.isNotEmpty
+                              ? p.primary
+                              : p.border,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.tablet_mac_rounded,
+                            size: 16,
+                            color: store.incomingKioskOrders.isNotEmpty
+                                ? p.primary
+                                : p.textMuted,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${store.incomingKioskOrders.length}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: store.incomingKioskOrders.isNotEmpty
+                                  ? p.primary
+                                  : p.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: 4),
               if (items.isNotEmpty)
                 Tooltip(

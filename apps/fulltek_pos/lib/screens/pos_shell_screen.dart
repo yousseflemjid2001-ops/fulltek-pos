@@ -14,6 +14,7 @@ import 'closing_z_view.dart';
 import 'floor_plan_view.dart';
 import 'karni_view.dart';
 import 'kds_view.dart';
+import 'kiosk_client_screen.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
 import 'pos_register_view.dart';
@@ -38,10 +39,16 @@ class _PosShellScreenState extends State<PosShellScreen> {
     super.initState();
     if (widget.store.cloudJwtToken != null &&
         widget.store.cloudJwtToken!.isNotEmpty) {
-      Future.microtask(() => widget.store.fetchIncomingQrActivity());
+      Future.microtask(() {
+        widget.store.fetchIncomingQrActivity();
+        widget.store.fetchIncomingKioskOrders();
+      });
       _qrPollTimer = Timer.periodic(
-        const Duration(seconds: 20),
-        (_) => widget.store.fetchIncomingQrActivity(),
+        const Duration(seconds: 15),
+        (_) {
+          widget.store.fetchIncomingQrActivity();
+          widget.store.fetchIncomingKioskOrders();
+        },
       );
     }
   }
@@ -457,6 +464,19 @@ class _PosShellScreenState extends State<PosShellScreen> {
                                   showPurgeDatabaseDialog(context, store);
                                 },
                               ),
+                            _buildFunctionTile(
+                              p: p,
+                              icon: Icons.tablet_mac_rounded,
+                              title: 'Borne Client (Kiosk)',
+                              subtitle:
+                                  'Écran tactile client : commande + ticket grand numéro (B-xxx)',
+                              color: p.primary,
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                store.setRegisterChannelConfig(
+                                    isKioskMode: true);
+                              },
+                            ),
                             _buildFunctionTile(
                               p: p,
                               icon: Icons.backup_rounded,
@@ -1203,6 +1223,12 @@ class _PosShellScreenState extends State<PosShellScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
+    if (store.registerIsKioskMode) {
+      return KioskClientScreen(
+        store: store,
+        onExitKiosk: () => store.setRegisterChannelConfig(isKioskMode: false),
+      );
+    }
     final i18n = store.i18n;
     final p = FullTekThemes.paletteOf(context);
     final staff = store.currentStaff;

@@ -1444,8 +1444,8 @@ function createApp(options = {}) {
         });
         if (!currentTenant) return;
 
-        // 2b-qr. POS QR Menu Settings, Incoming QR Orders & Waiter Alerts
-        if (p.startsWith('/api/pos/qr/')) {
+        // 2b-qr. POS QR Menu Settings, Incoming QR Orders, Kiosk Orders & Waiter Alerts
+        if (p.startsWith('/api/pos/qr/') || p.startsWith('/api/pos/kiosk/')) {
           const handledPosQr = await handlePosQrRoute({
             req,
             res,

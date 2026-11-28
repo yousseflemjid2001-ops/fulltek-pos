@@ -2089,6 +2089,162 @@ async function handlePosQrRoute({
     return true;
   }
 
+  // POST /api/pos/kiosk/orders — Self-order Kiosk (Borne Client) creates an UNPAID order with a big number (B-001...)
+  if (req.method === 'POST' && pathname === '/api/pos/kiosk/orders') {
+    const b = (await readJsonBody(req, standardLimit)) || {};
+    const rawItems = Array.isArray(b.items) ? b.items : [];
+    if (rawItems.length === 0) {
+      sendJson(res, 400, { error: 'Le panier Borne est vide.' });
+      return true;
+    }
+    const nowIso = new Date().toISOString();
+    const todayPrefix = nowIso.slice(0, 10);
+    const todayCountRow = database
+      .prepare(
+        "SELECT COUNT(*) AS cnt FROM orders WHERE tenant_id = ? AND channel = 'KIOSK' AND created_at LIKE ?"
+      )
+      .get(currentTenant.id, `${todayPrefix}%`);
+    const nextSeq = Number(todayCountRow?.cnt || 0) + 1;
+    const requestedCode = String(b.orderCode || '').trim();
+    const orderCode = requestedCode || `B-${String(nextSeq).padStart(3, '0')}`;
+    const notes = String(b.notes || '').trim().slice(0, 250);
+    const serviceMode = b.serviceMode === 'dine_in' ? 'dine_in' : 'takeaway';
+
+    let totalMru = 0;
+    const resolvedItems = [];
+    for (const it of rawItems) {
+      const qty = Math.max(1, Math.min(99, Number(it.qty || 1)));
+      const unitPrice = Math.max(0, Number(it.unitPrice || 0));
+      const pidNum = Number(it.productId);
+      const prod = Number.isFinite(pidNum)
+        ? database
+            .prepare('SELECT id, name_fr, price_retail, kitchen_station FROM products WHERE id = ? AND tenant_id = ?')
+            .get(pidNum, currentTenant.id)
+        : null;
+      const finalPrice = unitPrice > 0 ? unitPrice : Number(prod?.price_retail || 0);
+      totalMru += finalPrice * qty;
+      resolvedItems.push({
+        productId: prod?.id || null,
+        sku: String(it.sku || ''),
+        nameFr: String(it.nameFr || prod?.name_fr || 'Article'),
+        qty,
+        unitPrice: finalPrice,
+        kitchenStation: String(it.kitchenStation || prod?.kitchen_station || 'KITCHEN'),
+        note: String(it.note || '').trim(),
+      });
+    }
+
+    const ins = database
+      .prepare(`
+        INSERT INTO orders (
+          tenant_id, order_code, table_name, channel, service_mode, delivery_zone,
+          delivery_fee_mru, status, pay_method, total_mru, discount_mru,
+          customer_name, customer_phone, delivery_address, notes, created_at
+        ) VALUES (?, ?, '', 'KIOSK', ?, '', 0, 'KIOSK_UNPAID', 'PENDING', ?, 0, 'Client Borne', '', '', ?, ?)
+      `)
+      .run(currentTenant.id, orderCode, serviceMode, totalMru, notes, nowIso);
+    const orderId = Number(ins.lastInsertRowid);
+
+    const insItem = database.prepare(`
+      INSERT INTO order_items (
+        order_id, product_id, qty, unit_price, modifiers_json, kitchen_note, kitchen_station, kds_status
+      ) VALUES (?, ?, ?, ?, '[]', ?, ?, 'PENDING')
+    `);
+    for (const ri of resolvedItems) {
+      insItem.run(
+        orderId,
+        ri.productId,
+        ri.qty,
+        ri.unitPrice,
+        ri.note || ri.nameFr,
+        ri.kitchenStation
+      );
+    }
+
+    sendJson(res, 201, {
+      ok: true,
+      id: orderId,
+      orderCode,
+      status: 'KIOSK_UNPAID',
+      totalMru,
+      createdAt: nowIso,
+    });
+    return true;
+  }
+
+  // GET /api/pos/kiosk/orders — Cashier fetches unpaid Borne orders waiting for payment
+  if (req.method === 'GET' && pathname === '/api/pos/kiosk/orders') {
+    const rows = database
+      .prepare(`
+        SELECT *
+        FROM orders
+        WHERE tenant_id = ?
+          AND channel = 'KIOSK'
+          AND status = 'KIOSK_UNPAID'
+        ORDER BY created_at DESC
+        LIMIT 50
+      `)
+      .all(currentTenant.id);
+
+    const itemStmt = database.prepare(`
+      SELECT oi.id, oi.product_id, oi.qty, oi.unit_price, oi.kitchen_note, oi.kitchen_station,
+             p.sku, p.name_fr, p.name_ar
+      FROM order_items oi
+      LEFT JOIN products p ON p.id = oi.product_id
+      WHERE oi.order_id = ?
+    `);
+
+    const formatted = rows.map((o) => ({
+      id: o.id,
+      orderCode: o.order_code,
+      status: o.status,
+      serviceMode: o.service_mode || 'takeaway',
+      totalMru: Number(o.total_mru || 0),
+      notes: o.notes || '',
+      createdAt: o.created_at,
+      items: itemStmt.all(o.id).map((it) => ({
+        productId: it.product_id,
+        sku: it.sku || '',
+        nameFr: it.name_fr || it.kitchen_note || 'Article',
+        nameAr: it.name_ar || '',
+        qty: Number(it.qty || 1),
+        unitPrice: Number(it.unit_price || 0),
+        kitchenStation: it.kitchen_station || 'KITCHEN',
+        kitchenNote: it.name_fr ? (it.kitchen_note || '') : '',
+      })),
+    }));
+
+    sendJson(res, 200, { ok: true, orders: formatted });
+    return true;
+  }
+
+  // POST /api/pos/kiosk/orders/:orderCode/status — Update Kiosk order status (KDS_PREP, READY, PAID, CANCELLED)
+  if (
+    req.method === 'POST' &&
+    (m = pathname.match(/^\/api\/pos\/kiosk\/orders\/([^/]+)\/status$/))
+  ) {
+    const orderCode = decodeURIComponent(m[1]);
+    const row = database
+      .prepare("SELECT id FROM orders WHERE tenant_id = ? AND order_code = ? AND channel = 'KIOSK' LIMIT 1")
+      .get(currentTenant.id, orderCode);
+    if (!row) {
+      sendJson(res, 404, { error: 'Commande Borne introuvable' });
+      return true;
+    }
+    const b = (await readJsonBody(req, standardLimit)) || {};
+    const allowed = ['KIOSK_UNPAID', 'KDS_PREP', 'READY', 'PAID', 'CANCELLED'];
+    const nextStatus = String(b.status || '').trim().toUpperCase();
+    if (!allowed.includes(nextStatus)) {
+      sendJson(res, 400, { error: 'Statut Borne invalide' });
+      return true;
+    }
+    database
+      .prepare('UPDATE orders SET status = ? WHERE id = ?')
+      .run(nextStatus, row.id);
+    sendJson(res, 200, { ok: true, orderCode, status: nextStatus });
+    return true;
+  }
+
   return false;
 }
 

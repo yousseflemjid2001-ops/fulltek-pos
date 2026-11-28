@@ -409,6 +409,71 @@ class ReceiptFormatter {
     return buf.toString();
   }
 
+  /// Ticket spécial BORNE CLIENT (Kiosk) avec un TRÈS GRAND NUMÉRO D'ORDRE,
+  /// différent du ticket de caisse classique : à présenter au caissier pour payer.
+  static String formatKioskOrderTicket80mm({
+    required PosOrder order,
+    required String restaurantName,
+    String? restaurantNameAr,
+    String? phone,
+  }) {
+    final buf = StringBuffer();
+    final dt = order.createdAt.toLocal();
+    final dtStr =
+        '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} '
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+    buf.writeln(_line('='));
+    buf.writeln(_center(restaurantName.toUpperCase()));
+    if ((restaurantNameAr ?? '').trim().isNotEmpty) {
+      buf.writeln(_center(restaurantNameAr!.trim()));
+    }
+    if ((phone ?? '').trim().isNotEmpty) {
+      buf.writeln(_center('Tel: ${phone!.trim()}'));
+    }
+    buf.writeln(_line('='));
+    buf.writeln(_center('*** TICKET BORNE CLIENT ***'));
+    buf.writeln(_center('VOTRE NUMERO D\'ORDRE :'));
+    buf.writeln('');
+    buf.writeln(_center('*************************'));
+    buf.writeln(_center('*      ${order.ticketNumber}      *'));
+    buf.writeln(_center('*************************'));
+    buf.writeln('');
+    buf.writeln(_center('PRESENTEZ CE TICKET EN CAISSE'));
+    buf.writeln(_center('POUR REGLER ET LANCER LA CUISINE'));
+    buf.writeln(_line('='));
+    buf.writeln(_padRow('Date/Heure:', dtStr));
+    buf.writeln(_padRow(
+      'Mode:',
+      order.serviceMode == ServiceMode.dineIn
+          ? 'SUR PLACE (BORNE)'
+          : 'A EMPORTER (BORNE)',
+    ));
+    buf.writeln(_line('-'));
+    for (final line in order.items) {
+      final qtyStr = '${line.quantity}x ';
+      final priceStr = formatMru(line.lineTotal);
+      final maxName = width - qtyStr.length - priceStr.length - 1;
+      final name = line.item.nameFr.length > maxName
+          ? line.item.nameFr.substring(0, maxName)
+          : line.item.nameFr;
+      buf.writeln(_padRow('$qtyStr$name', priceStr));
+      for (final m in line.selectedModifiers) {
+        buf.writeln('   + ${m.nameFr}');
+      }
+      if ((line.kitchenNote ?? '').trim().isNotEmpty) {
+        buf.writeln('   * ${line.kitchenNote!.trim()}');
+      }
+    }
+    buf.writeln(_line('='));
+    buf.writeln(_padRow('TOTAL A REGLER EN CAISSE:', formatMru(order.netTotal)));
+    buf.writeln(_line('='));
+    buf.writeln(_center('NON PAYE - PASSER A LA CAISSE'));
+    buf.writeln(_center('Puis suivez ${order.ticketNumber} sur l\'ecran TV'));
+    buf.writeln(_line('='));
+    return buf.toString();
+  }
+
   static String formatKitchenTicket({
     required PosOrder order,
     required List<OrderItem> newItems,

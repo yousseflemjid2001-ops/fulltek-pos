@@ -985,6 +985,38 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                           dineIn: false,
                           takeaway: true,
                           delivery: false,
+                          isKioskMode: false,
+                        ),
+                      ),
+                      ActionChip(
+                        key: const Key('preset_register_kiosk_only_btn'),
+                        avatar: Icon(Icons.tablet_mac_rounded,
+                            size: 15, color: p.primary),
+                        label: const Text('🖥️ Poste BORNE CLIENT uniquement (Kiosk)'),
+                        onPressed: () {
+                          store.setRegisterChannelConfig(
+                            name: 'Borne Client (Kiosk)',
+                            dineIn: false,
+                            takeaway: false,
+                            delivery: false,
+                            isKioskMode: true,
+                            kioskCheckout: false,
+                          );
+                          if (context.mounted) Navigator.of(context).maybePop();
+                        },
+                      ),
+                      ActionChip(
+                        key: const Key('preset_register_kiosk_checkout_btn'),
+                        avatar: Icon(Icons.confirmation_number_rounded,
+                            size: 15, color: p.success),
+                        label: const Text('💳 Caisse Encaissement Bornes uniquement'),
+                        onPressed: () => store.setRegisterChannelConfig(
+                          name: 'Caisse Encaissement Bornes',
+                          dineIn: false,
+                          takeaway: true,
+                          delivery: false,
+                          isKioskMode: false,
+                          kioskCheckout: true,
                         ),
                       ),
                     ],
@@ -1015,6 +1047,32 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                     value: store.registerHandlesDelivery,
                     onChanged: (v) =>
                         store.setRegisterChannelConfig(delivery: v),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                        '💳 Recevoir & Encaisser les Commandes Borne (B-xxx)',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    value: store.registerHandlesKioskCheckout,
+                    onChanged: (v) =>
+                        store.setRegisterChannelConfig(kioskCheckout: v),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                        '🖥️ Mode BORNE CLIENT (Kiosk tactile verrouillé)',
+                        style: TextStyle(fontWeight: FontWeight.w900)),
+                    subtitle: const Text(
+                      'Verrouille cet écran sur la Borne Client (sortie protégée par PIN Gérant)',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: store.registerIsKioskMode,
+                    onChanged: (v) {
+                      store.setRegisterChannelConfig(isKioskMode: v);
+                      if (v && context.mounted) Navigator.of(context).maybePop();
+                    },
                   ),
                 ],
               ),
