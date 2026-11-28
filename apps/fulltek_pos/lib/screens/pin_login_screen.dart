@@ -484,15 +484,36 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
             runSpacing: 8,
             children: [
               _statusChip(
-                Icons.cloud_off_rounded,
-                i18n.t('offline_ready'),
-                p.primary,
+                store.cloudConnected && !store.accountOffline
+                    ? Icons.cloud_done_rounded
+                    : Icons.cloud_off_rounded,
+                store.cloudConnected && !store.accountOffline
+                    ? 'Cloud Connecté'
+                    : i18n.t('offline_ready'),
+                store.cloudConnected && !store.accountOffline
+                    ? p.success
+                    : p.warning,
               ),
               _statusChip(
                 Icons.verified_user_rounded,
                 '${i18n.t('license_ok')} · ${store.license.daysRemaining} ${i18n.t('days_left')}',
                 p.success,
               ),
+              if (!store.cloudConnected || store.staff.isEmpty)
+                ActionChip(
+                  avatar: Icon(Icons.sync_rounded, size: 16, color: p.primary),
+                  label: Text(
+                    store.isLoadingCatalog ? 'Connexion...' : 'Synchroniser Cloud',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: p.primary,
+                    ),
+                  ),
+                  onPressed: store.isLoadingCatalog
+                      ? null
+                      : () => store.fetchCloudCatalog(),
+                ),
             ],
           ),
           const SizedBox(height: 20),

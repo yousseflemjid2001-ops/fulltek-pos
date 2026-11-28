@@ -1626,6 +1626,18 @@ function createApp(options = {}) {
             badgeUid: u.badge_uid || '',
             isActive: Number(u.active ?? 1) === 1,
           }));
+        if (staffRows.length === 0) {
+          staffRows.push({
+            id: `owner-${currentTenant.id}`,
+            name: String(currentTenant.manager || '').trim() || `${currentTenant.name} (Master)`,
+            username: currentTenant.username || 'master',
+            pinCode: currentTenant.owner_pin || '4242',
+            role: 'OWNER',
+            profileId: 'PROF-OWNER',
+            badgeUid: '',
+            isActive: true,
+          });
+        }
 
         const closingsZ = database
           .prepare('SELECT * FROM cash_closings_z WHERE tenant_id = ? AND is_training = 0 ORDER BY id DESC LIMIT 30')

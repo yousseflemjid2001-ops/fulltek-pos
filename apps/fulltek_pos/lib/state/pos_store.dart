@@ -497,6 +497,9 @@ class PosStore extends ChangeNotifier {
               .where((s) => s.id.isNotEmpty)
               .toList();
         }
+        if (accountLoggedIn && staff.isEmpty) {
+          _ensureOwnerStaffPresent();
+        }
         final themes = map['enabledThemeCodes'] as List?;
         if (themes != null && themes.isNotEmpty) {
           enabledThemeCodes = themes.map((e) => '$e').toList();
@@ -1332,7 +1335,36 @@ class PosStore extends ChangeNotifier {
       .where((s) => enabledThemeCodes.contains(s.code))
       .toList();
 
+  void _ensureOwnerStaffPresent({String? ownerPin, String? managerName}) {
+    final hasOwner = staff.any((s) => s.isActive && s.role == PosRole.owner);
+    if (hasOwner) {
+      if (ownerPin != null && ownerPin.trim().length >= 4) {
+        _applyOwnerPin(ownerPin.trim());
+      }
+      return;
+    }
+    final display = (managerName ?? '').trim().isNotEmpty
+        ? managerName!.trim()
+        : (tenantName.trim().isNotEmpty ? '$tenantName (Master)' : 'Administrateur');
+    final pin = (ownerPin ?? '').trim().length >= 4 ? ownerPin!.trim() : '4242';
+    staff = [
+      StaffMember(
+        id: 'owner-${tenantCode.toLowerCase()}',
+        name: display,
+        role: PosRole.owner,
+        pinCode: pin,
+        profileId: 'PROF-OWNER',
+        isActive: true,
+      ),
+      ...staff,
+    ];
+  }
+
   void _applyOwnerPin(String ownerPin) {
+    if (!staff.any((s) => s.role == PosRole.owner)) {
+      _ensureOwnerStaffPresent(ownerPin: ownerPin);
+      return;
+    }
     staff = [
       for (final s in staff)
         s.role == PosRole.owner
@@ -1410,10 +1442,15 @@ class PosStore extends ChangeNotifier {
         final mgrName = '${tenant['manager'] ?? ''}'.trim();
         final masterDisplay =
             mgrName.isNotEmpty ? mgrName : '$tenantName (Master)';
+        final pinStr = '${tenant['ownerPin'] ?? '4242'}'.trim();
         staff = [
           for (final s in staff)
             s.role == PosRole.owner ? s.copyWith(name: masterDisplay) : s,
         ];
+        _ensureOwnerStaffPresent(
+          ownerPin: pinStr,
+          managerName: masterDisplay,
+        );
       }
       final themes =
           (tenant['enabledThemes'] as List?)?.map((e) => '$e').toList();
@@ -1642,6 +1679,9 @@ class PosStore extends ChangeNotifier {
         if (mappedStaff.isNotEmpty) {
           staff = mappedStaff;
         }
+      }
+      if (staff.isEmpty) {
+        _ensureOwnerStaffPresent(ownerPin: parsed.ownerPin);
       }
       if (parsed.ingredients.isNotEmpty) {
         ingredients = List<Ingredient>.from(parsed.ingredients);
