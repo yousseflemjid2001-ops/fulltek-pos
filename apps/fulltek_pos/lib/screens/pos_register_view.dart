@@ -2546,6 +2546,179 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     );
   }
 
+  Future<void> _handleMarkOrderReady(PosOrder targetOrder) async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    if (targetOrder.serviceMode == ServiceMode.delivery) {
+      final hasDriverPhone =
+          (targetOrder.deliveryDriverPhone ?? '').trim().isNotEmpty;
+      if (!hasDriverPhone) {
+        final driverCtrl = TextEditingController(
+          text: targetOrder.deliveryDriverName ?? 'Livreur Moto 1',
+        );
+        final phoneCtrl = TextEditingController(
+          text: targetOrder.deliveryDriverPhone ?? '',
+        );
+        final driverSuggestions = <String>{
+          'Livreur Moto 1',
+          'Livreur Moto 2',
+          for (final s in store.staff.where((s) => s.isActive)) s.name,
+        }.toList();
+
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setD) => AlertDialog(
+              backgroundColor: p.surface,
+              title: Row(
+                children: [
+                  Icon(Icons.two_wheeler_rounded, color: p.success, size: 24),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '🛵 Commande Prête (${targetOrder.ticketNumber}) — Coordonnées Livreur',
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 430,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.success.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: p.success.withValues(alpha: 0.45)),
+                      ),
+                      child: Text(
+                        '📲 Le nom et le numéro du livreur s\'afficheront directement dans l\'étape « Prête ! » sur le téléphone du client (menu.full-tek.com).',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: driverSuggestions.take(6).map((d) {
+                        final sel = driverCtrl.text.trim() == d;
+                        return ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          backgroundColor: sel
+                              ? p.primary.withValues(alpha: 0.2)
+                              : p.surfaceAlt,
+                          side: BorderSide(color: sel ? p.primary : p.border),
+                          label: Text(
+                            '🏍️ $d',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          onPressed: () => setD(() => driverCtrl.text = d),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: driverCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nom du livreur',
+                        prefixIcon: Icon(Icons.two_wheeler_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: phoneCtrl,
+                      autofocus: true,
+                      keyboardType: TextInputType.phone,
+                      decoration: InputDecoration(
+                        labelText: 'Téléphone du livreur (affiché au client) *',
+                        hintText: 'Ex: 36 12 34 56 ou +222 46...',
+                        prefixIcon: const Icon(Icons.phone_in_talk_rounded),
+                        suffixIcon: IconButton(
+                          tooltip: 'Pavé tactile',
+                          icon: const Icon(Icons.dialpad_rounded, size: 18),
+                          onPressed: () => showTouchNumpad(
+                            context: ctx,
+                            controller: phoneCtrl,
+                            title: 'Téléphone Livreur',
+                            allowDecimal: false,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Annuler'),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: p.success,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  icon: const Icon(Icons.check_circle_rounded, size: 18),
+                  label: const Text('Valider Prête & Afficher au Client'),
+                ),
+              ],
+            ),
+          ),
+        );
+        final drvName = driverCtrl.text.trim();
+        final drvPhone = phoneCtrl.text.trim();
+        driverCtrl.dispose();
+        phoneCtrl.dispose();
+        if (confirmed != true) return;
+        final prevActiveId = store.activeOrder?.id;
+        store.resumeWaitingOrder(targetOrder.id);
+        store.setDeliveryInfo(
+          deliveryDriverName: drvName.isEmpty ? 'Livreur' : drvName,
+          deliveryDriverPhone: drvPhone.isEmpty ? null : drvPhone,
+        );
+        if (prevActiveId != null && prevActiveId != targetOrder.id) {
+          store.resumeWaitingOrder(prevActiveId);
+        }
+      }
+    }
+    await store.markOrderReadyForPickup(targetOrder.id);
+    if (mounted) {
+      final updated = store.waitingOrders
+              .where((o) => o.id == targetOrder.id)
+              .firstOrNull ??
+          (store.activeOrder?.id == targetOrder.id
+              ? store.activeOrder!
+              : targetOrder);
+      final drvInfo = (updated.deliveryDriverPhone ?? '').trim().isNotEmpty
+          ? ' · 🛵 ${updated.deliveryDriverName ?? 'Livreur'} (${updated.deliveryDriverPhone}) envoyé au client !'
+          : ' (client notifié sur son suivi QR) !';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '✅ Commande ${updated.ticketNumber} marquée PRÊTE$drvInfo',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _openWaitingOrdersDialog() async {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
@@ -2628,16 +2801,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           if (!isReady) ...[
                             OutlinedButton(
                               onPressed: () async {
-                                await store.markOrderReadyForPickup(o.id);
                                 if (ctx.mounted) Navigator.of(ctx).pop();
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                          '✅ Commande ${o.ticketNumber} marquée PRÊTE (client notifié sur son suivi QR) !'),
-                                    ),
-                                  );
-                                }
+                                await _handleMarkOrderReady(o);
                               },
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: p.success,
@@ -3778,17 +3943,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         order.items.any((i) => i.sentToKitchen))) ...[
                   const SizedBox(width: 6),
                   OutlinedButton.icon(
-                    onPressed: () async {
-                      await store.markOrderReadyForPickup(order.id);
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                                '✅ Commande ${order.ticketNumber} marquée PRÊTE (client notifié) !'),
-                          ),
-                        );
-                      }
-                    },
+                    onPressed: () => _handleMarkOrderReady(order),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: p.success,
                       side: BorderSide(color: p.success),
@@ -4278,6 +4433,38 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           ),
                         ),
                       ),
+                      if (order != null && order.status != 'ready') ...[
+                        const SizedBox(width: 5),
+                        InkWell(
+                          key: const Key('cart_delivery_mark_ready_btn'),
+                          borderRadius: BorderRadius.circular(9),
+                          onTap: () => _handleMarkOrderReady(order),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: p.success,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.check_circle_rounded,
+                                    size: 14, color: Colors.white),
+                                SizedBox(width: 3),
+                                Text(
+                                  '✓ Prête',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ],

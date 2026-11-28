@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/pos_models.dart';
+import '../services/export_helper.dart';
 import '../services/fullscreen_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -455,6 +457,18 @@ class _PosShellScreenState extends State<PosShellScreen> {
                                   showPurgeDatabaseDialog(context, store);
                                 },
                               ),
+                            _buildFunctionTile(
+                              p: p,
+                              icon: Icons.backup_rounded,
+                              title: 'Sauvegarde & Changement PC',
+                              subtitle:
+                                  'Sauvegarde locale (.json), restauration hors-ligne & récupération Cloud',
+                              color: p.success,
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                showBackupAndRecoveryDialog(context, store);
+                              },
+                            ),
                           ],
                         ),
                         const SizedBox(height: 14),
@@ -1928,4 +1942,347 @@ class _PosShellScreenState extends State<PosShellScreen> {
     feeCtrl.dispose();
     freeCtrl.dispose();
   }
+}
+
+Future<void> showBackupAndRecoveryDialog(
+  BuildContext context,
+  PosStore store,
+) async {
+  final p = FullTekThemes.paletteOf(context);
+  final importCtrl = TextEditingController();
+  bool isSyncingCloud = false;
+  String? statusMsg;
+  bool statusIsError = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Row(
+          children: [
+            Icon(Icons.backup_rounded, color: p.success, size: 24),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                '💾 Sauvegarde Locale, Restauration & Changement de PC',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ),
+            IconButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Continuity guide box
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.primary.withValues(alpha: 0.4)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '🛡️ Continuité garantie (Panne Internet ou Changement d\'Ordinateur) :',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w900,
+                          color: p.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '• En cas de coupure Internet : la caisse fonctionne 100% hors-ligne (stockage navigateur local + file de synchronisation automatique dès le retour d\'Internet).\n'
+                        '• En cas de panne PC avec Internet : ouvrez app.full-tek.com sur le nouveau PC, connectez-vous et cliquez sur « ☁️ Récupération Totale Cloud ».\n'
+                        '• En cas de panne PC sans Internet : restaurez votre fichier « .fulltek.json » ci-dessous en 1 clic.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.35,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 1. Export Local Backup + Auto backup on Z switch
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '1. Sauvegarder sur ce PC / Clé USB (.fulltek.json)',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Contient : ${store.menuItems.length} articles, ${store.completedOrders.length} ventes, ${store.closingsZ.length} clôtures Z, ${store.karniCustomers.length} comptes Karni, ${store.privilegeCards.length} cartes VIP & paramètres.',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              key: const Key('download_local_backup_json_btn'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: p.success,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () async {
+                                final jsonStr =
+                                    store.exportFullLocalBackupJson();
+                                final now = DateTime.now();
+                                final dStr =
+                                    '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+                                final fileName =
+                                    'sauvegarde_${store.tenantCode}_$dStr.fulltek.json';
+                                downloadTextFile(fileName, jsonStr);
+                                await Clipboard.setData(
+                                    ClipboardData(text: jsonStr));
+                                setD(() {
+                                  statusIsError = false;
+                                  statusMsg =
+                                      '✅ Fichier « $fileName » téléchargé sur ce PC (et copié dans le presse-papiers) !';
+                                });
+                              },
+                              icon: const Icon(Icons.download_rounded, size: 18),
+                              label: const Text(
+                                '💾 Télécharger Sauvegarde Locale (.json)',
+                                style: TextStyle(fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: store.autoLocalBackupOnZ,
+                        title: Text(
+                          '⚡ Sauvegarde locale automatique à chaque Clôture Z',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Télécharge automatiquement un fichier de secours .fulltek.json sur le PC lors de chaque Clôture Z',
+                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                        ),
+                        onChanged: (v) {
+                          setD(() {
+                            store.autoLocalBackupOnZ = v;
+                            store.notifyListeners();
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // 2. Cloud Full Recovery on New PC
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '2. Changement de PC (Récupération Totale depuis le Cloud)',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Récupère en 1 clic tout le catalogue, le plan de salle, le stock, les ventes historiques et les commandes QR en cours depuis le serveur Cloud.',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        key: const Key('cloud_full_recovery_btn'),
+                        onPressed: isSyncingCloud
+                            ? null
+                            : () async {
+                                setD(() {
+                                  isSyncingCloud = true;
+                                  statusMsg = null;
+                                });
+                                final msg =
+                                    await store.syncAllForNewPcFromCloud();
+                                if (ctx.mounted) {
+                                  setD(() {
+                                    isSyncingCloud = false;
+                                    statusIsError = false;
+                                    statusMsg = msg;
+                                  });
+                                }
+                              },
+                        icon: Icon(
+                          isSyncingCloud
+                              ? Icons.sync_rounded
+                              : Icons.cloud_download_rounded,
+                          size: 18,
+                          color: p.primary,
+                        ),
+                        label: Text(
+                          isSyncingCloud
+                              ? 'Synchronisation Cloud en cours...'
+                              : '☁️ Récupérer toutes les données depuis le Cloud',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: p.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // 3. Offline Local JSON Restore
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '3. Restaurer un fichier de Sauvegarde Locale (.fulltek.json)',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w900,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () async {
+                              final data =
+                                  await Clipboard.getData('text/plain');
+                              final txt = data?.text?.trim() ?? '';
+                              if (txt.isNotEmpty) {
+                                setD(() => importCtrl.text = txt);
+                              }
+                            },
+                            icon: const Icon(Icons.content_paste_rounded,
+                                size: 15),
+                            label: const Text('Coller',
+                                style: TextStyle(fontSize: 11.5)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        key: const Key('restore_backup_json_input'),
+                        controller: importCtrl,
+                        maxLines: 3,
+                        style: const TextStyle(
+                            fontSize: 11.5, fontFamily: 'monospace'),
+                        decoration: const InputDecoration(
+                          hintText:
+                              'Collez ici le contenu de votre fichier .fulltek.json pour restaurer hors-ligne...',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        key: const Key('restore_backup_json_confirm_btn'),
+                        onPressed: () {
+                          final err = store
+                              .importFullLocalBackupJson(importCtrl.text);
+                          setD(() {
+                            if (err != null) {
+                              statusIsError = true;
+                              statusMsg = err;
+                            } else {
+                              statusIsError = false;
+                              statusMsg =
+                                  '✅ Sauvegarde locale restaurée avec succès (${store.completedOrders.length} ventes, ${store.closingsZ.length} clôtures Z) !';
+                            }
+                          });
+                        },
+                        icon: const Icon(Icons.restore_page_rounded, size: 18),
+                        label: const Text(
+                          '📂 Restaurer cette Sauvegarde Locale',
+                          style: TextStyle(fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                if (statusMsg != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: (statusIsError ? p.danger : p.success)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                          color: statusIsError ? p.danger : p.success),
+                    ),
+                    child: Text(
+                      statusMsg!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: statusIsError ? p.danger : p.success,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fermer'),
+          ),
+        ],
+      ),
+    ),
+  );
+  importCtrl.dispose();
 }

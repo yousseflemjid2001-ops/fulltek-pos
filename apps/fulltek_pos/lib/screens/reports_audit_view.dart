@@ -48,6 +48,8 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
 
   // Tab 2 — Statistiques graphiques
   String _chartType = 'hourly'; // hourly | weekday | family | channel | monthly | yearly | seller
+  String _sellerSubMode = 'effort'; // effort (Effort Serveurs & Primes) | cashier (Flouss Encaissement Caissiers X/Z)
+  double _sellerCommissionPercent = 2.0; // Taux de prime serveur (%)
 
   // Tab 3 — Exportation rapports
   bool _expPayments = true;
@@ -1286,6 +1288,8 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
     final buckets = <String, double>{};
 
     final sellerTicketsCount = <String, int>{};
+    final cashierCashMru = <String, double>{};
+    final cashierDigitalMru = <String, double>{};
     if (_chartType == 'hourly') {
       for (final o in orders) {
         final h = (o.paidAt ?? o.createdAt).toLocal().hour;
@@ -1343,17 +1347,38 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
         buckets[k] = (buckets[k] ?? 0) + o.netTotal;
       }
     } else {
-      // seller (Résultats par Vendeur / Serveur / Caissier)
+      // seller: 2 modes distincts (Effort Vendeurs/Serveurs vs Encaissement Flouss par Caissier)
       for (final s in store.staff.where((s) => s.isActive)) {
-        buckets[s.name.trim()] = 0.0;
-        sellerTicketsCount[s.name.trim()] = 0;
+        final n = s.name.trim();
+        buckets[n] = 0.0;
+        sellerTicketsCount[n] = 0;
+        cashierCashMru[n] = 0.0;
+        cashierDigitalMru[n] = 0.0;
       }
       for (final o in orders) {
         final srv = (o.serverName ?? '').trim();
         final csh = (o.cashierName ?? o.staffName).trim();
-        final k = srv.isNotEmpty ? srv : (csh.isNotEmpty ? csh : 'Caisse');
+        final k = _sellerSubMode == 'cashier'
+            ? (csh.isNotEmpty ? csh : 'Caisse')
+            : (srv.isNotEmpty ? srv : (csh.isNotEmpty ? csh : 'Caisse'));
         buckets[k] = (buckets[k] ?? 0) + o.netTotal;
         sellerTicketsCount[k] = (sellerTicketsCount[k] ?? 0) + 1;
+        if (_sellerSubMode == 'cashier') {
+          double ordCash = 0;
+          double ordDig = 0;
+          for (final pay in o.payments) {
+            if (pay.method == PaymentMethod.cash) {
+              ordCash += pay.amountMru;
+            } else {
+              ordDig += pay.amountMru;
+            }
+          }
+          if (o.changeDue > 0) {
+            ordCash = (ordCash - o.changeDue).clamp(0.0, double.infinity);
+          }
+          cashierCashMru[k] = (cashierCashMru[k] ?? 0) + ordCash;
+          cashierDigitalMru[k] = (cashierDigitalMru[k] ?? 0) + ordDig;
+        }
       }
     }
 
@@ -1460,6 +1485,82 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
           ),
         ),
         const SizedBox(height: 10),
+        if (_chartType == 'seller') ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.surfaceAlt,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('seller_mode_effort_chip'),
+                      selected: _sellerSubMode == 'effort',
+                      onSelected: (_) =>
+                          setState(() => _sellerSubMode = 'effort'),
+                      label: const Text(
+                        '🤵 1. Effort Vendeurs / Serveurs (Tables & Primes)',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                    ChoiceChip(
+                      key: const Key('seller_mode_cashier_chip'),
+                      selected: _sellerSubMode == 'cashier',
+                      onSelected: (_) =>
+                          setState(() => _sellerSubMode = 'cashier'),
+                      label: const Text(
+                        '💵 2. Encaissements par Caissier (Flouss Caisse X/Z)',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_sellerSubMode == 'effort')
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '🎁 Prime Serveur : ',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: p.textMuted,
+                        ),
+                      ),
+                      for (final rate in const [1.0, 2.0, 3.0, 5.0, 10.0])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            selected: _sellerCommissionPercent == rate,
+                            onSelected: (_) => setState(
+                                () => _sellerCommissionPercent = rate),
+                            label: Text(
+                              '${rate.toStringAsFixed(0)}%',
+                              style: const TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.w900),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         Expanded(
           child: Container(
             padding: const EdgeInsets.all(16),
@@ -1485,6 +1586,10 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                       final sellerCnt = sellerTicketsCount[e.key] ?? 0;
                       final sellerAvg =
                           sellerCnt > 0 ? (e.value / sellerCnt) : 0.0;
+                      final commMru =
+                          e.value * (_sellerCommissionPercent / 100.0);
+                      final cashPart = cashierCashMru[e.key] ?? 0.0;
+                      final digPart = cashierDigitalMru[e.key] ?? 0.0;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -1494,7 +1599,9 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                               Expanded(
                                 child: Text(
                                   _chartType == 'seller'
-                                      ? '👤 ${e.key} · $sellerCnt ticket(s) · Panier moy. ${sellerAvg.toStringAsFixed(0)} MRU'
+                                      ? (_sellerSubMode == 'cashier'
+                                          ? '💵 Caissier : ${e.key} · $sellerCnt ticket(s) encaissés · Espèces : ${cashPart.toStringAsFixed(0)} MRU · Digital : ${digPart.toStringAsFixed(0)} MRU'
+                                          : '🤵 Serveur/Vendeur : ${e.key} · $sellerCnt table(s)/ticket(s) · Panier moy. ${sellerAvg.toStringAsFixed(0)} MRU')
                                       : e.key,
                                   style: TextStyle(
                                     fontSize: 13,
@@ -1504,7 +1611,13 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                                 ),
                               ),
                               Text(
-                                '${e.value.toStringAsFixed(0)} MRU (${pct.toStringAsFixed(1)}%)',
+                                _chartType == 'seller' &&
+                                        _sellerSubMode == 'effort'
+                                    ? '${e.value.toStringAsFixed(0)} MRU (${pct.toStringAsFixed(1)}%) · 🎁 Prime : ${commMru.toStringAsFixed(0)} MRU'
+                                    : (_chartType == 'seller' &&
+                                            _sellerSubMode == 'cashier'
+                                        ? 'Total Flouss : ${e.value.toStringAsFixed(0)} MRU (${pct.toStringAsFixed(1)}%)'
+                                        : '${e.value.toStringAsFixed(0)} MRU (${pct.toStringAsFixed(1)}%)'),
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w900,
@@ -1562,18 +1675,59 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
     }
 
     if (_expSellers) {
-      buf.writeln('=== RECAPITULATIF RESULTATS VENDEURS ===');
-      buf.writeln('Vendeur;Nb Tickets;CA Total MRU;Panier Moyen MRU');
+      buf.writeln(
+          '=== 1. ENCAISSEMENTS PAR CAISSIER (FLOUSS CAISSE X/Z A VERSER) ===');
+      buf.writeln(
+          'Caissier;Nb Tickets Encaisses;Especes MRU;Digital Wallets MRU;Total Encaisse MRU');
+      final cCnt = <String, int>{};
+      final cCash = <String, double>{};
+      final cDig = <String, double>{};
+      final cTot = <String, double>{};
+      for (final o in orders) {
+        final c = (o.cashierName ?? o.staffName).trim();
+        final k = c.isNotEmpty ? c : 'Caisse';
+        cCnt[k] = (cCnt[k] ?? 0) + 1;
+        cTot[k] = (cTot[k] ?? 0) + o.netTotal;
+        double cash = 0, dig = 0;
+        for (final p in o.payments) {
+          if (p.method == PaymentMethod.cash) {
+            cash += p.amountMru;
+          } else {
+            dig += p.amountMru;
+          }
+        }
+        if (o.changeDue > 0) {
+          cash = (cash - o.changeDue).clamp(0.0, double.infinity);
+        }
+        cCash[k] = (cCash[k] ?? 0) + cash;
+        cDig[k] = (cDig[k] ?? 0) + dig;
+      }
+      for (final k in cTot.keys) {
+        buf.writeln(
+          '$k;${cCnt[k]};${(cCash[k] ?? 0).toStringAsFixed(0)};${(cDig[k] ?? 0).toStringAsFixed(0)};${cTot[k]!.toStringAsFixed(0)}',
+        );
+      }
+      buf.writeln('');
+
+      buf.writeln(
+          '=== 2. EFFORT COMMERCIAL PAR VENDEUR / SERVEUR (TABLES & PRIMES) ===');
+      buf.writeln(
+          'Vendeur / Serveur;Nb Tickets Servis;CA Effort MRU;Panier Moyen MRU;Prime (${_sellerCommissionPercent.toStringAsFixed(0)}%) MRU');
       final cnt = <String, int>{};
       final tot = <String, double>{};
       for (final o in orders) {
-        final s = o.cashierName ?? o.staffName;
+        final srv = (o.serverName ?? '').trim();
+        final csh = (o.cashierName ?? o.staffName).trim();
+        final s = srv.isNotEmpty ? srv : (csh.isNotEmpty ? csh : 'Caisse');
         cnt[s] = (cnt[s] ?? 0) + 1;
         tot[s] = (tot[s] ?? 0) + o.netTotal;
       }
       for (final s in tot.keys) {
         final avg = cnt[s]! > 0 ? tot[s]! / cnt[s]! : 0;
-        buf.writeln('$s;${cnt[s]};${tot[s]!.toStringAsFixed(0)};${avg.toStringAsFixed(0)}');
+        final prime = tot[s]! * (_sellerCommissionPercent / 100.0);
+        buf.writeln(
+          '$s;${cnt[s]};${tot[s]!.toStringAsFixed(0)};${avg.toStringAsFixed(0)};${prime.toStringAsFixed(0)}',
+        );
       }
       buf.writeln('');
     }

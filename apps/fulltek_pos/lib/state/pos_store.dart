@@ -77,6 +77,7 @@ class PosStore extends ChangeNotifier {
   bool xzShowByCustomer = false;
   int businessDayCutoffHour = 5; // 5h00 du matin par défaut (ventes entre 00h et 05h rattachées à la journée de la veille)
   bool blockZWhenOpenTables = true; // Interdit la clôture Z s'il reste des tables ou commandes en cours
+  bool autoLocalBackupOnZ = true; // Sauvegarde locale automatique (.fulltek.json) sur le PC lors de chaque clôture Z
   double uiZoom = 1.0;
   List<Ingredient> ingredients = [];
   List<RecipeBomLine> recipesBom = [];
@@ -203,115 +204,171 @@ class PosStore extends ChangeNotifier {
     super.notifyListeners();
   }
 
+  Map<String, dynamic> _buildStorageSnapshotMap() {
+    return {
+      'backupVersion': 1,
+      'backupExportedAt': DateTime.now().toIso8601String(),
+      'themeId': _themeId.name,
+      'lang': _lang,
+      'accountLoggedIn': accountLoggedIn,
+      'accountOffline': accountOffline,
+      'tenantCode': tenantCode,
+      'tenantName': tenantName,
+      'storeNameAr': storeNameAr,
+      'storeAddress': storeAddress,
+      'storePhone': storePhone,
+      'storeNif': storeNif,
+      'storeRc': storeRc,
+      'receiptFooter': receiptFooter,
+      'receiptLogoDataUrl': receiptLogoDataUrl,
+      'receiptLogoPosition': receiptLogoPosition,
+      'deliveryFeeEnabled': deliveryFeeEnabled,
+      'freeDeliveryAboveMru': freeDeliveryAboveMru,
+      'xzShowByFamily': xzShowByFamily,
+      'xzShowByArticle': xzShowByArticle,
+      'xzShowByCustomer': xzShowByCustomer,
+      'businessDayCutoffHour': businessDayCutoffHour,
+      'blockZWhenOpenTables': blockZWhenOpenTables,
+      'autoLocalBackupOnZ': autoLocalBackupOnZ,
+      'uiZoom': uiZoom,
+      'registerName': registerName,
+      'registerHandlesDineIn': registerHandlesDineIn,
+      'registerHandlesTakeaway': registerHandlesTakeaway,
+      'registerHandlesDelivery': registerHandlesDelivery,
+      'deliveryZones': deliveryZones.map((z) => z.toJson()).toList(),
+      'cloudJwtToken': cloudJwtToken,
+      'enabledThemeCodes': enabledThemeCodes,
+      'enabledPayMethods': enabledPayMethods,
+      'customWallets': customWallets,
+      'walletCustomConfigured': walletCustomConfigured,
+      'kitchenComments': kitchenComments,
+      'barComments': barComments,
+      'tablePositions': {
+        for (final t in tables)
+          if (t.x > 0 || t.y > 0) t.id: {'x': t.x, 'y': t.y},
+      },
+      'ticketCounter': _ticketCounter,
+      'syncCounter': _syncCounter,
+      'printReceiptAfterNote': printReceiptAfterNote,
+      'tvaEnabled': tvaEnabled,
+      'tvaRatePercent': tvaRatePercent,
+      'lastZClosedAt': _lastZClosedAt?.toIso8601String(),
+      'closingsZ': _closingsZ.map((z) => z.toSyncJson()).toList(),
+      'remakeRecords': _remakeRecords
+          .map((r) => {
+                'id': r.id,
+                'type': r.type,
+                'orderTicket': r.orderTicket,
+                'itemName': r.itemName,
+                'quantity': r.quantity,
+                'amountMru': r.amountMru,
+                'reason': r.reason,
+                'staffName': r.staffName,
+                'approvedBy': r.approvedBy,
+                'createdAt': r.createdAt.toIso8601String(),
+              })
+          .toList(),
+      'licenseExpiresAt': license.expiresAt.toIso8601String(),
+      'licenseVerified': license.ed25519Verified,
+      'licenseCode': license.code12,
+      'syncQueue': _syncQueue
+          .map((q) => {
+                'id': q.id,
+                'entityType': q.entityType,
+                'summary': q.summary,
+                'payload': q.payload,
+                'status': q.status,
+                'createdAt': q.createdAt.toIso8601String(),
+                'syncedAt': q.syncedAt?.toIso8601String(),
+              })
+          .toList(),
+      'karniBalances': {
+        for (final c in karniCustomers) c.id: c.balanceDueMru,
+      },
+      'ingredientStocks': {
+        for (final i in ingredients) i.id: i.currentStock,
+      },
+      'profiles': profiles.map((p) => p.toJson()).toList(),
+      'staff': staff.map((s) => s.toJson()).toList(),
+      'auditEvents': auditEvents
+          .take(500)
+          .map((e) => {
+                'timestamp': e.timestamp.toIso8601String(),
+                'action': e.action,
+                'staffName': e.staffName,
+                'ticketNumber': e.ticketNumber,
+                'comment': e.comment,
+              })
+          .toList(),
+      'invoicedTicketsByOrderId': invoicedTicketsByOrderId,
+      'privilegeCards': privilegeCards.map((c) => c.toJson()).toList(),
+      'onlinePaymentProofsByKey': {
+        for (final e in onlinePaymentProofsByKey.entries)
+          e.key: {
+            'method': e.value.method,
+            'ref': e.value.ref,
+            'receiptDataUrl': e.value.receiptDataUrl,
+            'paidMru': e.value.paidMru,
+            'unlocked': e.value.unlocked,
+          },
+      },
+    };
+  }
+
   void _saveToStorage() {
     try {
-      final data = {
-        'themeId': _themeId.name,
-        'lang': _lang,
-        'accountLoggedIn': accountLoggedIn,
-        'accountOffline': accountOffline,
-        'tenantCode': tenantCode,
-        'tenantName': tenantName,
-        'storeNameAr': storeNameAr,
-        'storeAddress': storeAddress,
-        'storePhone': storePhone,
-        'storeNif': storeNif,
-        'storeRc': storeRc,
-        'receiptFooter': receiptFooter,
-        'receiptLogoDataUrl': receiptLogoDataUrl,
-        'receiptLogoPosition': receiptLogoPosition,
-        'deliveryFeeEnabled': deliveryFeeEnabled,
-        'freeDeliveryAboveMru': freeDeliveryAboveMru,
-        'xzShowByFamily': xzShowByFamily,
-        'xzShowByArticle': xzShowByArticle,
-        'xzShowByCustomer': xzShowByCustomer,
-        'businessDayCutoffHour': businessDayCutoffHour,
-        'blockZWhenOpenTables': blockZWhenOpenTables,
-        'uiZoom': uiZoom,
-        'registerName': registerName,
-        'registerHandlesDineIn': registerHandlesDineIn,
-        'registerHandlesTakeaway': registerHandlesTakeaway,
-        'registerHandlesDelivery': registerHandlesDelivery,
-        'deliveryZones': deliveryZones.map((z) => z.toJson()).toList(),
-        'cloudJwtToken': cloudJwtToken,
-        'enabledThemeCodes': enabledThemeCodes,
-        'enabledPayMethods': enabledPayMethods,
-        'customWallets': customWallets,
-        'walletCustomConfigured': walletCustomConfigured,
-        'kitchenComments': kitchenComments,
-        'barComments': barComments,
-        'tablePositions': {
-          for (final t in tables)
-            if (t.x > 0 || t.y > 0) t.id: {'x': t.x, 'y': t.y},
-        },
-        'ticketCounter': _ticketCounter,
-        'syncCounter': _syncCounter,
-        'printReceiptAfterNote': printReceiptAfterNote,
-        'tvaEnabled': tvaEnabled,
-        'tvaRatePercent': tvaRatePercent,
-        'lastZClosedAt': _lastZClosedAt?.toIso8601String(),
-        'closingsZ': _closingsZ.map((z) => z.toSyncJson()).toList(),
-        'remakeRecords': _remakeRecords
-            .map((r) => {
-                  'id': r.id,
-                  'type': r.type,
-                  'orderTicket': r.orderTicket,
-                  'itemName': r.itemName,
-                  'quantity': r.quantity,
-                  'amountMru': r.amountMru,
-                  'reason': r.reason,
-                  'staffName': r.staffName,
-                  'approvedBy': r.approvedBy,
-                  'createdAt': r.createdAt.toIso8601String(),
-                })
-            .toList(),
-        'licenseExpiresAt': license.expiresAt.toIso8601String(),
-        'licenseVerified': license.ed25519Verified,
-        'licenseCode': license.code12,
-        'syncQueue': _syncQueue
-            .map((q) => {
-                  'id': q.id,
-                  'entityType': q.entityType,
-                  'summary': q.summary,
-                  'payload': q.payload,
-                  'status': q.status,
-                  'createdAt': q.createdAt.toIso8601String(),
-                  'syncedAt': q.syncedAt?.toIso8601String(),
-                })
-            .toList(),
-        'karniBalances': {
-          for (final c in karniCustomers) c.id: c.balanceDueMru,
-        },
-        'ingredientStocks': {
-          for (final i in ingredients) i.id: i.currentStock,
-        },
-        'profiles': profiles.map((p) => p.toJson()).toList(),
-        'staff': staff.map((s) => s.toJson()).toList(),
-        'auditEvents': auditEvents
-            .take(500)
-            .map((e) => {
-                  'timestamp': e.timestamp.toIso8601String(),
-                  'action': e.action,
-                  'staffName': e.staffName,
-                  'ticketNumber': e.ticketNumber,
-                  'comment': e.comment,
-                })
-            .toList(),
-        'invoicedTicketsByOrderId': invoicedTicketsByOrderId,
-        'privilegeCards': privilegeCards.map((c) => c.toJson()).toList(),
-        'onlinePaymentProofsByKey': {
-          for (final e in onlinePaymentProofsByKey.entries)
-            e.key: {
-              'method': e.value.method,
-              'ref': e.value.ref,
-              'receiptDataUrl': e.value.receiptDataUrl,
-              'paidMru': e.value.paidMru,
-              'unlocked': e.value.unlocked,
-            },
-        },
-      };
+      final data = _buildStorageSnapshotMap();
       localStorageWrite(_storageKey, jsonEncode(data));
     } catch (_) {}
+  }
+
+  /// Exports the entire local POS state (Settings, Staff, Sales, Z Closings, Karni, Stock, Privilege Cards, SyncQueue)
+  /// as a pretty-printed JSON string for local PC / USB backup.
+  String exportFullLocalBackupJson() {
+    final snapshot = _buildStorageSnapshotMap();
+    return const JsonEncoder.withIndent('  ').convert(snapshot);
+  }
+
+  /// Restores a local backup JSON file (`.fulltek.json`) into this POS instance (even offline on a new PC).
+  /// Returns null on success, or an error message if the JSON is invalid.
+  String? importFullLocalBackupJson(String rawJson) {
+    final trimmed = rawJson.trim();
+    if (trimmed.isEmpty) return 'Fichier de sauvegarde vide.';
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! Map) {
+        return 'Format JSON invalide (objet attendu).';
+      }
+      final map = Map<String, dynamic>.from(decoded);
+      if (!map.containsKey('tenantCode') && !map.containsKey('syncQueue')) {
+        return 'Ce fichier ne correspond pas à une sauvegarde Full-Tek POS.';
+      }
+      localStorageWrite(_storageKey, jsonEncode(map));
+      _restoreFromStorageMap(map, triggerCloudFetch: false);
+      logAuditEvent(
+        action: 'RESTAURATION SAUVEGARDE',
+        comment:
+            'Sauvegarde locale restaurée (${_completedOrders.length} ventes, ${_closingsZ.length} clôtures Z)',
+      );
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'Erreur de lecture du fichier JSON : $e';
+    }
+  }
+
+  /// 1-click full Cloud recovery when setting up a replacement / new PC with Internet.
+  Future<String> syncAllForNewPcFromCloud() async {
+    await fetchCloudCatalog();
+    await fetchBackOfficeData();
+    await fetchIncomingQrActivity();
+    if (pendingSyncCount > 0) {
+      await syncPendingToCloud();
+    }
+    notifyListeners();
+    final openCnt =
+        _openOrdersById.values.where((o) => o.items.isNotEmpty).length;
+    return '✅ Récupération Cloud terminée : ${menuItems.length} articles, ${tables.length} tables, ${_completedOrders.length} ventes historiques, $openCnt commande(s) en cours.';
   }
 
   void _restoreFromStorage() {
@@ -320,7 +377,15 @@ class PosStore extends ChangeNotifier {
       if (raw == null || raw.isEmpty) return;
       final map = jsonDecode(raw);
       if (map is! Map<String, dynamic>) return;
+      _restoreFromStorageMap(map, triggerCloudFetch: true);
+    } catch (_) {}
+  }
 
+  void _restoreFromStorageMap(
+    Map<String, dynamic> map, {
+    bool triggerCloudFetch = true,
+  }) {
+    try {
       final tName = map['themeId'] as String?;
       if (tName != null) {
         final found = FullTekThemeId.values.where((e) => e.name == tName);
@@ -366,6 +431,9 @@ class PosStore extends ChangeNotifier {
         }
         if (map['blockZWhenOpenTables'] is bool) {
           blockZWhenOpenTables = map['blockZWhenOpenTables'] == true;
+        }
+        if (map['autoLocalBackupOnZ'] is bool) {
+          autoLocalBackupOnZ = map['autoLocalBackupOnZ'] == true;
         }
         if (map['uiZoom'] is num) {
           uiZoom = (map['uiZoom'] as num).toDouble().clamp(0.80, 1.30);
@@ -711,7 +779,8 @@ class PosStore extends ChangeNotifier {
 
       // Immediately refresh live catalog/staff/categories/zones/tables/stock
       // from Cloud API after restoring a logged-in session on page reload (F5).
-      if (accountLoggedIn &&
+      if (triggerCloudFetch &&
+          accountLoggedIn &&
           !accountOffline &&
           cloudJwtToken != null &&
           cloudJwtToken!.isNotEmpty) {
@@ -3353,7 +3422,12 @@ class PosStore extends ChangeNotifier {
       if (openOrd != null) {
         _openOrdersById[ticket.orderId] = openOrd.copyWith(status: 'ready');
       }
-      updateCloudQrOrderStatus(ticket.orderCode, 'READY');
+      updateCloudQrOrderStatus(
+        ticket.orderCode,
+        'READY',
+        driverName: openOrd?.deliveryDriverName,
+        driverPhone: openOrd?.deliveryDriverPhone,
+      );
     }
 
     if (!ticket.isTraining) {
@@ -7154,27 +7228,85 @@ class PosStore extends ChangeNotifier {
     }
   }
 
+  String _normalizeTableKey(String raw) {
+    var s = raw.trim().toLowerCase();
+    s = s.replaceAll(RegExp(r'^(table|طاولة|n°|no|num|#)\s*[-:]?\s*'), '');
+    final mT = RegExp(r'^t[-_\s]*0*(\d+)$').firstMatch(s);
+    if (mT != null) return mT.group(1)!;
+    final mNum = RegExp(r'^0*(\d+)$').firstMatch(s);
+    if (mNum != null) return mNum.group(1)!;
+    return s.replaceAll(RegExp(r'[\s_-]+'), '');
+  }
+
+  DiningTable _resolveOrCreateTableForQr(String rawTableName) {
+    final clean = rawTableName.trim().isEmpty ? '1' : rawTableName.trim();
+    final key = _normalizeTableKey(clean);
+    final idx = tables.indexWhere(
+      (t) =>
+          t.code.trim().toLowerCase() == clean.toLowerCase() ||
+          _normalizeTableKey(t.code) == key,
+    );
+    if (idx != -1) return tables[idx];
+    final zoneId = zones.isNotEmpty ? zones.first.id : 'Z-SALLE';
+    final created = DiningTable(
+      id: 'T-QR-${DateTime.now().millisecondsSinceEpoch}',
+      zoneId: zoneId,
+      code: clean,
+      capacity: 4,
+      shape: TableShape.square,
+      x: 0.5,
+      y: 0.5,
+      status: TableStatus.free,
+    );
+    tables.add(created);
+    return created;
+  }
+
+  PosOrder _bindQrOrderToTableIfNeeded(PosOrder order, String rawTableName) {
+    if (order.serviceMode != ServiceMode.dineIn) return order;
+    final tbl = _resolveOrCreateTableForQr(
+      rawTableName.trim().isNotEmpty ? rawTableName : (order.tableCode ?? '1'),
+    );
+    final updatedOrder = order.copyWith(
+      tableId: tbl.id,
+      tableCode: tbl.code,
+    );
+    _openOrdersById[updatedOrder.id] = updatedOrder;
+    final tIdx = tables.indexWhere((t) => t.id == tbl.id);
+    if (tIdx != -1) {
+      final curTbl = tables[tIdx];
+      tables[tIdx] = curTbl.copyWith(
+        status: TableStatus.occupied,
+        activeOrderId: updatedOrder.id,
+        occupiedSince: curTbl.occupiedSince ?? updatedOrder.createdAt,
+        serverName: curTbl.serverName ?? updatedOrder.staffName,
+      );
+    }
+    return updatedOrder;
+  }
+
   PosOrder _hydrateQrOrderIntoOpenOrders(
     Map<String, dynamic> qrOrder, {
     required bool makeActive,
   }) {
     final code = '${qrOrder['orderCode'] ?? ''}'.trim();
+    final tableName = '${qrOrder['tableName'] ?? ''}'.trim();
     final existing = _openOrdersById.values
         .where((o) => o.ticketNumber == code)
         .firstOrNull;
     if (existing != null) {
+      final bound = _bindQrOrderToTableIfNeeded(existing, tableName);
       if (makeActive) {
-        _activeOrderId = existing.id;
-        _serviceMode = existing.serviceMode;
+        _activeOrderId = bound.id;
+        _serviceMode = bound.serviceMode;
       }
-      return existing;
+      return bound;
     }
 
     final modeStr = '${qrOrder['serviceMode'] ?? 'dine_in'}'.toLowerCase();
     final serviceMode = modeStr == 'delivery'
         ? ServiceMode.delivery
         : (modeStr == 'takeaway' ? ServiceMode.takeaway : ServiceMode.dineIn);
-    final tableName = '${qrOrder['tableName'] ?? ''}'.trim();
     final custName = '${qrOrder['customerName'] ?? ''}'.trim();
     final custPhone = '${qrOrder['customerPhone'] ?? ''}'.trim();
     final custAddr = '${qrOrder['deliveryAddress'] ?? ''}'.trim();
@@ -7246,12 +7378,14 @@ class PosStore extends ChangeNotifier {
             matchedZone,
             builtItems.fold(0.0, (s, i) => s + i.lineTotal),
           );
+    final resolvedTable = serviceMode == ServiceMode.dineIn
+        ? _resolveOrCreateTableForQr(tableName)
+        : null;
     final created = PosOrder(
       id: id,
       ticketNumber: code,
-      tableCode: serviceMode == ServiceMode.dineIn && tableName.isNotEmpty
-          ? tableName
-          : null,
+      tableId: resolvedTable?.id,
+      tableCode: resolvedTable?.code,
       staffName: _currentStaff?.name ?? 'Caisse',
       cashierName: _currentStaff?.name ?? 'Caisse',
       items: builtItems,
@@ -7270,6 +7404,18 @@ class PosStore extends ChangeNotifier {
       status: isReady ? 'ready' : 'open',
     );
     _openOrdersById[id] = created;
+    if (resolvedTable != null) {
+      final tIdx = tables.indexWhere((t) => t.id == resolvedTable.id);
+      if (tIdx != -1) {
+        final curTbl = tables[tIdx];
+        tables[tIdx] = curTbl.copyWith(
+          status: TableStatus.occupied,
+          activeOrderId: created.id,
+          occupiedSince: curTbl.occupiedSince ?? created.createdAt,
+          serverName: curTbl.serverName ?? created.staffName,
+        );
+      }
+    }
 
     final payMethod = '${qrOrder['payMethod'] ?? 'PENDING'}'.trim();
     final payRef = '${qrOrder['paymentRef'] ?? ''}'.trim();
@@ -7297,10 +7443,22 @@ class PosStore extends ChangeNotifier {
 
   /// Updates an order's live status on the cloud API so the customer's phone tracker
   /// advances through Reçue -> Validée (OPEN) -> Cuisine (KDS_PREP) -> Prête ! (READY) -> Payée (PAID).
-  Future<void> updateCloudQrOrderStatus(String orderCode, String status) async {
+  Future<void> updateCloudQrOrderStatus(
+    String orderCode,
+    String status, {
+    String? driverName,
+    String? driverPhone,
+  }) async {
     final code = orderCode.trim();
     if (code.isEmpty || cloudJwtToken == null || cloudJwtToken!.isEmpty) return;
     try {
+      final payload = <String, dynamic>{'status': status};
+      if (driverName != null && driverName.trim().isNotEmpty) {
+        payload['driverName'] = driverName.trim();
+      }
+      if (driverPhone != null && driverPhone.trim().isNotEmpty) {
+        payload['driverPhone'] = driverPhone.trim();
+      }
       await _httpRequest(
         'POST',
         '$apiBaseUrl/api/pos/qr/orders/${Uri.encodeComponent(code)}/status',
@@ -7308,7 +7466,7 @@ class PosStore extends ChangeNotifier {
           'Authorization': 'Bearer $cloudJwtToken',
           'Content-Type': 'application/json',
         },
-        body: jsonEncode({'status': status}),
+        body: jsonEncode(payload),
       );
     } catch (_) {}
   }
@@ -7321,7 +7479,13 @@ class PosStore extends ChangeNotifier {
     for (final k in _kdsTickets.where((t) => t.orderId == orderId).toList()) {
       await markKdsTicketReady(k.id);
     }
-    await updateCloudQrOrderStatus(o.ticketNumber, 'READY');
+    final refreshed = _openOrdersById[orderId] ?? o;
+    await updateCloudQrOrderStatus(
+      refreshed.ticketNumber,
+      'READY',
+      driverName: refreshed.deliveryDriverName,
+      driverPhone: refreshed.deliveryDriverPhone,
+    );
     notifyListeners();
   }
 
@@ -7341,116 +7505,7 @@ class PosStore extends ChangeNotifier {
       } catch (_) {}
     }
 
-    final existingOpen = _openOrdersById.values
-        .where((o) => o.ticketNumber == code)
-        .firstOrNull;
-    if (existingOpen != null) {
-      _activeOrderId = existingOpen.id;
-      _serviceMode = existingOpen.serviceMode;
-      incomingQrOrders.removeWhere((o) => '${o['orderCode']}' == code);
-      notifyListeners();
-      return true;
-    }
-
-    // Import into local POS active order
-    final modeStr = '${qrOrder['serviceMode'] ?? 'dine_in'}';
-    final tableName = '${qrOrder['tableName'] ?? ''}'.trim();
-    final custName = '${qrOrder['customerName'] ?? ''}'.trim();
-    final custPhone = '${qrOrder['customerPhone'] ?? ''}'.trim();
-    final custAddr = '${qrOrder['deliveryAddress'] ?? ''}'.trim();
-
-    if (modeStr == 'dine_in' && tableName.isNotEmpty) {
-      final matchedTable = tables.cast<DiningTable?>().firstWhere(
-            (t) =>
-                t != null &&
-                t.code.toLowerCase() == tableName.toLowerCase(),
-            orElse: () => null,
-          );
-      if (matchedTable != null) {
-        openOrSelectTable(matchedTable.id);
-      } else {
-        _serviceMode = ServiceMode.dineIn;
-        startCounterOrder();
-      }
-    } else if (modeStr == 'delivery') {
-      _serviceMode = ServiceMode.delivery;
-      startCounterOrder();
-      final dzName = '${qrOrder['deliveryZone'] ?? ''}'.trim();
-      final matchedZone = deliveryZones.cast<DeliveryZone?>().firstWhere(
-            (z) => z != null && z.nameFr.toLowerCase() == dzName.toLowerCase(),
-            orElse: () => deliveryZones.isNotEmpty ? deliveryZones.first : null,
-          );
-      setDeliveryInfo(
-        zone: matchedZone,
-        customerName: custName,
-        customerPhone: custPhone,
-        deliveryAddress: custAddr,
-      );
-    } else {
-      _serviceMode = ServiceMode.takeaway;
-      startCounterOrder();
-    }
-
-    final note = '${qrOrder['notes'] ?? ''}'.trim();
-    if (note.isNotEmpty) {
-      setActiveOrderComment('QR $code · $note');
-    }
-
-    final rawItems = (qrOrder['items'] as List?) ?? const [];
-    for (final raw in rawItems) {
-      final m = (raw as Map).cast<String, dynamic>();
-      final sku = '${m['sku'] ?? ''}'.trim();
-      final nameFr = '${m['nameFr'] ?? ''}'.trim();
-      final qty = (m['qty'] is num) ? (m['qty'] as num).toInt() : 1;
-      final itemNote = '${m['kitchenNote'] ?? ''}'.trim();
-
-      final matched = menuItems.cast<MenuItem?>().firstWhere(
-            (mi) =>
-                mi != null &&
-                ((sku.isNotEmpty && mi.sku == sku) ||
-                    (nameFr.isNotEmpty &&
-                        mi.nameFr.toLowerCase() == nameFr.toLowerCase())),
-            orElse: () => null,
-          );
-      if (matched != null) {
-        addItemToActiveOrder(
-          matched,
-          note: itemNote.isNotEmpty ? itemNote : null,
-        );
-        if (qty > 1 && activeOrder != null && activeOrder!.items.isNotEmpty) {
-          setLineQuantity(activeOrder!.items.last.lineId, qty);
-        }
-      }
-    }
-
-    // Preserve the original QR ticket code (e.g. QR-50053) AND customerName/customerPhone on ALL service modes!
-    final cur = activeOrder;
-    if (cur != null) {
-      _openOrdersById[cur.id] = cur.copyWith(
-        ticketNumber: code,
-        customerName: custName.isNotEmpty ? custName : cur.customerName,
-        customerPhone: custPhone.isNotEmpty ? custPhone : cur.customerPhone,
-        deliveryAddress: custAddr.isNotEmpty ? custAddr : cur.deliveryAddress,
-      );
-      final payMethod = '${qrOrder['payMethod'] ?? 'PENDING'}'.trim();
-      final payRef = '${qrOrder['paymentRef'] ?? ''}'.trim();
-      final receiptUrl = '${qrOrder['paymentReceiptUrl'] ?? ''}'.trim();
-      if ((payMethod.isNotEmpty && payMethod.toUpperCase() != 'PENDING') ||
-          payRef.isNotEmpty ||
-          receiptUrl.isNotEmpty) {
-        final updatedCur = _openOrdersById[cur.id] ?? cur;
-        final proof = (
-          method: payMethod.toUpperCase() == 'PENDING' ? 'En ligne' : payMethod,
-          ref: payRef,
-          receiptDataUrl: receiptUrl,
-          paidMru: updatedCur.netTotal,
-          unlocked: false,
-        );
-        onlinePaymentProofsByKey[cur.id] = proof;
-        onlinePaymentProofsByKey[code] = proof;
-      }
-    }
-
+    _hydrateQrOrderIntoOpenOrders(qrOrder, makeActive: true);
     incomingQrOrders.removeWhere((o) => '${o['orderCode']}' == code);
     notifyListeners();
     return true;

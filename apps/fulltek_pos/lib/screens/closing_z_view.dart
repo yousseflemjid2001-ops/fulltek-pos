@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/export_helper.dart';
 import '../services/receipt_formatter.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -298,6 +299,12 @@ class _ClosingZViewState extends State<ClosingZView> {
     _clickCtrl.text = '0';
     for (final c in _otherWalletCtrls.values) {
       c.text = '0';
+    }
+    if (widget.store.autoLocalBackupOnZ) {
+      downloadTextFile(
+        'sauvegarde_auto_Z_${widget.store.tenantCode}_${z.id}.fulltek.json',
+        widget.store.exportFullLocalBackupJson(),
+      );
     }
     showReceiptPreviewDialog(
       context,

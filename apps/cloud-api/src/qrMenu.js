@@ -177,6 +177,50 @@ function buildPublicMenuPayload(database, tenant, DEFAULT_DELIVERY_ZONES) {
     ? parsedPayMethods
     : ['Cash', 'Bankily', 'Masrvi', 'Sedad', 'BIM-Bank', 'Click'];
 
+  const zoneRows = database
+    .prepare('SELECT id, name_fr, name_ar, zone_type, table_count, tables_json FROM dining_zones WHERE tenant_id = ? AND active = 1 ORDER BY id ASC')
+    .all(tenant.id);
+  const diningTables = [];
+  const seenCodes = new Set();
+  for (const zr of zoneRows) {
+    const parsedTables = parseJsonSafe(zr.tables_json, []);
+    if (Array.isArray(parsedTables) && parsedTables.length > 0) {
+      for (const tb of parsedTables) {
+        const code = String(tb.code || tb.name || tb.id || '').trim();
+        if (code && !seenCodes.has(code.toLowerCase())) {
+          seenCodes.add(code.toLowerCase());
+          diningTables.push({
+            code,
+            zoneFr: zr.name_fr || 'Salle',
+            zoneAr: zr.name_ar || zr.name_fr || 'القاعة',
+            seats: Number(tb.seats || 4),
+          });
+        }
+      }
+    } else {
+      const cnt = Math.max(1, Number(zr.table_count || 0));
+      for (let i = 1; i <= cnt; i++) {
+        const code = String(i);
+        if (!seenCodes.has(code.toLowerCase())) {
+          seenCodes.add(code.toLowerCase());
+          diningTables.push({
+            code,
+            zoneFr: zr.name_fr || 'Salle',
+            zoneAr: zr.name_ar || zr.name_fr || 'القاعة',
+            seats: 4,
+          });
+        }
+      }
+    }
+  }
+  for (let i = 1; i <= 12; i++) {
+    const numCode = String(i);
+    if (!seenCodes.has(numCode) && !seenCodes.has('t-' + numCode.padStart(2, '0')) && !seenCodes.has('t' + numCode)) {
+      seenCodes.add(numCode);
+      diningTables.push({ code: numCode, zoneFr: 'Salle', zoneAr: 'القاعة', seats: 4 });
+    }
+  }
+
   return {
     tenant: {
       tenantCode: tenant.tenant_code,
@@ -190,6 +234,7 @@ function buildPublicMenuPayload(database, tenant, DEFAULT_DELIVERY_ZONES) {
     },
     settings,
     deliveryZones,
+    diningTables,
     categories,
     products,
   };
@@ -767,7 +812,9 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       </div>
       <div id="freeDeliveryHint" class="free-bar hidden"></div>
       <div id="tableInputWrap">
-        <input id="tableInput" class="field" placeholder="N° de table (ex: T1, Khaima 1)" value="${safeTable}" />
+        <div id="tableSelectLabel" style="font-size:12px;font-weight:900;color:var(--gold);margin-bottom:6px;">🪑 Choisissez votre Table * :</div>
+        <div id="tableQuickChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;max-height:110px;overflow-y:auto;"></div>
+        <input id="tableInput" class="field" placeholder="N° de table * (ex: 1, T-01, Khaima 1)" value="${safeTable}" oninput="highlightActiveTableChip()" />
       </div>
       <div id="customerFields" class="hidden">
         <input id="custName" class="field" placeholder="Votre nom *" />
@@ -1044,6 +1091,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
             ? 'Transférez sur le numéro du restaurant : ' + menuData.tenant.phone + ' puis joignez le reçu.'
             : 'Effectuez votre transfert puis joignez la capture du reçu.';
         }
+        renderTableQuickChips();
         renderCats();
         renderGrid();
         setMode(serviceMode);
@@ -1051,6 +1099,32 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       } catch (e) {
         document.getElementById('menuGrid').innerHTML = '<p style="padding:24px;color:#ef4444;font-weight:800;">' + escapeAttr(e.message) + '</p>';
       }
+    }
+
+    function renderTableQuickChips() {
+      const box = document.getElementById('tableQuickChips');
+      if (!box) return;
+      const list = Array.isArray(menuData?.diningTables) && menuData.diningTables.length > 0
+        ? menuData.diningTables
+        : Array.from({ length: 12 }, (_, i) => ({ code: String(i + 1) }));
+      const cur = (document.getElementById('tableInput')?.value || '').trim().toLowerCase();
+      box.innerHTML = list.map(t => {
+        const code = String(t.code || '').trim();
+        const isNum = /^\d+$/.test(code);
+        const label = isNum ? ((lang === 'fr' ? 'Table ' : 'طاولة ') + code) : code;
+        const active = cur === code.toLowerCase() || (isNum && cur === ('table ' + code).toLowerCase());
+        return '<button type="button" class="action-chip ' + (active ? 'gold' : '') + '" data-table-code="' + escapeAttr(code) + '" style="padding:6px 11px;font-size:12px;font-weight:900;' + (active ? 'background:var(--primary);color:#04130d;border-color:var(--primary);' : '') + '" onclick="pickTableChip(\'' + escapeAttr(code).replace(/'/g, "\\'") + '\')">🪑 ' + escapeAttr(label) + '</button>';
+      }).join('');
+    }
+
+    function pickTableChip(code) {
+      const inp = document.getElementById('tableInput');
+      if (inp) inp.value = code;
+      renderTableQuickChips();
+    }
+
+    function highlightActiveTableChip() {
+      renderTableQuickChips();
     }
 
     function renderCats() {
@@ -1271,6 +1345,12 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         ? (document.getElementById('payRefInput')?.value || '').trim()
         : '';
 
+      if (serviceMode === 'dine_in' && !tableName) {
+        showToast(lang === 'fr'
+          ? '🪑 Veuillez sélectionner ou saisir votre numéro de table.'
+          : '🪑 يرجى اختيار أو إدخال رقم الطاولة.');
+        return;
+      }
       if (serviceMode !== 'dine_in' && (!customerName || !customerPhone)) {
         showToast(lang === 'fr' ? 'Nom et téléphone requis.' : 'الاسم ورقم الهاتف مطلوبان');
         return;
@@ -1335,19 +1415,28 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         const box = document.getElementById('trackerBox');
         box.classList.remove('hidden');
         const stepIdx = { QR_PENDING: 1, OPEN: 2, KDS_PREP: 3, READY: 4, PAID: 4 }[d.status] || 1;
+        const step4Label = (d.status === 'READY' && (d.driverPhone || d.driverName))
+          ? (lang === 'fr' ? 'Prête · 📞 ' + escapeAttr(d.driverPhone || d.driverName) : 'جاهزة · 📞 ' + escapeAttr(d.driverPhone || d.driverName))
+          : (lang === 'fr' ? 'Prête !' : 'جاهزة!');
         const labels = lang === 'fr'
-          ? ['Reçue', 'Validée', 'Cuisine', 'Prête !']
-          : ['استُلمت', 'مؤكدة', 'بالمطبخ', 'جاهزة!'];
+          ? ['Reçue', 'Validée', 'Cuisine', step4Label]
+          : ['استُلمت', 'مؤكدة', 'بالمطبخ', step4Label];
         const stepsHtml = labels.map((lb, i) =>
           '<div class="step ' + (i + 1 <= stepIdx ? 'done' : '') + '"><div class="step-bar"></div>' + lb + '</div>'
         ).join('');
         const payTag = (d.payMethod && d.payMethod !== 'PENDING')
           ? '<span style="font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(16,185,129,0.16);color:var(--primary);font-weight:800;">💳 ' + escapeAttr(d.payMethod) + (d.hasReceipt ? ' · Reçu joint' : '') + '</span>'
           : '';
-        const driverHtml = (d.driverName || d.driverPhone)
-          ? '<div style="margin-top:8px;padding:8px 11px;border-radius:11px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.38);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">' +
-              '<span>🛵 <b>' + (lang === 'fr' ? 'Livreur : ' : 'الموصل : ') + escapeAttr(d.driverName || 'Livreur') + '</b>' + (d.driverPhone ? ' · 📞 ' + escapeAttr(d.driverPhone) : '') + '</span>' +
-              (d.driverPhone ? '<a href="tel:' + escapeAttr(d.driverPhone) + '" class="action-chip gold" style="text-decoration:none;padding:4px 10px;">📞 ' + (lang === 'fr' ? 'Appeler' : 'اتصال') + '</a>' : '') +
+        const isReadyState = d.status === 'READY';
+        const driverHtml = (d.driverName || d.driverPhone || (isReadyState && d.serviceMode === 'delivery'))
+          ? '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:' + (isReadyState ? 'rgba(16,185,129,0.18)' : 'rgba(245,158,11,0.14)') + ';border:1.5px solid ' + (isReadyState ? 'rgba(16,185,129,0.55)' : 'rgba(245,158,11,0.38)') + ';display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;">' +
+              '<div>' +
+                (isReadyState
+                  ? '<div style="font-weight:900;color:var(--primary);font-size:13px;margin-bottom:2px;">✅ ' + (lang === 'fr' ? 'COMMANDE PRÊTE — LIVRAISON EN ROUTE !' : 'الطلب جاهز — التوصيل في الطريق!') + '</div>'
+                  : '') +
+                '<span>🛵 <b>' + (lang === 'fr' ? 'Livreur : ' : 'الموصل : ') + escapeAttr(d.driverName || 'Livreur en route') + '</b>' + (d.driverPhone ? ' · 📞 <b style="color:var(--gold);">' + escapeAttr(d.driverPhone) + '</b>' : '') + '</span>' +
+              '</div>' +
+              (d.driverPhone ? '<a href="tel:' + escapeAttr(d.driverPhone) + '" class="action-chip gold" style="text-decoration:none;padding:6px 12px;font-weight:900;background:var(--primary);color:#04130d;border-color:var(--primary);">📞 ' + (lang === 'fr' ? 'Appeler ' + escapeAttr(d.driverPhone) : 'اتصال ' + escapeAttr(d.driverPhone)) + '</a>' : '') +
             '</div>'
           : '';
         box.innerHTML =
@@ -1517,7 +1606,8 @@ async function handlePublicQrRoute({
     const serviceMode = ['dine_in', 'takeaway', 'delivery'].includes(b.serviceMode)
       ? b.serviceMode
       : 'dine_in';
-    const tableName = String(b.tableName || '').trim();
+    const rawTableName = String(b.tableName || '').trim();
+    const tableName = (serviceMode === 'dine_in' && !rawTableName) ? '1' : rawTableName;
     const customerName = String(b.customerName || '').trim();
     const customerPhone = String(b.customerPhone || '').trim();
     const deliveryZone = String(b.deliveryZone || '').trim();
