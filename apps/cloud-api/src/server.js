@@ -26,7 +26,7 @@ const {
 } = require('./auth');
 const { importCatalog } = require('./catalogImport');
 const { handleCommercialRoute, ensureCommercialDefaults } = require('./commercial');
-const { handlePublicQrRoute, handlePosQrRoute } = require('./qrMenu');
+const { ensureQrMenuSchema, handlePublicQrRoute, handlePosQrRoute } = require('./qrMenu');
 
 const DEFAULT_ENABLED_THEMES = ['01', '04', '06', '07', '11'];
 const DEFAULT_PAY_METHODS = ['Cash', 'Bankily', 'Masrivi', 'Sedad', 'Bimbank', 'Click', 'Karni'];
