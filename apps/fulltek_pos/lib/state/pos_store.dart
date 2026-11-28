@@ -3510,6 +3510,20 @@ class PosStore extends ChangeNotifier {
     return true;
   }
 
+  /// Marks a ready KDS ticket as picked up by the customer so it clears from the Customer Call TV screen.
+  void markKdsOrderPickedUp(String orderCode) {
+    final code = orderCode.trim();
+    if (code.isEmpty) return;
+    bool changed = false;
+    for (int i = 0; i < _kdsTickets.length; i++) {
+      if (_kdsTickets[i].orderCode == code && _kdsTickets[i].status == 'ready') {
+        _kdsTickets[i] = _kdsTickets[i].copyWith(status: 'picked_up');
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
   /// Toggles or sets item availability (86 Rupture / ÉPUISÉ).
   Future<bool> toggleItemAvailability(
     String itemId, {

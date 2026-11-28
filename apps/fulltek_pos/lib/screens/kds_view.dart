@@ -226,6 +226,17 @@ class _KdsViewState extends State<KdsView> {
     }
 
     final readyCodes = <String, String>{};
+    final now = DateTime.now();
+    // 1. Include ALL KDS tickets marked READY (including paid Borne B-xxx & Comptoir orders!)
+    for (final t in store.kdsTickets.where((t) => t.status == 'ready')) {
+      final readyAgeMin =
+          now.difference(t.readyAt ?? t.sentAt).inMinutes.abs();
+      if (readyAgeMin <= 60) {
+        preparingCodes.remove(t.orderCode);
+        readyCodes[t.orderCode] = t.tableOrTargetLabel;
+      }
+    }
+    // 2. Include unpaid/waiting orders marked READY
     for (final o in store.waitingOrders.where((o) => o.status == 'ready')) {
       preparingCodes.remove(o.ticketNumber);
       readyCodes[o.ticketNumber] = (o.customerName ?? '').trim().isNotEmpty
@@ -241,6 +252,7 @@ class _KdsViewState extends State<KdsView> {
       required Color accent,
       required Map<String, String> entries,
       required IconData icon,
+      bool allowTapToDismiss = false,
     }) {
       return Container(
         decoration: BoxDecoration(
@@ -323,44 +335,53 @@ class _KdsViewState extends State<KdsView> {
                         crossAxisCount: 2,
                         mainAxisSpacing: 12,
                         crossAxisSpacing: 12,
-                        childAspectRatio: 2.2,
+                        childAspectRatio: 2.0,
                       ),
                       itemCount: entries.length,
                       itemBuilder: (_, idx) {
                         final entry = entries.entries.elementAt(idx);
-                        return Container(
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: accent, width: 1.8),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                entry.key,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: p.textPrimary,
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: allowTapToDismiss
+                              ? () => store.markKdsOrderPickedUp(entry.key)
+                              : null,
+                          child: Container(
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: accent, width: 2.2),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  entry.key,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w900,
+                                    color: p.textPrimary,
+                                    letterSpacing: 1.2,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                entry.value,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: accent,
+                                const SizedBox(height: 2),
+                                Text(
+                                  allowTapToDismiss
+                                      ? '${entry.value} · Cliquer si retirée ✓'
+                                      : entry.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: accent,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         );
                       },
@@ -390,6 +411,7 @@ class _KdsViewState extends State<KdsView> {
             accent: p.success,
             entries: readyCodes,
             icon: Icons.notifications_active_rounded,
+            allowTapToDismiss: true,
           ),
         ),
       ],
