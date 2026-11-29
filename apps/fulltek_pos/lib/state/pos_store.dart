@@ -81,6 +81,8 @@ class PosStore extends ChangeNotifier {
   double uiZoom = 1.0;
   List<Ingredient> ingredients = [];
   List<RecipeBomLine> recipesBom = [];
+  Map<String, Map<String, dynamic>> recipeTechSheets = {};
+  List<Map<String, dynamic>> subRecipes = [];
 
   // Back-Office ERP state (persisted to Cloud API SQLite + PostgreSQL)
   List<RestoSupplier> restoSuppliers = [];
@@ -304,6 +306,8 @@ class PosStore extends ChangeNotifier {
           .toList(),
       'invoicedTicketsByOrderId': invoicedTicketsByOrderId,
       'privilegeCards': privilegeCards.map((c) => c.toJson()).toList(),
+      'recipeTechSheets': recipeTechSheets,
+      'subRecipes': subRecipes,
       'onlinePaymentProofsByKey': {
         for (final e in onlinePaymentProofsByKey.entries)
           e.key: {
@@ -747,6 +751,23 @@ class PosStore extends ChangeNotifier {
             .whereType<Map>()
             .map((m) =>
                 PrivilegeCardCustomer.fromJson(m.cast<String, dynamic>()))
+            .toList();
+      }
+      final rawTechSheets = map['recipeTechSheets'] as Map?;
+      if (rawTechSheets != null) {
+        recipeTechSheets.clear();
+        for (final e in rawTechSheets.entries) {
+          if (e.value is Map) {
+            recipeTechSheets['${e.key}'] =
+                Map<String, dynamic>.from(e.value as Map);
+          }
+        }
+      }
+      final rawSubRecipes = map['subRecipes'] as List?;
+      if (rawSubRecipes != null) {
+        subRecipes = rawSubRecipes
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
             .toList();
       }
       final rawProofs = map['onlinePaymentProofsByKey'] as Map?;
@@ -4824,6 +4845,135 @@ class PosStore extends ChangeNotifier {
       } catch (_) {}
     }
     return null;
+  }
+
+  Future<String?> updateRecipeBomLine({
+    required String oldLineId,
+    required String productId,
+    required String ingredientId,
+    required double qtyPerUnit,
+    String conditionChannel = 'ALL',
+  }) async {
+    if (qtyPerUnit <= 0) return 'Quantité invalide.';
+    await deleteRecipeBomLine(oldLineId);
+    return saveRecipeBomLine(
+      productId: productId,
+      ingredientId: ingredientId,
+      qtyPerUnit: qtyPerUnit,
+      conditionChannel: conditionChannel,
+    );
+  }
+
+  void saveRecipeTechSheet({
+    required String productId,
+    required String steps,
+    required List<String> allergens,
+    int prepMinutes = 15,
+    int portions = 1,
+    String notes = '',
+  }) {
+    recipeTechSheets[productId] = {
+      'steps': steps.trim(),
+      'allergens': allergens,
+      'prepMinutes': prepMinutes < 1 ? 1 : prepMinutes,
+      'portions': portions < 1 ? 1 : portions,
+      'notes': notes.trim(),
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  double computeSubRecipeUnitCost(Map<String, dynamic> sub) {
+    final yieldQty = ((sub['yieldQty'] as num?)?.toDouble() ?? 1.0);
+    final safeYield = yieldQty <= 0 ? 1.0 : yieldQty;
+    final rawLines = (sub['lines'] as List?) ?? const [];
+    double total = 0;
+    for (final l in rawLines) {
+      if (l is! Map) continue;
+      final ingId = '${l['ingredientId'] ?? ''}';
+      final qty = ((l['qtyPerBatch'] as num?)?.toDouble() ?? 0.0);
+      final ing = ingredients.where((i) => i.id == ingId || i.sku == ingId).firstOrNull;
+      if (ing != null) {
+        total += qty * ing.pmpCostMru;
+      }
+    }
+    return total / safeYield;
+  }
+
+  void saveSubRecipe({
+    String? id,
+    required String name,
+    required double yieldQty,
+    required String yieldUnit,
+    required List<Map<String, dynamic>> lines,
+    String notes = '',
+  }) {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) return;
+    final safeYield = yieldQty <= 0 ? 1.0 : yieldQty;
+    final subId = (id != null && id.isNotEmpty)
+        ? id
+        : 'sub-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+    final linkedIngId = 'ing-$subId';
+    final subObj = <String, dynamic>{
+      'id': subId,
+      'name': cleanName,
+      'yieldQty': safeYield,
+      'yieldUnit': yieldUnit,
+      'ingredientId': linkedIngId,
+      'lines': lines,
+      'notes': notes.trim(),
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    final unitPmp = computeSubRecipeUnitCost(subObj);
+    subObj['computedUnitPmp'] = unitPmp;
+
+    final idx = subRecipes.indexWhere((s) => s['id'] == subId);
+    if (idx >= 0) {
+      subRecipes[idx] = subObj;
+    } else {
+      subRecipes.insert(0, subObj);
+    }
+
+    // Automatically sync as a reusable Ingredient so any dish BOM can use this sub-recipe!
+    final ingIdx = ingredients.indexWhere((i) => i.id == linkedIngId);
+    final ingLabel = '[Sous-recette] $cleanName';
+    if (ingIdx >= 0) {
+      final cur = ingredients[ingIdx];
+      ingredients[ingIdx] = Ingredient(
+        id: cur.id,
+        sku: cur.sku,
+        nameFr: ingLabel,
+        nameAr: ingLabel,
+        unit: yieldUnit,
+        currentStock: cur.currentStock,
+        minStock: cur.minStock,
+        pmpCostMru: unitPmp,
+      );
+    } else {
+      ingredients.add(
+        Ingredient(
+          id: linkedIngId,
+          sku: 'SUB-${subId.substring(subId.length > 4 ? subId.length - 4 : 0)}',
+          nameFr: ingLabel,
+          nameAr: ingLabel,
+          unit: yieldUnit,
+          currentStock: safeYield,
+          minStock: 0.5,
+          pmpCostMru: unitPmp,
+        ),
+      );
+    }
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  void deleteSubRecipe(String id) {
+    subRecipes.removeWhere((s) => s['id'] == id);
+    ingredients.removeWhere((i) => i.id == 'ing-$id');
+    _saveToStorage();
+    notifyListeners();
   }
 
   Future<String?> adjustIngredientInventory({

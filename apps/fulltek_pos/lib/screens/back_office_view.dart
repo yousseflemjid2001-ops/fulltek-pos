@@ -1,17 +1,19 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
+import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
 import 'closing_z_view.dart';
-import 'karni_view.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
 import 'team_profiles_view.dart';
+import 'unified_crm_view.dart';
 
 /// Full-Tek Resto Back-Office ERP Complet :
 /// 1. Tableau de Bord & KPIs
@@ -42,7 +44,10 @@ class BackOfficeScreen extends StatefulWidget {
 class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _sectionIndex = 0;
   String _salesQuery = '';
-  int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats
+  int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto
+  int _recipesSubTab = 0; // 0 = Fiches Plats, 1 = Sous-Recettes (Sauces/Marinades)
+  final Map<String, double> _restockQtyByIngId = {};
+  final Set<String> _restockSelectedIds = {};
   int _accountingSubTab = 0; // 0 = Résultat & TVA, 1 = Charges, 2 = Grand Livre
   int _treasurySubTab = 0; // 0 = Comptes & Flux, 1 = Clôtures Z
   int _teamSubTab = 0; // 0 = Équipe & Droits, 1 = Identité Fiscale (NIF/RC)
@@ -207,10 +212,10 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           ),
           (
             id: 'karni',
-            label: 'Clients & Carnet Karni',
-            icon: Icons.menu_book_rounded,
+            label: 'Clients (CRM) & Karni',
+            icon: Icons.people_alt_rounded,
             permission: PosPermission.boKarni,
-            view: KarniView(store: store),
+            view: UnifiedCrmView(store: store),
           ),
           (
             id: 'team_fiscal',
@@ -418,6 +423,9 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         .fold<double>(0, (s, pur) => s + pur.totalTtcMru);
     final unpaidPurchases = store.restoPurchases
         .fold<double>(0, (s, pur) => s + pur.remainingMru);
+    final lowStockItems = store.ingredients
+        .where((i) => !i.id.startsWith('ing-sub-') && i.currentStock <= i.minStock)
+        .toList();
 
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -446,11 +454,24 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     label: Text(
                         'Factures & Réceptions (${store.restoPurchases.length})'),
                   ),
+                  ChoiceChip(
+                    selected: _supplierSubTab == 2,
+                    selectedColor: p.warning.withValues(alpha: 0.25),
+                    onSelected: (_) => setState(() => _supplierSubTab = 2),
+                    label: Text(
+                        '⚠️ Réassortiment Auto (${lowStockItems.length})'),
+                  ),
                 ],
               ),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _openSupplierOrderDialog(store),
+                    icon: const Icon(Icons.assignment_outlined, size: 17),
+                    label: const Text('Bon de Commande'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: () => _openSupplierDialog(store),
                     icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
@@ -479,11 +500,18 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                   '${(totalDebt > unpaidPurchases ? totalDebt : unpaidPurchases).toStringAsFixed(0)} MRU',
                   p.danger,
                   p),
+              _kpiChip(
+                  'Alertes Stock Bas',
+                  '${lowStockItems.length} article(s)',
+                  lowStockItems.isEmpty ? p.success : p.warning,
+                  p),
             ],
           ),
           const SizedBox(height: 14),
           Expanded(
-            child: _supplierSubTab == 0
+            child: _supplierSubTab == 2
+                ? _buildAutoRestockSuggestions(store, lowStockItems, p)
+                : (_supplierSubTab == 0
                 ? (store.restoSuppliers.isEmpty
                     ? Center(
                         child: Text(
@@ -551,6 +579,17 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                     Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
+                                        IconButton(
+                                          tooltip: 'Bon de Commande (PDF / WhatsApp)',
+                                          icon: Icon(
+                                              Icons.assignment_outlined,
+                                              size: 18,
+                                              color: p.primary),
+                                          onPressed: () =>
+                                              _openSupplierOrderDialog(
+                                                  store,
+                                                  initialSupplier: sup),
+                                        ),
                                         IconButton(
                                           tooltip: 'Relevé Fournisseur',
                                           icon: const Icon(
@@ -694,11 +733,556 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                             ),
                           );
                         },
-                      )),
+                      ))),
           ),
         ],
       ),
     );
+  }
+
+  Widget _buildAutoRestockSuggestions(
+      PosStore store, List<Ingredient> lowStockItems, PosPalette p) {
+    if (lowStockItems.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.check_circle_outline_rounded, size: 46, color: p.success),
+            const SizedBox(height: 10),
+            Text(
+              'Tous vos ingrédients sont au-dessus de leur seuil d’alerte !',
+              style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: p.textPrimary),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Vous pouvez tout de même générer un Bon de Commande manuel.',
+              style: TextStyle(fontSize: 12.5, color: p.textMuted),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () => _openSupplierOrderDialog(store),
+              icon: const Icon(Icons.assignment_outlined, size: 18),
+              label: const Text('Créer un Bon de Commande Manuel'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    for (final ing in lowStockItems) {
+      _restockQtyByIngId.putIfAbsent(ing.id, () {
+        final target = (ing.minStock * 2.5) - ing.currentStock;
+        final suggested = target > ing.minStock ? target : (ing.minStock > 0 ? ing.minStock : 5.0);
+        return double.parse(suggested.toStringAsFixed(2));
+      });
+    }
+
+    final selectedItems = lowStockItems
+        .where((i) => _restockSelectedIds.isEmpty || _restockSelectedIds.contains(i.id))
+        .toList();
+    final estimatedTotal = selectedItems.fold<double>(
+      0,
+      (s, i) => s + ((_restockQtyByIngId[i.id] ?? 1.0) * i.pmpCostMru),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: p.warning.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.warning.withValues(alpha: 0.45)),
+          ),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '⚠️ ${lowStockItems.length} ingrédient(s) sous le seuil d’alerte',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13.5,
+                        color: p.textPrimary),
+                  ),
+                  Text(
+                    'Sélectionnez les articles à commander · Estimation : ${estimatedTotal.toStringAsFixed(0)} MRU',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                ],
+              ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  final lines = selectedItems
+                      .map((i) => <String, dynamic>{
+                            'name': i.nameFr,
+                            'unit': i.unit,
+                            'qty': _restockQtyByIngId[i.id] ?? 1.0,
+                            'unitPrice': i.pmpCostMru,
+                          })
+                      .toList();
+                  _openSupplierOrderDialog(store, initialLines: lines);
+                },
+                icon: const Icon(Icons.assignment_turned_in_rounded, size: 18),
+                label: Text(
+                    'Générer Bon de Commande (${selectedItems.length} art.)'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: ListView.separated(
+            itemCount: lowStockItems.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (_, idx) {
+              final ing = lowStockItems[idx];
+              final checked = _restockSelectedIds.isEmpty ||
+                  _restockSelectedIds.contains(ing.id);
+              final qty = _restockQtyByIngId[ing.id] ?? 1.0;
+              final est = qty * ing.pmpCostMru;
+              return Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: checked
+                          ? p.primary.withValues(alpha: 0.5)
+                          : p.border),
+                ),
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: checked,
+                      onChanged: (v) {
+                        setState(() {
+                          if (_restockSelectedIds.isEmpty) {
+                            _restockSelectedIds.addAll(
+                                lowStockItems.map((e) => e.id));
+                          }
+                          if (v == true) {
+                            _restockSelectedIds.add(ing.id);
+                          } else {
+                            _restockSelectedIds.remove(ing.id);
+                          }
+                        });
+                      },
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(ing.nameFr,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: p.textPrimary)),
+                          Text(
+                            'Stock actuel: ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} · Seuil min: ${ing.minStock.toStringAsFixed(2)} ${ing.unit} · PMP: ${ing.pmpCostMru.toStringAsFixed(0)} MRU',
+                            style: TextStyle(fontSize: 11.5, color: p.danger),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Diminuer',
+                          icon: const Icon(Icons.remove_circle_outline, size: 20),
+                          onPressed: () {
+                            setState(() {
+                              final next = (qty - 1).clamp(0.5, 9999.0);
+                              _restockQtyByIngId[ing.id] =
+                                  double.parse(next.toStringAsFixed(2));
+                            });
+                          },
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Text(
+                            '${qty.toStringAsFixed(qty == qty.roundToDouble() ? 0 : 2)} ${ing.unit}',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                color: p.textPrimary),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Augmenter',
+                          icon: const Icon(Icons.add_circle_outline, size: 20),
+                          onPressed: () {
+                            setState(() {
+                              final next = (qty + 1).clamp(0.5, 9999.0);
+                              _restockQtyByIngId[ing.id] =
+                                  double.parse(next.toStringAsFixed(2));
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 90,
+                      child: Text(
+                        '~${est.toStringAsFixed(0)} MRU',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w900, color: p.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openSupplierOrderDialog(
+    PosStore store, {
+    RestoSupplier? initialSupplier,
+    List<Map<String, dynamic>>? initialLines,
+  }) async {
+    RestoSupplier? selectedSup = initialSupplier ??
+        (store.restoSuppliers.isNotEmpty ? store.restoSuppliers.first : null);
+    final customSupNameCtrl = TextEditingController(text: selectedSup?.name ?? '');
+    final customSupPhoneCtrl =
+        TextEditingController(text: selectedSup?.phone ?? '');
+    final noteCtrl =
+        TextEditingController(text: 'Merci de confirmer la disponibilité et le délai de livraison.');
+    final now = DateTime.now();
+    final poNumber =
+        'BC-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${(now.millisecondsSinceEpoch % 900) + 100}';
+
+    final lines = <Map<String, dynamic>>[
+      if (initialLines != null && initialLines.isNotEmpty)
+        ...initialLines.map((e) => Map<String, dynamic>.from(e))
+      else if (store.ingredients.isNotEmpty)
+        {
+          'name': store.ingredients.first.nameFr,
+          'unit': store.ingredients.first.unit,
+          'qty': 5.0,
+          'unitPrice': store.ingredients.first.pmpCostMru,
+        },
+    ];
+
+    final addNameCtrl = TextEditingController();
+    final addUnitCtrl = TextEditingController(text: 'kg');
+    final addQtyCtrl = TextEditingController(text: '5');
+    final addPriceCtrl = TextEditingController(text: '0');
+
+    String buildWhatsAppText() {
+      final supName = customSupNameCtrl.text.trim().isNotEmpty
+          ? customSupNameCtrl.text.trim()
+          : 'Fournisseur';
+      final sb = StringBuffer();
+      sb.writeln('📋 *BON DE COMMANDE $poNumber*');
+      sb.writeln('Restaurant : ${store.tenantName}');
+      if (store.storePhone.isNotEmpty) sb.writeln('Tél : ${store.storePhone}');
+      sb.writeln('Fournisseur : $supName');
+      sb.writeln('Date : ${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}');
+      sb.writeln('------------------------');
+      double total = 0;
+      for (final l in lines) {
+        final q = ((l['qty'] as num?)?.toDouble() ?? 0);
+        final pr = ((l['unitPrice'] as num?)?.toDouble() ?? 0);
+        final sub = q * pr;
+        total += sub;
+        sb.writeln(
+            '• ${l['name']} : ${q.toStringAsFixed(q == q.roundToDouble() ? 0 : 2)} ${l['unit']}${pr > 0 ? ' (~${sub.toStringAsFixed(0)} MRU)' : ''}');
+      }
+      sb.writeln('------------------------');
+      if (total > 0) {
+        sb.writeln('*Total estimé : ${total.toStringAsFixed(0)} MRU*');
+      }
+      if (noteCtrl.text.trim().isNotEmpty) {
+        sb.writeln('Note : ${noteCtrl.text.trim()}');
+      }
+      return sb.toString();
+    }
+
+    String buildA4Html() {
+      final esc = const HtmlEscape();
+      final supName = customSupNameCtrl.text.trim().isNotEmpty
+          ? customSupNameCtrl.text.trim()
+          : 'Fournisseur';
+      final supPhone = customSupPhoneCtrl.text.trim();
+      double total = 0;
+      final rows = StringBuffer();
+      for (final l in lines) {
+        final q = ((l['qty'] as num?)?.toDouble() ?? 0);
+        final pr = ((l['unitPrice'] as num?)?.toDouble() ?? 0);
+        final sub = q * pr;
+        total += sub;
+        rows.writeln(
+            '<tr><td>${esc.convert('${l['name']}')}</td><td class="num">${q.toStringAsFixed(q == q.roundToDouble() ? 0 : 2)} ${esc.convert('${l['unit']}')}</td><td class="num">${pr.toStringAsFixed(0)} MRU</td><td class="num">${sub.toStringAsFixed(0)} MRU</td></tr>');
+      }
+      return '''
+<div class="header">
+  <div>
+    <h1>${esc.convert(store.tenantName)}</h1>
+    <div class="meta">${esc.convert(store.storeAddress)} ${store.storePhone.isNotEmpty ? '· Tél: ${esc.convert(store.storePhone)}' : ''}</div>
+    ${store.storeNif.isNotEmpty ? '<div class="meta">NIF: ${esc.convert(store.storeNif)} ${store.storeRc.isNotEmpty ? '· RC: ${esc.convert(store.storeRc)}' : ''}</div>' : ''}
+  </div>
+  <div style="text-align:right;">
+    <div style="font-size:16px;font-weight:900;color:#059669;">BON DE COMMANDE</div>
+    <div class="meta"><b>N° ${esc.convert(poNumber)}</b></div>
+    <div class="meta">Date: ${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}</div>
+  </div>
+</div>
+<h2>Destinataire / Fournisseur</h2>
+<p><b>${esc.convert(supName)}</b>${supPhone.isNotEmpty ? ' · Tél: ${esc.convert(supPhone)}' : ''}${selectedSup != null && selectedSup!.nif.isNotEmpty ? ' · NIF: ${esc.convert(selectedSup!.nif)}' : ''}</p>
+<h2>Articles Commandés (${lines.length})</h2>
+<table>
+  <thead><tr><th>Désignation</th><th class="num">Quantité</th><th class="num">P.U. Estimé</th><th class="num">Total Estimé</th></tr></thead>
+  <tbody>
+    $rows
+    <tr class="total-row"><td colspan="3">TOTAL ESTIMÉ</td><td class="num">${total.toStringAsFixed(0)} MRU</td></tr>
+  </tbody>
+</table>
+${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert(noteCtrl.text.trim())}</p>' : ''}
+<div style="margin-top:28px;display:flex;justify-content:space-between;">
+  <div>Signature Restaurant<br/><br/>___________________</div>
+  <div>Cachet & Accord Fournisseur<br/><br/>___________________</div>
+</div>
+''';
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final totalEst = lines.fold<double>(
+              0,
+              (s, l) =>
+                  s +
+                  (((l['qty'] as num?)?.toDouble() ?? 0) *
+                      ((l['unitPrice'] as num?)?.toDouble() ?? 0)));
+          return AlertDialog(
+            title: Text('Bon de Commande Fournisseur · $poNumber'),
+            content: SizedBox(
+              width: 620,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (store.restoSuppliers.isNotEmpty) ...[
+                      DropdownButtonFormField<int>(
+                        initialValue: selectedSup?.id,
+                        decoration: const InputDecoration(
+                            labelText: 'Choisir un fournisseur enregistré'),
+                        items: store.restoSuppliers
+                            .map((s) => DropdownMenuItem<int>(
+                                value: s.id,
+                                child: Text('${s.name} (${s.phone})')))
+                            .toList(),
+                        onChanged: (v) {
+                          final found = store.restoSuppliers
+                              .where((s) => s.id == v)
+                              .firstOrNull;
+                          if (found != null) {
+                            setD(() {
+                              selectedSup = found;
+                              customSupNameCtrl.text = found.name;
+                              customSupPhoneCtrl.text = found.phone;
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: customSupNameCtrl,
+                            decoration: const InputDecoration(
+                                labelText: 'Nom Fournisseur', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: customSupPhoneCtrl,
+                            decoration: const InputDecoration(
+                                labelText: 'WhatsApp / Tél (ex: 36322225)',
+                                isDense: true),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Lignes du Bon de Commande',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    ...lines.asMap().entries.map((entry) {
+                      final i = entry.key;
+                      final l = entry.value;
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 4),
+                        child: ListTile(
+                          dense: true,
+                          title: Text('${l['name']}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text(
+                              '${l['qty']} ${l['unit']} × ${(l['unitPrice'] as num).toStringAsFixed(0)} MRU'),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => setD(() => lines.removeAt(i)),
+                          ),
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: addNameCtrl,
+                            decoration: const InputDecoration(
+                                labelText: 'Ajouter article', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: addQtyCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                                labelText: 'Qté', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: addUnitCtrl,
+                            decoration: const InputDecoration(
+                                labelText: 'Unité', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: addPriceCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                                labelText: 'P.U.', isDense: true),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Ajouter ligne',
+                          icon: const Icon(Icons.add_circle_rounded,
+                              color: Colors.green),
+                          onPressed: () {
+                            if (addNameCtrl.text.trim().isEmpty) return;
+                            setD(() {
+                              lines.add({
+                                'name': addNameCtrl.text.trim(),
+                                'unit': addUnitCtrl.text.trim().isEmpty
+                                    ? 'u'
+                                    : addUnitCtrl.text.trim(),
+                                'qty': double.tryParse(addQtyCtrl.text.trim()) ??
+                                    1.0,
+                                'unitPrice':
+                                    double.tryParse(addPriceCtrl.text.trim()) ??
+                                        0.0,
+                              });
+                              addNameCtrl.clear();
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Note / Délai souhaité', isDense: true),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Total estimé : ${totalEst.toStringAsFixed(0)} MRU (${lines.length} ligne(s))',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, fontSize: 13.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+              OutlinedButton.icon(
+                onPressed: lines.isEmpty
+                    ? null
+                    : () {
+                        printReportA4Html(
+                          'Bon de Commande $poNumber',
+                          buildA4Html(),
+                        );
+                        _toast('Bon de Commande A4 ouvert pour impression / PDF.');
+                      },
+                icon: const Icon(Icons.print_rounded, size: 17),
+                label: const Text('Imprimer / PDF A4'),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: lines.isEmpty
+                    ? null
+                    : () {
+                        final txt = buildWhatsAppText();
+                        final digits = customSupPhoneCtrl.text
+                            .replaceAll(RegExp(r'[^0-9]'), '');
+                        final fullPhone =
+                            digits.length == 8 ? '222$digits' : digits;
+                        final url = fullPhone.isNotEmpty
+                            ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(txt)}'
+                            : 'https://wa.me/?text=${Uri.encodeComponent(txt)}';
+                        Clipboard.setData(ClipboardData(text: txt));
+                        openExternalUrl(url);
+                        _toast('Bon de commande prêt sur WhatsApp (et copié).');
+                      },
+                icon: const Icon(Icons.chat_rounded, size: 17),
+                label: const Text('Envoyer WhatsApp'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    customSupNameCtrl.dispose();
+    customSupPhoneCtrl.dispose();
+    noteCtrl.dispose();
+    addNameCtrl.dispose();
+    addUnitCtrl.dispose();
+    addQtyCtrl.dispose();
+    addPriceCtrl.dispose();
   }
 
   // =========================================================================
@@ -912,6 +1496,500 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   // 3. FICHES TECHNIQUES & MARGES (RECETTES BOM & FOOD COST %)
   // =========================================================================
 
+  static const _commonAllergens = [
+    'Gluten',
+    'Lait / Lactose',
+    'Œufs',
+    'Arachides',
+    'Fruits à coque',
+    'Sésame',
+    'Poisson',
+    'Crustacés',
+    'Soja',
+    'Moutarde',
+  ];
+
+  List<String> _unitOptionsFor(String stockUnit) {
+    final u = stockUnit.trim().toLowerCase();
+    if (u == 'kg' || u == 'g') return const ['g', 'kg'];
+    if (u == 'l' || u == 'litre' || u == 'litres' || u == 'ml' || u == 'cl') {
+      return const ['ml', 'cl', 'L'];
+    }
+    return [stockUnit.trim().isEmpty ? 'u' : stockUnit.trim()];
+  }
+
+  double _convertToStockUnit(double enteredQty, String fromUnit, String stockUnit) {
+    final f = fromUnit.trim().toLowerCase();
+    final t = stockUnit.trim().toLowerCase();
+    if (f == t) return enteredQty;
+    if (f == 'g' && t == 'kg') return enteredQty / 1000.0;
+    if (f == 'kg' && t == 'g') return enteredQty * 1000.0;
+    if (f == 'ml' && (t == 'l' || t == 'litre' || t == 'litres')) {
+      return enteredQty / 1000.0;
+    }
+    if (f == 'cl' && (t == 'l' || t == 'litre' || t == 'litres')) {
+      return enteredQty / 100.0;
+    }
+    if ((f == 'l' || f == 'litre' || f == 'litres') && t == 'ml') {
+      return enteredQty * 1000.0;
+    }
+    if ((f == 'l' || f == 'litre' || f == 'litres') && t == 'cl') {
+      return enteredQty * 100.0;
+    }
+    if (f == 'ml' && t == 'cl') return enteredQty / 10.0;
+    if (f == 'cl' && t == 'ml') return enteredQty * 10.0;
+    return enteredQty;
+  }
+
+  String _formatSmartBomQty(double qtyInStockUnit, String stockUnit) {
+    final u = stockUnit.trim().toLowerCase();
+    if (u == 'kg' && qtyInStockUnit > 0 && qtyInStockUnit < 1.0) {
+      final grams = qtyInStockUnit * 1000.0;
+      return '${grams.toStringAsFixed(grams == grams.roundToDouble() ? 0 : 1)} g';
+    }
+    if ((u == 'l' || u == 'litre' || u == 'litres') &&
+        qtyInStockUnit > 0 &&
+        qtyInStockUnit < 1.0) {
+      final ml = qtyInStockUnit * 1000.0;
+      return '${ml.toStringAsFixed(ml == ml.roundToDouble() ? 0 : 1)} ml';
+    }
+    final formatted = qtyInStockUnit == qtyInStockUnit.roundToDouble()
+        ? qtyInStockUnit.toStringAsFixed(0)
+        : qtyInStockUnit.toStringAsFixed(3).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
+    return '$formatted $stockUnit';
+  }
+
+  void _printDishTechSheetA4(PosStore store, MenuItem d, List<RecipeBomLine> lines, double cost) {
+    final esc = const HtmlEscape();
+    final meta = store.recipeTechSheets[d.id] ?? const <String, dynamic>{};
+    final steps = '${meta['steps'] ?? ''}'.trim();
+    final allergens = ((meta['allergens'] as List?) ?? const [])
+        .map((e) => '$e')
+        .toList();
+    final prepMin = ((meta['prepMinutes'] as num?)?.toInt() ?? 15);
+    final portions = ((meta['portions'] as num?)?.toInt() ?? 1);
+    final notes = '${meta['notes'] ?? ''}'.trim();
+    final priceHt = d.priceMru - (d.priceMru * 16 / 116);
+    final foodCostPct = priceHt > 0 ? (cost / priceHt * 100) : 0.0;
+
+    final rows = StringBuffer();
+    for (final l in lines) {
+      final ing = store.ingredients
+          .where((i) => i.id == l.ingredientId || i.sku == l.ingredientSku)
+          .firstOrNull;
+      final ingName = ing?.nameFr ?? l.ingredientId;
+      final unit = ing?.unit ?? '';
+      final lineCost = l.qtyPerUnit * (ing?.pmpCostMru ?? 0);
+      rows.writeln(
+          '<tr><td>${esc.convert(ingName)}</td><td class="num"><b>${esc.convert(_formatSmartBomQty(l.qtyPerUnit, unit))}</b></td><td class="num">${(ing?.pmpCostMru ?? 0).toStringAsFixed(0)} MRU / ${esc.convert(unit)}</td><td class="num">${lineCost.toStringAsFixed(1)} MRU</td></tr>');
+    }
+
+    final allergensHtml = allergens.isEmpty
+        ? '<p><i>Aucun allergène majeur déclaré.</i></p>'
+        : '<div style="padding:8px 12px;background:#fef2f2;border:1px solid #ef4444;border-radius:8px;color:#991b1b;font-weight:800;">⚠️ ALLERGÈNES : ${esc.convert(allergens.join(' · '))}</div>';
+
+    final stepsHtml = steps.isEmpty
+        ? '<p><i>Aucune étape renseignée (cliquez sur « Étapes & Allergènes » pour compléter).</i></p>'
+        : '<div style="white-space:pre-wrap;padding:10px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">${esc.convert(steps)}</div>';
+
+    final bodyHtml = '''
+<div class="header">
+  <div>
+    <h1>FICHE TECHNIQUE CUISINE · ${esc.convert(d.nameFr)}</h1>
+    <div class="meta">${esc.convert(store.tenantName)} · SKU: ${esc.convert(d.sku)}</div>
+  </div>
+  <div style="text-align:right;">
+    <div style="font-size:14px;font-weight:900;">Portions : $portions · Temps : $prepMin min</div>
+    <div class="meta">Prix TTC: ${d.priceMru.toStringAsFixed(0)} MRU · Food Cost: ${foodCostPct.toStringAsFixed(1)} %</div>
+  </div>
+</div>
+<h2>Ingrédients & Grammages (pour $portions portion(s))</h2>
+<table>
+  <thead><tr><th>Ingrédient / Sous-recette</th><th class="num">Quantité exacte</th><th class="num">PMP Unitaire</th><th class="num">Coût Matière</th></tr></thead>
+  <tbody>
+    $rows
+    <tr class="total-row"><td colspan="3">COÛT MATIÈRE TOTAL (PMP)</td><td class="num">${cost.toStringAsFixed(1)} MRU</td></tr>
+  </tbody>
+</table>
+<h2>Allergènes</h2>
+$allergensHtml
+<h2>Étapes de Préparation & Dressage</h2>
+$stepsHtml
+${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}</p>' : ''}
+''';
+    printReportA4Html('Fiche Technique - ${d.nameFr}', bodyHtml);
+    _toast('Fiche Technique A4 ouverte pour impression / PDF.');
+  }
+
+  Future<void> _openTechSheetMetaDialog(PosStore store, MenuItem dish) async {
+    final existing = store.recipeTechSheets[dish.id] ?? const <String, dynamic>{};
+    final stepsCtrl = TextEditingController(text: '${existing['steps'] ?? ''}');
+    final notesCtrl = TextEditingController(text: '${existing['notes'] ?? ''}');
+    final prepCtrl = TextEditingController(
+        text: '${existing['prepMinutes'] ?? 15}');
+    final portionsCtrl =
+        TextEditingController(text: '${existing['portions'] ?? 1}');
+    final selectedAllergens = <String>{
+      ...((existing['allergens'] as List?) ?? const []).map((e) => '$e'),
+    };
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Étapes & Allergènes · ${dish.nameFr}'),
+          content: SizedBox(
+            width: 540,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: prepCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                              labelText: 'Temps préparation (min)',
+                              isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: portionsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                              labelText: 'Nb portions', isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Allergènes présents :',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _commonAllergens.map((alg) {
+                      final active = selectedAllergens.contains(alg);
+                      return FilterChip(
+                        selected: active,
+                        label: Text(alg, style: const TextStyle(fontSize: 11.5)),
+                        onSelected: (v) {
+                          setD(() {
+                            if (v) {
+                              selectedAllergens.add(alg);
+                            } else {
+                              selectedAllergens.remove(alg);
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: stepsCtrl,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: 'Étapes de préparation & dressage',
+                      hintText: '1. Mariner la viande 2h...\n2. Saisir au grill 4 min...\n3. Dresser avec la sauce...',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Notes Chef / Conservation / Température',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                store.saveRecipeTechSheet(
+                  productId: dish.id,
+                  steps: stepsCtrl.text,
+                  allergens: selectedAllergens.toList(),
+                  prepMinutes: int.tryParse(prepCtrl.text.trim()) ?? 15,
+                  portions: int.tryParse(portionsCtrl.text.trim()) ?? 1,
+                  notes: notesCtrl.text,
+                );
+                Navigator.of(ctx).pop();
+                _toast('Étapes & allergènes enregistrés.');
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    stepsCtrl.dispose();
+    notesCtrl.dispose();
+    prepCtrl.dispose();
+    portionsCtrl.dispose();
+  }
+
+  Future<void> _openSubRecipeDialog(PosStore store,
+      {Map<String, dynamic>? existing}) async {
+    final baseIngredients =
+        store.ingredients.where((i) => !i.id.startsWith('ing-sub-')).toList();
+    if (baseIngredients.isEmpty) {
+      _toast('Ajoutez d’abord des ingrédients de base dans Menu & Stock.',
+          isError: true);
+      return;
+    }
+    final nameCtrl = TextEditingController(text: '${existing?['name'] ?? ''}');
+    final yieldCtrl =
+        TextEditingController(text: '${existing?['yieldQty'] ?? 1.0}');
+    String yieldUnit = '${existing?['yieldUnit'] ?? 'kg'}';
+    final notesCtrl =
+        TextEditingController(text: '${existing?['notes'] ?? ''}');
+    final lines = <Map<String, dynamic>>[
+      ...(((existing?['lines'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))),
+    ];
+    String pickIngId = baseIngredients.first.id;
+    String pickUnit = _unitOptionsFor(baseIngredients.first.unit).first;
+    final pickQtyCtrl = TextEditingController(text: '200');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final pickedIng = baseIngredients
+              .where((i) => i.id == pickIngId)
+              .firstOrNull ?? baseIngredients.first;
+          double batchTotal = 0;
+          for (final l in lines) {
+            final ing = baseIngredients
+                .where((i) => i.id == l['ingredientId'])
+                .firstOrNull;
+            if (ing != null) {
+              batchTotal +=
+                  ((l['qtyPerBatch'] as num?)?.toDouble() ?? 0) * ing.pmpCostMru;
+            }
+          }
+          final yq = double.tryParse(yieldCtrl.text.trim()) ?? 1.0;
+          final unitPmp = yq > 0 ? batchTotal / yq : 0.0;
+
+          return AlertDialog(
+            title: Text(existing == null
+                ? 'Nouvelle Sous-Recette (Sauce / Marinade / Pâte)'
+                : 'Modifier Sous-Recette · ${existing['name']}'),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nom de la sous-recette (ex: Sauce Ail Maison)',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: yieldCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Rendement obtenu',
+                              isDense: true,
+                            ),
+                            onChanged: (_) => setD(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: yieldUnit,
+                            decoration: const InputDecoration(
+                                labelText: 'Unité finale', isDense: true),
+                            items: const ['kg', 'L', 'pcs']
+                                .map((u) =>
+                                    DropdownMenuItem(value: u, child: Text(u)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => yieldUnit = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Ingrédients du lot :',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    ...lines.asMap().entries.map((e) {
+                      final l = e.value;
+                      final ing = baseIngredients
+                          .where((i) => i.id == l['ingredientId'])
+                          .firstOrNull;
+                      final q = ((l['qtyPerBatch'] as num?)?.toDouble() ?? 0);
+                      final c = q * (ing?.pmpCostMru ?? 0);
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                            '${ing?.nameFr ?? l['ingredientId']} · ${_formatSmartBomQty(q, ing?.unit ?? '')}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('${c.toStringAsFixed(1)} MRU',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800)),
+                            IconButton(
+                              icon: const Icon(Icons.close, size: 17),
+                              onPressed: () =>
+                                  setD(() => lines.removeAt(e.key)),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: pickIngId,
+                            decoration: const InputDecoration(
+                                labelText: 'Ingrédient', isDense: true),
+                            items: baseIngredients
+                                .map((i) => DropdownMenuItem(
+                                    value: i.id,
+                                    child: Text('${i.nameFr} (${i.unit})')))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                final ing = baseIngredients
+                                    .firstWhere((i) => i.id == v);
+                                setD(() {
+                                  pickIngId = v;
+                                  pickUnit = _unitOptionsFor(ing.unit).first;
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: pickQtyCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                                labelText: 'Qté', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        SizedBox(
+                          width: 70,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: pickUnit,
+                            decoration: const InputDecoration(
+                                labelText: 'Unité', isDense: true),
+                            items: _unitOptionsFor(pickedIng.unit)
+                                .map((u) =>
+                                    DropdownMenuItem(value: u, child: Text(u)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => pickUnit = v);
+                            },
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.add_circle_rounded,
+                              color: Colors.green),
+                          onPressed: () {
+                            final rawQ =
+                                double.tryParse(pickQtyCtrl.text.trim()) ?? 0;
+                            if (rawQ <= 0) return;
+                            final converted = _convertToStockUnit(
+                                rawQ, pickUnit, pickedIng.unit);
+                            setD(() {
+                              lines.add({
+                                'ingredientId': pickedIng.id,
+                                'qtyPerBatch': converted,
+                              });
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: notesCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Notes / Conservation (ex: 48h au frais)',
+                          isDense: true),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Coût lot : ${batchTotal.toStringAsFixed(1)} MRU → PMP calculé : ${unitPmp.toStringAsFixed(1)} MRU / $yieldUnit',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  if (nameCtrl.text.trim().isEmpty || lines.isEmpty) {
+                    _toast('Nom et au moins 1 ingrédient requis.',
+                        isError: true);
+                    return;
+                  }
+                  store.saveSubRecipe(
+                    id: existing?['id']?.toString(),
+                    name: nameCtrl.text,
+                    yieldQty: double.tryParse(yieldCtrl.text.trim()) ?? 1.0,
+                    yieldUnit: yieldUnit,
+                    lines: lines,
+                    notes: notesCtrl.text,
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast(
+                      'Sous-recette enregistrée et disponible comme ingrédient dans vos plats !');
+                },
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    nameCtrl.dispose();
+    yieldCtrl.dispose();
+    notesCtrl.dispose();
+    pickQtyCtrl.dispose();
+  }
+
   Widget _buildRecipesAndFoodCost(PosStore store, PosPalette p) {
     final dishes = store.menuItems;
     if (_selectedBomProductId == null && dishes.isNotEmpty) {
@@ -944,126 +2022,282 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                'Fiches Techniques, Coût Matière (PMP) & Simulateur de Marge par Plat',
-                style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    color: p.textPrimary),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    selected: _recipesSubTab == 0,
+                    onSelected: (_) => setState(() => _recipesSubTab = 0),
+                    label: Text('Fiches Plats (${dishes.length})'),
+                  ),
+                  ChoiceChip(
+                    selected: _recipesSubTab == 1,
+                    onSelected: (_) => setState(() => _recipesSubTab = 1),
+                    label: Text(
+                        'Sous-Recettes / Sauces (${store.subRecipes.length})'),
+                  ),
+                ],
               ),
-              ElevatedButton.icon(
-                onPressed: dishes.isEmpty || store.ingredients.isEmpty
-                    ? null
-                    : () => _openAddRecipeBomDialog(store),
-                icon: const Icon(Icons.add_link_rounded, size: 17),
-                label: const Text('Lier un Ingrédient à un Plat'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: store.ingredients.isEmpty
+                        ? null
+                        : () => _openSubRecipeDialog(store),
+                    icon: const Icon(Icons.soup_kitchen_outlined, size: 17),
+                    label: const Text('Nouvelle Sous-Recette'),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: dishes.isEmpty || store.ingredients.isEmpty
+                        ? null
+                        : () => _openAddRecipeBomDialog(store),
+                    icon: const Icon(Icons.add_link_rounded, size: 17),
+                    label: const Text('Lier un Ingrédient (g/kg/ml/L)'),
+                  ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: dishes.isEmpty
-                ? Center(
-                    child: Text(
-                      'Ajoutez d\'abord vos plats et ingrédients dans "Menu, Familles & Suppléments".',
-                      style: TextStyle(color: p.textMuted),
-                    ),
-                  )
-                : ListView.separated(
-                    itemCount: dishes.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, idx) {
-                      final d = dishes[idx];
-                      final cost = dishFoodCost(d);
-                      final priceHt = d.priceMru - (d.priceMru * 16 / 116);
-                      final marginMru = priceHt - cost;
-                      final foodCostPct =
-                          priceHt > 0 ? (cost / priceHt * 100) : 0.0;
-                      final lines = store.recipesBom
-                          .where((r) =>
-                              r.productId == d.id || r.productSku == d.sku)
-                          .toList();
-                      final badgeColor = foodCostPct <= 32
-                          ? p.success
-                          : (foodCostPct <= 42 ? p.warning : p.danger);
-
-                      return Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: p.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: p.border),
+            child: _recipesSubTab == 1
+                ? (store.subRecipes.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Aucune sous-recette (sauce, marinade, pâte). Cliquez sur « Nouvelle Sous-Recette » pour la créer et l’utiliser dans vos plats.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: p.textMuted),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                      )
+                    : ListView.separated(
+                        itemCount: store.subRecipes.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final sub = store.subRecipes[idx];
+                          final unitPmp = store.computeSubRecipeUnitCost(sub);
+                          final subLines = (sub['lines'] as List?) ?? const [];
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Row(
                               children: [
-                                Text('${d.icon} ${d.nameFr}',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 14,
-                                        color: p.textPrimary)),
-                                const Spacer(),
-                                _kpiChip(
-                                    'Vente TTC',
-                                    '${d.priceMru.toStringAsFixed(0)} MRU',
-                                    p.primary,
-                                    p),
-                                const SizedBox(width: 8),
-                                _kpiChip(
-                                    'Coût Matière',
-                                    '${cost.toStringAsFixed(1)} MRU',
-                                    p.warning,
-                                    p),
-                                const SizedBox(width: 8),
-                                _kpiChip(
-                                    'Marge HT',
-                                    '${marginMru.toStringAsFixed(0)} MRU (Food Cost ${foodCostPct.toStringAsFixed(1)}%)',
-                                    badgeColor,
-                                    p),
+                                CircleAvatar(
+                                  backgroundColor:
+                                      p.primary.withValues(alpha: 0.14),
+                                  child: Icon(Icons.soup_kitchen_rounded,
+                                      color: p.primary, size: 19),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text('${sub['name']}',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 14,
+                                              color: p.textPrimary)),
+                                      Text(
+                                        'Rendement : ${sub['yieldQty']} ${sub['yieldUnit']} · ${subLines.length} ingrédient(s) · PMP calculé : ${unitPmp.toStringAsFixed(1)} MRU/${sub['yieldUnit']}',
+                                        style: TextStyle(
+                                            fontSize: 12, color: p.textMuted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Modifier',
+                                  icon: const Icon(Icons.edit_outlined,
+                                      size: 18),
+                                  onPressed: () => _openSubRecipeDialog(store,
+                                      existing: sub),
+                                ),
+                                IconButton(
+                                  tooltip: 'Supprimer',
+                                  icon: Icon(Icons.delete_outline,
+                                      size: 18, color: p.danger),
+                                  onPressed: () =>
+                                      store.deleteSubRecipe('${sub['id']}'),
+                                ),
                               ],
                             ),
-                            if (lines.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: lines.map((l) {
-                                  final ing = store.ingredients
-                                      .where((i) =>
-                                          i.id == l.ingredientId ||
-                                          i.sku == l.ingredientSku)
-                                      .firstOrNull;
-                                  final ingName =
-                                      ing?.nameFr ?? l.ingredientId;
-                                  final unit = ing?.unit ?? '';
-                                  final lineCost =
-                                      l.qtyPerUnit * (ing?.pmpCostMru ?? 0);
-                                  return InputChip(
-                                    label: Text(
-                                      '$ingName: ${l.qtyPerUnit} $unit (${lineCost.toStringAsFixed(1)} MRU)',
-                                      style: const TextStyle(fontSize: 11.5),
-                                    ),
-                                    onDeleted: () =>
-                                        store.deleteRecipeBomLine(l.id),
-                                  );
-                                }).toList(),
-                              ),
-                            ] else
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  'Aucune fiche technique définie pour ce plat.',
-                                  style: TextStyle(
-                                      fontSize: 11.5, color: p.textMuted),
-                                ),
-                              ),
-                          ],
+                          );
+                        },
+                      ))
+                : (dishes.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Ajoutez d\'abord vos plats et ingrédients dans "Menu, Familles & Suppléments".',
+                          style: TextStyle(color: p.textMuted),
                         ),
-                      );
-                    },
-                  ),
+                      )
+                    : ListView.separated(
+                        itemCount: dishes.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final d = dishes[idx];
+                          final cost = dishFoodCost(d);
+                          final priceHt = d.priceMru - (d.priceMru * 16 / 116);
+                          final marginMru = priceHt - cost;
+                          final foodCostPct =
+                              priceHt > 0 ? (cost / priceHt * 100) : 0.0;
+                          final lines = store.recipesBom
+                              .where((r) =>
+                                  r.productId == d.id || r.productSku == d.sku)
+                              .toList();
+                          final badgeColor = foodCostPct <= 32
+                              ? p.success
+                              : (foodCostPct <= 42 ? p.warning : p.danger);
+                          final meta = store.recipeTechSheets[d.id];
+                          final allergens =
+                              ((meta?['allergens'] as List?) ?? const [])
+                                  .map((e) => '$e')
+                                  .toList();
+
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text('${d.icon} ${d.nameFr}',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14,
+                                            color: p.textPrimary)),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        _kpiChip(
+                                            'Vente TTC',
+                                            '${d.priceMru.toStringAsFixed(0)} MRU',
+                                            p.primary,
+                                            p),
+                                        _kpiChip(
+                                            'Coût Matière',
+                                            '${cost.toStringAsFixed(1)} MRU',
+                                            p.warning,
+                                            p),
+                                        _kpiChip(
+                                            'Marge HT',
+                                            '${marginMru.toStringAsFixed(0)} MRU (Food Cost ${foodCostPct.toStringAsFixed(1)}%)',
+                                            badgeColor,
+                                            p),
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                          onPressed: store.ingredients.isEmpty
+                                              ? null
+                                              : () => _openAddRecipeBomDialog(
+                                                  store,
+                                                  preselectedProduct: d),
+                                          icon: const Icon(Icons.add, size: 15),
+                                          label: const Text('Ingrédient',
+                                              style: TextStyle(fontSize: 11.5)),
+                                        ),
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                          onPressed: () =>
+                                              _openTechSheetMetaDialog(store, d),
+                                          icon: const Icon(
+                                              Icons.edit_note_rounded,
+                                              size: 15),
+                                          label: Text(
+                                              allergens.isNotEmpty
+                                                  ? 'Étapes (${allergens.length} allerg.)'
+                                                  : 'Étapes & Allergènes',
+                                              style: const TextStyle(
+                                                  fontSize: 11.5)),
+                                        ),
+                                        FilledButton.icon(
+                                          style: FilledButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                            backgroundColor: p.primary,
+                                            foregroundColor: p.onPrimary,
+                                          ),
+                                          onPressed: () => _printDishTechSheetA4(
+                                              store, d, lines, cost),
+                                          icon: const Icon(Icons.print_rounded,
+                                              size: 15),
+                                          label: const Text('Fiche A4',
+                                              style: TextStyle(fontSize: 11.5)),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                                if (lines.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: lines.map((l) {
+                                      final ing = store.ingredients
+                                          .where((i) =>
+                                              i.id == l.ingredientId ||
+                                              i.sku == l.ingredientSku)
+                                          .firstOrNull;
+                                      final ingName =
+                                          ing?.nameFr ?? l.ingredientId;
+                                      final unit = ing?.unit ?? '';
+                                      final lineCost = l.qtyPerUnit *
+                                          (ing?.pmpCostMru ?? 0);
+                                      return InputChip(
+                                        tooltip:
+                                            'Cliquer pour modifier la quantité',
+                                        avatar: Icon(Icons.edit_outlined,
+                                            size: 14, color: p.primary),
+                                        label: Text(
+                                          '$ingName: ${_formatSmartBomQty(l.qtyPerUnit, unit)} (${lineCost.toStringAsFixed(1)} MRU)',
+                                          style:
+                                              const TextStyle(fontSize: 11.5),
+                                        ),
+                                        onPressed: () =>
+                                            _openAddRecipeBomDialog(
+                                          store,
+                                          preselectedProduct: d,
+                                          editingLine: l,
+                                        ),
+                                        onDeleted: () =>
+                                            store.deleteRecipeBomLine(l.id),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ] else
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      'Aucune fiche technique définie pour ce plat.',
+                                      style: TextStyle(
+                                          fontSize: 11.5, color: p.textMuted),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      )),
           ),
         ],
       ),
@@ -2086,81 +3320,195 @@ $words.
     );
   }
 
-  Future<void> _openAddRecipeBomDialog(PosStore store) async {
-    String prodId = store.menuItems.first.id;
-    String ingId = store.ingredients.first.id;
-    final qtyCtrl = TextEditingController(text: '0.20');
+  Future<void> _openAddRecipeBomDialog(
+    PosStore store, {
+    MenuItem? preselectedProduct,
+    RecipeBomLine? editingLine,
+  }) async {
+    String prodId = preselectedProduct?.id ??
+        editingLine?.productId ??
+        store.menuItems.first.id;
+    if (!store.menuItems.any((m) => m.id == prodId)) {
+      prodId = store.menuItems.first.id;
+    }
+    String ingId = editingLine?.ingredientId ?? store.ingredients.first.id;
+    if (!store.ingredients.any((i) => i.id == ingId)) {
+      ingId = store.ingredients.first.id;
+    }
+    final initialIng = store.ingredients.firstWhere((i) => i.id == ingId);
+    String inputUnit = _unitOptionsFor(initialIng.unit).first;
+    double initialDisplayQty = 150;
+    if (editingLine != null) {
+      final u = initialIng.unit.trim().toLowerCase();
+      if (u == 'kg' && editingLine.qtyPerUnit < 1.0) {
+        inputUnit = 'g';
+        initialDisplayQty = editingLine.qtyPerUnit * 1000.0;
+      } else if ((u == 'l' || u == 'litre' || u == 'litres') &&
+          editingLine.qtyPerUnit < 1.0) {
+        inputUnit = 'ml';
+        initialDisplayQty = editingLine.qtyPerUnit * 1000.0;
+      } else {
+        inputUnit = initialIng.unit;
+        initialDisplayQty = editingLine.qtyPerUnit;
+      }
+    } else if (inputUnit == 'kg' || inputUnit == 'L' || inputUnit == 'pcs') {
+      initialDisplayQty = 1;
+    }
+    final qtyCtrl = TextEditingController(
+      text: initialDisplayQty == initialDisplayQty.roundToDouble()
+          ? initialDisplayQty.toStringAsFixed(0)
+          : initialDisplayQty.toStringAsFixed(2),
+    );
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Ajouter un Ingrédient à la Fiche Technique'),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: prodId,
-                  decoration: const InputDecoration(labelText: 'Plat du Menu'),
-                  items: store.menuItems
-                      .map((m) => DropdownMenuItem(
-                          value: m.id, child: Text('${m.icon} ${m.nameFr}')))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setD(() => prodId = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: ingId,
-                  decoration: const InputDecoration(
-                      labelText: 'Matière Première / Ingrédient'),
-                  items: store.ingredients
-                      .map((i) => DropdownMenuItem(
-                          value: i.id,
-                          child: Text(
-                              '${i.nameFr} (${i.unit} · PMP ${i.pmpCostMru.toStringAsFixed(0)} MRU)')))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setD(() => ingId = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: qtyCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: 'Quantité consommée par portion (ex: 0.25)'),
-                ),
-              ],
+        builder: (ctx, setD) {
+          final selIng = store.ingredients
+              .where((i) => i.id == ingId)
+              .firstOrNull ?? store.ingredients.first;
+          final unitOptions = _unitOptionsFor(selIng.unit);
+          if (!unitOptions.contains(inputUnit)) {
+            inputUnit = unitOptions.first;
+          }
+          final rawEntered =
+              double.tryParse(qtyCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+          final convertedQty =
+              _convertToStockUnit(rawEntered, inputUnit, selIng.unit);
+          final previewCost = convertedQty * selIng.pmpCostMru;
+
+          return AlertDialog(
+            title: Text(editingLine != null
+                ? 'Modifier Quantité · Fiche Technique'
+                : 'Ajouter un Ingrédient à la Fiche Technique'),
+            content: SizedBox(
+              width: 460,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: prodId,
+                    decoration: const InputDecoration(labelText: 'Plat du Menu'),
+                    items: store.menuItems
+                        .map((m) => DropdownMenuItem(
+                            value: m.id, child: Text('${m.icon} ${m.nameFr}')))
+                        .toList(),
+                    onChanged: editingLine != null
+                        ? null
+                        : (v) {
+                            if (v != null) setD(() => prodId = v);
+                          },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: ingId,
+                    decoration: const InputDecoration(
+                        labelText: 'Ingrédient ou Sous-Recette'),
+                    items: store.ingredients
+                        .map((i) => DropdownMenuItem(
+                            value: i.id,
+                            child: Text(
+                                '${i.nameFr} (${i.unit} · PMP ${i.pmpCostMru.toStringAsFixed(0)} MRU)')))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        final nextIng =
+                            store.ingredients.firstWhere((i) => i.id == v);
+                        setD(() {
+                          ingId = v;
+                          inputUnit = _unitOptionsFor(nextIng.unit).first;
+                        });
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: qtyCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Quantité par portion (ex: 150)',
+                          ),
+                          onChanged: (_) => setD(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: inputUnit,
+                          decoration:
+                              const InputDecoration(labelText: 'Unité'),
+                          items: unitOptions
+                              .map((u) =>
+                                  DropdownMenuItem(value: u, child: Text(u)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setD(() => inputUnit = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.teal.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                          color: Colors.teal.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(
+                      'Conversion auto : ${rawEntered.toStringAsFixed(rawEntered == rawEntered.roundToDouble() ? 0 : 2)} $inputUnit = ${convertedQty.toStringAsFixed(4)} ${selIng.unit} → Coût Matière : ${previewCost.toStringAsFixed(1)} MRU',
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final q = double.tryParse(qtyCtrl.text.trim()) ?? 0;
-                final err = await store.saveRecipeBomLine(
-                  productId: prodId,
-                  ingredientId: ingId,
-                  qtyPerUnit: q,
-                );
-                if (err != null) {
-                  _toast(err, isError: true);
-                  return;
-                }
-                if (ctx.mounted) Navigator.of(ctx).pop();
-                _toast('Fiche technique mise à jour en base de données.');
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  if (convertedQty <= 0) {
+                    _toast('Quantité invalide.', isError: true);
+                    return;
+                  }
+                  final err = editingLine != null
+                      ? await store.updateRecipeBomLine(
+                          oldLineId: editingLine.id,
+                          productId: prodId,
+                          ingredientId: ingId,
+                          qtyPerUnit: convertedQty,
+                        )
+                      : await store.saveRecipeBomLine(
+                          productId: prodId,
+                          ingredientId: ingId,
+                          qtyPerUnit: convertedQty,
+                        );
+                  if (err != null) {
+                    _toast(err, isError: true);
+                    return;
+                  }
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  _toast(editingLine != null
+                      ? 'Quantité modifiée dans la fiche technique.'
+                      : 'Fiche technique mise à jour.');
+                },
+                child: Text(editingLine != null ? 'Mettre à jour' : 'Enregistrer'),
+              ),
+            ],
+          );
+        },
       ),
     );
     qtyCtrl.dispose();
