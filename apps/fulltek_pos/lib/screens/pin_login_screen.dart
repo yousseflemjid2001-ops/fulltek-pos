@@ -362,9 +362,24 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            onPressed: () async {
-                              await toggleFullscreen();
-                              if (mounted) setState(() {});
+                            onPressed: () {
+                              final wasFs = isFullscreenActive();
+                              final fut = toggleFullscreen();
+                              fut.then((nowFs) {
+                                if (!mounted) return;
+                                setState(() {});
+                                if (!wasFs && !nowFs) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        isFullscreenSupported()
+                                            ? 'Touchez l’écran ou appuyez sur F11 pour activer le plein écran.'
+                                            : 'Sur iPhone Safari, utilisez Partager → « Sur l’écran d’accueil » pour le plein écran.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              });
                             },
                             icon: Icon(
                               isFullscreenActive()

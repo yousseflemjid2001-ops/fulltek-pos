@@ -920,9 +920,24 @@ class _PosShellScreenState extends State<PosShellScreen> {
                         ),
                         const SizedBox(width: 8),
                         OutlinedButton.icon(
-                          onPressed: () async {
-                            final next = await toggleFullscreen();
-                            if (mounted) setState(() => _isFullscreen = next);
+                          onPressed: () {
+                            final wasFs = isFullscreenActive();
+                            final fut = toggleFullscreen();
+                            fut.then((next) {
+                              if (!mounted) return;
+                              setState(() => _isFullscreen = next);
+                              if (!wasFs && !next) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      isFullscreenSupported()
+                                          ? 'Touchez l’écran ou appuyez sur F11 pour activer le plein écran.'
+                                          : 'Sur iPhone Safari, utilisez Partager → « Sur l’écran d’accueil » pour le plein écran.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            });
                           },
                           icon: Icon(
                             _isFullscreen
@@ -930,7 +945,11 @@ class _PosShellScreenState extends State<PosShellScreen> {
                                 : Icons.fullscreen_rounded,
                             size: 17,
                           ),
-                          label: const Text('Plein écran'),
+                          label: Text(
+                            _isFullscreen
+                                ? 'Quitter plein écran'
+                                : 'Plein écran',
+                          ),
                         ),
                       ],
                     ),
@@ -1641,9 +1660,24 @@ class _PosShellScreenState extends State<PosShellScreen> {
               key: const Key('fullscreen_btn'),
               tooltip: _isFullscreen ? 'Quitter plein écran' : 'Mode plein écran',
               visualDensity: VisualDensity.compact,
-              onPressed: () async {
-                final next = await toggleFullscreen();
-                if (mounted) setState(() => _isFullscreen = next);
+              onPressed: () {
+                final wasFs = isFullscreenActive();
+                final fut = toggleFullscreen();
+                fut.then((next) {
+                  if (!mounted) return;
+                  setState(() => _isFullscreen = next);
+                  if (!wasFs && !next) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isFullscreenSupported()
+                              ? 'Touchez l’écran ou appuyez sur F11 pour activer le plein écran.'
+                              : 'Sur iPhone Safari, utilisez Partager → « Sur l’écran d’accueil » pour le plein écran.',
+                        ),
+                      ),
+                    );
+                  }
+                });
               },
               icon: Icon(
                 _isFullscreen

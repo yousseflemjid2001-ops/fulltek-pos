@@ -144,6 +144,100 @@
       if (sub && ev && ev.message) sub.textContent = 'Erreur: ' + ev.message;
       if (btn) btn.style.display = 'inline-block';
     });
+
+    // Cross-browser Fullscreen helper (synchronous user-gesture safe for Flutter Web)
+    (function () {
+      var armed = false;
+      function getFsElement() {
+        return document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.mozFullScreenElement ||
+          document.msFullscreenElement ||
+          null;
+      }
+      function requestOn(el) {
+        if (!el) return null;
+        if (typeof el.requestFullscreen === 'function') {
+          try {
+            return el.requestFullscreen({ navigationUI: 'hide' });
+          } catch (_) {
+            return el.requestFullscreen();
+          }
+        }
+        if (typeof el.webkitRequestFullscreen === 'function') {
+          return el.webkitRequestFullscreen();
+        }
+        if (typeof el.mozRequestFullScreen === 'function') {
+          return el.mozRequestFullScreen();
+        }
+        if (typeof el.msRequestFullscreen === 'function') {
+          return el.msRequestFullscreen();
+        }
+        return null;
+      }
+      function armNextTap() {
+        if (armed) return;
+        armed = true;
+        var trigger = function () {
+          armed = false;
+          window.removeEventListener('pointerdown', trigger, true);
+          window.removeEventListener('click', trigger, true);
+          window.removeEventListener('touchend', trigger, true);
+          if (!getFsElement()) {
+            try {
+              var p = requestOn(document.documentElement) || requestOn(document.body);
+              if (p && typeof p.catch === 'function') p.catch(function () {});
+            } catch (_) {}
+          }
+        };
+        window.addEventListener('pointerdown', trigger, true);
+        window.addEventListener('click', trigger, true);
+        window.addEventListener('touchend', trigger, true);
+      }
+      window.__ftFullscreen = {
+        isSupported: function () {
+          var el = document.documentElement || document.body;
+          if (!el) return false;
+          return Boolean(
+            el.requestFullscreen ||
+            el.webkitRequestFullscreen ||
+            el.mozRequestFullScreen ||
+            el.msRequestFullscreen
+          );
+        },
+        isActive: function () {
+          return Boolean(getFsElement());
+        },
+        toggle: function () {
+          try {
+            if (getFsElement()) {
+              var exit = document.exitFullscreen ||
+                document.webkitExitFullscreen ||
+                document.mozCancelFullScreen ||
+                document.msExitFullscreen;
+              if (typeof exit === 'function') {
+                var ep = exit.call(document);
+                if (ep && typeof ep.catch === 'function') ep.catch(function () {});
+              }
+              return 'exiting';
+            }
+            var p = requestOn(document.documentElement) || requestOn(document.body);
+            if (p && typeof p.then === 'function') {
+              p.catch(function () {
+                armNextTap();
+              });
+              return 'entering';
+            }
+            if (getFsElement()) return 'entered';
+            armNextTap();
+            return 'armed';
+          } catch (_) {
+            armNextTap();
+            return 'armed';
+          }
+        }
+      };
+    })();
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
