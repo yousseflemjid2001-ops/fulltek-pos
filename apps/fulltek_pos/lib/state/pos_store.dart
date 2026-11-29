@@ -5200,11 +5200,13 @@ class PosStore extends ChangeNotifier {
     for (final line in items) {
       final rawStation = line.item.kitchenStation.trim().toUpperCase();
       final stationKey = rawStation.isEmpty ? 'KITCHEN' : rawStation;
-      // If this exact station has an enabled printer, route to it; otherwise fallback to KITCHEN
-      final hasOwnPrinter = stationPrinters[stationKey]?['enabled'] == true &&
-          '${stationPrinters[stationKey]?['target'] ?? ''}'.trim().isNotEmpty;
-      final effectiveKey = hasOwnPrinter ? stationKey : 'KITCHEN';
-      grouped.putIfAbsent(effectiveKey, () => <OrderItem>[]).add(line);
+      // STRICT per-station routing: an item ONLY prints on its own assigned prep printer,
+      // and ONLY if that exact printer is enabled and configured. Never divert BAR/PIZZA onto KITCHEN!
+      final cfg = stationPrinters[stationKey];
+      final isEnabled =
+          cfg != null && cfg['enabled'] == true && '${cfg['target'] ?? ''}'.trim().isNotEmpty;
+      if (!isEnabled) continue;
+      grouped.putIfAbsent(stationKey, () => <OrderItem>[]).add(line);
     }
 
     int printedCount = 0;
@@ -5236,8 +5238,10 @@ class PosStore extends ChangeNotifier {
         if (l.selectedModifiers.isNotEmpty) {
           sb.writeln('    + ${l.selectedModifiers.map((m) => m.nameFr).join(', ')}');
         }
-        if ((l.kitchenNote ?? '').trim().isNotEmpty) {
-          sb.writeln('    ! NOTE: ${l.kitchenNote!.trim()}');
+        final cleanNote = (l.kitchenNote ?? '').trim();
+        if (cleanNote.isNotEmpty &&
+            cleanNote.toLowerCase() != l.item.nameFr.trim().toLowerCase()) {
+          sb.writeln('    ! NOTE: $cleanNote');
         }
       }
       if ((order.orderComment ?? '').trim().isNotEmpty) {

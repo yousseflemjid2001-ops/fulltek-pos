@@ -378,11 +378,6 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final store = widget.store;
     final baseReceipt = buildReceiptForClosedOrder(closed, store: store);
     final kitchenSlip = store.lastCheckoutKitchenTicketText;
-    final hasKitchenPrinter =
-        store.stationPrinters['KITCHEN']?['enabled'] == true &&
-            '${store.stationPrinters['KITCHEN']?['target'] ?? ''}'
-                .trim()
-                .isNotEmpty;
     final receipt = (kitchenSlip != null && kitchenSlip.trim().isNotEmpty)
         ? '$baseReceipt\n\n..... DECOUPER (BON PREPARATION) .....\n\n$kitchenSlip'
         : baseReceipt;
@@ -393,15 +388,36 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             : store.i18n.t('open_drawer'));
 
     if (store.shouldAutoPrintLastReceipt) {
+      // Check if ANY prep printer is enabled
+      final hasAnyPrepPrinter = store.stationPrinters.entries.any((e) =>
+          e.key != 'CAISSE' &&
+          e.key != 'KIOSK' &&
+          e.value['enabled'] == true &&
+          '${e.value['target'] ?? ''}'.trim().isNotEmpty);
+      final caisseCfg = store.stationPrinters['CAISSE'];
+      final caisseEnabled = store.silentDirectPrintEnabled &&
+          caisseCfg != null &&
+          caisseCfg['enabled'] == true &&
+          '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
+
       // Zero-preview direct ESC/POS printing when Print Bridge + CAISSE printer are configured
       final caisseText =
-          (hasKitchenPrinter || kitchenSlip == null || kitchenSlip.trim().isEmpty)
+          (hasAnyPrepPrinter || kitchenSlip == null || kitchenSlip.trim().isEmpty)
               ? baseReceipt
               : receipt;
-      final printedCaisse = await store.trySilentDirectPrint(
-        stationKey: 'CAISSE',
-        text: caisseText,
-      );
+      String? caisseErr;
+      bool printedCaisse = false;
+      if (caisseEnabled) {
+        caisseErr = await store.sendDirectPrintJob(
+          stationKey: 'CAISSE',
+          text: caisseText,
+        );
+        printedCaisse = caisseErr == null;
+        if (printedCaisse && kitchenSlip != null && kitchenSlip.trim().isNotEmpty) {
+          // Small pause so Windows USB spooler finishes CAISSE job before starting PREP job on same printer
+          await Future<void>.delayed(const Duration(milliseconds: 280));
+        }
+      }
       if (kitchenSlip != null && kitchenSlip.trim().isNotEmpty) {
         await store.dispatchKitchenTicketsSilently(closed);
       }
@@ -419,6 +435,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         return;
       }
       if (!mounted) return;
+      if (caisseErr != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.orange.shade800,
+            content: Text('⚠️ Imprimante Caisse : $caisseErr (aperçu ouvert)'),
+          ),
+        );
+      }
       showReceiptPreviewDialog(
         context,
         title: 'Ticket Final · ${store.i18n.t('receipt_preview')}',
@@ -2098,12 +2122,18 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final kdsTicket = store.sendActiveOrderToKitchenAndPark();
     if (kdsTicket == null || !mounted) return;
 
-    // Zero-preview direct printing split automatically per assigned prep printer (Pizza, Fast-Food, Bar, Grill, Cuisine...)
+    // Zero-preview direct printing split strictly per assigned prep printer (Pizza, Fast-Food, Bar, Grill, Cuisine...)
+    final hasAnyPrepPrinter = store.silentDirectPrintEnabled &&
+        store.stationPrinters.entries.any((e) =>
+            e.key != 'CAISSE' &&
+            e.key != 'KIOSK' &&
+            e.value['enabled'] == true &&
+            '${e.value['target'] ?? ''}'.trim().isNotEmpty);
     final printedCount = await store.dispatchKitchenTicketsSilently(
       order,
       onlyItems: unsentBeforeSend.isNotEmpty ? unsentBeforeSend : order.items,
     );
-    final printedAnyKitchen = printedCount > 0;
+    final printedAnyKitchen = printedCount > 0 || hasAnyPrepPrinter;
 
     if (!mounted) return;
     if (printedAnyKitchen) {
