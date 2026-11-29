@@ -179,7 +179,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
     });
   }
 
-  void _showKioskTicketPreview(PosOrder order) {
+  Future<void> _showKioskTicketPreview(PosOrder order) async {
     final store = widget.store;
     final ticketText = ReceiptFormatter.formatKioskOrderTicket80mm(
       order: order,
@@ -187,6 +187,18 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
       restaurantNameAr: store.storeNameAr,
       phone: store.storePhone,
     );
+    final printedKiosk = await store.trySilentDirectPrint(
+      stationKey: 'KIOSK',
+      text: ticketText,
+      openDrawerOverride: false,
+    );
+    if (printedKiosk) return;
+    final printedCaisse = await store.trySilentDirectPrint(
+      stationKey: 'CAISSE',
+      text: ticketText,
+      openDrawerOverride: false,
+    );
+    if (printedCaisse || !mounted) return;
     showReceiptPreviewDialog(
       context,
       title: '🎫 Ticket Borne · N° ${order.ticketNumber}',

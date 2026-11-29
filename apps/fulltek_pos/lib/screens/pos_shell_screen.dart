@@ -17,6 +17,7 @@ import 'kds_view.dart';
 import 'kiosk_client_screen.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
+import 'printers_settings_view.dart';
 import 'pos_register_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
@@ -917,6 +918,26 @@ class _PosShellScreenState extends State<PosShellScreen> {
                           label: Text(
                             'Licence (${store.license.daysRemaining}j)',
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          key: const Key('open_printers_hub_btn'),
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => Scaffold(
+                                  appBar: AppBar(
+                                    title: const Text(
+                                        'Imprimantes & Impression Directe (Sans Aperçu)'),
+                                  ),
+                                  body: PrintersSettingsView(store: store),
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.print_rounded, size: 17),
+                          label: const Text('Imprimantes'),
                         ),
                         const SizedBox(width: 8),
                         OutlinedButton.icon(

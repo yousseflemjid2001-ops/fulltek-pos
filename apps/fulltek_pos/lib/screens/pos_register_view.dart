@@ -374,25 +374,64 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
   }
 
-  void _handlePostCheckoutReceipt(PosOrder closed) {
-    final baseReceipt = buildReceiptForClosedOrder(closed, store: widget.store);
-    final kitchenSlip = widget.store.lastCheckoutKitchenTicketText;
+  Future<void> _handlePostCheckoutReceipt(PosOrder closed) async {
+    final store = widget.store;
+    final baseReceipt = buildReceiptForClosedOrder(closed, store: store);
+    final kitchenSlip = store.lastCheckoutKitchenTicketText;
+    final hasKitchenPrinter =
+        store.stationPrinters['KITCHEN']?['enabled'] == true &&
+            '${store.stationPrinters['KITCHEN']?['target'] ?? ''}'
+                .trim()
+                .isNotEmpty;
     final receipt = (kitchenSlip != null && kitchenSlip.trim().isNotEmpty)
         ? '$baseReceipt\n\n..... DECOUPER (BON PREPARATION) .....\n\n$kitchenSlip'
         : baseReceipt;
     final changeBanner = closed.changeDue > 0
         ? '💰 MONNAIE À RENDRE : ${closed.changeDue.toStringAsFixed(0)} MRU'
         : (kitchenSlip != null
-            ? '🍳 Envoyé en Cuisine + Écran Appel Client · ${widget.store.i18n.t('open_drawer')}'
-            : widget.store.i18n.t('open_drawer'));
-    if (widget.store.shouldAutoPrintLastReceipt) {
+            ? '🍳 Envoyé en Cuisine + Écran Appel Client · ${store.i18n.t('open_drawer')}'
+            : store.i18n.t('open_drawer'));
+
+    if (store.shouldAutoPrintLastReceipt) {
+      // Zero-preview direct ESC/POS printing when Print Bridge + CAISSE printer are configured
+      final caisseText =
+          (hasKitchenPrinter || kitchenSlip == null || kitchenSlip.trim().isEmpty)
+              ? baseReceipt
+              : receipt;
+      final printedCaisse = await store.trySilentDirectPrint(
+        stationKey: 'CAISSE',
+        text: caisseText,
+      );
+      if (hasKitchenPrinter &&
+          kitchenSlip != null &&
+          kitchenSlip.trim().isNotEmpty) {
+        await store.trySilentDirectPrint(
+          stationKey: 'KITCHEN',
+          text: kitchenSlip,
+          isKitchen: true,
+        );
+      }
+      if (printedCaisse) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              closed.changeDue > 0
+                  ? '🖨️ Ticket imprimé directement · 💰 MONNAIE : ${closed.changeDue.toStringAsFixed(0)} MRU'
+                  : '🖨️ Ticket caisse imprimé directement (sans aperçu)',
+            ),
+          ),
+        );
+        return;
+      }
+      if (!mounted) return;
       showReceiptPreviewDialog(
         context,
-        title: 'Ticket Final · ${widget.store.i18n.t('receipt_preview')}',
+        title: 'Ticket Final · ${store.i18n.t('receipt_preview')}',
         subtitle: changeBanner,
         receiptText: receipt,
-        logoDataUrl: widget.store.receiptLogoDataUrl,
-        logoPosition: widget.store.receiptLogoPosition,
+        logoDataUrl: store.receiptLogoDataUrl,
+        logoPosition: store.receiptLogoPosition,
       );
       return;
     }
@@ -2062,6 +2101,42 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final sentMode = order.serviceMode;
     final kdsTicket = store.sendActiveOrderToKitchenAndPark();
     if (kdsTicket == null || !mounted) return;
+
+    // Zero-preview direct printing to configured Kitchen / Grill / Bar printer(s)
+    bool printedAnyKitchen = false;
+    final upperTicket = kdsTicket.toUpperCase();
+    final tryStations = <String>[
+      if (upperTicket.contains('GRILL') &&
+          store.stationPrinters['GRILL']?['enabled'] == true)
+        'GRILL',
+      if (upperTicket.contains('BAR') &&
+          store.stationPrinters['BAR']?['enabled'] == true)
+        'BAR',
+      'KITCHEN',
+    ];
+    for (final st in tryStations) {
+      final ok = await store.trySilentDirectPrint(
+        stationKey: st,
+        text: kdsTicket,
+        isKitchen: true,
+      );
+      if (ok) printedAnyKitchen = true;
+    }
+
+    if (!mounted) return;
+    if (printedAnyKitchen) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 4),
+          content: Text(
+            sentMode == ServiceMode.delivery
+                ? '🖨️ Bon cuisine imprimé directement · 🛵 Livraison en préparation !'
+                : '🖨️ Bon cuisine imprimé directement (sans aperçu) !',
+          ),
+        ),
+      );
+      return;
+    }
     if (sentMode == ServiceMode.delivery || sentMode == ServiceMode.takeaway) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -2082,9 +2157,23 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     );
   }
 
-  void _printAddition() {
+  Future<void> _printAddition() async {
     final additionTicket = widget.store.requestAdditionForActiveOrder();
     if (additionTicket == null) return;
+    final printed = await widget.store.trySilentDirectPrint(
+      stationKey: 'CAISSE',
+      text: additionTicket,
+      openDrawerOverride: false,
+    );
+    if (!mounted) return;
+    if (printed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('🖨️ Note / Addition imprimée directement (sans aperçu).'),
+        ),
+      );
+      return;
+    }
     showReceiptPreviewDialog(
       context,
       title: '🧾 Note (sans encaissement)',

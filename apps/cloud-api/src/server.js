@@ -1356,6 +1356,72 @@ function createApp(options = {}) {
         });
       }
 
+      // 1b. Public Full-Tek Print Bridge Downloads (1-click Windows installer + agent)
+      if (req.method === 'GET' && p === '/public/print-bridge/server.js') {
+        const agentPath = path.join(__dirname, 'print_bridge_agent.js');
+        if (!fs.existsSync(agentPath)) {
+          return sendJson(res, 404, { error: 'Print Bridge agent introuvable.' });
+        }
+        const content = fs.readFileSync(agentPath, 'utf8');
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="fulltek-print-bridge.js"',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(content);
+        return;
+      }
+
+      if (req.method === 'GET' && p === '/public/print-bridge/install.bat') {
+        const proto = req.headers['x-forwarded-proto'] || 'https';
+        const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'api.full-tek.com';
+        const agentUrl = `${proto}://${hostHeader}/public/print-bridge/server.js`;
+        const bat = [
+          '@echo off',
+          'title Installation Full-Tek Print Bridge',
+          'echo ============================================================',
+          'echo   FULL-TEK RESTO - INSTALLATION PRINT BRIDGE (SANS APERCU)',
+          'echo ============================================================',
+          'echo.',
+          'where node >nul 2>nul',
+          'if %errorlevel% neq 0 (',
+          '  echo [INFO] Node.js est requis pour le pont imprimante.',
+          '  echo Ouverture de la page de telechargement Node.js LTS...',
+          '  start "" "https://nodejs.org/fr/download"',
+          '  echo Installez Node.js puis relancez ce fichier.',
+          '  pause',
+          '  exit /b 1',
+          ')',
+          'set "FTDIR=%LOCALAPPDATA%\\FullTekPrintBridge"',
+          'if not exist "%FTDIR%" mkdir "%FTDIR%"',
+          `powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri '${agentUrl}' -OutFile '%FTDIR%\\server.js'"`,
+          'if not exist "%FTDIR%\\server.js" (',
+          '  echo [ERREUR] Impossible de telecharger le Print Bridge.',
+          '  pause',
+          '  exit /b 1',
+          ')',
+          'echo Set WshShell = CreateObject("WScript.Shell") > "%FTDIR%\\start-silent.vbs"',
+          'echo WshShell.Run "node """ ^& "%FTDIR%\\server.js" ^& """", 0, False >> "%FTDIR%\\start-silent.vbs"',
+          'copy /Y "%FTDIR%\\start-silent.vbs" "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\FullTekPrintBridge.vbs" >nul',
+          'taskkill /F /FI "WINDOWTITLE eq Full-Tek Resto Print Bridge*" >nul 2>nul',
+          'wscript.exe "%FTDIR%\\start-silent.vbs"',
+          'timeout /t 2 /nobreak >nul',
+          'echo.',
+          'echo [OK] Full-Tek Print Bridge est installe et actif sur http://127.0.0.1:19100 !',
+          'echo Il demarrera automatiquement a chaque allumage du PC.',
+          'echo Retournez sur https://app.full-tek.com -> Imprimantes puis cliquez sur Actualiser.',
+          'echo.',
+          'pause',
+        ].join('\r\n');
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': 'attachment; filename="FullTek-Print-Bridge-Install.bat"',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(bat);
+        return;
+      }
+
       // 2. Tenant Owner Login (Public)
       if (req.method === 'POST' && p === '/api/auth/login') {
         const parsed = await readJsonBody(req, standardLimit);

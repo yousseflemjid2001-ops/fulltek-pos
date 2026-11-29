@@ -10,6 +10,7 @@ import '../widgets/fulltek_logo.dart';
 import 'closing_z_view.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
+import 'printers_settings_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
 import 'team_profiles_view.dart';
@@ -216,6 +217,13 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             icon: Icons.people_alt_rounded,
             permission: PosPermission.boKarni,
             view: UnifiedCrmView(store: store),
+          ),
+          (
+            id: 'printers',
+            label: 'Imprimantes (Sans Aperçu)',
+            icon: Icons.print_rounded,
+            permission: PosPermission.boMenuStock,
+            view: PrintersSettingsView(store: store),
           ),
           (
             id: 'team_fiscal',

@@ -84,6 +84,77 @@ class PosStore extends ChangeNotifier {
   Map<String, Map<String, dynamic>> recipeTechSheets = {};
   List<Map<String, dynamic>> subRecipes = [];
 
+  // Direct ESC/POS Print Bridge (zero preview, USB / Network RJ45+Wi-Fi / DB9 / Bluetooth)
+  String printBridgeUrl = 'http://127.0.0.1:19100';
+  bool silentDirectPrintEnabled = true;
+  bool printBridgeConnected = false;
+  String? printBridgeVersion;
+  List<Map<String, dynamic>> discoveredUsbPrinters = [];
+  List<Map<String, dynamic>> discoveredSerialPorts = [];
+  List<Map<String, dynamic>> discoveredBluetoothPrinters = [];
+  Map<String, Map<String, dynamic>> stationPrinters = {
+    'CAISSE': {
+      'label': 'Imprimante Caisse (Ticket Client)',
+      'enabled': false,
+      'type': 'usb', // usb | network | serial | bluetooth
+      'target': '',
+      'port': 9100,
+      'paperWidth': 80,
+      'autoCut': true,
+      'openDrawer': true,
+      'buzzer': false,
+      'copies': 1,
+    },
+    'KITCHEN': {
+      'label': 'Imprimante Cuisine (Plats chauds)',
+      'enabled': false,
+      'type': 'network',
+      'target': '',
+      'port': 9100,
+      'paperWidth': 80,
+      'autoCut': true,
+      'openDrawer': false,
+      'buzzer': true,
+      'copies': 1,
+    },
+    'GRILL': {
+      'label': 'Imprimante Grill / Four',
+      'enabled': false,
+      'type': 'network',
+      'target': '',
+      'port': 9100,
+      'paperWidth': 80,
+      'autoCut': true,
+      'openDrawer': false,
+      'buzzer': true,
+      'copies': 1,
+    },
+    'BAR': {
+      'label': 'Imprimante Bar / Café / Boissons',
+      'enabled': false,
+      'type': 'network',
+      'target': '',
+      'port': 9100,
+      'paperWidth': 80,
+      'autoCut': true,
+      'openDrawer': false,
+      'buzzer': false,
+      'copies': 1,
+    },
+    'KIOSK': {
+      'label': 'Imprimante Borne Client (Kiosk)',
+      'enabled': false,
+      'type': 'usb',
+      'target': '',
+      'port': 9100,
+      'paperWidth': 80,
+      'autoCut': true,
+      'openDrawer': false,
+      'buzzer': false,
+      'copies': 1,
+    },
+  };
+
   // Back-Office ERP state (persisted to Cloud API SQLite + PostgreSQL)
   List<RestoSupplier> restoSuppliers = [];
   List<RestoPurchase> restoPurchases = [];
@@ -308,6 +379,9 @@ class PosStore extends ChangeNotifier {
       'privilegeCards': privilegeCards.map((c) => c.toJson()).toList(),
       'recipeTechSheets': recipeTechSheets,
       'subRecipes': subRecipes,
+      'printBridgeUrl': printBridgeUrl,
+      'silentDirectPrintEnabled': silentDirectPrintEnabled,
+      'stationPrinters': stationPrinters,
       'onlinePaymentProofsByKey': {
         for (final e in onlinePaymentProofsByKey.entries)
           e.key: {
@@ -769,6 +843,25 @@ class PosStore extends ChangeNotifier {
             .whereType<Map>()
             .map((m) => Map<String, dynamic>.from(m))
             .toList();
+      }
+      if (map['printBridgeUrl'] is String &&
+          (map['printBridgeUrl'] as String).trim().isNotEmpty) {
+        printBridgeUrl = (map['printBridgeUrl'] as String).trim();
+      }
+      if (map['silentDirectPrintEnabled'] is bool) {
+        silentDirectPrintEnabled = map['silentDirectPrintEnabled'] as bool;
+      }
+      final rawPrinters = map['stationPrinters'] as Map?;
+      if (rawPrinters != null) {
+        for (final entry in rawPrinters.entries) {
+          final k = '${entry.key}';
+          if (entry.value is Map && stationPrinters.containsKey(k)) {
+            stationPrinters[k] = {
+              ...stationPrinters[k]!,
+              ...Map<String, dynamic>.from(entry.value as Map),
+            };
+          }
+        }
       }
       final rawProofs = map['onlinePaymentProofsByKey'] as Map?;
       if (rawProofs != null) {
@@ -4974,6 +5067,189 @@ class PosStore extends ChangeNotifier {
     ingredients.removeWhere((i) => i.id == 'ing-$id');
     _saveToStorage();
     notifyListeners();
+  }
+
+  void setPrintBridgeSettings({String? url, bool? silentDirect}) {
+    if (url != null && url.trim().isNotEmpty) {
+      printBridgeUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
+    }
+    if (silentDirect != null) {
+      silentDirectPrintEnabled = silentDirect;
+    }
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  void updateStationPrinter(String stationKey, Map<String, dynamic> patch) {
+    final cur = stationPrinters[stationKey] ?? <String, dynamic>{};
+    stationPrinters[stationKey] = {...cur, ...patch};
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  Future<bool> checkPrintBridgeStatus() async {
+    try {
+      final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
+      final res = await _httpRequest('GET', '$base/health');
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body);
+        printBridgeConnected = data is Map && data['ok'] == true;
+        printBridgeVersion = data is Map ? '${data['version'] ?? '1.0'}' : '1.0';
+        if (printBridgeConnected) {
+          try {
+            final pRes = await _httpRequest('GET', '$base/printers');
+            if (pRes.statusCode >= 200 && pRes.statusCode < 300) {
+              final pData = jsonDecode(pRes.body);
+              if (pData is Map) {
+                discoveredUsbPrinters = ((pData['usbPrinters'] as List?) ?? const [])
+                    .whereType<Map>()
+                    .map((m) => Map<String, dynamic>.from(m))
+                    .toList();
+                discoveredSerialPorts = ((pData['serialPorts'] as List?) ?? const [])
+                    .whereType<Map>()
+                    .map((m) => Map<String, dynamic>.from(m))
+                    .toList();
+                discoveredBluetoothPrinters =
+                    ((pData['bluetoothPrinters'] as List?) ?? const [])
+                        .whereType<Map>()
+                        .map((m) => Map<String, dynamic>.from(m))
+                        .toList();
+              }
+            }
+          } catch (_) {}
+        }
+        notifyListeners();
+        return printBridgeConnected;
+      }
+    } catch (_) {}
+    printBridgeConnected = false;
+    notifyListeners();
+    return false;
+  }
+
+  /// Sends a raw ESC/POS print job directly to the local Full-Tek Print Bridge (ZERO preview).
+  /// Returns null on success, or an error string if not configured or failed.
+  Future<String?> sendDirectPrintJob({
+    required String stationKey,
+    required String text,
+    bool isKitchen = false,
+    bool? openDrawerOverride,
+  }) async {
+    final cfg = stationPrinters[stationKey];
+    if (cfg == null || cfg['enabled'] != true) {
+      return 'Imprimante $stationKey non activée.';
+    }
+    final target = '${cfg['target'] ?? ''}'.trim();
+    if (target.isEmpty) {
+      return 'Cible imprimante $stationKey non renseignée.';
+    }
+    final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$base/print',
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'type': '${cfg['type'] ?? 'usb'}',
+          'target': target,
+          'port': (cfg['port'] as num?)?.toInt() ??
+              (cfg['type'] == 'network' ? 9100 : 9600),
+          'text': text,
+          'isKitchen': isKitchen,
+          'autoCut': cfg['autoCut'] != false,
+          'openDrawer': openDrawerOverride ?? (cfg['openDrawer'] == true),
+          'buzzer': cfg['buzzer'] == true,
+          'copies': (cfg['copies'] as num?)?.toInt() ?? 1,
+        }),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        printBridgeConnected = true;
+        return null;
+      }
+      try {
+        final err = jsonDecode(res.body);
+        return '${err['error'] ?? 'Erreur impression HTTP ${res.statusCode}'}';
+      } catch (_) {
+        return 'Erreur impression HTTP ${res.statusCode}';
+      }
+    } catch (_) {
+      printBridgeConnected = false;
+      notifyListeners();
+      return 'Print Bridge non joignable sur $base';
+    }
+  }
+
+  Future<bool> trySilentDirectPrint({
+    required String stationKey,
+    required String text,
+    bool isKitchen = false,
+    bool? openDrawerOverride,
+  }) async {
+    if (!silentDirectPrintEnabled) return false;
+    final cfg = stationPrinters[stationKey];
+    if (cfg == null || cfg['enabled'] != true) return false;
+    if ('${cfg['target'] ?? ''}'.trim().isEmpty) return false;
+    final err = await sendDirectPrintJob(
+      stationKey: stationKey,
+      text: text,
+      isKitchen: isKitchen,
+      openDrawerOverride: openDrawerOverride,
+    );
+    return err == null;
+  }
+
+  Future<String?> testStationPrinter(String stationKey) async {
+    final cfg = stationPrinters[stationKey];
+    final label = '${cfg?['label'] ?? stationKey}';
+    final now = DateTime.now();
+    final ts =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final sample = '''
+========================================
+        $tenantName
+      TEST IMPRIMANTE FULL-TEK POS
+========================================
+Poste : $label
+Mode  : ${cfg?['type'] ?? 'usb'} -> ${cfg?['target'] ?? ''}
+Date  : $ts
+----------------------------------------
+1x Shawarma Poulet               180 MRU
+1x Jus Bissap Frais               70 MRU
+----------------------------------------
+TOTAL TEST :                     250 MRU
+========================================
+   IMPRESSION DIRECTE SANS APERCU OK !
+''';
+    return sendDirectPrintJob(
+      stationKey: stationKey,
+      text: sample,
+      isKitchen: stationKey == 'KITCHEN' || stationKey == 'GRILL' || stationKey == 'BAR',
+    );
+  }
+
+  Future<String?> openCashDrawerNow() async {
+    final cfg = stationPrinters['CAISSE'];
+    if (cfg == null || '${cfg['target'] ?? ''}'.trim().isEmpty) {
+      return 'Configurez d’abord l’imprimante Caisse (USB ou Réseau).';
+    }
+    final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$base/drawer',
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'type': '${cfg['type'] ?? 'usb'}',
+          'target': '${cfg['target'] ?? ''}'.trim(),
+          'port': (cfg['port'] as num?)?.toInt() ??
+              (cfg['type'] == 'network' ? 9100 : 9600),
+        }),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) return null;
+      return 'Erreur tiroir-caisse (HTTP ${res.statusCode})';
+    } catch (_) {
+      return 'Print Bridge non joignable sur $base';
+    }
   }
 
   Future<String?> adjustIngredientInventory({
