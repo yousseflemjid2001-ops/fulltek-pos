@@ -1358,7 +1358,22 @@ function createApp(options = {}) {
         });
       }
 
-      // 1b. Public Full-Tek Print Bridge Downloads (1-click Windows installer + agent)
+      // 1b. Public Full-Tek Print Bridge Downloads (100% Native Windows 1-click installer, zero Node.js)
+      if (req.method === 'GET' && p === '/public/print-bridge/agent.ps1') {
+        const psPath = path.join(__dirname, 'print_bridge_agent.ps1');
+        if (!fs.existsSync(psPath)) {
+          return sendJson(res, 404, { error: 'Print Bridge agent Windows introuvable.' });
+        }
+        const content = fs.readFileSync(psPath, 'utf8');
+        res.writeHead(200, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="fulltek-print-bridge.ps1"',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(content);
+        return;
+      }
+
       if (req.method === 'GET' && p === '/public/print-bridge/server.js') {
         const agentPath = path.join(__dirname, 'print_bridge_agent.js');
         if (!fs.existsSync(agentPath)) {
@@ -1377,41 +1392,35 @@ function createApp(options = {}) {
       if (req.method === 'GET' && p === '/public/print-bridge/install.bat') {
         const proto = req.headers['x-forwarded-proto'] || 'https';
         const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'api.full-tek.com';
-        const agentUrl = `${proto}://${hostHeader}/public/print-bridge/server.js`;
+        const psUrl = `${proto}://${hostHeader}/public/print-bridge/agent.ps1`;
         const bat = [
           '@echo off',
-          'title Installation Full-Tek Print Bridge',
+          'title Installation Full-Tek Print Bridge (Natif Windows)',
           'echo ============================================================',
-          'echo   FULL-TEK RESTO - INSTALLATION PRINT BRIDGE (SANS APERCU)',
+          'echo   FULL-TEK RESTO - INSTALLATION PILOTE IMPRIMANTE (1-CLIC)',
+          'echo   100%% Natif Windows - Aucun logiciel externe requis',
           'echo ============================================================',
           'echo.',
-          'where node >nul 2>nul',
-          'if %errorlevel% neq 0 (',
-          '  echo [INFO] Node.js est requis pour le pont imprimante.',
-          '  echo Ouverture de la page de telechargement Node.js LTS...',
-          '  start "" "https://nodejs.org/fr/download"',
-          '  echo Installez Node.js puis relancez ce fichier.',
-          '  pause',
-          '  exit /b 1',
-          ')',
           'set "FTDIR=%LOCALAPPDATA%\\FullTekPrintBridge"',
           'if not exist "%FTDIR%" mkdir "%FTDIR%"',
-          `powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri '${agentUrl}' -OutFile '%FTDIR%\\server.js'"`,
-          'if not exist "%FTDIR%\\server.js" (',
-          '  echo [ERREUR] Impossible de telecharger le Print Bridge.',
+          'echo [1/3] Telechargement du pilote Full-Tek Print Bridge...',
+          `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri '${psUrl}' -OutFile '%FTDIR%\\fulltek-print-bridge.ps1'"`,
+          'if not exist "%FTDIR%\\fulltek-print-bridge.ps1" (',
+          '  echo [ERREUR] Impossible de telecharger le pilote. Verifiez Internet.',
           '  pause',
           '  exit /b 1',
           ')',
+          'echo [2/3] Configuration du demarrage automatique silencieux...',
           'echo Set WshShell = CreateObject("WScript.Shell") > "%FTDIR%\\start-silent.vbs"',
-          'echo WshShell.Run "node """ ^& "%FTDIR%\\server.js" ^& """", 0, False >> "%FTDIR%\\start-silent.vbs"',
+          'echo WshShell.Run "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File """ ^& "%FTDIR%\\fulltek-print-bridge.ps1" ^& """", 0, False >> "%FTDIR%\\start-silent.vbs"',
           'copy /Y "%FTDIR%\\start-silent.vbs" "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\FullTekPrintBridge.vbs" >nul',
-          'taskkill /F /FI "WINDOWTITLE eq Full-Tek Resto Print Bridge*" >nul 2>nul',
+          'echo [3/3] Demarrage du service d\'impression sur 127.0.0.1:19100...',
+          'powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like \'*fulltek-print-bridge.ps1*\' -or $_.CommandLine -like \'*FullTekPrintBridge*\' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"',
           'wscript.exe "%FTDIR%\\start-silent.vbs"',
-          'timeout /t 2 /nobreak >nul',
+          'timeout /t 3 /nobreak >nul',
+          'powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $r = Invoke-RestMethod -Uri \'http://127.0.0.1:19100/health\' -TimeoutSec 4; if ($r.ok) { Write-Host \'[OK] Full-Tek Print Bridge ACTIF (v\' + $r.version + \') sur http://127.0.0.1:19100 !\' -ForegroundColor Green } } catch { Write-Host \'[INFO] Service lance en arriere-plan. Cliquez sur Detecter dans Full-Tek POS.\' -ForegroundColor Yellow }"',
           'echo.',
-          'echo [OK] Full-Tek Print Bridge est installe et actif sur http://127.0.0.1:19100 !',
-          'echo Il demarrera automatiquement a chaque allumage du PC.',
-          'echo Retournez sur https://app.full-tek.com -> Imprimantes puis cliquez sur Actualiser.',
+          'echo Retournez sur https://app.full-tek.com -^> Imprimantes puis cliquez sur Detecter.',
           'echo.',
           'pause',
         ].join('\r\n');

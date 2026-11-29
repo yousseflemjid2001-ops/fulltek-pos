@@ -1,15 +1,8 @@
 @echo off
 title Full-Tek Resto Print Bridge (127.0.0.1:19100)
 echo ============================================================
-echo   FULL-TEK RESTO — PRINT BRIDGE (Impression Directe POS)
+echo   FULL-TEK RESTO — PRINT BRIDGE NATIF WINDOWS (SANS NODE.JS)
 echo ============================================================
 echo.
-where node >nul 2>nul
-if %errorlevel% neq 0 (
-  echo [ERREUR] Node.js n'est pas installe sur ce PC.
-  echo Telechargez Node.js LTS sur https://nodejs.org puis relancez ce fichier.
-  pause
-  exit /b 1
-)
-node "%~dp0server.js"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0fulltek-print-bridge.ps1"
 pause
