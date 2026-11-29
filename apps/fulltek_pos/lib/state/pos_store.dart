@@ -7382,7 +7382,18 @@ class PosStore extends ChangeNotifier {
     ServiceMode mode = ServiceMode.takeaway,
     String? note,
   }) async {
+    final activeCodes = <String>{
+      ...incomingKioskOrders
+          .map((o) => '${o['orderCode'] ?? ''}'.trim().toUpperCase()),
+      ..._kdsTickets.map((t) => t.orderCode.trim().toUpperCase()),
+    };
     String kioskCode = 'B-${(_kioskSeqCounter++).toString().padLeft(3, '0')}';
+    int guard = 0;
+    while (activeCodes.contains(kioskCode.toUpperCase()) && guard < 999) {
+      if (_kioskSeqCounter > 999) _kioskSeqCounter = 1;
+      kioskCode = 'B-${(_kioskSeqCounter++).toString().padLeft(3, '0')}';
+      guard++;
+    }
     final now = DateTime.now();
 
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {

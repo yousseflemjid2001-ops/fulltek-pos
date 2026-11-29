@@ -2099,14 +2099,43 @@ async function handlePosQrRoute({
     }
     const nowIso = new Date().toISOString();
     const todayPrefix = nowIso.slice(0, 10);
-    const todayCountRow = database
+    // Collect ALL currently active kiosk order codes (unpaid, in kitchen, or ready on TV)
+    // so we NEVER generate a duplicate number while an order with that code is still active.
+    const activeRows = database
       .prepare(
-        "SELECT COUNT(*) AS cnt FROM orders WHERE tenant_id = ? AND channel = 'KIOSK' AND created_at LIKE ?"
+        "SELECT order_code FROM orders WHERE tenant_id = ? AND channel = 'KIOSK' AND status IN ('KIOSK_UNPAID', 'KDS_PREP', 'READY')"
       )
-      .get(currentTenant.id, `${todayPrefix}%`);
-    const nextSeq = Number(todayCountRow?.cnt || 0) + 1;
+      .all(currentTenant.id);
+    const activeCodes = new Set(
+      activeRows.map((r) => String(r.order_code || '').trim().toUpperCase())
+    );
+    const todayRows = database
+      .prepare(
+        "SELECT order_code FROM orders WHERE tenant_id = ? AND channel = 'KIOSK' AND created_at LIKE ?"
+      )
+      .all(currentTenant.id, `${todayPrefix}%`);
+    let maxTodaySeq = 0;
+    for (const r of todayRows) {
+      const mSeq = String(r.order_code || '').match(/(\d+)$/);
+      if (mSeq) {
+        const n = Number(mSeq[1]);
+        if (Number.isFinite(n) && n > maxTodaySeq) maxTodaySeq = n;
+      }
+    }
+    let nextSeq = maxTodaySeq + 1;
+    if (nextSeq > 999) nextSeq = 1;
+    let candidate = `B-${String(nextSeq).padStart(3, '0')}`;
+    let guard = 0;
+    while (activeCodes.has(candidate.toUpperCase()) && guard < 999) {
+      nextSeq = (nextSeq % 999) + 1;
+      candidate = `B-${String(nextSeq).padStart(3, '0')}`;
+      guard++;
+    }
     const requestedCode = String(b.orderCode || '').trim();
-    const orderCode = requestedCode || `B-${String(nextSeq).padStart(3, '0')}`;
+    const orderCode =
+      requestedCode && !activeCodes.has(requestedCode.toUpperCase())
+        ? requestedCode
+        : candidate;
     const notes = String(b.notes || '').trim().slice(0, 250);
     const serviceMode = b.serviceMode === 'dine_in' ? 'dine_in' : 'takeaway';
 
