@@ -855,9 +855,23 @@ class PosStore extends ChangeNotifier {
       if (rawPrinters != null) {
         for (final entry in rawPrinters.entries) {
           final k = '${entry.key}';
-          if (entry.value is Map && stationPrinters.containsKey(k)) {
+          if (entry.value is Map) {
+            final base = stationPrinters[k] ??
+                <String, dynamic>{
+                  'label': k,
+                  'enabled': false,
+                  'type': 'network',
+                  'target': '',
+                  'port': 9100,
+                  'paperWidth': 80,
+                  'autoCut': true,
+                  'openDrawer': false,
+                  'buzzer': true,
+                  'copies': 1,
+                  'isCustom': true,
+                };
             stationPrinters[k] = {
-              ...stationPrinters[k]!,
+              ...base,
               ...Map<String, dynamic>.from(entry.value as Map),
             };
           }
@@ -5085,6 +5099,161 @@ class PosStore extends ChangeNotifier {
     stationPrinters[stationKey] = {...cur, ...patch};
     _saveToStorage();
     notifyListeners();
+  }
+
+  static const Set<String> builtInPrinterKeys = {
+    'CAISSE',
+    'KITCHEN',
+    'GRILL',
+    'BAR',
+    'KIOSK',
+  };
+
+  /// Adds a new custom preparation printer (e.g. Pizza, Fast-Food, Pâtisserie, Sushi, Jus...).
+  /// Restaurants can add 10, 12, 15+ prep printers freely.
+  String addCustomPrepPrinter({
+    required String name,
+    String type = 'network',
+    String target = '',
+    int port = 9100,
+  }) {
+    final cleanName = name.trim();
+    final slug = cleanName
+        .toUpperCase()
+        .replaceAll(RegExp(r'[ÀÁÂÃÄÅ]'), 'A')
+        .replaceAll(RegExp(r'[ÈÉÊË]'), 'E')
+        .replaceAll(RegExp(r'[ÌÍÎÏ]'), 'I')
+        .replaceAll(RegExp(r'[ÒÓÔÕÖ]'), 'O')
+        .replaceAll(RegExp(r'[ÙÚÛÜ]'), 'U')
+        .replaceAll(RegExp(r'[Ç]'), 'C')
+        .replaceAll(RegExp(r'[^A-Z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    String key = slug.isEmpty
+        ? 'PREP_${DateTime.now().millisecondsSinceEpoch % 10000}'
+        : slug;
+    int suffix = 2;
+    while (stationPrinters.containsKey(key)) {
+      key = '${slug}_$suffix';
+      suffix++;
+    }
+    stationPrinters[key] = {
+      'label': cleanName.isEmpty ? key : cleanName,
+      'enabled': true,
+      'type': type,
+      'target': target.trim(),
+      'port': port,
+      'paperWidth': 80,
+      'autoCut': true,
+      'openDrawer': false,
+      'buzzer': true,
+      'copies': 1,
+      'isCustom': true,
+    };
+    _saveToStorage();
+    notifyListeners();
+    return key;
+  }
+
+  void deleteCustomPrepPrinter(String stationKey) {
+    if (builtInPrinterKeys.contains(stationKey)) return;
+    stationPrinters.remove(stationKey);
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  /// Dynamic list of preparation stations / printers for the Article creation screen.
+  List<({String key, String label})> get availableKitchenStations {
+    final out = <({String key, String label})>[];
+    final seen = <String>{};
+    void addIfMissing(String k, String label) {
+      final uk = k.toUpperCase();
+      if (seen.add(uk)) out.add((key: uk, label: label));
+    }
+
+    // 1. All configured prep printers (built-in + custom added by restaurant)
+    for (final entry in stationPrinters.entries) {
+      if (entry.key == 'CAISSE' || entry.key == 'KIOSK') continue;
+      addIfMissing(entry.key, '${entry.value['label'] ?? entry.key}');
+    }
+    // 2. Classic defaults so existing articles keep working cleanly
+    addIfMissing('PASTRY', 'Pâtisserie');
+    addIfMissing('PIZZA', 'Pizza');
+    addIfMissing('FASTFOOD', 'Fast-Food / Snack');
+    addIfMissing('POULET', 'Poulet');
+    addIfMissing('SNACK', 'Snack');
+    addIfMissing('TRADITIONAL', 'Traditionnel');
+    return out;
+  }
+
+  /// Splits order items by their assigned kitchenStation (prep printer) and sends
+  /// each station's items directly to its configured ESC/POS printer (ZERO preview).
+  /// Returns the number of station tickets printed silently.
+  Future<int> dispatchKitchenTicketsSilently(
+    PosOrder order, {
+    List<OrderItem>? onlyItems,
+  }) async {
+    if (!silentDirectPrintEnabled) return 0;
+    final items = (onlyItems ?? order.items).where((i) => i.quantity > 0).toList();
+    if (items.isEmpty) return 0;
+
+    final grouped = <String, List<OrderItem>>{};
+    for (final line in items) {
+      final rawStation = line.item.kitchenStation.trim().toUpperCase();
+      final stationKey = rawStation.isEmpty ? 'KITCHEN' : rawStation;
+      // If this exact station has an enabled printer, route to it; otherwise fallback to KITCHEN
+      final hasOwnPrinter = stationPrinters[stationKey]?['enabled'] == true &&
+          '${stationPrinters[stationKey]?['target'] ?? ''}'.trim().isNotEmpty;
+      final effectiveKey = hasOwnPrinter ? stationKey : 'KITCHEN';
+      grouped.putIfAbsent(effectiveKey, () => <OrderItem>[]).add(line);
+    }
+
+    int printedCount = 0;
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+
+    for (final entry in grouped.entries) {
+      final stKey = entry.key;
+      final stLabel = '${stationPrinters[stKey]?['label'] ?? stKey}';
+      final sb = StringBuffer();
+      sb.writeln('========================================');
+      sb.writeln('  *** BON PREPARATION : ${stLabel.toUpperCase()} ***');
+      sb.writeln('========================================');
+      sb.writeln('Ticket : #${order.ticketNumber}   Heure : $hh:$mm');
+      sb.writeln('Mode   : ${order.serviceMode.label('fr')}');
+      if ((order.tableCode ?? '').trim().isNotEmpty) {
+        sb.writeln('TABLE  : ${order.tableCode}');
+      }
+      if ((order.customerName ?? '').trim().isNotEmpty) {
+        sb.writeln('Client : ${order.customerName}');
+      }
+      if ((order.serverName ?? '').trim().isNotEmpty) {
+        sb.writeln('Serveur: ${order.serverName}');
+      }
+      sb.writeln('----------------------------------------');
+      for (final l in entry.value) {
+        sb.writeln('${l.quantity}x  ${l.item.nameFr.toUpperCase()}');
+        if (l.selectedModifiers.isNotEmpty) {
+          sb.writeln('    + ${l.selectedModifiers.map((m) => m.nameFr).join(', ')}');
+        }
+        if ((l.kitchenNote ?? '').trim().isNotEmpty) {
+          sb.writeln('    ! NOTE: ${l.kitchenNote!.trim()}');
+        }
+      }
+      if ((order.orderComment ?? '').trim().isNotEmpty) {
+        sb.writeln('----------------------------------------');
+        sb.writeln('NOTE GLOBALE: ${order.orderComment!.trim()}');
+      }
+      sb.writeln('========================================');
+
+      final ok = await trySilentDirectPrint(
+        stationKey: stKey,
+        text: sb.toString(),
+        isKitchen: true,
+      );
+      if (ok) printedCount++;
+    }
+    return printedCount;
   }
 
   Future<bool> checkPrintBridgeStatus() async {

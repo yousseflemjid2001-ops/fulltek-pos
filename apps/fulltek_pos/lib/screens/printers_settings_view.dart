@@ -18,16 +18,119 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
   final Map<String, TextEditingController> _targetCtrls = {};
   final Map<String, TextEditingController> _portCtrls = {};
 
-  static const _stationOrder = ['CAISSE', 'KITCHEN', 'GRILL', 'BAR', 'KIOSK'];
+  TextEditingController _targetCtrlFor(String k) {
+    return _targetCtrls.putIfAbsent(k, () {
+      final cfg = widget.store.stationPrinters[k] ?? const <String, dynamic>{};
+      return TextEditingController(text: '${cfg['target'] ?? ''}');
+    });
+  }
+
+  TextEditingController _portCtrlFor(String k) {
+    return _portCtrls.putIfAbsent(k, () {
+      final cfg = widget.store.stationPrinters[k] ?? const <String, dynamic>{};
+      return TextEditingController(
+        text: '${cfg['port'] ?? (cfg['type'] == 'network' ? 9100 : 9600)}',
+      );
+    });
+  }
+
+  Future<void> _openAddPrepPrinterDialog() async {
+    final nameCtrl = TextEditingController();
+    final ipCtrl = TextEditingController();
+    const suggestions = [
+      'Pizza',
+      'Fast-Food',
+      'Pâtisserie',
+      'Jus & Café',
+      'Chawarma',
+      'Brochettes',
+      'Sushi',
+      'Chaud',
+      'Froid',
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ajouter une Imprimante de Préparation'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Créez autant d’imprimantes que nécessaire (Pizza, Fast-Food, Bar, Pâtisserie…). Vous pourrez ensuite choisir cette imprimante sur chaque article.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: suggestions
+                    .map((s) => ActionChip(
+                          label: Text(s, style: const TextStyle(fontSize: 11.5)),
+                          onPressed: () => nameCtrl.text = s,
+                        ))
+                    .toList(),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nom du poste / imprimante (ex: Pizza)',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: ipCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Adresse IP réseau (optionnel, ex: 192.168.1.205)',
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              if (nameCtrl.text.trim().isEmpty) {
+                _toast('Saisissez un nom pour cette imprimante.', isError: true);
+                return;
+              }
+              final newKey = widget.store.addCustomPrepPrinter(
+                name: nameCtrl.text.trim(),
+                type: 'network',
+                target: ipCtrl.text.trim(),
+                port: 9100,
+              );
+              _targetCtrlFor(newKey).text = ipCtrl.text.trim();
+              _portCtrlFor(newKey).text = '9100';
+              Navigator.of(ctx).pop();
+              _toast(
+                  'Imprimante « ${nameCtrl.text.trim()} » ajoutée ! Elle est maintenant disponible dans la fiche de chaque article.');
+            },
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: const Text('Ajouter'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    ipCtrl.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
-    for (final k in _stationOrder) {
-      final cfg = widget.store.stationPrinters[k] ?? const <String, dynamic>{};
-      _targetCtrls[k] = TextEditingController(text: '${cfg['target'] ?? ''}');
-      _portCtrls[k] = TextEditingController(
-          text: '${cfg['port'] ?? (cfg['type'] == 'network' ? 9100 : 9600)}');
+    for (final k in widget.store.stationPrinters.keys) {
+      _targetCtrlFor(k);
+      _portCtrlFor(k);
     }
     Future.microtask(_refreshBridge);
   }
@@ -191,6 +294,11 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                               icon: const Icon(Icons.download_rounded, size: 17),
                               label: const Text('Installer Print Bridge (Windows)'),
                             ),
+                            OutlinedButton.icon(
+                              onPressed: _openAddPrepPrinterDialog,
+                              icon: const Icon(Icons.add_rounded, size: 17),
+                              label: const Text('+ Ajouter Imprimante Préparation'),
+                            ),
                           ],
                         ),
                       ],
@@ -219,24 +327,32 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
               ),
               const SizedBox(height: 12),
 
-              // 5 Station Printer Cards
+              // Dynamic Station Printer Cards (Caisse, Borne + Unlimited Prep Printers)
               Expanded(
-                child: ListView.separated(
-                  itemCount: _stationOrder.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (_, idx) {
-                    final key = _stationOrder[idx];
-                    final cfg = store.stationPrinters[key] ??
-                        const <String, dynamic>{};
-                    final enabled = cfg['enabled'] == true;
-                    final type = '${cfg['type'] ?? 'usb'}';
-                    final autoCut = cfg['autoCut'] != false;
-                    final openDrawer = cfg['openDrawer'] == true;
-                    final buzzer = cfg['buzzer'] == true;
-                    final copies = (cfg['copies'] as num?)?.toInt() ?? 1;
-                    final targetCtrl = _targetCtrls[key]!;
-                    final portCtrl = _portCtrls[key]!;
-                    final isTesting = _testingStation == key;
+                child: Builder(builder: (_) {
+                  final orderedKeys = <String>[
+                    'CAISSE',
+                    'KIOSK',
+                    ...store.stationPrinters.keys
+                        .where((k) => k != 'CAISSE' && k != 'KIOSK'),
+                  ];
+                  return ListView.separated(
+                    itemCount: orderedKeys.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (_, idx) {
+                      final key = orderedKeys[idx];
+                      final cfg = store.stationPrinters[key] ??
+                          const <String, dynamic>{};
+                      final isCustom = !PosStore.builtInPrinterKeys.contains(key);
+                      final enabled = cfg['enabled'] == true;
+                      final type = '${cfg['type'] ?? 'usb'}';
+                      final autoCut = cfg['autoCut'] != false;
+                      final openDrawer = cfg['openDrawer'] == true;
+                      final buzzer = cfg['buzzer'] == true;
+                      final copies = (cfg['copies'] as num?)?.toInt() ?? 1;
+                      final targetCtrl = _targetCtrlFor(key);
+                      final portCtrl = _portCtrlFor(key);
+                      final isTesting = _testingStation == key;
 
                     return Container(
                       padding: const EdgeInsets.all(14),
@@ -313,6 +429,16 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                 label: const Text('Tester'),
                               ),
                               const SizedBox(width: 8),
+                              if (isCustom)
+                                IconButton(
+                                  tooltip: 'Supprimer cette imprimante',
+                                  icon: Icon(Icons.delete_outline,
+                                      size: 20, color: p.danger),
+                                  onPressed: () {
+                                    store.deleteCustomPrepPrinter(key);
+                                    _toast('Imprimante supprimée.');
+                                  },
+                                ),
                               Switch(
                                 value: enabled,
                                 onChanged: (v) => store.updateStationPrinter(
@@ -403,9 +529,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                         store.updateStationPrinter(
                                             key, {'openDrawer': v}),
                                   ),
-                                if (key == 'KITCHEN' ||
-                                    key == 'GRILL' ||
-                                    key == 'BAR')
+                                if (key != 'CAISSE' && key != 'KIOSK')
                                   FilterChip(
                                     selected: buzzer,
                                     label: const Text('🔔 Bip sonore cuisine'),
@@ -445,8 +569,9 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                       ),
                     );
                   },
-                ),
-              ),
+                );
+              }),
+            ),
             ],
           ),
         );

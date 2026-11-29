@@ -402,14 +402,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         stationKey: 'CAISSE',
         text: caisseText,
       );
-      if (hasKitchenPrinter &&
-          kitchenSlip != null &&
-          kitchenSlip.trim().isNotEmpty) {
-        await store.trySilentDirectPrint(
-          stationKey: 'KITCHEN',
-          text: kitchenSlip,
-          isKitchen: true,
-        );
+      if (kitchenSlip != null && kitchenSlip.trim().isNotEmpty) {
+        await store.dispatchKitchenTicketsSilently(closed);
       }
       if (printedCaisse) {
         if (!mounted) return;
@@ -2099,29 +2093,17 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
 
     final sentMode = order.serviceMode;
+    final unsentBeforeSend =
+        order.items.where((i) => !i.sentToKitchen && i.quantity > 0).toList();
     final kdsTicket = store.sendActiveOrderToKitchenAndPark();
     if (kdsTicket == null || !mounted) return;
 
-    // Zero-preview direct printing to configured Kitchen / Grill / Bar printer(s)
-    bool printedAnyKitchen = false;
-    final upperTicket = kdsTicket.toUpperCase();
-    final tryStations = <String>[
-      if (upperTicket.contains('GRILL') &&
-          store.stationPrinters['GRILL']?['enabled'] == true)
-        'GRILL',
-      if (upperTicket.contains('BAR') &&
-          store.stationPrinters['BAR']?['enabled'] == true)
-        'BAR',
-      'KITCHEN',
-    ];
-    for (final st in tryStations) {
-      final ok = await store.trySilentDirectPrint(
-        stationKey: st,
-        text: kdsTicket,
-        isKitchen: true,
-      );
-      if (ok) printedAnyKitchen = true;
-    }
+    // Zero-preview direct printing split automatically per assigned prep printer (Pizza, Fast-Food, Bar, Grill, Cuisine...)
+    final printedCount = await store.dispatchKitchenTicketsSilently(
+      order,
+      onlyItems: unsentBeforeSend.isNotEmpty ? unsentBeforeSend : order.items,
+    );
+    final printedAnyKitchen = printedCount > 0;
 
     if (!mounted) return;
     if (printedAnyKitchen) {

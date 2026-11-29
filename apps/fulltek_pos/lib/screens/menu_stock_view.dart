@@ -354,17 +354,13 @@ class _MenuStockViewState extends State<MenuStockView> {
         (store.categories.isNotEmpty
             ? store.categories.first.id
             : 'sans-famille');
-    const stationItems = <DropdownMenuItem<String>>[
-      DropdownMenuItem(value: 'KITCHEN', child: Text('Cuisine')),
-      DropdownMenuItem(value: 'GRILL', child: Text('Cuisine Grill')),
-      DropdownMenuItem(value: 'BAR', child: Text('Bar')),
-      DropdownMenuItem(value: 'PASTRY', child: Text('Pâtisserie')),
-      DropdownMenuItem(value: 'POULET', child: Text('Poulet')),
-      DropdownMenuItem(value: 'PIZZA', child: Text('Pizza')),
-      DropdownMenuItem(value: 'SNACK', child: Text('Snack')),
-      DropdownMenuItem(value: 'TRADITIONAL', child: Text('Traditionnel')),
-    ];
-    String station = existing?.kitchenStation ?? 'KITCHEN';
+    final stationItems = store.availableKitchenStations
+        .map((s) => DropdownMenuItem<String>(
+              value: s.key,
+              child: Text(s.label, overflow: TextOverflow.ellipsis),
+            ))
+        .toList();
+    String station = (existing?.kitchenStation ?? 'KITCHEN').toUpperCase();
     if (!stationItems.any((e) => e.value == station)) {
       station = 'KITCHEN';
     }
@@ -450,7 +446,7 @@ class _MenuStockViewState extends State<MenuStockView> {
                           key: const Key('dish_station_dropdown'),
                           initialValue: station,
                           decoration: const InputDecoration(
-                              labelText: 'Département préparation'),
+                              labelText: 'Imprimante / Poste de préparation'),
                           items: stationItems,
                           onChanged: (v) {
                             if (v != null) setD(() => station = v);
