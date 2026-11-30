@@ -2,62 +2,109 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8" />
-<title>Full·Tek Resto — Gestion des Menus, Formules &amp; Combos (Food Cost &amp; Routage)</title>
+<title>Full·Tek Resto — Guide Complet Gestion du Menu, Formules, Combos &amp; Multi-Canaux</title>
 <style>
   @page { size: A4 portrait; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-  body { margin: 0; padding: 0; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #0f172a; background: #fff; font-size: 9.2pt; line-height: 1.42; }
-  .cover { width: 210mm; height: 296.5mm; background: linear-gradient(155deg, #070d19 0%, #1e1b4b 55%, #064e3b 100%); color: #f8fafc; padding: 20mm 18mm 16mm 18mm; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; page-break-after: always; }
-  .cover-top { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(148, 163, 184, 0.25); padding-bottom: 9mm; }
-  .cover-pill { padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.16); color: #34d399; font-size: 8.4pt; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
-  .cover-mid { position: relative; z-index: 2; margin: 10mm 0; }
-  .cover-kicker { color: #e4572e; font-size: 9.8pt; font-weight: 900; letter-spacing: 1.8px; text-transform: uppercase; margin-bottom: 5mm; }
-  .cover-title { font-size: 26pt; font-weight: 900; line-height: 1.15; margin: 0 0 6mm 0; color: #fff; }
-  .cover-sub { font-size: 11.4pt; color: #cbd5e1; line-height: 1.52; max-width: 168mm; margin: 0 0 10mm 0; }
-  .cover-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5.5mm; margin-top: 8mm; }
-  .cover-card { background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.25); border-top: 3px solid #10b981; border-radius: 10px; padding: 4.8mm; }
+  body { margin: 0; padding: 0; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #0f172a; background: #fff; font-size: 8.9pt; line-height: 1.38; }
+
+  /* COVER PAGE */
+  .cover { width: 210mm; height: 296.5mm; background: linear-gradient(155deg, #070d19 0%, #172554 52%, #064e3b 100%); color: #f8fafc; padding: 18mm 17mm 15mm 17mm; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; page-break-after: always; }
+  .cover::before { content: ''; position: absolute; top: -60mm; right: -50mm; width: 150mm; height: 150mm; border-radius: 50%; background: radial-gradient(circle, rgba(16,185,129,0.22) 0%, rgba(16,185,129,0) 70%); pointer-events: none; }
+  .cover::after { content: ''; position: absolute; bottom: -45mm; left: -35mm; width: 130mm; height: 130mm; border-radius: 50%; background: radial-gradient(circle, rgba(228,87,46,0.20) 0%, rgba(228,87,46,0) 70%); pointer-events: none; }
+  .cover-top { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(148, 163, 184, 0.25); padding-bottom: 8mm; }
+  .cover-pill { padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.16); color: #34d399; font-size: 8.2pt; font-weight: 800; letter-spacing: 0.9px; text-transform: uppercase; }
+  .cover-mid { position: relative; z-index: 2; margin: 6mm 0; }
+  .cover-kicker { color: #e4572e; font-size: 9.6pt; font-weight: 900; letter-spacing: 1.7px; text-transform: uppercase; margin-bottom: 4.5mm; }
+  .cover-title { font-size: 25.5pt; font-weight: 900; line-height: 1.14; margin: 0 0 5.5mm 0; color: #fff; }
+  .cover-sub { font-size: 10.6pt; color: #cbd5e1; line-height: 1.5; max-width: 170mm; margin: 0 0 8mm 0; }
+  .cover-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; margin-top: 6mm; }
+  .cover-card { background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(148, 163, 184, 0.25); border-top: 3px solid #10b981; border-radius: 10px; padding: 4.5mm; }
   .cover-card.orange { border-top-color: #e4572e; }
   .cover-card.gold { border-top-color: #f59e0b; }
-  .cover-card-val { font-size: 14pt; font-weight: 900; color: #fff; margin-bottom: 2mm; }
-  .cover-card-lbl { font-size: 8.3pt; color: #94a3b8; line-height: 1.35; }
-  .cover-bottom { position: relative; z-index: 2; border-top: 1px solid rgba(148, 163, 184, 0.25); padding-top: 7mm; display: flex; justify-content: space-between; font-size: 8.6pt; color: #94a3b8; }
+  .cover-card-val { font-size: 13.5pt; font-weight: 900; color: #fff; margin-bottom: 1.8mm; }
+  .cover-card-lbl { font-size: 8pt; color: #94a3b8; line-height: 1.35; }
+  .cover-toc { position: relative; z-index: 2; background: rgba(15, 23, 42, 0.62); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 4.5mm 5.5mm; margin-top: 7mm; }
+  .cover-toc-title { font-size: 8.3pt; font-weight: 900; text-transform: uppercase; letter-spacing: 1.2px; color: #34d399; margin-bottom: 2.5mm; }
+  .cover-toc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6mm 6mm; font-size: 8.3pt; color: #e2e8f0; }
+  .cover-toc-grid b { color: #f59e0b; }
+  .cover-bottom { position: relative; z-index: 2; border-top: 1px solid rgba(148, 163, 184, 0.25); padding-top: 6mm; display: flex; justify-content: space-between; font-size: 8.4pt; color: #94a3b8; }
 
-  .page { width: 210mm; height: 296.5mm; padding: 12mm 14mm; position: relative; overflow: hidden; page-break-after: always; display: flex; flex-direction: column; }
+  /* STANDARD CONTENT PAGE */
+  .page { width: 210mm; height: 296.5mm; padding: 11mm 13.5mm; position: relative; overflow: hidden; page-break-after: always; display: flex; flex-direction: column; }
   .page:last-child { page-break-after: auto; }
-  .page-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 3.5mm; margin-bottom: 4.8mm; font-size: 8.2pt; color: #64748b; font-weight: 700; }
+  .page-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 3mm; margin-bottom: 4mm; font-size: 8pt; color: #64748b; font-weight: 700; }
   .page-header .brand { color: #0f172a; font-weight: 900; }
   .page-header .brand span { color: #e4572e; }
-  .page-footer { margin-top: auto; padding-top: 3.5mm; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; font-size: 7.9pt; color: #64748b; }
+  .page-footer { margin-top: auto; padding-top: 3mm; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; font-size: 7.7pt; color: #64748b; }
 
-  h1.sec-title { font-size: 15.5pt; font-weight: 900; color: #0f172a; margin: 0 0 2mm 0; display: flex; align-items: center; gap: 8px; }
-  .sec-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #0f172a; color: #34d399; font-size: 10pt; font-weight: 900; }
-  .sec-lead { font-size: 9.3pt; color: #475569; margin: 0 0 4.2mm 0; }
-  h2 { font-size: 10.6pt; font-weight: 800; color: #0f172a; margin: 4mm 0 2mm 0; padding: 4px 10px; background: #f1f5f9; border-left: 4px solid #10b981; border-radius: 0 6px 6px 0; }
+  h1.sec-title { font-size: 14.5pt; font-weight: 900; color: #0f172a; margin: 0 0 1.8mm 0; display: flex; align-items: center; gap: 8px; }
+  .sec-num { display: inline-flex; align-items: center; justify-content: center; width: 23px; height: 23px; border-radius: 6px; background: #0f172a; color: #34d399; font-size: 9.8pt; font-weight: 900; flex-shrink: 0; }
+  .sec-lead { font-size: 8.8pt; color: #475569; margin: 0 0 3.5mm 0; }
+  h2 { font-size: 10pt; font-weight: 800; color: #0f172a; margin: 3.2mm 0 1.8mm 0; padding: 3.5px 9px; background: #f1f5f9; border-left: 4px solid #10b981; border-radius: 0 6px 6px 0; }
   h2.orange { border-left-color: #e4572e; }
-  h2.blue { border-left-color: #3b82f6; }
+  h2.blue { border-left-color: #2563eb; }
+  h2.purple { border-left-color: #7c3aed; }
+  h2.amber { border-left-color: #d97706; }
 
-  table { width: 100%; border-collapse: collapse; margin: 2mm 0 3.8mm 0; font-size: 8.6pt; }
-  th, td { border: 1px solid #cbd5e1; padding: 4.3px 6.5px; text-align: left; vertical-align: top; }
-  th { background: #0f172a; color: #fff; font-weight: 800; font-size: 8.1pt; }
+  table { width: 100%; border-collapse: collapse; margin: 1.8mm 0 3.2mm 0; font-size: 8.2pt; }
+  th, td { border: 1px solid #cbd5e1; padding: 3.8px 5.8px; text-align: left; vertical-align: top; }
+  th { background: #0f172a; color: #fff; font-weight: 800; font-size: 7.8pt; }
   tr:nth-child(even) td { background: #f8fafc; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   tr.total-row td { background: #ecfdf5 !important; font-weight: 900; color: #065f46; border-top: 2px solid #10b981; }
 
-  .callout { padding: 3mm 4mm; border-radius: 8px; margin: 2.3mm 0 3.2mm 0; font-size: 8.8pt; }
+  .callout { padding: 2.8mm 3.6mm; border-radius: 8px; margin: 2mm 0 2.8mm 0; font-size: 8.3pt; }
   .callout.green { background: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #10b981; }
   .callout.amber { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; }
+  .callout.blue { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; }
   .callout.navy { background: #0f172a; color: #f8fafc; border-left: 4px solid #e4572e; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4.5mm; margin: 2mm 0 3.2mm 0; }
-  .box { border: 1px solid #cbd5e1; border-radius: 9px; padding: 3.3mm 3.8mm; background: #fff; }
-  .box-title { font-weight: 900; font-size: 9.3pt; color: #0f172a; margin-bottom: 1.4mm; }
-  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 7.5pt; font-weight: 800; }
+  .callout.red { background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #ef4444; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 1.8mm 0 2.8mm 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5mm; margin: 1.8mm 0 2.8mm 0; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 1.8mm 0 2.8mm 0; }
+  .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 3mm 3.5mm; background: #fff; }
+  .box.tint { background: #f8fafc; }
+  .box-title { font-weight: 900; font-size: 8.8pt; color: #0f172a; margin-bottom: 1.3mm; }
+  ul { margin: 1mm 0 0 0; padding-left: 4.5mm; }
+  li { margin-bottom: 1mm; }
+
+  .badge { display: inline-block; padding: 1.5px 6px; border-radius: 999px; font-size: 7.2pt; font-weight: 800; white-space: nowrap; }
   .b-green { background: #dcfce7; color: #166534; }
   .b-blue { background: #dbeafe; color: #1e40af; }
   .b-amber { background: #fef3c7; color: #92400e; }
+  .b-red { background: #fee2e2; color: #991b1b; }
+  .b-purple { background: #f3e8ff; color: #6b21a8; }
+  .b-slate { background: #e2e8f0; color: #334155; }
+
+  .flow-bar { display: flex; align-items: center; justify-content: space-between; gap: 2mm; margin: 2mm 0 3mm 0; }
+  .flow-step { flex: 1; background: #0f172a; color: #f8fafc; border-radius: 7px; padding: 2.5mm 2.8mm; text-align: center; border-top: 3px solid #10b981; font-size: 7.6pt; }
+  .flow-step b { display: block; font-size: 8.2pt; color: #34d399; margin-bottom: 0.6mm; }
+  .flow-arrow { font-weight: 900; color: #e4572e; font-size: 11pt; }
+
+  .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 1.8mm 0 2.8mm 0; }
+  .kpi-tile { background: #f8fafc; border: 1px solid #cbd5e1; border-top: 3px solid #0f172a; border-radius: 7px; padding: 2.4mm 3mm; text-align: center; }
+  .kpi-tile.green { border-top-color: #10b981; }
+  .kpi-tile.orange { border-top-color: #e4572e; }
+  .kpi-tile.blue { border-top-color: #2563eb; }
+  .kpi-tile .val { font-size: 12pt; font-weight: 900; color: #0f172a; }
+  .kpi-tile .lbl { font-size: 7.3pt; color: #475569; margin-top: 0.6mm; }
+
+  code { background: #f1f5f9; border: 1px solid #e2e8f0; padding: 0.5px 4px; border-radius: 4px; font-family: Consolas, monospace; font-size: 7.8pt; color: #0f172a; }
+
+  .matrix-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3.5mm; margin: 2mm 0 2.8mm 0; }
+  .m-card { border-radius: 8px; padding: 3mm 3.6mm; border: 1.5px solid #cbd5e1; }
+  .m-star { background: #ecfdf5; border-color: #10b981; }
+  .m-plow { background: #fffbeb; border-color: #f59e0b; }
+  .m-puzzle { background: #eff6ff; border-color: #3b82f6; }
+  .m-dog { background: #fef2f2; border-color: #ef4444; }
+  .m-head { font-weight: 900; font-size: 9pt; margin-bottom: 1.2mm; }
 </style>
 </head>
 <body>
 
+<!-- ==================== PAGE 1 : COUVERTURE ==================== -->
 <section class="cover">
   <div class="cover-top">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 80" width="225" height="46">
@@ -65,95 +112,783 @@
       <rect x="4" y="31" width="44" height="13" rx="6.5" fill="#E4572E"/>
       <rect x="4" y="52" width="26" height="13" rx="6.5" fill="#10B981"/>
       <text x="90" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="900" fill="#FFFFFF">Full·Tek</text>
-      <text x="92" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="3.5" fill="#34D399">MENUS &amp; FORMULES</text>
+      <text x="92" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="3.5" fill="#34D399">GESTION DU MENU</text>
     </svg>
-    <span class="cover-pill">Fast-Food · Resto · Boulangerie</span>
+    <span class="cover-pill">Resto · Fast-Food · Café · Boulangerie</span>
   </div>
+
   <div class="cover-mid">
-    <div class="cover-kicker">Augmentation du Ticket Moyen (+18 % à +25 %)</div>
-    <h1 class="cover-title">Gestion des Menus, Formules &amp; Combos Intelligents</h1>
+    <div class="cover-kicker">Architecture Complète de la Carte &amp; Ingénierie de Rentabilité</div>
+    <h1 class="cover-title">Guide Pro : Gestion des Menus, Formules, Combos &amp; Cartes Multi-Canaux</h1>
     <p class="cover-sub">
-      Comment fonctionne un vrai module <b>Menus &amp; Formules</b> (ex : <i>Menu Shawarma = Sandwich + Frites + Boisson au choix</i> ou <i>Formule Petit-Déjeuner = Café + Croissant + Jus</i>) avec <b>suppléments dynamiques</b>, <b>split automatique Cuisine / Bar</b>, <b>déstockage de chaque composant</b> et <b>calcul du Food Cost réel</b>.
+      Le référentiel complet pour structurer, tarifer, router et rentabiliser votre carte dans <b>Full·Tek Resto</b> :
+      hiérarchie des familles &amp; modificateurs, moteurs de <b>Menus/Combos</b>, grilles tarifaires multi-canaux &amp; horaires,
+      routage multi-imprimantes &amp; suites cuisine, gestion des ruptures (« Mode 86 »), déstockage Fiches Techniques,
+      Menu QR multilingue FR/AR et <b>Menu Engineering (Kasavana &amp; Smith)</b>.
     </p>
+
     <div class="cover-grid">
       <div class="cover-card">
-        <div class="cover-card-val">+22 %</div>
-        <div class="cover-card-lbl">Hausse moyenne du panier client grâce aux formules Combo sur Caisse &amp; Borne Kiosk.</div>
+        <div class="cover-card-val">+18 % à +25 %</div>
+        <div class="cover-card-lbl">Hausse du ticket moyen grâce aux Menus Combos, extras payants et suggestions d’Upsell sur Caisse &amp; Kiosk.</div>
       </div>
       <div class="cover-card orange">
-        <div class="cover-card-val">Multi-Postes</div>
-        <div class="cover-card-lbl">Le sandwich part sur l’imprimante Cuisine/Grill et la boisson part sur l’imprimante Bar.</div>
+        <div class="cover-card-val">1 Carte → 4 Canaux</div>
+        <div class="cover-card-lbl">Une seule mise à jour synchronise Caisse tactile, Tablettes Serveurs, QR Table mobile et Borne Kiosk.</div>
       </div>
       <div class="cover-card gold">
-        <div class="cover-card-val">Stock &amp; Marge</div>
-        <div class="cover-card-lbl">Déstocke les ingrédients exacts de chaque choix et calcule le Food Cost réel de la formule.</div>
+        <div class="cover-card-val">Stock &amp; Food Cost</div>
+        <div class="cover-card-lbl">Déstockage automatique de chaque composant, emballage et supplément, avec calcul de marge réelle en MRU.</div>
+      </div>
+    </div>
+
+    <div class="cover-toc">
+      <div class="cover-toc-title">Sommaire du Guide Exécutif (8 Pages)</div>
+      <div class="cover-toc-grid">
+        <div><b>01.</b> Hiérarchie Carte, Types d’Articles &amp; Modificateurs</div>
+        <div><b>05.</b> Ruptures (« Mode 86 »), Stock Temps Réel &amp; Allergènes</div>
+        <div><b>02.</b> Moteur Formules &amp; Combos, Upsell &amp; Ventilation TVA</div>
+        <div><b>06.</b> Menu QR Code, Borne Kiosk, FR/AR &amp; Psychologie Carte</div>
+        <div><b>03.</b> Multi-Cartes Horaires, Multi-Prix &amp; Promotions</div>
+        <div><b>07.</b> Menu Engineering (Kasavana &amp; Smith) &amp; KPIs</div>
+        <div><b>04.</b> Routage Multi-Imprimantes, KDS &amp; Suites (À Suivre)</div>
+        <div><b>08.</b> Checklist de Déploiement &amp; Bonnes Pratiques Terrain</div>
       </div>
     </div>
   </div>
+
   <div class="cover-bottom">
-    <div><b>Full·Tek Resto</b> · Gestion des Menus, Formules, Suppléments &amp; Borne Kiosk</div>
-    <div>Document d’Étude · app.full-tek.com</div>
+    <div><b>Full·Tek Resto ERP &amp; POS</b> · Gestion Avancée du Menu, Formules &amp; Rentabilité</div>
+    <div>Edition Professionnelle · app.full-tek.com</div>
   </div>
 </section>
 
-<!-- PAGE 2 : CE QUI EXISTE VS MENU COMBO PRO -->
+<!-- ==================== PAGE 2 : ARCHITECTURE & MODIFICATEURS ==================== -->
 <section class="page">
   <div class="page-header">
-    <div class="brand">Full·Tek <span>MENUS &amp; FORMULES</span></div>
-    <div>1. État Actuel dans Full·Tek &amp; Architecture d’un Menu Combo Pro</div>
+    <div class="brand">Full·Tek <span>GESTION DU MENU</span></div>
+    <div>1. Architecture de la Carte, Types d’Articles &amp; Groupes de Modificateurs</div>
   </div>
-  <h1 class="sec-title"><span class="sec-num">1</span> Comment Fonctionne la Gestion des Menus &amp; Formules</h1>
+
+  <h1 class="sec-title"><span class="sec-num">1</span> Structure Hiérarchique d’une Carte Professionnelle</h1>
   <p class="sec-lead">
-    Tu as déjà dans Full·Tek les <b>Familles + Articles + Groupes de Suppléments/Options</b> (ex : taille, cuisson, sauces, extras payants). Un vrai module <b>Menus / Formules (Combos)</b> va un cran plus loin pour vendre plusieurs produits ensemble à un prix packagé :
+    Une carte bien structurée accélère la prise de commande en caisse (&lt; 6 secondes par ticket), élimine les erreurs en cuisine et garantit des statistiques de ventes propres par famille.
   </p>
 
-  <h2>Structure à 3 Étapes d’une Formule Combo (Ex : Menu Shawarma à 260 MRU)</h2>
+  <div class="flow-bar">
+    <div class="flow-step"><b>1. Carte Active</b>Midi / Soir / Ramadan / Livraison</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-step"><b>2. Familles</b>Entrées · Grillades · Boissons · Desserts</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-step"><b>3. Articles</b>Nom FR/AR · Prix · Photo · Imprimante</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-step"><b>4. Variantes</b>Tailles S/M/L · Formats · Prix</div>
+    <div class="flow-arrow">→</div>
+    <div class="flow-step"><b>5. Modificateurs</b>Cuisson · Sauces · Sans · Extras +MRU</div>
+  </div>
+
+  <h2>Les 6 Types d’Articles Supportés en Restauration &amp; Métiers de Bouche</h2>
   <table>
     <thead>
-      <tr><th>Étape de Choix (Borne / Caisse)</th><th>Articles Proposés au Client</th><th class="num">Supplément Prix</th><th>Imprimante Destination</th></tr>
+      <tr><th style="width:20%;">Type d’Article</th><th style="width:26%;">Exemples Concrets</th><th style="width:27%;">Comportement Stock &amp; Coût</th><th style="width:27%;">Usage Caisse / QR / Kiosk</th></tr>
     </thead>
     <tbody>
-      <tr><td><b>Étape 1 : Plat Principal</b> (1 choix obligatoire)</td><td>Shawarma Poulet (inclus) · Shawarma Viande (+40 MRU)</td><td class="num">0 / +40 MRU</td><td><code>Cuisine / Grill</code></td></tr>
-      <tr><td><b>Étape 2 : Accompagnement</b> (1 choix obligatoire)</td><td>Frites Classiques (inclus) · Frites Cheddar (+30 MRU) · Salade</td><td class="num">0 / +30 MRU</td><td><code>Friteuse / Snack</code></td></tr>
-      <tr><td><b>Étape 3 : Boisson</b> (1 choix obligatoire)</td><td>Canette Coca / Eau (inclus) · Jus Bissap · Jus Mangue (+30 MRU)</td><td class="num">0 / +30 MRU</td><td><code>Bar / Boissons</code></td></tr>
+      <tr>
+        <td><b>1. Revente 1:1</b><br/><span class="badge b-blue">Simple</span></td>
+        <td>Canette Coca, Eau minérale, Jus en bouteille, Pâtisserie achetée</td>
+        <td>Déstockage direct <code>1 unité = 1 article</code> (bouton 🔗 Revente 1:1 dans Full·Tek). Coût = PMP achat.</td>
+        <td>Vente instantanée en 1 clic, sans étape de personnalisation.</td>
+      </tr>
+      <tr>
+        <td><b>2. Cuisiné (Recette)</b><br/><span class="badge b-green">Fiche Tech</span></td>
+        <td>Shawarma, Burger Maison, Thieboudienne, Pizza Margherita</td>
+        <td>Déstockage multi-ingrédients selon la Fiche Technique + Rendement Net % (pertes épluchage/cuisson).</td>
+        <td>Envoi direct cuisine + modificateurs (cuisson, sauces, sans ingrédient).</td>
+      </tr>
+      <tr>
+        <td><b>3. Multi-Tailles</b><br/><span class="badge b-purple">Variantes</span></td>
+        <td>Pizza M / L / XL, Tacos Simple / Double / Maxi, Café S / M / L</td>
+        <td>Chaque taille possède son propre prix de vente et sa propre fiche technique (ou coefficient 1× / 1,5× / 2×).</td>
+        <td>1 seule tuile sur la caisse → popup rapide de choix de taille (écran non encombré).</td>
+      </tr>
+      <tr>
+        <td><b>4. Menu / Combo</b><br/><span class="badge b-amber">Formule</span></td>
+        <td>Menu Shawarma, Formule Petit-Déj, Menu Enfant, Coffret 12 gâteaux</td>
+        <td>Déstocke la somme exacte de chaque plat/boisson choisi + emballages dédiés.</td>
+        <td>Assistant guidé étape par étape (Plat → Accompagnement → Boisson) + upgrades payants.</td>
+      </tr>
+      <tr>
+        <td><b>5. Au Poids / Balance</b><br/><span class="badge b-slate">Variable</span></td>
+        <td>Méchoui au kg, Poisson grillé au poids, Pâtisseries orientales au kg</td>
+        <td>Prix au kg (ex: 650 MRU/kg). Saisie du poids (ex: 0,450 kg) ou lecture balance connectée.</td>
+        <td>Déstocke exactement <code>450 g</code> du stock viande/poisson.</td>
+      </tr>
+      <tr>
+        <td><b>6. Article Libre</b><br/><span class="badge b-red">Prix Ouvert</span></td>
+        <td>Arrivage du jour, Commande spéciale traiteur, Gâteau sur-mesure</td>
+        <td>Prix saisi manuellement en caisse (réservé aux profils autorisés + tracé dans le Journal Audit).</td>
+        <td>Note libre obligatoire pour la cuisine.</td>
+      </tr>
     </tbody>
   </table>
 
-  <h2 class="orange">Pourquoi c’est Puissant pour la Rentabilité &amp; l’Exploitation</h2>
+  <h2 class="orange">Moteur de Groupes de Modificateurs, Options &amp; Suppléments (Règles Min / Max)</h2>
+  <table>
+    <thead>
+      <tr><th>Groupe d’Options</th><th>Règle Min / Max</th><th>Tarification</th><th>Impact Cuisine &amp; Stock</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Cuisson Viande</b> (Bleu, Saignant, À point, Bien cuit)</td>
+        <td><code>Min 1 / Max 1</code> <span class="badge b-red">Obligatoire</span></td>
+        <td>0 MRU (inclus)</td>
+        <td>Imprimé en <b>gras</b> sur le bon Grill. Aucun impact stock.</td>
+      </tr>
+      <tr>
+        <td><b>Choix des Sauces</b> (Algérienne, Blanche, Harissa, Ketchup)</td>
+        <td><code>Min 0 / Max 3</code> <span class="badge b-amber">Semi-gratuit</span></td>
+        <td>1ère incluse, suivantes <b>+15 MRU</b></td>
+        <td>Déduit <code>25 g</code> de sauce par choix si fiche technique liée.</td>
+      </tr>
+      <tr>
+        <td><b>Retraits (« SANS »)</b> (Sans oignon, Sans tomate, Sans piment)</td>
+        <td><code>Min 0 / Max ∞</code> <span class="badge b-slate">Optionnel</span></td>
+        <td>0 MRU (pas de remise)</td>
+        <td>Surligné sur le ticket cuisine : <code>!! SANS OIGNON !!</code> (évite les retours d’assiette).</td>
+      </tr>
+      <tr>
+        <td><b>Suppléments / Extras</b> (Cheddar, Œuf, Double viande, Frites)</td>
+        <td><code>Min 0 / Max 5</code> <span class="badge b-green">Upsell +MRU</span></td>
+        <td><b>+25 à +80 MRU</b> chacun</td>
+        <td>Ajoute le prix au ticket <b>ET déstocke</b> la portion exacte (ex: +2 tranches cheddar, +120g viande).</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout green">
+    <b>💡 Bonne pratique d’ergonomie Caisse :</b> Limitez les modificateurs obligatoires à l’essentiel (taille, cuisson, accompagnement) afin que le caissier valide une commande en 2 à 3 taps. Réutilisez le même groupe « Sauces » ou « Boissons » sur tous vos articles pour ne le modifier qu’à un seul endroit.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Guide Professionnel Gestion du Menu, Formules &amp; Combos</div>
+    <div>Page 2 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 3 : FORMULES, COMBOS & RENTABILITE ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>GESTION DU MENU</span></div>
+    <div>2. Moteur de Menus, Formules &amp; Combos : Upsell, Food Cost &amp; Ventilation Comptable</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">2</span> Menus, Formules &amp; Combos Intelligents</h1>
+  <p class="sec-lead">
+    Un <b>Menu Combo</b> assemble plusieurs articles à un prix attractif tout en permettant au client de personnaliser chaque étape et de payer des suppléments (« upgrades ») à très forte marge.
+  </p>
+
+  <h2>Exemple Complet : Construction d’un « Menu Shawarma Royal » à 260 MRU</h2>
+  <table>
+    <thead>
+      <tr><th>Étape du Menu</th><th>Articles Éligibles</th><th class="num">Upgrade Prix</th><th>Modificateurs Imbriqués</th><th>Poste Routé</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Étape 1 : Plat Principal</b><br/><span class="badge b-red">Obligatoire (1)</span></td>
+        <td>Shawarma Poulet (inclus)<br/>Shawarma Viande <b>(+40 MRU)</b><br/>Double Shawarma Mixte <b>(+70 MRU)</b></td>
+        <td class="num">0 MRU<br/>+40 MRU<br/>+70 MRU</td>
+        <td>Sauces + Sans oignon / Sans piment + Extra Fromage (+30)</td>
+        <td><code>Cuisine / Grill</code></td>
+      </tr>
+      <tr>
+        <td><b>Étape 2 : Accompagnement</b><br/><span class="badge b-red">Obligatoire (1)</span></td>
+        <td>Frites Classiques (inclus)<br/>Frites Cheddar Bacon <b>(+35 MRU)</b><br/>Salade Fraîche (inclus)</td>
+        <td class="num">0 MRU<br/>+35 MRU<br/>0 MRU</td>
+        <td>Sauce frites au choix</td>
+        <td><code>Friteuse / Snack</code></td>
+      </tr>
+      <tr>
+        <td><b>Étape 3 : Boisson</b><br/><span class="badge b-red">Obligatoire (1)</span></td>
+        <td>Canette Coca / Eau 50cl (inclus)<br/>Jus Bissap / Gingembre (inclus)<br/>Jus Mangue Frais / Milkshake <b>(+35 MRU)</b></td>
+        <td class="num">0 MRU<br/>0 MRU<br/>+35 MRU</td>
+        <td>Avec / Sans glaçons</td>
+        <td><code>Bar / Boissons</code></td>
+      </tr>
+      <tr>
+        <td><b>Étape 4 : Dessert Upsell</b><br/><span class="badge b-green">Optionnel (0..1)</span></td>
+        <td>Tiramisu Maison <b>(+60 MRU au lieu de 90)</b><br/>Cookie / Crêpe Chocolat <b>(+50 MRU)</b></td>
+        <td class="num">+60 MRU<br/>+50 MRU</td>
+        <td>Nappage chocolat / caramel</td>
+        <td><code>Pâtisserie / Bar</code></td>
+      </tr>
+    </tbody>
+  </table>
+
   <div class="grid-2">
     <div class="box">
-      <div class="box-title">💰 Calcul Financier Exact (Prix vs Séparé)</div>
-      <table style="margin:1.5mm 0;font-size:8.2pt;">
+      <div class="box-title">💰 Analyse Financière : Vente Séparée vs Formule Combo</div>
+      <table style="margin:1.5mm 0;font-size:8pt;">
+        <thead>
+          <tr><th>Composant</th><th class="num">Prix Seul</th><th class="num">Coût Mat.</th><th class="num">Marge</th></tr>
+        </thead>
         <tbody>
-          <tr><td>Shawarma Poulet seul</td><td class="num">180 MRU</td><td>Coût: 55 MRU</td></tr>
-          <tr><td>Frites seules</td><td class="num">60 MRU</td><td>Coût: 12 MRU</td></tr>
-          <tr><td>Canette Coca seule</td><td class="num">70 MRU</td><td>Coût: 25 MRU</td></tr>
-          <tr><td><b>Total vendu séparément</b></td><td class="num"><b>310 MRU</b></td><td>Marge: 175 MRU</td></tr>
-          <tr class="total-row"><td><b>Prix Formule Menu</b></td><td class="num"><b>260 MRU</b></td><td>Food Cost: <b>41% → 35%</b></td></tr>
+          <tr><td>Shawarma Poulet</td><td class="num">180 MRU</td><td class="num">55 MRU</td><td class="num">125 MRU</td></tr>
+          <tr><td>Frites Classiques</td><td class="num">60 MRU</td><td class="num">12 MRU</td><td class="num">48 MRU</td></tr>
+          <tr><td>Canette Coca</td><td class="num">70 MRU</td><td class="num">25 MRU</td><td class="num">45 MRU</td></tr>
+          <tr><td><b>Total à la carte</b></td><td class="num"><b>310 MRU</b></td><td class="num"><b>92 MRU</b></td><td class="num"><b>218 MRU</b></td></tr>
+          <tr class="total-row"><td><b>Prix Menu Combo</b></td><td class="num"><b>260 MRU</b></td><td class="num"><b>92 MRU</b></td><td class="num"><b>168 MRU</b></td></tr>
         </tbody>
       </table>
-      <p style="font-size:8.2pt;color:#475569;">Le client économise 50 MRU et achète les 3 produits, tandis que le restaurant encaisse +80 MRU de chiffre et +43 MRU de marge nette en plus !</p>
+      <p style="font-size:7.9pt;color:#475569;margin:1mm 0 0 0;">
+        Si le client ne prenait que le Shawarma seul (180 MRU, marge 125 MRU), la formule lui fait économiser 50 MRU mais rapporte au restaurant <b>+80 MRU de CA</b> et <b>+43 MRU de marge nette supplémentaire</b> !
+      </p>
+    </div>
+
+    <div class="box">
+      <div class="box-title">📊 Ventilation Comptable &amp; TVA Automatique (Prorata)</div>
+      <p style="font-size:8pt;color:#334155;margin:0 0 1.5mm 0;">
+        Pour que vos rapports par famille (Cuisine vs Boissons) et votre comptabilité restent 100 % exacts, le prix du Menu (260 MRU) est ventilé au prorata de la valeur catalogue (310 MRU) :
+      </p>
+      <table style="margin:1mm 0;font-size:7.9pt;">
+        <thead>
+          <tr><th>Famille</th><th class="num">Poids</th><th class="num">CA Ventilé</th><th class="num">Food Cost</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Plats / Grillades</td><td class="num">58,1 %</td><td class="num">151,0 MRU</td><td class="num">36,4 %</td></tr>
+          <tr><td>Accompagnements</td><td class="num">19,3 %</td><td class="num">50,3 MRU</td><td class="num">23,9 %</td></tr>
+          <tr><td>Boissons</td><td class="num">22,6 %</td><td class="num">58,7 MRU</td><td class="num">42,6 %</td></tr>
+          <tr class="total-row"><td><b>Total Menu</b></td><td class="num"><b>100 %</b></td><td class="num"><b>260,0 MRU</b></td><td class="num"><b>35,4 %</b></td></tr>
+        </tbody>
+      </table>
+      <p style="font-size:7.8pt;color:#475569;margin:1mm 0 0 0;">
+        ✅ Zéro fausse baisse du CA Boissons : chaque département voit sa vraie performance dans le Z de caisse.
+      </p>
+    </div>
+  </div>
+
+  <h2 class="blue">Mécanismes d’Upsell &amp; Transformation en Menu en 1 Clic</h2>
+  <div class="grid-3">
+    <div class="box tint">
+      <div class="box-title">⚡ Bouton « Passer en Menu »</div>
+      <p style="font-size:8pt;margin:0;color:#334155;">Quand le client commande un Burger seul (200 MRU), le caissier ou la borne propose en 1 clic : <i>« + Frites + Boisson pour +70 MRU seulement ? »</i>.</p>
+    </div>
+    <div class="box tint">
+      <div class="box-title">🥐 Coffrets &amp; Packs Boulangerie</div>
+      <p style="font-size:8pt;margin:0;color:#334155;"><i>« Boîte 6 Pâtisseries au choix (350 MRU) »</i> ou <i>« Formule Petit-Déj : Café + Croissant + Jus (160 MRU) »</i> avec sélection libre parmi 15 références.</p>
+    </div>
+    <div class="box tint">
+      <div class="box-title">👨‍👩‍👧 Menus Famille &amp; Partage</div>
+      <p style="font-size:8pt;margin:0;color:#334155;"><i>« Plateau Famille 4 Personnes »</i> : 4 grillades + 2 grands plats de riz/frites + 1 bouteille 1,5L + 4 sauces. Déstockage global exact.</p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Guide Professionnel Gestion du Menu, Formules &amp; Combos</div>
+    <div>Page 3 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 4 : MULTI-CARTES, HORAIRES & TARIFICATION ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>GESTION DU MENU</span></div>
+    <div>3. Multi-Cartes Horaires, Grilles Tarifaires par Canal &amp; Promotions</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">3</span> Cartes Dynamiques, Multi-Prix &amp; Offres Commerciales</h1>
+  <p class="sec-lead">
+    Un même restaurant ne vend pas les mêmes produits à 8h du matin et à 21h le soir, ni au même prix sur place, en Salon VIP Khaima ou en livraison à domicile.
+  </p>
+
+  <h2>1. Activation Automatique par Plage Horaire &amp; Calendrier</h2>
+  <table>
+    <thead>
+      <tr><th>Carte / Menu Programmé</th><th>Jours &amp; Horaires Actifs</th><th>Familles Affichées Automatiquement</th><th>Comportement Caisse &amp; QR</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>☕ Carte Petit-Déjeuner</b></td>
+        <td>Lun–Dim · <code>07h00 → 11h30</code></td>
+        <td>Formules Petit-Déj, Viennoiseries, Omelettes, Cafés, Jus Frais</td>
+        <td>Masque automatiquement les grillades du soir pour une caisse ultra-claire.</td>
+      </tr>
+      <tr>
+        <td><b>🍽️ Carte Midi / Express</b></td>
+        <td>Lun–Ven · <code>12h00 → 15h30</code></td>
+        <td>Plats du Jour, Formules Midi Rapides, Salades, Boissons</td>
+        <td>Affiche le badge « Plat du Jour » en tête du Menu QR.</td>
+      </tr>
+      <tr>
+        <td><b>🔥 Carte Soir &amp; Grillades</b></td>
+        <td>Tous les jours · <code>18h00 → 01h00</code></td>
+        <td>Grillades au feu de bois, Burgers, Pizzas, Plateaux Famille, Chicha/Thé</td>
+        <td>Active les imprimantes Grill et Terrasse.</td>
+      </tr>
+      <tr>
+        <td><b>🌙 Carte Spéciale Ramadan</b></td>
+        <td>Dates calendaires · <code>18h30 → 04h00</code></td>
+        <td>Menu Ftour (Harira/Dattes/Briouates/Plat), Formule Sahour</td>
+        <td>Remplace la carte standard sans rien supprimer de vos fiches habituelles.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">2. Grilles Tarifaires Multi-Canaux (1 Seul Catalogue, Plusieurs Prix)</h2>
+  <table>
+    <thead>
+      <tr><th>Article (Exemple)</th><th class="num">Sur Place (Salle)</th><th class="num">Salon VIP / Khaima</th><th class="num">À Emporter</th><th class="num">Livraison / App</th><th>Justification Économique</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Menu Shawarma Royal</b></td>
+        <td class="num">260 MRU</td>
+        <td class="num">290 MRU</td>
+        <td class="num">250 MRU</td>
+        <td class="num">300 MRU</td>
+        <td>Emballage thermique (+15) + commission/coût livreur (+25).</td>
+      </tr>
+      <tr>
+        <td><b>Thé Mauritanien / Café</b></td>
+        <td class="num">80 MRU</td>
+        <td class="num">120 MRU</td>
+        <td class="num">70 MRU</td>
+        <td class="num">90 MRU</td>
+        <td>Service en salon privatif / climatisation / durée d’occupation.</td>
+      </tr>
+      <tr>
+        <td><b>Pizza Royale (L)</b></td>
+        <td class="num">320 MRU</td>
+        <td class="num">350 MRU</td>
+        <td class="num">300 MRU</td>
+        <td class="num">350 MRU</td>
+        <td>Boîte pizza carton incluse automatiquement en stock Emporter/Livraison.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="purple">3. Moteur de Promotions, Happy Hours &amp; Cartes Privilège</h2>
+  <div class="grid-2">
+    <div class="box">
+      <div class="box-title">🏷️ Règles Promotionnelles Automatisées</div>
+      <ul style="font-size:8.1pt;">
+        <li><b>Happy Hour Horaire :</b> ex. <code>-20 %</code> sur la famille Boissons &amp; Crêpes de <code>15h30 à 18h00</code> (pour remplir les heures creuses).</li>
+        <li><b>Offres Quantitatives :</b> <i>« 2 Pizzas achetées = la 3ème offerte »</i> ou <i>« 3 Croissants = 100 MRU »</i>.</li>
+        <li><b>Remise Produit / Globale :</b> en <code>%</code> ou en <code>MRU</code>, plafonnée selon le rôle (Caissier max 10 %, Manager illimité + code PIN).</li>
+        <li><b>Offerts &amp; Pertes :</b> bouton <i>« Offert Client / VIP »</i> tracé dans le Z de caisse sans fausser le stock.</li>
+      </ul>
     </div>
     <div class="box">
-      <div class="box-title">⚙️ Ce qui se passe automatiquement en caisse</div>
-      <ul style="font-size:8.3pt;">
-        <li><b>Ticket Client :</b> affiche <code>1x MENU SHAWARMA (260 MRU)</code> avec en dessous ses choix détaillés.</li>
-        <li><b>Impression Cuisine :</b> le bon Cuisine/Grill reçoit uniquement le plat, et le bon Bar reçoit uniquement la boisson.</li>
-        <li><b>Déstockage &amp; Stats :</b> déduit la fiche technique du Shawarma + les Frites + 1 Canette Coca dans les stocks exacts.</li>
-        <li><b>Horaires Auto :</b> ex. <i>Formule Petit-Déj</i> active de 07h à 11h, <i>Menu Midi</i> de 12h à 15h.</li>
+      <div class="box-title">💳 Tarifs Spéciaux Clients &amp; Entreprises</div>
+      <ul style="font-size:8.1pt;">
+        <li><b>Carte Privilège / Fidélité :</b> cumul de points par MRU dépensé ou remise permanente (ex: -10 % clients VIP).</li>
+        <li><b>Tarif Employés / Staff :</b> repas du personnel à prix coûtant ou plafonné, enregistré en compte interne pour sortir les quantités du stock.</li>
+        <li><b>Conventions Sociétés / Karni :</b> tarif négocié pour les bureaux voisins avec facturation mensuelle A4 consolidée.</li>
       </ul>
     </div>
   </div>
 
-  <div class="callout green">
-    <b>Exemples d’utilisation immédiate :</b><br/>
-    • <b>Fast-Food / Resto :</b> Menu Burger, Menu Shawarma, Menu Tacos, Menu Enfant, Plat du Jour.<br/>
-    • <b>Boulangerie / Salon de Thé :</b> Formule Petit-Déjeuner (Café + Croissant + Jus), Coffret 6 ou 12 Pâtisseries au choix.
+  <div class="callout amber">
+    <b>⚠️ Erreur classique à éviter :</b> Ne dupliquez jamais un article en 3 fiches (<i>« Burger Salle »</i>, <i>« Burger Livraison »</i>, <i>« Burger VIP »</i>) ! Cela détruit vos statistiques de vente et complique vos fiches techniques. Utilisez toujours <b>1 seul article avec une grille multi-prix par canal</b>.
   </div>
 
   <div class="page-footer">
-    <div>Full·Tek Resto — Guide Professionnel Gestion des Menus, Formules &amp; Combos</div>
-    <div>Page 2 / 2</div>
+    <div>Full·Tek Resto — Guide Professionnel Gestion du Menu, Formules &amp; Combos</div>
+    <div>Page 4 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 5 : ROUTAGE, IMPRIMANTES, KDS & SUITES ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>GESTION DU MENU</span></div>
+    <div>4. Routage Multi-Imprimantes, Écran KDS &amp; Gestion des Suites (À Suivre)</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">4</span> Routage Intelligent Cuisine, Bar, KDS &amp; Envoi par Services</h1>
+  <p class="sec-lead">
+    La gestion du menu est directement liée à la production : chaque article (et chaque sous-composant d’un Menu Combo) sait exactement vers quelle imprimante thermique ou quel écran KDS il doit partir.
+  </p>
+
+  <h2>1. Dispatch Automatique Multi-Postes (Zéro Aperçu, Zéro Erreur)</h2>
+  <table>
+    <thead>
+      <tr><th>Poste / Imprimante</th><th>Articles Routés Automatiquement</th><th>Format du Bon 80mm Éco-Papier</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>🔥 Imprimante Cuisine / Grill</b></td>
+        <td>Plats chauds, Grillades, Burgers, Shawarma (même issus d’un Menu Combo)</td>
+        <td>En-tête compact 1 ligne (<code>#B-014 | Table 05 | 20:14</code>), quantités en gras, modificateurs <code>SANS / EXTRA</code> mis en évidence.</td>
+      </tr>
+      <tr>
+        <td><b>🍕 Imprimante Four / Pizza</b></td>
+        <td>Pizzas, Calzones, Gratins, Pains spéciaux</td>
+        <td>Séparé de la cuisine chaude : le pizzaïolo ne reçoit que ses pizzas.</td>
+      </tr>
+      <tr>
+        <td><b>🥤 Imprimante Bar / Jus / Café</b></td>
+        <td>Boissons fraîches, Jus maison, Cafés, Thés, Milkshakes</td>
+        <td>Le barman prépare la boisson immédiatement pendant que le plat cuit.</td>
+      </tr>
+      <tr>
+        <td><b>🍰 Imprimante Pâtisserie / Froid</b></td>
+        <td>Salades froides, Entrées froides, Desserts, Glaces</td>
+        <td>Reçoit uniquement les entrées froides et les desserts réclamés.</td>
+      </tr>
+      <tr>
+        <td><b>🧾 Imprimante Caisse (Client)</b></td>
+        <td>Addition, Reçu encaissé, Ticket Borne <code>B-XXX</code></td>
+        <td>Ticket complet 80mm compact (ESC 3 24 + coupe courte = -35 % de papier).</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="blue">2. Gestion des Suites / Ordre d’Envoi (« À Suivre » &amp; « Réclamer »)</h2>
+  <p style="font-size:8.3pt;margin:0 0 2mm 0;color:#334155;">
+    En restauration assise (service à table), le client commande tout en une seule fois mais ne veut pas recevoir son plat chaud en même temps que son entrée. Chaque famille du menu possède un <b>ordre de service par défaut</b> :
+  </p>
+  <div class="grid-3">
+    <div class="box" style="border-top:3px solid #10b981;">
+      <div class="box-title">1er Service — ENVOYER</div>
+      <p style="font-size:8pt;margin:0;color:#334155;">
+        <b>Boissons + Entrées</b><br/>
+        Part immédiatement sur les imprimantes Bar et Froid dès la validation de la table.
+      </p>
+    </div>
+    <div class="box" style="border-top:3px solid #f59e0b;">
+      <div class="box-title">2ème Service — À SUIVRE</div>
+      <p style="font-size:8pt;margin:0;color:#334155;">
+        <b>Plats Principaux / Grillades</b><br/>
+        Imprimé en pied de bon avec mention <code>--- À SUIVRE ---</code> (le chef prépare sa mise en place sans cuire).
+      </p>
+    </div>
+    <div class="box" style="border-top:3px solid #e4572e;">
+      <div class="box-title">⚡ Bouton « RÉCLAMER »</div>
+      <p style="font-size:8pt;margin:0;color:#334155;">
+        <b>Envoi de la Suite (1 clic)</b><br/>
+        Quand les entrées sont finies, le serveur clique <i>Réclamer Suite</i> → bon court <code>*** ENVOYEZ SUITE TABLE 5 ***</code>.
+      </p>
+    </div>
+  </div>
+
+  <h2 class="orange">3. Synchronisation KDS (Écran Cuisine) &amp; Écran TV Appel Client</h2>
+  <div class="grid-2">
+    <div class="box tint">
+      <div class="box-title">🖥️ KDS Tactile en Cuisine</div>
+      <ul style="font-size:8pt;">
+        <li><b>Chronomètre temps réel :</b> carte verte (<code>0–8 min</code>), orange (<code>8–15 min</code>), rouge clignotante (<code>&gt; 15 min</code>).</li>
+        <li><b>Vue Consolidée :</b> affiche en haut le cumul en cours (ex: <code>6x Shawarma Poulet · 4x Frites</code>) pour lancer en série.</li>
+        <li><b>Annulation / Modification :</b> si le caissier annule un plat, la ligne se barre en rouge en cuisine instantanément.</li>
+      </ul>
+    </div>
+    <div class="box tint">
+      <div class="box-title">📺 Écran TV Appel Client (Comptoir / Fast-Food)</div>
+      <ul style="font-size:8pt;">
+        <li>Chaque commande Comptoir, QR ou Borne reçoit un numéro unique (<code>#B-001</code>, <code>#B-002</code>…).</li>
+        <li>Dès que le cuisinier clique <b>« Prêt »</b> sur le KDS, le numéro bascule de <i>« En Préparation »</i> à <i>« Prêt au Comptoir »</i> avec un signal sonore.</li>
+        <li>Fluidifie la file d’attente aux heures de pointe (midi / soir).</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout navy">
+    <b>🔒 Sécurité Routage Strict dans Full·Tek :</b> Si vous désactivez l’imprimante Bar ou si elle est en panne, la caisse ne renvoie pas silencieusement les tickets Bar vers la Cuisine : le routage strict par poste évite toute confusion et affiche une alerte immédiate uniquement en cas de déconnexion réseau/série.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Guide Professionnel Gestion du Menu, Formules &amp; Combos</div>
+    <div>Page 5 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 6 : MODE 86, STOCKS & ALLERGENES ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>GESTION DU MENU</span></div>
+    <div>5. Gestion des Ruptures (« Mode 86 »), Déstockage Multi-Niveaux &amp; Allergènes</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">5</span> Ruptures en Temps Réel (« Mode 86 »), Stock &amp; Traçabilité</h1>
+  <p class="sec-lead">
+    Rien ne nuit plus à l’expérience client que de commander un plat sur le Menu QR ou auprès d’un serveur pour apprendre 10 minutes plus tard qu’il n’y en a plus. Le menu doit être connecté en direct à vos stocks.
+  </p>
+
+  <h2>1. Mode « 86 » &amp; Compteur de Portions Restantes</h2>
+  <div class="grid-2">
+    <div class="box">
+      <div class="box-title">🔢 Compteur de Portions (Plats du Jour / Pièces Limitées)</div>
+      <p style="font-size:8.1pt;margin:0 0 1.5mm 0;color:#334155;">
+        Le matin, le chef prépare <b>25 portions de Couscous Royal</b> et <b>15 Tiramisus</b>. Il saisit ce compteur en 5 secondes dans Full·Tek :
+      </p>
+      <ul style="font-size:8pt;">
+        <li>À chaque vente (Caisse, Serveur, QR, Borne), le compteur décrémente : <code>25 → 24 → … → 3</code>.</li>
+        <li>À <b>3 portions restantes</b>, un badge orange <code>Plus que 3 !</code> apparaît sur la caisse.</li>
+        <li>À <b>0 portion</b>, l’article passe automatiquement en <b>ÉPUISÉ (86)</b> et devient non-commandable partout !</li>
+      </ul>
+    </div>
+    <div class="box">
+      <div class="box-title">🚫 Rupture Ingrédient → Blocage en Cascade</div>
+      <p style="font-size:8.1pt;margin:0 0 1.5mm 0;color:#334155;">
+        Si une matière première clé tombe à 0 (ex: <i>Avocat</i> ou <i>Pain Burger Brioché</i>), le système identifie instantanément tous les plats impactés :
+      </p>
+      <ul style="font-size:8pt;">
+        <li>Alerte le manager pour basculer ces plats en rupture en 1 clic.</li>
+        <li>Permet de garder un <b>Menu Combo actif</b> tout en masquant uniquement l’option épuisée (ex: masquer <i>Jus Mangue</i> mais garder <i>Coca &amp; Bissap</i>).</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 class="orange">2. Déstockage Multi-Niveaux : Ce que Déclenche 1 Seul Ticket Combo</h2>
+  <table>
+    <thead>
+      <tr><th>Élément du Ticket (À Emporter)</th><th>Source de Déstockage</th><th>Quantités Déduites du Stock</th><th class="num">Coût Matière</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>1× Shawarma Poulet</b> (dans Menu)</td>
+        <td>Fiche Technique + Rendement Net %</td>
+        <td>180g filet poulet (brut 215g), 1 pain pita, 30g sauce ail, 25g crudités</td>
+        <td class="num">55,0 MRU</td>
+      </tr>
+      <tr>
+        <td><b>+ Extra Double Cheddar</b></td>
+        <td>Modificateur lié au Stock</td>
+        <td>2 tranches cheddar (40g)</td>
+        <td class="num">14,0 MRU</td>
+      </tr>
+      <tr>
+        <td><b>1× Frites Classiques</b> (dans Menu)</td>
+        <td>Fiche Technique Frites</td>
+        <td>150g pommes de terre surgelées, 15ml huile friture, 3g sel</td>
+        <td class="num">12,0 MRU</td>
+      </tr>
+      <tr>
+        <td><b>1× Canette Coca 33cl</b> (dans Menu)</td>
+        <td>Article Revente 1:1</td>
+        <td>1 unité Canette Coca 33cl</td>
+        <td class="num">25,0 MRU</td>
+      </tr>
+      <tr>
+        <td><b>Emballages « À Emporter »</b></td>
+        <td>Règle Canal (Auto si Emporter/Livraison)</td>
+        <td>1 papier alu + 1 barquette frites + 1 sac kraft + 2 serviettes</td>
+        <td class="num">11,5 MRU</td>
+      </tr>
+      <tr class="total-row">
+        <td colspan="3"><b>COÛT RÉEL COMPLET DE LA COMMANDE (Matière + Extra + Emballage)</b></td>
+        <td class="num"><b>117,5 MRU</b></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="blue">3. Allergènes, Régimes Alimentaires &amp; Fiches d’Information Client</h2>
+  <div class="grid-2">
+    <div class="box tint">
+      <div class="box-title">⚠️ 14 Allergènes Majeurs &amp; Badges Diététiques</div>
+      <p style="font-size:8pt;margin:0;color:#334155;">
+        Chaque fiche article et fiche technique porte ses tags normalisés, affichés sur le QR Menu et imprimables sur la Fiche Technique A4 :
+      </p>
+      <div style="margin-top:2mm;display:flex;flex-wrap:wrap;gap:4px;">
+        <span class="badge b-green">✓ 100% Halal</span>
+        <span class="badge b-red">🌶️ Épicé</span>
+        <span class="badge b-green">🥗 Végétarien</span>
+        <span class="badge b-amber">🌾 Gluten</span>
+        <span class="badge b-amber">🥛 Lait / Lactose</span>
+        <span class="badge b-amber">🥜 Arachides</span>
+        <span class="badge b-amber">🥚 Œufs</span>
+        <span class="badge b-blue">🐟 Poisson / Crustacés</span>
+        <span class="badge b-purple">🌰 Fruits à coque</span>
+      </div>
+    </div>
+    <div class="box tint">
+      <div class="box-title">🧪 Sous-Recettes &amp; Préparations Maison</div>
+      <p style="font-size:8pt;margin:0;color:#334155;">
+        Vos sauces maison (<i>Sauce Algérienne 5 kg</i>, <i>Pâte à Pizza 10 kg</i>, <i>Marinade Poulet</i>) sont gérées comme des <b>Sous-Recettes</b> : quand le prix de l’huile ou du fromage change à l’achat, le coût de tous les plats et menus qui utilisent cette sauce se recalcule <b>automatiquement</b> !
+      </p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Guide Professionnel Gestion du Menu, Formules &amp; Combos</div>
+    <div>Page 6 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 7 : QR MENU, KIOSK, FR/AR & PSYCHOLOGIE ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>GESTION DU MENU</span></div>
+    <div>6. Menu Digital QR Code, Borne Kiosk, Multilingue FR/AR &amp; Design de Carte</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">6</span> Expérience Client : QR Menu, Borne Kiosk &amp; Psychologie de Carte</h1>
+  <p class="sec-lead">
+    Votre menu est votre meilleur vendeur. Un menu digital bien conçu (photos HD, descriptions courtes, combos mis en avant, bilingue FR/AR) augmente le panier moyen de <b>+20 %</b> et réduit la charge des serveurs.
+  </p>
+
+  <h2>1. Un Seul Back-Office → Diffusion Instantanée sur Tous vos Supports</h2>
+  <div class="grid-4">
+    <div class="box tint">
+      <div class="box-title">💻 Caisse Tactile</div>
+      <p style="font-size:7.7pt;margin:0;color:#475569;">Tuiles colorées par famille, raccourcis favoris, clavier tactile FR/AR, fonctionnement 100 % Offline-First.</p>
+    </div>
+    <div class="box tint">
+      <div class="box-title">📱 QR Menu Table</div>
+      <p style="font-size:7.7pt;margin:0;color:#475569;"><code>menu.full-tek.com/CODE</code> : scan sur table, commande directe vers la caisse/cuisine, sans télécharger d’app.</p>
+    </div>
+    <div class="box tint">
+      <div class="box-title">🖥️ Borne Kiosk</div>
+      <p style="font-size:7.7pt;margin:0;color:#475569;">Parcours Combo visuel en plein écran, upsell automatique, ticket numéro <code>B-XXX</code> + appel écran TV.</p>
+    </div>
+    <div class="box tint">
+      <div class="box-title">📄 Carte PDF / WhatsApp</div>
+      <p style="font-size:7.7pt;margin:0;color:#475569;">Partage du lien Menu QR par WhatsApp pour la livraison à domicile avec géolocalisation et choix paiement.</p>
+    </div>
+  </div>
+
+  <h2 class="purple">2. Multilingue Natif (Français · العربية RTL · English)</h2>
+  <table>
+    <thead>
+      <tr><th>Élément du Menu</th><th>Affichage Français (LTR)</th><th>Affichage Arabe (RTL)</th><th>Règle d’Impression</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Nom Article</b></td>
+        <td>Menu Shawarma Royal Poulet</td>
+        <td style="text-align:right;direction:rtl;">وجبة شاورما دجاج ملكية</td>
+        <td>Ticket client bilingue FR/AR automatique</td>
+      </tr>
+      <tr>
+        <td><b>Description Appétissante</b></td>
+        <td>Poulet mariné 24h, grillé au feu de bois, pain pita chaud, frites maison &amp; boisson.</td>
+        <td style="text-align:right;direction:rtl;">دجاج متبل 24 ساعة مشوي على الفحم مع بطاطس مقلية ومشروب بارد.</td>
+        <td>Visible sur QR Menu &amp; Borne Kiosk uniquement (pas sur ticket 80mm)</td>
+      </tr>
+      <tr>
+        <td><b>Modificateurs</b></td>
+        <td>Sans oignon · Extra Fromage (+30 MRU)</td>
+        <td style="text-align:right;direction:rtl;">بدون بصل · جبن إضافي (+30 أوقية)</td>
+        <td>Affiché dans la langue choisie par la cuisine</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">3. Les 6 Règles d’Or de la Psychologie du Menu (Augmenter les Ventes)</h2>
+  <div class="grid-2">
+    <div class="box">
+      <div class="box-title">📸 Visuel &amp; Mise en Avant</div>
+      <ul style="font-size:8pt;">
+        <li><b>Photos HD réelles :</b> un plat avec une belle photo se vend <b>+30 % plus</b> qu’un plat sans photo sur QR Menu et Kiosk.</li>
+        <li><b>Badges sociaux :</b> utilisez avec parcimonie <code>🔥 Best-Seller</code>, <code>⭐ Choix du Chef</code> et <code>🆕 Nouveau</code> (max 1 à 2 par famille).</li>
+        <li><b>Règle des 7 articles :</b> au-delà de 7 à 8 choix par famille, le client hésite et commande moins. Regroupez en sous-familles claires.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <div class="box-title">🧠 Positionnement &amp; Ancrage Prix</div>
+      <ul style="font-size:8pt;">
+        <li><b>Plats à forte marge en haut :</b> placez vos <b>Vedettes (Stars)</b> et <b>Menus Combos</b> dans les 2 premières positions de chaque catégorie.</li>
+        <li><b>Effet d’ancrage :</b> un plateau premium (ex: <i>Mix Grill Royal 650 MRU</i>) en haut de famille rend un menu à 260 MRU très raisonnable.</li>
+        <li><b>Descriptions sensorielles :</b> <i>« Frites maison dorées, sauce cheddar fondante »</i> vend 2× mieux que <i>« Frites fromage »</i>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout blue">
+    <b>⚡ Zéro frais de réimpression papier :</b> Avec le Menu QR connecté à Full·Tek, un changement de prix de 10 MRU, un nouveau plat du jour ou une rupture à 21h est visible instantanément sur toutes les tables, sans jamais réimprimer vos cartes plastifiées.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Guide Professionnel Gestion du Menu, Formules &amp; Combos</div>
+    <div>Page 7 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 8 : MENU ENGINEERING & CHECKLIST ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>GESTION DU MENU</span></div>
+    <div>7. Menu Engineering (Matrice Kasavana &amp; Smith), KPIs &amp; Checklist Déploiement</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">7</span> Piloter sa Carte par la Donnée : Matrice Menu Engineering</h1>
+  <p class="sec-lead">
+    Intégrée directement dans le Back-Office <b>Full·Tek Resto</b> (avec export PDF A4), la matrice de <b>Kasavana &amp; Smith</b> croise la <b>Popularité</b> (volume vendu) et la <b>Marge Unitaire</b> de chaque plat pour vous dire exactement quoi faire.
+  </p>
+
+  <div class="matrix-grid">
+    <div class="m-card m-star">
+      <div class="m-head" style="color:#065f46;">⭐ VEDETTES (Stars) — Forte Marge + Forte Vente</div>
+      <p style="font-size:7.9pt;margin:0;color:#1e293b;">
+        <b>Vos piliers de profit</b> (ex: <i>Menu Shawarma, Pizza Royale, Café Glacé</i>).<br/>
+        <b>Action :</b> Gardez une qualité constante, ne touchez pas à la recette, mettez-les en tête du QR Menu et du Kiosk. Testez une légère hausse (+5 %) si la demande reste très forte.
+      </p>
+    </div>
+    <div class="m-card m-puzzle">
+      <div class="m-head" style="color:#1e40af;">🧩 ÉNIGMES (Puzzles) — Forte Marge + Faible Vente</div>
+      <p style="font-size:7.9pt;margin:0;color:#1e293b;">
+        <b>Trésors cachés mal vendus</b> (ex: <i>Dessert Maison, Jus Spécial, Salade César</i>).<br/>
+        <b>Action :</b> Ajoutez une photo HD appétissante, renommez le plat, formez les serveurs à le recommander, ou proposez-le en <b>Étape 4 Upsell</b> dans vos Menus Combos !
+      </p>
+    </div>
+    <div class="m-card m-plow">
+      <div class="m-head" style="color:#92400e;">🐴 VACHES À LAIT (Plowhorses) — Faible Marge + Forte Vente</div>
+      <p style="font-size:7.9pt;margin:0;color:#1e293b;">
+        <b>Très demandés mais peu rentables</b> (ex: <i>Plat viande coûteux, Poisson grillé</i>).<br/>
+        <b>Action :</b> Augmentez légèrement le prix, ajustez le grammage de l’ingrédient le plus cher, ou <b>packez-le en Combo</b> avec des frites et une boisson à forte marge.
+      </p>
+    </div>
+    <div class="m-card m-dog">
+      <div class="m-head" style="color:#991b1b;">🐕 POIDS MORTS (Dogs) — Faible Marge + Faible Vente</div>
+      <p style="font-size:7.9pt;margin:0;color:#1e293b;">
+        <b>Immobilisent du stock et génèrent du gaspillage</b>.<br/>
+        <b>Action :</b> Supprimez-les de la carte ! Une carte plus courte = moins de pertes en chambre froide, moins de préparation, cuisine plus rapide et meilleure marge globale.
+      </p>
+    </div>
+  </div>
+
+  <h2>Indicateurs Clés (KPIs) à Suivre Chaque Mois dans Full·Tek</h2>
+  <div class="kpi-strip">
+    <div class="kpi-tile green">
+      <div class="val">25 % – 32 %</div>
+      <div class="lbl"><b>Food Cost Cible</b><br/>Coût matière / CA HT</div>
+    </div>
+    <div class="kpi-tile orange">
+      <div class="val">&gt; 35 %</div>
+      <div class="lbl"><b>Taux de Prise Combo</b><br/>Commandes avec Formule</div>
+    </div>
+    <div class="kpi-tile blue">
+      <div class="val">+15 %</div>
+      <div class="lbl"><b>Part Extras / Upsell</b><br/>Suppléments &amp; Desserts</div>
+    </div>
+    <div class="kpi-tile">
+      <div class="val">&lt; 2 %</div>
+      <div class="lbl"><b>Écart Stock / Pertes</b><br/>Théorique vs Inventaire</div>
+    </div>
+  </div>
+
+  <h2 class="blue">Checklist de Lancement d’une Carte Pro dans Full·Tek Resto (7 Étapes)</h2>
+  <table>
+    <thead>
+      <tr><th style="width:7%;">N°</th><th style="width:28%;">Étape Opérationnelle</th><th style="width:65%;">Action Concrète dans le Back-Office Full·Tek</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>01</b></td><td><b>Familles &amp; Imprimantes</b></td><td>Créer 6 à 10 familles claires et associer chacune à son poste d’impression (Cuisine, Grill, Four, Bar).</td></tr>
+      <tr><td><b>02</b></td><td><b>Articles &amp; Variantes</b></td><td>Saisir noms FR/AR, photos HD, tailles (M/L/XL), prix par canal et badges allergènes.</td></tr>
+      <tr><td><b>03</b></td><td><b>Groupes de Modificateurs</b></td><td>Configurer Cuissons, Sauces, Retraits (« Sans… ») et Suppléments payants (+MRU) avec règles Min/Max.</td></tr>
+      <tr><td><b>04</b></td><td><b>Menus &amp; Formules Combos</b></td><td>Créer 3 à 5 formules phares (Midi, Fast-Food, Petit-Déj, Famille) avec upgrades payants et emballages.</td></tr>
+      <tr><td><b>05</b></td><td><b>Fiches Techniques &amp; 1:1</b></td><td>Lier les boissons en <i>Revente 1:1</i> et les plats cuisinés à leurs Fiches Techniques (avec Rendement Net %).</td></tr>
+      <tr><td><b>06</b></td><td><b>Tests Impression &amp; QR</b></td><td>Scanner le QR Menu sur téléphone, passer un ticket test Combo et vérifier la séparation Cuisine / Bar.</td></tr>
+      <tr><td><b>07</b></td><td><b>Revue Mensuelle (J+30)</b></td><td>Ouvrir la <b>Matrice Menu Engineering</b>, supprimer les Poids Morts et optimiser les Vaches à Lait.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout green">
+    <b>🚀 Prêt à passer à l’action :</b> Toutes ces briques (Familles, Articles, Modificateurs, Routage Multi-Imprimantes, QR Menu, KDS, Fiches Techniques, Revente 1:1, Rendement Net % et Matrice Menu Engineering) s’intègrent nativement dans <b>Full·Tek Resto</b> sur <code>app.full-tek.com</code>.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Guide Professionnel Gestion du Menu, Formules &amp; Combos</div>
+    <div>Page 8 / 8</div>
   </div>
 </section>
 
