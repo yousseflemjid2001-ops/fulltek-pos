@@ -5187,14 +5187,18 @@ class PosStore extends ChangeNotifier {
 
   /// Splits order items by their assigned kitchenStation (prep printer) and sends
   /// each station's items directly to its configured ESC/POS printer (ZERO preview).
-  /// Returns the number of station tickets printed silently.
-  Future<int> dispatchKitchenTicketsSilently(
+  /// Returns printed count and any disconnected/unreachable printer errors.
+  Future<({int printedCount, List<String> errors})> dispatchKitchenTicketsSilently(
     PosOrder order, {
     List<OrderItem>? onlyItems,
   }) async {
-    if (!silentDirectPrintEnabled) return 0;
+    if (!silentDirectPrintEnabled) {
+      return (printedCount: 0, errors: const <String>[]);
+    }
     final items = (onlyItems ?? order.items).where((i) => i.quantity > 0).toList();
-    if (items.isEmpty) return 0;
+    if (items.isEmpty) {
+      return (printedCount: 0, errors: const <String>[]);
+    }
 
     final grouped = <String, List<OrderItem>>{};
     for (final line in items) {
@@ -5210,6 +5214,7 @@ class PosStore extends ChangeNotifier {
     }
 
     int printedCount = 0;
+    final errors = <String>[];
     final now = DateTime.now();
     final hh = now.hour.toString().padLeft(2, '0');
     final mm = now.minute.toString().padLeft(2, '0');
@@ -5250,14 +5255,18 @@ class PosStore extends ChangeNotifier {
       }
       sb.writeln('========================================');
 
-      final ok = await trySilentDirectPrint(
+      final err = await sendDirectPrintJob(
         stationKey: stKey,
         text: sb.toString(),
         isKitchen: true,
       );
-      if (ok) printedCount++;
+      if (err == null) {
+        printedCount++;
+      } else {
+        errors.add('$stLabel : $err');
+      }
     }
-    return printedCount;
+    return (printedCount: printedCount, errors: errors);
   }
 
   Future<bool> checkPrintBridgeStatus() async {

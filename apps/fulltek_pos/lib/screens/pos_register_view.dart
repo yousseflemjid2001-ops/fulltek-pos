@@ -418,31 +418,39 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           await Future<void>.delayed(const Duration(milliseconds: 280));
         }
       }
+      List<String> prepErrors = const [];
       if (kitchenSlip != null && kitchenSlip.trim().isNotEmpty) {
-        await store.dispatchKitchenTicketsSilently(closed);
+        final prepRes = await store.dispatchKitchenTicketsSilently(closed);
+        prepErrors = prepRes.errors;
       }
-      if (printedCaisse) {
+      // When direct printing is configured on CAISSE (or any prep printer),
+      // NEVER open the receipt preview modal! Show a message ONLY if a printer is disconnected or change is due.
+      if (caisseEnabled) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              closed.changeDue > 0
-                  ? '🖨️ Ticket imprimé directement · 💰 MONNAIE : ${closed.changeDue.toStringAsFixed(0)} MRU'
-                  : '🖨️ Ticket caisse imprimé directement (sans aperçu)',
+        if (caisseErr != null || prepErrors.isNotEmpty) {
+          final allErrs = [
+            if (caisseErr != null) 'Imprimante Caisse : $caisseErr',
+            ...prepErrors,
+          ].join(' · ');
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 6),
+              backgroundColor: Colors.red.shade700,
+              content: Text('⚠️ Imprimante non connectée — $allErrs'),
             ),
-          ),
-        );
+          );
+        } else if (closed.changeDue > 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '💰 MONNAIE À RENDRE : ${closed.changeDue.toStringAsFixed(0)} MRU',
+              ),
+            ),
+          );
+        }
         return;
       }
       if (!mounted) return;
-      if (caisseErr != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.orange.shade800,
-            content: Text('⚠️ Imprimante Caisse : $caisseErr (aperçu ouvert)'),
-          ),
-        );
-      }
       showReceiptPreviewDialog(
         context,
         title: 'Ticket Final · ${store.i18n.t('receipt_preview')}',
@@ -2129,24 +2137,25 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             e.key != 'KIOSK' &&
             e.value['enabled'] == true &&
             '${e.value['target'] ?? ''}'.trim().isNotEmpty);
-    final printedCount = await store.dispatchKitchenTicketsSilently(
+    final prepRes = await store.dispatchKitchenTicketsSilently(
       order,
       onlyItems: unsentBeforeSend.isNotEmpty ? unsentBeforeSend : order.items,
     );
-    final printedAnyKitchen = printedCount > 0 || hasAnyPrepPrinter;
+    final printedAnyKitchen = prepRes.printedCount > 0 || hasAnyPrepPrinter;
 
     if (!mounted) return;
     if (printedAnyKitchen) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 4),
-          content: Text(
-            sentMode == ServiceMode.delivery
-                ? '🖨️ Bon cuisine imprimé directement · 🛵 Livraison en préparation !'
-                : '🖨️ Bon cuisine imprimé directement (sans aperçu) !',
+      if (prepRes.errors.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 6),
+            backgroundColor: Colors.red.shade700,
+            content: Text(
+              '⚠️ Imprimante non connectée — ${prepRes.errors.join(' · ')}',
+            ),
           ),
-        ),
-      );
+        );
+      }
       return;
     }
     if (sentMode == ServiceMode.delivery || sentMode == ServiceMode.takeaway) {
@@ -2170,20 +2179,30 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   }
 
   Future<void> _printAddition() async {
-    final additionTicket = widget.store.requestAdditionForActiveOrder();
+    final store = widget.store;
+    final additionTicket = store.requestAdditionForActiveOrder();
     if (additionTicket == null) return;
-    final printed = await widget.store.trySilentDirectPrint(
-      stationKey: 'CAISSE',
-      text: additionTicket,
-      openDrawerOverride: false,
-    );
-    if (!mounted) return;
-    if (printed) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('🖨️ Note / Addition imprimée directement (sans aperçu).'),
-        ),
+    final caisseCfg = store.stationPrinters['CAISSE'];
+    final caisseEnabled = store.silentDirectPrintEnabled &&
+        caisseCfg != null &&
+        caisseCfg['enabled'] == true &&
+        '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
+    if (caisseEnabled) {
+      final err = await store.sendDirectPrintJob(
+        stationKey: 'CAISSE',
+        text: additionTicket,
+        openDrawerOverride: false,
       );
+      if (!mounted) return;
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 6),
+            backgroundColor: Colors.red.shade700,
+            content: Text('⚠️ Imprimante Caisse non connectée — $err'),
+          ),
+        );
+      }
       return;
     }
     showReceiptPreviewDialog(
@@ -2191,8 +2210,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
       title: '🧾 Note (sans encaissement)',
       subtitle: 'Table marquée « Note sortie » · Document non encaissé',
       receiptText: additionTicket,
-      logoDataUrl: widget.store.receiptLogoDataUrl,
-      logoPosition: widget.store.receiptLogoPosition,
+      logoDataUrl: store.receiptLogoDataUrl,
+      logoPosition: store.receiptLogoPosition,
     );
   }
 
