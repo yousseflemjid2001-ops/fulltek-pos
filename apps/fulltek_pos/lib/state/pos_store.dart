@@ -83,6 +83,8 @@ class PosStore extends ChangeNotifier {
   List<RecipeBomLine> recipesBom = [];
   Map<String, Map<String, dynamic>> recipeTechSheets = {};
   List<Map<String, dynamic>> subRecipes = [];
+  String stockValuationMode = 'PMP'; // 'PMP' | 'LAST_PURCHASE'
+  Map<String, double> lastPurchasePriceByIngId = {};
 
   // Direct ESC/POS Print Bridge (zero preview, USB / Network RJ45+Wi-Fi / DB9 / Bluetooth)
   String printBridgeUrl = 'http://127.0.0.1:19100';
@@ -379,6 +381,8 @@ class PosStore extends ChangeNotifier {
       'privilegeCards': privilegeCards.map((c) => c.toJson()).toList(),
       'recipeTechSheets': recipeTechSheets,
       'subRecipes': subRecipes,
+      'stockValuationMode': stockValuationMode,
+      'lastPurchasePriceByIngId': lastPurchasePriceByIngId,
       'printBridgeUrl': printBridgeUrl,
       'silentDirectPrintEnabled': silentDirectPrintEnabled,
       'stationPrinters': stationPrinters,
@@ -843,6 +847,19 @@ class PosStore extends ChangeNotifier {
             .whereType<Map>()
             .map((m) => Map<String, dynamic>.from(m))
             .toList();
+      }
+      if (map['stockValuationMode'] == 'LAST_PURCHASE' ||
+          map['stockValuationMode'] == 'PMP') {
+        stockValuationMode = '${map['stockValuationMode']}';
+      }
+      final rawLpp = map['lastPurchasePriceByIngId'] as Map?;
+      if (rawLpp != null) {
+        lastPurchasePriceByIngId.clear();
+        for (final e in rawLpp.entries) {
+          if (e.value is num) {
+            lastPurchasePriceByIngId['${e.key}'] = (e.value as num).toDouble();
+          }
+        }
       }
       if (map['printBridgeUrl'] is String &&
           (map['printBridgeUrl'] as String).trim().isNotEmpty) {
@@ -5082,6 +5099,40 @@ class PosStore extends ChangeNotifier {
     _saveToStorage();
     notifyListeners();
   }
+
+  void setStockValuationMode(String mode) {
+    if (mode != 'PMP' && mode != 'LAST_PURCHASE') return;
+    stockValuationMode = mode;
+    _saveToStorage();
+    notifyListeners();
+  }
+
+  double lastPurchaseCostOf(Ingredient ing) {
+    final explicit = lastPurchasePriceByIngId[ing.id];
+    if (explicit != null && explicit > 0) return explicit;
+    // Derive from most recent supplier purchase line matching this ingredient
+    for (final pur in restoPurchases) {
+      for (final line in pur.items) {
+        if ((line.ingredientId.isNotEmpty && line.ingredientId == ing.id) ||
+            line.name.trim().toLowerCase() == ing.nameFr.trim().toLowerCase()) {
+          if (line.unitCostMru > 0) return line.unitCostMru;
+        }
+      }
+    }
+    return ing.pmpCostMru;
+  }
+
+  /// Returns the effective unit cost of an ingredient according to the user's
+  /// selected valuation method: PMP (Prix Moyen Pondéré) or LAST_PURCHASE (Dernier Prix d'Achat).
+  double effectiveIngredientCost(Ingredient ing) {
+    if (stockValuationMode == 'LAST_PURCHASE') {
+      return lastPurchaseCostOf(ing);
+    }
+    return ing.pmpCostMru;
+  }
+
+  String get stockValuationShortLabel =>
+      stockValuationMode == 'LAST_PURCHASE' ? 'Dernier Achat' : 'PMP';
 
   void setPrintBridgeSettings({String? url, bool? silentDirect}) {
     if (url != null && url.trim().isNotEmpty) {

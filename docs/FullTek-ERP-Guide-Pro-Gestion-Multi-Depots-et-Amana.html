@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Full·Tek ERP Pro — Gestion Multi-Dépôts, Transferts Multi-Sites &amp; Dépôt AMANA</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+    color: #0f172a;
+    background: #ffffff;
+    font-size: 9.3pt;
+    line-height: 1.42;
+  }
+
+  /* Cover Page */
+  .cover {
+    width: 210mm;
+    height: 296.5mm;
+    background: linear-gradient(155deg, #060b16 0%, #0f172a 52%, #132a4a 82%, #06382b 100%);
+    color: #f8fafc;
+    padding: 20mm 18mm 16mm 18mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+  }
+  .cover::before {
+    content: "";
+    position: absolute;
+    top: -55mm;
+    right: -45mm;
+    width: 165mm;
+    height: 165mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(59, 130, 246, 0.24) 0%, rgba(59, 130, 246, 0) 70%);
+  }
+  .cover::after {
+    content: "";
+    position: absolute;
+    bottom: -45mm;
+    left: -35mm;
+    width: 145mm;
+    height: 145mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.22) 0%, rgba(16, 185, 129, 0) 70%);
+  }
+  .cover-top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+    padding-bottom: 9mm;
+  }
+  .cover-pill {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    background: rgba(16, 185, 129, 0.14);
+    color: #34d399;
+    font-size: 8.4pt;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .cover-mid {
+    position: relative;
+    z-index: 2;
+    margin: 10mm 0;
+  }
+  .cover-kicker {
+    color: #f59e0b;
+    font-size: 9.8pt;
+    font-weight: 900;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    margin-bottom: 5mm;
+  }
+  .cover-title {
+    font-size: 26pt;
+    font-weight: 900;
+    line-height: 1.15;
+    margin: 0 0 6mm 0;
+    color: #ffffff;
+  }
+  .cover-sub {
+    font-size: 11.5pt;
+    color: #cbd5e1;
+    line-height: 1.52;
+    max-width: 166mm;
+    margin: 0 0 10mm 0;
+  }
+  .cover-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5.5mm;
+    margin-top: 8mm;
+  }
+  .cover-card {
+    background: rgba(15, 23, 42, 0.68);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-top: 3px solid #10b981;
+    border-radius: 10px;
+    padding: 4.8mm;
+  }
+  .cover-card.blue { border-top-color: #3b82f6; }
+  .cover-card.gold { border-top-color: #f59e0b; }
+  .cover-card-val {
+    font-size: 14.5pt;
+    font-weight: 900;
+    color: #ffffff;
+    margin-bottom: 2mm;
+  }
+  .cover-card-lbl {
+    font-size: 8.4pt;
+    color: #94a3b8;
+    line-height: 1.35;
+  }
+  .cover-bottom {
+    position: relative;
+    z-index: 2;
+    border-top: 1px solid rgba(148, 163, 184, 0.25);
+    padding-top: 7mm;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.6pt;
+    color: #94a3b8;
+  }
+
+  /* Standard Pages */
+  .page {
+    width: 210mm;
+    height: 296.5mm;
+    padding: 12mm 14mm 12mm 14mm;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    display: flex;
+    flex-direction: column;
+  }
+  .page:last-child { page-break-after: auto; }
+  .page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1.5px solid #e2e8f0;
+    padding-bottom: 3.5mm;
+    margin-bottom: 5mm;
+    font-size: 8.2pt;
+    color: #64748b;
+    font-weight: 700;
+  }
+  .page-header .brand { color: #0f172a; font-weight: 900; }
+  .page-header .brand span { color: #e4572e; }
+  .page-footer {
+    margin-top: auto;
+    padding-top: 3.5mm;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    font-size: 7.9pt;
+    color: #64748b;
+  }
+
+  h1.sec-title {
+    font-size: 15.8pt;
+    font-weight: 900;
+    color: #0f172a;
+    margin: 0 0 2mm 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sec-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #0f172a;
+    color: #34d399;
+    font-size: 10pt;
+    font-weight: 900;
+  }
+  .sec-lead {
+    font-size: 9.4pt;
+    color: #475569;
+    margin: 0 0 4.5mm 0;
+  }
+  h2 {
+    font-size: 10.8pt;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 4.5mm 0 2.2mm 0;
+    padding: 4px 10px;
+    background: #f1f5f9;
+    border-left: 4px solid #10b981;
+    border-radius: 0 6px 6px 0;
+  }
+  h2.blue { border-left-color: #3b82f6; }
+  h2.orange { border-left-color: #e4572e; }
+  h2.amber { border-left-color: #f59e0b; }
+
+  p { margin: 0 0 2.8mm 0; }
+  ul { margin: 0 0 3mm 0; padding-left: 16px; }
+  li { margin-bottom: 1.2mm; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 2mm 0 4mm 0;
+    font-size: 8.7pt;
+  }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 4.5px 6.5px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #0f172a;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 8.2pt;
+  }
+  tr:nth-child(even) td { background: #f8fafc; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.total-row td { background: #ecfdf5 !important; font-weight: 900; color: #065f46; border-top: 2px solid #10b981; }
+
+  .callout {
+    padding: 3.2mm 4.2mm;
+    border-radius: 8px;
+    margin: 2.5mm 0 3.5mm 0;
+    font-size: 8.9pt;
+  }
+  .callout.green { background: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #10b981; }
+  .callout.blue { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #3b82f6; }
+  .callout.amber { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; }
+  .callout.navy { background: #0f172a; color: #f8fafc; border-left: 4px solid #f59e0b; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4.5mm; margin: 2mm 0 3.5mm 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin: 2mm 0 3.5mm 0; }
+  .box { border: 1px solid #cbd5e1; border-radius: 9px; padding: 3.5mm 4mm; background: #ffffff; }
+  .box-title { font-weight: 900; font-size: 9.4pt; color: #0f172a; margin-bottom: 1.5mm; }
+
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 7.6pt; font-weight: 800; }
+  .b-green { background: #dcfce7; color: #166534; }
+  .b-blue { background: #dbeafe; color: #1e40af; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+  .b-red { background: #fee2e2; color: #991b1b; }
+
+  .formula {
+    font-family: Consolas, 'Courier New', monospace;
+    background: #f8fafc;
+    border: 1px dashed #94a3b8;
+    border-radius: 6px;
+    padding: 4.5px 9px;
+    font-size: 8.6pt;
+    font-weight: 700;
+    color: #0f172a;
+    margin: 2mm 0 3mm 0;
+  }
+  .diagram-wrap {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 3.5mm;
+    background: #f8fafc;
+    margin: 2.5mm 0 3.5mm 0;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 : COUVERTURE ==================== -->
+<section class="cover">
+  <div class="cover-top">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 80" width="220" height="46">
+      <rect x="4" y="10" width="66" height="13" rx="6.5" fill="#FFFFFF"/>
+      <rect x="4" y="31" width="44" height="13" rx="6.5" fill="#E4572E"/>
+      <rect x="4" y="52" width="26" height="13" rx="6.5" fill="#10B981"/>
+      <text x="90" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="900" fill="#FFFFFF">Full·Tek</text>
+      <text x="92" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="800" letter-spacing="4" fill="#34D399">ERP MULTI-DÉPÔTS</text>
+    </svg>
+    <span class="cover-pill">Architecture ERP · 2026</span>
+  </div>
+
+  <div class="cover-mid">
+    <div class="cover-kicker">Restauration · Supermarchés · Grossistes · Distribution Multi-Villes</div>
+    <h1 class="cover-title">Gestion Multi-Dépôts, Transferts Inter-Sites &amp; Dépôt AMANA (أمانة)</h1>
+    <p class="cover-sub">
+      Dossier d’architecture professionnelle conçu selon les standards ERP internationaux (Odoo Inventory, SAP Business One, Sage X3, Lightspeed Enterprise) et enrichi des réalités commerciales de Mauritanie et du Maghreb : <b>mode Mono/Multi-Dépôts paramétrable</b>, <b>transferts en transit inter-villes</b>, <b>routage automatique par caisse</b> et <b>Dépôt AMANA pour marchandises payées en garde</b>.
+    </p>
+
+    <div class="cover-grid">
+      <div class="cover-card">
+        <div class="cover-card-val">Mono ↔ Multi</div>
+        <div class="cover-card-lbl">1 seul paramètre pour basculer d’une boutique/resto simple (1 dépôt) à une chaîne multi-entrepôts.</div>
+      </div>
+      <div class="cover-card blue">
+        <div class="cover-card-val">Multi-Villes</div>
+        <div class="cover-card-lbl">Transferts sécurisés « En Transit » entre dépôts distants (Nouakchott ↔ Nouadhibou / Arafat).</div>
+      </div>
+      <div class="cover-card gold">
+        <div class="cover-card-val">Dépôt AMANA</div>
+        <div class="cover-card-lbl">Isolation dédiée des marchandises déjà payées par un client et laissées en garde (retraits partiels traçables).</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cover-bottom">
+    <div><b>Full·Tek Suite</b> · Full·Tek Resto POS &amp; Full·Tek Commercial ERP</div>
+    <div>Document d’Étude &amp; Validation Client · app.full-tek.com</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 2 : MONO VS MULTI-DEPOTS ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ERP MULTI-DÉPÔTS</span></div>
+    <div>1. Mode Mono-Dépôt vs Architecture Multi-Dépôts</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">1</span> Une Architecture Modulaire : Mono-Dépôt ou Multi-Dépôts</h1>
+  <p class="sec-lead">
+    Un ERP haut de gamme ne doit jamais alourdir une petite structure, tout en permettant à un grand groupe de piloter 2, 5 ou 20 dépôts physiques sans changer de logiciel. Dans <b>Full·Tek</b>, la gestion Multi-Dépôts est un <b>paramètre d’entreprise activable à tout moment</b>.
+  </p>
+
+  <div class="grid-2">
+    <div class="box" style="border-top:4px solid #64748b;">
+      <div class="box-title">Option A : Mode Mono-Dépôt (Par défaut)</div>
+      <p style="font-size:8.7pt;color:#475569;">Idéal pour un café, un snack, une boutique ou un restaurant mono-site.</p>
+      <ul style="font-size:8.5pt;">
+        <li>Un seul <b>Dépôt Principal</b> géré automatiquement en arrière-plan.</li>
+        <li>Tous les achats fournisseurs entrent dans ce dépôt unique.</li>
+        <li>Toutes les caisses POS et ventes Back-Office décrémentent ce même dépôt.</li>
+        <li><b>Zéro complexité</b> pour les caissiers.</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:4px solid #10b981;background:#f0fdf4;">
+      <div class="box-title">Option B : Mode Multi-Dépôts (Entreprise / Pro)</div>
+      <p style="font-size:8.7pt;color:#475569;">Indispensable pour grands restaurants, supermarchés, grossistes et multi-sites.</p>
+      <ul style="font-size:8.5pt;">
+        <li>Un <b>Dépôt Central</b> reçoit les achats fournisseurs en gros.</li>
+        <li>Des <b>Transferts Inter-Dépôts</b> alimentent les cuisines, rayons ou succursales.</li>
+        <li>Chaque <b>Caisse / Poste</b> décrémente son propre dépôt assigné.</li>
+        <li>Un <b>Dépôt AMANA</b> isole les marchandises déjà payées en garde.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Schéma Global des Flux Multi-Dépôts (Achats → Transferts → Caisses &amp; Amana)</h2>
+  <div class="diagram-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 205" width="100%" height="180">
+      <defs>
+        <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+        </marker>
+      </defs>
+      <!-- Fournisseurs -->
+      <rect x="6" y="68" width="115" height="68" rx="9" fill="#0f172a"/>
+      <text x="63" y="95" text-anchor="middle" font-size="10.5" font-weight="900" fill="#34d399">FOURNISSEURS</text>
+      <text x="63" y="112" text-anchor="middle" font-size="8.8" fill="#cbd5e1">Achats &amp; BL</text>
+      <line x1="123" y1="102" x2="152" y2="102" stroke="#0f172a" stroke-width="2" marker-end="url(#a2)"/>
+
+      <!-- Dépôt Central -->
+      <rect x="156" y="52" width="142" height="100" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="2.2"/>
+      <text x="227" y="78" text-anchor="middle" font-size="11" font-weight="900" fill="#065f46">DÉPÔT CENTRAL</text>
+      <text x="227" y="96" text-anchor="middle" font-size="9" fill="#0f172a">Économat / Entrepôt</text>
+      <text x="227" y="112" text-anchor="middle" font-size="8.5" fill="#047857">Réception Achats</text>
+      <text x="227" y="128" text-anchor="middle" font-size="8.5" fill="#047857">&amp; Recalcul PMP</text>
+
+      <!-- Arrows from Central to 3 Secondary Depots -->
+      <line x1="300" y1="74" x2="368" y2="38" stroke="#0f172a" stroke-width="1.8" marker-end="url(#a2)"/>
+      <line x1="300" y1="102" x2="368" y2="102" stroke="#0f172a" stroke-width="1.8" marker-end="url(#a2)"/>
+      <line x1="300" y1="130" x2="368" y2="166" stroke="#0f172a" stroke-width="1.8" marker-end="url(#a2)"/>
+      <text x="333" y="45" text-anchor="middle" font-size="7.8" font-weight="800" fill="#1e40af">Transfert</text>
+      <text x="334" y="96" text-anchor="middle" font-size="7.8" font-weight="800" fill="#1e40af">En Transit</text>
+      <text x="333" y="164" text-anchor="middle" font-size="7.8" font-weight="800" fill="#1e40af">Transfert</text>
+
+      <!-- Secondary Depots -->
+      <rect x="372" y="10" width="160" height="52" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8"/>
+      <text x="452" y="31" text-anchor="middle" font-size="10" font-weight="900" fill="#1e40af">Dépôt Cuisine / Rayon 1</text>
+      <text x="452" y="48" text-anchor="middle" font-size="8.5" fill="#334155">Chambre froide · Bar · Point A</text>
+
+      <rect x="372" y="76" width="160" height="52" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8"/>
+      <text x="452" y="97" text-anchor="middle" font-size="10" font-weight="900" fill="#1e40af">Dépôt Site Distant B</text>
+      <text x="452" y="114" text-anchor="middle" font-size="8.5" fill="#334155">Ex: Nouadhibou / Arafat</text>
+
+      <rect x="372" y="142" width="160" height="52" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+      <text x="452" y="163" text-anchor="middle" font-size="10" font-weight="900" fill="#92400e">DÉPÔT AMANA (أمانة)</text>
+      <text x="452" y="180" text-anchor="middle" font-size="8.5" fill="#78350f">Stock déjà payé en garde client</text>
+
+      <!-- Arrows to POS / Pickup -->
+      <line x1="534" y1="36" x2="588" y2="36" stroke="#0f172a" stroke-width="1.8" marker-end="url(#a2)"/>
+      <line x1="534" y1="102" x2="588" y2="102" stroke="#0f172a" stroke-width="1.8" marker-end="url(#a2)"/>
+      <line x1="534" y1="168" x2="588" y2="168" stroke="#0f172a" stroke-width="1.8" marker-end="url(#a2)"/>
+
+      <rect x="592" y="14" width="160" height="44" rx="8" fill="#0f172a"/>
+      <text x="672" y="34" text-anchor="middle" font-size="9.5" font-weight="900" fill="#ffffff">Caisse 1 / Cuisine 1</text>
+      <text x="672" y="48" text-anchor="middle" font-size="8.2" fill="#34d399">Décrémente Dépôt 1</text>
+
+      <rect x="592" y="80" width="160" height="44" rx="8" fill="#0f172a"/>
+      <text x="672" y="100" text-anchor="middle" font-size="9.5" font-weight="900" fill="#ffffff">Caisse Site B / Gros</text>
+      <text x="672" y="114" text-anchor="middle" font-size="8.2" fill="#60a5fa">Décrémente Site B</text>
+
+      <rect x="592" y="146" width="160" height="44" rx="8" fill="#92400e"/>
+      <text x="672" y="166" text-anchor="middle" font-size="9.5" font-weight="900" fill="#ffffff">Bon de Retrait Amana</text>
+      <text x="672" y="180" text-anchor="middle" font-size="8.2" fill="#fde68a">Sortie partielle ou totale</text>
+    </svg>
+  </div>
+
+  <div class="callout blue">
+    <b>Principe fondamental :</b> Un même produit (ex : <i>Sac de Riz 25 kg</i> ou <i>Canette Coca</i>) a une <b>fiche article unique</b> dans le catalogue, mais possède un <b>solde de stock distinct dans chaque dépôt</b> (`Stock Total = Σ Stock Dépôts Propres`, hors Stock Amana déjà vendu).
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Architecture Multi-Dépôts, Multi-Sites &amp; Dépôt AMANA</div>
+    <div>Page 2 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 3 : MULTI-SECTEURS ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ERP MULTI-DÉPÔTS</span></div>
+    <div>2. Applications Métiers : Restauration, Supermarchés &amp; Grossistes</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">2</span> Un Moteur Universel : Restauration, Supermarchés &amp; Gros/Détail</h1>
+  <p class="sec-lead">
+    La gestion Multi-Dépôts Full·Tek est conçue comme un <b>socle commun</b> valable aussi bien pour <b>Full·Tek Resto</b> que pour <b>Full·Tek Commercial</b> (grossistes, supermarchés, quincailleries, distributeurs).
+  </p>
+
+  <h2>1. Secteur Restauration, Hôtels &amp; Traiteurs</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24%;">Dépôt Type</th>
+        <th style="width:36%;">Rôle &amp; Contenu</th>
+        <th style="width:40%;">Règle de Mouvement Automatique</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Dépôt Central (Économat)</b></td><td>Réserve sèche, cartons boissons, huiles, épices, emballages.</td><td>Reçoit 100 % des factures d’achat fournisseurs → alimente les cuisines par Bon de Transfert interne.</td></tr>
+      <tr><td><b>Chambre Froide (Positif/Négatif)</b></td><td>Viandes, poulets, poissons, produits laitiers sensibles.</td><td>Suivi strict des pertes/DLC ; sortie journalière vers Cuisine Principale &amp; Grill.</td></tr>
+      <tr><td><b>Cuisine Principale / Cuisine 2 / Pizza</b></td><td>Stock opérationnel du jour (prêt à cuisiner).</td><td>Décrémenté automatiquement en temps réel par les <b>Fiches Techniques</b> à chaque ticket caisse.</td></tr>
+      <tr><td><b>Dépôt Bar / Café</b></td><td>Canettes, eaux, café en grains, jus, sirops.</td><td>Décrémenté par la Caisse Bar / Serveurs ; inventaire rapide chaque soir à la clôture Z.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="blue">2. Secteur Supermarchés, Supérettes &amp; Retail</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24%;">Dépôt Type</th>
+        <th style="width:36%;">Rôle &amp; Contenu</th>
+        <th style="width:40%;">Règle de Mouvement Automatique</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Réserve / Entrepôt Arrière</b></td><td>Palettes, cartons complets, stock tampon de sécurité.</td><td>Réception fournisseurs ; génère des <b>Bons de Mise en Rayon</b> quand le rayon descend sous son minimum.</td></tr>
+      <tr><td><b>Rayons / Surface de Vente</b></td><td>Épicerie, Boissons, Hygiène, Surgelés en libre-service.</td><td>Toutes les caisses scan code-barres décrémentent le <b>Dépôt Surface de Vente</b>.</td></tr>
+      <tr><td><b>Chambre Froide / Frais</b></td><td>Boucherie, crémerie, fruits &amp; légumes.</td><td>Inventaires fréquents + déclaration de démarque / casse dédiée.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">3. Secteur Grossistes, Importateurs &amp; Distribution (Gros &amp; Détail)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24%;">Dépôt Type</th>
+        <th style="width:36%;">Rôle &amp; Contenu</th>
+        <th style="width:40%;">Règle de Mouvement Automatique</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Entrepôt Central (Port / Zone Ind.)</b></td><td>Stock massif conteneurs, vente en gros (palettes/cartons).</td><td>Décrémenté par les <b>Factures Gros / Bons de Livraison Back-Office</b>.</td></tr>
+      <tr><td><b>Boutique / Showroom Détail</b></td><td>Stock de vente au comptoir pour particuliers &amp; artisans.</td><td>Décrémenté par la <b>Caisse Comptoir Détail</b>.</td></tr>
+      <tr><td><b>Camions / Stock Mobile (Van)</b></td><td>Marchandises chargées dans un véhicule de tournée livreur.</td><td>Chargement = Transfert Dépôt → Camion ; ventes terrain décrémentent le Camion ; retour soir = solde.</td></tr>
+      <tr><td><b>Dépôt AMANA (أمانة)</b></td><td>Marchandises vendues &amp; payées laissées en dépôt par les clients.</td><td>Isolé comptablement du stock vendable ; sorties sur <b>Bon de Retrait Amana</b> uniquement.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Architecture Multi-Dépôts, Multi-Sites &amp; Dépôt AMANA</div>
+    <div>Page 3 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 4 : DEPOT AMANA ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ERP MULTI-DÉPÔTS</span></div>
+    <div>3. Le Dépôt « AMANA (أمانة) » — Marchandises Payées en Garde</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">3</span> Le Dépôt « AMANA (أمانة) » : Un Atout Métier Décisif</h1>
+  <p class="sec-lead">
+    En Mauritanie et dans tout le Maghreb, il est très fréquent qu’un client achète et <b>paie intégralement</b> sa marchandise (sacs de ciment, cartons de boissons, commande traiteur, pièces, gros lots alimentaires), mais ne puisse pas la retirer le jour même — il la laisse 2 jours, 1 semaine ou 1 mois chez le commerçant.
+  </p>
+
+  <div class="callout amber">
+    <b>Le danger sans Dépôt AMANA :</b> Si la marchandise payée reste dans votre stock normal, un autre vendeur risque de la <b>vendre une 2e fois par erreur</b> ! Et lors de l’inventaire physique, vos quantités réelles sont faussées parce que des produits appartenant déjà aux clients sont mélangés avec votre propre stock.
+  </div>
+
+  <h2 class="amber">Workflow Complet du Dépôt AMANA dans Full·Tek ERP</h2>
+  <div class="grid-3">
+    <div class="box" style="border-top:3px solid #10b981;">
+      <div class="box-title">Étape 1 : Vente &amp; Mise en Amana</div>
+      <p style="font-size:8.5pt;color:#475569;">Le client paie sa facture (ex : <b>50 cartons d’huile</b>). Le caissier coche <b>« Laisser en Amana (Garde) »</b>.</p>
+      <ul style="font-size:8.2pt;">
+        <li>Le CA &amp; la caisse encaissent 100 %.</li>
+        <li><code>Dépôt Vente</code> : <b>-50 cartons</b>.</li>
+        <li><code>Dépôt AMANA</code> : <b>+50 cartons</b> (au nom du client + tél + N° facture).</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:3px solid #3b82f6;">
+      <div class="box-title">Étape 2 : Garde &amp; Traçabilité</div>
+      <p style="font-size:8.5pt;color:#475569;">La marchandise est physiquement rangée en zone Amana et visible dans l’écran <b>Suivi AMANA</b>.</p>
+      <ul style="font-size:8.2pt;">
+        <li>Impossible de la revendre à un autre client.</li>
+        <li>Alerte automatique si la garde dépasse <code>X</code> jours (ex: 30 jours).</li>
+        <li>Rappel WhatsApp 1-clic au client.</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:3px solid #f59e0b;">
+      <div class="box-title">Étape 3 : Retrait Partiel ou Total</div>
+      <p style="font-size:8.5pt;color:#475569;">Le client revient retirer <b>20 cartons</b> aujourd’hui, puis <b>30 cartons</b> la semaine prochaine.</p>
+      <ul style="font-size:8.2pt;">
+        <li>Émission d’un <b>Bon de Retrait Amana</b> (80 mm ou A4) avec signature.</li>
+        <li><code>Dépôt AMANA</code> : passe de 50 → 30 → 0.</li>
+        <li>Historique complet horodaté.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Exemple de Registre AMANA (Vu par le Gérant &amp; le Magasinier)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>N° Dossier Amana</th>
+        <th>Client &amp; Tél</th>
+        <th>Article en Garde</th>
+        <th class="num">Payé</th>
+        <th class="num">Déjà Retiré</th>
+        <th class="num">Reste Amana</th>
+        <th>Statut</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>AM-2026-041</b></td>
+        <td>Ahmed Ould Salem<br/><span style="color:#64748b;font-size:7.8pt;">+222 36 12 45 88</span></td>
+        <td>Carton Huile 5L ×4</td>
+        <td class="num">50</td>
+        <td class="num">20</td>
+        <td class="num"><b>30</b></td>
+        <td><span class="badge b-amber">En cours (12 j)</span></td>
+      </tr>
+      <tr>
+        <td><b>AM-2026-042</b></td>
+        <td>Hôtel Mauricenter<br/><span style="color:#64748b;font-size:7.8pt;">+222 45 25 11 00</span></td>
+        <td>Pack Canettes Coca ×24</td>
+        <td class="num">40</td>
+        <td class="num">0</td>
+        <td class="num"><b>40</b></td>
+        <td><span class="badge b-blue">À retirer (3 j)</span></td>
+      </tr>
+      <tr>
+        <td><b>AM-2026-038</b></td>
+        <td>Mohamed Lemine<br/><span style="color:#64748b;font-size:7.8pt;">+222 22 44 90 10</span></td>
+        <td>Sac Riz Basmati 25 kg</td>
+        <td class="num">15</td>
+        <td class="num">15</td>
+        <td class="num"><b>0</b></td>
+        <td><span class="badge b-green">Soldé / Clôturé</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout green">
+    <b>Impact Comptable &amp; Inventaire Propre :</b> Dans le bilan de valorisation des stocks, Full·Tek affiche toujours <b>2 lignes séparées</b> :
+    (1) <b>Stock Propre Entreprise (Actif)</b> = valeur des marchandises vous appartenant, et (2) <b>Stock AMANA Clients (Hors-Bilan / En Garde)</b> = quantité physiquement présente dans vos locaux mais déjà propriété des clients. Zéro erreur comptable, zéro litige client !
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Architecture Multi-Dépôts, Multi-Sites &amp; Dépôt AMANA</div>
+    <div>Page 4 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 5 : TRANSFERTS MULTI-SITES ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ERP MULTI-DÉPÔTS</span></div>
+    <div>4. Transferts Inter-Dépôts &amp; Sites Géographiquement Distants</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">4</span> Dépôts Distants &amp; Workflow de Transfert « En Transit »</h1>
+  <p class="sec-lead">
+    Les dépôts d’une même entreprise ne sont pas toujours dans le même bâtiment : un dépôt central peut être à <b>Nouakchott (Tevragh Zeina / Port)</b>, un deuxième à <b>Arafat</b> et un troisième à <b>Nouadhibou</b> (ou entre <b>Ariana</b> et <b>Ben Arous</b>). Un transfert direct instantané serait risqué si une partie de la marchandise disparaît pendant le trajet !
+  </p>
+
+  <h2 class="blue">Le Workflow Pro en 2 Temps : Expédition → En Transit → Réception</h2>
+  <div class="diagram-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 112" width="100%" height="96">
+      <defs>
+        <marker id="a3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+        </marker>
+      </defs>
+      <rect x="8" y="14" width="195" height="82" rx="9" fill="#0f172a"/>
+      <text x="105" y="38" text-anchor="middle" font-size="10.5" font-weight="900" fill="#34d399">1. EXPÉDITION (SITE A)</text>
+      <text x="105" y="55" text-anchor="middle" font-size="8.8" fill="#e2e8f0">Ex: Dépôt Central Nouakchott</text>
+      <text x="105" y="71" text-anchor="middle" font-size="8.5" fill="#94a3b8">Bon de Transfert BT-0045</text>
+      <text x="105" y="85" text-anchor="middle" font-size="8.5" fill="#fca5a5">Stock Site A : -100 unités</text>
+      <line x1="205" y1="55" x2="256" y2="55" stroke="#0f172a" stroke-width="2" marker-end="url(#a3)"/>
+
+      <rect x="260" y="14" width="235" height="82" rx="9" fill="#fffbeb" stroke="#f59e0b" stroke-width="2.2"/>
+      <text x="377" y="38" text-anchor="middle" font-size="10.5" font-weight="900" fill="#92400e">2. STATUT « EN TRANSIT » 🚚</text>
+      <text x="377" y="55" text-anchor="middle" font-size="8.8" fill="#0f172a">Chauffeur : Sidi · Camion : 4512 AA 00</text>
+      <text x="377" y="71" text-anchor="middle" font-size="8.5" fill="#78350f">Départ : 08:30 · Stock bloqué en transit</text>
+      <text x="377" y="85" text-anchor="middle" font-size="8.5" fill="#b45309">Visible en temps réel par la Direction</text>
+      <line x1="497" y1="55" x2="548" y2="55" stroke="#0f172a" stroke-width="2" marker-end="url(#a3)"/>
+
+      <rect x="552" y="14" width="200" height="82" rx="9" fill="#ecfdf5" stroke="#10b981" stroke-width="2.2"/>
+      <text x="652" y="38" text-anchor="middle" font-size="10.5" font-weight="900" fill="#065f46">3. RÉCEPTION (SITE B)</text>
+      <text x="652" y="55" text-anchor="middle" font-size="8.8" fill="#0f172a">Ex: Dépôt Nouadhibou</text>
+      <text x="652" y="71" text-anchor="middle" font-size="8.5" fill="#047857">Comptage réel : 98 reçus / 2 cassés</text>
+      <text x="652" y="85" text-anchor="middle" font-size="8.5" fill="#065f46">Stock Site B : +98 · Écart : -2 tracé</text>
+    </svg>
+  </div>
+
+  <h2>Les 2 Modes de Transfert Disponibles</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24%;">Mode de Transfert</th>
+        <th style="width:32%;">Quand l’utiliser ?</th>
+        <th style="width:44%;">Fonctionnement</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Transfert Direct (Instantané)</b><br/><span class="badge b-green">Même bâtiment</span></td>
+        <td>Économat → Cuisine, Réserve → Rayon, Dépôt → Bar.</td>
+        <td>En 1 validation, la quantité sort du dépôt source et entre immédiatement dans le dépôt destination.</td>
+      </tr>
+      <tr>
+        <td><b>Transfert Multi-Sites (En Transit)</b><br/><span class="badge b-amber">Sites distants</span></td>
+        <td>Nouakchott → Nouadhibou, Dépôt Central → Succursale B, Camion de livraison.</td>
+        <td>Le site A expédie (Bon de Transfert imprimé/WhatsApp) ; le site B compte et valide la réception. Tout écart de transport est automatiquement signalé à la Direction.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">Demandes de Réapprovisionnement Interne (Dépôt B → Dépôt Central)</h2>
+  <p>Les responsables de cuisines ou de succursales distantes peuvent soumettre un <b>Bon de Demande Interne</b> directement depuis leur écran (ex : <i>« Cuisine Grill demande 15 kg Poulet + 20 kg Charbon »</i>). Le magasinier du Dépôt Central transforme cette demande en <b>Bon de Transfert</b> en 1 seul clic — zéro papier perdu, zéro appel oublié.</p>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Architecture Multi-Dépôts, Multi-Sites &amp; Dépôt AMANA</div>
+    <div>Page 5 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 6 : CAISSES, PMP & SECURITE ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ERP MULTI-DÉPÔTS</span></div>
+    <div>5. Routage des Caisses, Valorisation PMP &amp; Sécurité RBAC</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">5</span> Routage par Caisse, Règles PMP &amp; Droits d’Accès par Dépôt</h1>
+  <p class="sec-lead">
+    Pour que la gestion multi-dépôts soit 100 % fiable au quotidien, chaque poste de vente doit savoir automatiquement quel dépôt décrémenter, et chaque employé ne doit voir que les dépôts dont il est responsable.
+  </p>
+
+  <h2>1. Paramétrage : Quelle Caisse Décrémente Quel Dépôt ?</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Poste / Canal de Vente</th>
+        <th>Dépôt Décrémenté par Défaut</th>
+        <th>Option Avancée (Restauration Multi-Cuisines)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Caisse 1 (Salle / Comptoir)</b></td><td><code>Dépôt Cuisine Principale</code></td><td>Peut router par département : Plats → <i>Cuisine</i>, Boissons → <i>Bar</i>, Pizzas → <i>Four Pizza</i>.</td></tr>
+      <tr><td><b>Caisse 2 (Terrasse / Bar)</b></td><td><code>Dépôt Bar / Café</code></td><td>Décrémentation directe sur le stock Bar.</td></tr>
+      <tr><td><b>Borne Client (Kiosk) &amp; Menu QR</b></td><td><code>Dépôt Cuisine Principale</code></td><td>Identique à la caisse principale (split auto Cuisine / Bar).</td></tr>
+      <tr><td><b>Ventes Back-Office / B2B / Gros</b></td><td><code>Dépôt Central</code> (ou choix manuel)</td><td>Possibilité de choisir le dépôt d’expédition directement sur la facture ou le BL.</td></tr>
+      <tr><td><b>Succursale Site B (Nouadhibou)</b></td><td><code>Dépôt Nouadhibou</code></td><td>Totalement isolé du stock de Nouakchott, tout en remontant en temps réel au Siège.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="blue">2. Politique de Valorisation PMP &amp; Gestion des Stocks Négatifs</h2>
+  <div class="grid-2">
+    <div class="box">
+      <div class="box-title">💰 Valorisation PMP (Coût Moyen Pondéré)</div>
+      <p style="font-size:8.6pt;color:#475569;">Le transfert d’un produit du Dépôt Central vers le Dépôt B s’effectue au <b>PMP en vigueur</b> (sans modifier le coût moyen global de l’entreprise).</p>
+      <p style="font-size:8.6pt;color:#475569;">Chaque dépôt connaît ainsi en temps réel la <b>valeur financière exacte de son stock en MRU</b>.</p>
+    </div>
+    <div class="box">
+      <div class="box-title">🛡️ Contrôle des Stocks Négatifs</div>
+      <p style="font-size:8.6pt;color:#475569;">Paramétrable selon le secteur :</p>
+      <ul style="font-size:8.4pt;">
+        <li><b>Restauration :</b> autoriser temporairement avec <i>alerte rouge</i> (ne jamais bloquer un service en coup de feu).</li>
+        <li><b>Gros / Supermarché :</b> blocage strict possible sur les transferts et factures gros.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 class="amber">3. Matrice des Droits d’Accès par Dépôt (RBAC)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Profil Utilisateur</th>
+        <th>Voir Tous les Dépôts</th>
+        <th>Créer Transfert</th>
+        <th>Valider Réception</th>
+        <th>Gérer Dépôt AMANA</th>
+        <th>Inventaire &amp; Écarts</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Propriétaire / Direction</b></td><td><span class="badge b-green">Tous sites</span></td><td><span class="badge b-green">Oui</span></td><td><span class="badge b-green">Oui</span></td><td><span class="badge b-green">Oui</span></td><td><span class="badge b-green">Consolidé + Détail</span></td></tr>
+      <tr><td><b>Magasinier Dépôt Central</b></td><td><span class="badge b-blue">Central seul</span></td><td><span class="badge b-green">Sortant</span></td><td><span class="badge b-green">Achats</span></td><td><span class="badge b-green">Retraits</span></td><td><span class="badge b-green">Son dépôt</span></td></tr>
+      <tr><td><b>Gérant Site B / Chef Cuisine</b></td><td><span class="badge b-blue">Son site seul</span></td><td><span class="badge b-amber">Demande</span></td><td><span class="badge b-green">Entrant</span></td><td><span class="badge b-amber">Lecture</span></td><td><span class="badge b-green">Son dépôt</span></td></tr>
+      <tr><td><b>Caissier / Serveur</b></td><td><span class="badge b-red">Masqué</span></td><td><span class="badge b-red">Non</span></td><td><span class="badge b-red">Non</span></td><td><span class="badge b-blue">Mise en garde</span></td><td><span class="badge b-red">Non</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Architecture Multi-Dépôts, Multi-Sites &amp; Dépôt AMANA</div>
+    <div>Page 6 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 7 : INVENTAIRE & DASHBOARD ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ERP MULTI-DÉPÔTS</span></div>
+    <div>6. Inventaires Multi-Dépôts, Écarts &amp; Pilotage Direction</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">6</span> Pilotage Consolidé, Inventaire par Dépôt &amp; Traçabilité Totale</h1>
+  <p class="sec-lead">
+    Avec le Multi-Dépôts, la Direction dispose enfin d’une <b>vision consolidée en temps réel</b> sur l’ensemble de ses entrepôts et points de vente, tout en pouvant zoomer sur un dépôt précis en 1 clic.
+  </p>
+
+  <h2>Vue Consolidée Multi-Dépôts (Exemple Tableau de Bord Direction)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Article / Marchandise</th>
+        <th class="num">Dépôt Central</th>
+        <th class="num">Cuisine / Site A</th>
+        <th class="num">Site B (NDB)</th>
+        <th class="num">En Transit</th>
+        <th class="num">Total Propre</th>
+        <th class="num" style="background:#92400e;">AMANA (Clients)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Poulet Frais (kg)</b></td>
+        <td class="num">85.0 kg</td>
+        <td class="num">18.5 kg</td>
+        <td class="num">24.0 kg</td>
+        <td class="num">15.0 kg</td>
+        <td class="num"><b>142.5 kg</b></td>
+        <td class="num" style="background:#fffbeb;color:#92400e;font-weight:800;">0 kg</td>
+      </tr>
+      <tr>
+        <td><b>Canette Coca 33cl (pcs)</b></td>
+        <td class="num">480 pcs</td>
+        <td class="num">96 pcs</td>
+        <td class="num">144 pcs</td>
+        <td class="num">0 pcs</td>
+        <td class="num"><b>720 pcs</b></td>
+        <td class="num" style="background:#fffbeb;color:#92400e;font-weight:800;">240 pcs</td>
+      </tr>
+      <tr>
+        <td><b>Huile Végétale 5L (bidon)</b></td>
+        <td class="num">60 bid.</td>
+        <td class="num">8 bid.</td>
+        <td class="num">12 bid.</td>
+        <td class="num">10 bid.</td>
+        <td class="num"><b>90 bid.</b></td>
+        <td class="num" style="background:#fffbeb;color:#92400e;font-weight:800;">30 bid.</td>
+      </tr>
+      <tr class="total-row">
+        <td>VALORISATION FINANCIÈRE (PMP)</td>
+        <td class="num">1 420 000 MRU</td>
+        <td class="num">245 000 MRU</td>
+        <td class="num">380 000 MRU</td>
+        <td class="num">115 000 MRU</td>
+        <td class="num">2 160 000 MRU</td>
+        <td class="num" style="background:#fef3c7 !important;color:#92400e !important;">Hors-Bilan</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Journal Complet des Mouvements (Grand Livre de Stock / Fiche de Stock)</h2>
+  <p>Chaque entrée, sortie, vente, transfert, perte ou retrait Amana est horodaté de manière <b>inaltérable</b> dans la <b>Fiche de Stock</b> de chaque produit :</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Date &amp; Heure</th>
+        <th>Type de Mouvement</th>
+        <th>Dépôt Source → Destination</th>
+        <th class="num">Quantité</th>
+        <th>Référence &amp; Opérateur</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>30/11 08:15</td><td><span class="badge b-green">ACHAT FOURNISSEUR</span></td><td>Fournisseur → Dépôt Central</td><td class="num">+100 kg</td><td>FAC-2026-118 · Karim</td></tr>
+      <tr><td>30/11 09:00</td><td><span class="badge b-blue">TRANSFERT SORTANT</span></td><td>Dépôt Central → En Transit (Site B)</td><td class="num">-20 kg</td><td>BT-0045 · Chauffeur Sidi</td></tr>
+      <tr><td>30/11 11:30</td><td><span class="badge b-amber">MISE EN AMANA</span></td><td>Dépôt Central → Dépôt AMANA</td><td class="num">10 bid.</td><td>AM-041 · Client Ahmed</td></tr>
+      <tr><td>30/11 14:20</td><td><span class="badge b-red">VENTE CAISSE (BOM)</span></td><td>Dépôt Cuisine → Vente Ticket #FT-1082</td><td class="num">-0.45 kg</td><td>Caisse 1 · Taha</td></tr>
+      <tr><td>30/11 18:45</td><td><span class="badge b-amber">RETRAIT AMANA</span></td><td>Dépôt AMANA → Client Ahmed</td><td class="num">-4 bid.</td><td>BR-AM-041 · Signé</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout navy">
+    <b>Tolérance Zéro sur les Fuites :</b> Grâce au croisement <b>Transferts signés + Inventaire par Dépôt + Journal Mouchard</b>, il est impossible qu’un carton disparaisse entre le Dépôt Central, le camion, la cuisine ou le Dépôt Amana sans laisser une trace nominative exacte.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Architecture Multi-Dépôts, Multi-Sites &amp; Dépôt AMANA</div>
+    <div>Page 7 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 8 : PLAN INTEGRATION FULL-TEK ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ERP MULTI-DÉPÔTS</span></div>
+    <div>7. Intégration Technique dans Full·Tek &amp; Plan de Réalisation</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">7</span> Architecture Technique &amp; Plan de Déploiement dans Full·Tek</h1>
+  <p class="sec-lead">
+    Le module Multi-Dépôts &amp; AMANA s’intègre nativement dans le socle <b>Full·Tek Cloud API (SQLite + PostgreSQL)</b> et fonctionne en mode <b>Offline-First</b> sur toutes les caisses (Full·Tek Resto &amp; Full·Tek Commercial).
+  </p>
+
+  <h2>Modèle de Données Cloud &amp; Offline (Base de Données)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24%;">Table SQL</th>
+        <th style="width:36%;">Champs Clés</th>
+        <th style="width:40%;">Rôle</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>warehouses</code></td><td><code>id, code, name, type (CENTRAL / KITCHEN / RETAIL / REMOTE / AMANA), city, address, is_default</code></td><td>Définit tous les dépôts de l’entreprise (1 seul en mode Mono, illimité en mode Multi).</td></tr>
+      <tr><td><code>warehouse_stocks</code></td><td><code>warehouse_id, ingredient_id, qty, min_stock, updated_at</code></td><td>Stock exact par produit et par dépôt (synchronisé en temps réel).</td></tr>
+      <tr><td><code>stock_transfers</code></td><td><code>id, ref, from_wh_id, to_wh_id, status (DRAFT / IN_TRANSIT / RECEIVED), driver, vehicle, lines_json</code></td><td>Gère les transferts directs et multi-sites « En Transit » avec écarts de réception.</td></tr>
+      <tr><td><code>amana_deposits</code></td><td><code>id, code, client_name, client_phone, invoice_ref, items_json, remaining_qty, status, created_at</code></td><td>Registre dédié du <b>Dépôt AMANA</b> + historique des retraits partiels/totaux.</td></tr>
+      <tr><td><code>stock_movements</code></td><td><code>id, warehouse_id, item_id, type, qty_delta, pmp_mru, ref_doc, staff_name, created_at</code></td><td>Journal inaltérable (Fiche de Stock) de chaque mouvement sur tous les dépôts.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">Plan de Réalisation Rapide (3 Phases Clés en Main)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:16%;">Phase</th>
+        <th style="width:28%;">Livrables</th>
+        <th style="width:56%;">Bénéfices Immédiats pour le Client</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Phase 1</b><br/><span class="badge b-green">Fondation</span></td>
+        <td>Paramètre Mono/Multi-Dépôts + Gestion des Dépôts + Stock par Dépôt + Routage Caisses</td>
+        <td>Activation 1-clic du Multi-Dépôts, création des dépôts (Central, Cuisine, Bar, Site B, Nouadhibou), assignation de chaque caisse et entrée des achats dans le dépôt choisi.</td>
+      </tr>
+      <tr>
+        <td><b>Phase 2</b><br/><span class="badge b-blue">Transferts</span></td>
+        <td>Bons de Transfert Directs &amp; « En Transit » Multi-Sites + Bon de Transfert A4 / WhatsApp</td>
+        <td>Expédition sécurisée entre entrepôts distants avec suivi chauffeur, validation de réception et détection des écarts de transport.</td>
+      </tr>
+      <tr>
+        <td><b>Phase 3</b><br/><span class="badge b-amber">AMANA &amp; Audit</span></td>
+        <td>Module Dépôt AMANA (أمانة) + Bons de Retrait partiels + Tableau Consolidé &amp; Fiche de Stock</td>
+        <td>Gestion 100 % propre des marchandises payées en garde, zéro double vente, inventaire consolidé + détail par dépôt en 1 clic.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout green" style="margin-top:4mm;">
+    <b>Validation Client :</b> Dès votre accord sur cette architecture, l’équipe <b>Full·Tek</b> active et déploie les 3 phases directement sur votre plateforme Cloud (<code>https://app.full-tek.com</code>) avec compatibilité totale <b>Restauration &amp; Commerce Gros/Détail</b>.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Architecture Multi-Dépôts, Multi-Sites &amp; Dépôt AMANA</div>
+    <div>Page 8 / 8</div>
+  </div>
+</section>
+
+</body>
+</html>

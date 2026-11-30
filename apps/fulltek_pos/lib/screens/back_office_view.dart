@@ -2182,7 +2182,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             .where((i) => i.id == l.ingredientId || i.sku == l.ingredientSku)
             .firstOrNull;
         if (ing != null) {
-          cost += l.qtyPerUnit * ing.pmpCostMru;
+          cost += l.qtyPerUnit * store.effectiveIngredientCost(ing);
         }
       }
       return cost;
@@ -2225,6 +2225,8 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     onSelected: (_) => setState(() => _recipesSubTab = 3),
                     label: const Text('📊 Menu Engineering (Stars & Marges)'),
                   ),
+                  const SizedBox(width: 4),
+                  _valuationModeToggle(store, p),
                 ],
               ),
               Wrap(
@@ -2822,9 +2824,40 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
   // 4. INVENTAIRE PHYSIQUE, VALORISATION PMP & PERTES / CASSE (WASTE)
   // =========================================================================
 
+  Widget _valuationModeToggle(PosStore store, PosPalette p) {
+    final isLast = store.stockValuationMode == 'LAST_PURCHASE';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: p.surfaceAlt,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ChoiceChip(
+            visualDensity: VisualDensity.compact,
+            selected: !isLast,
+            label: const Text('PMP', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+            onSelected: (_) => store.setStockValuationMode('PMP'),
+          ),
+          const SizedBox(width: 4),
+          ChoiceChip(
+            visualDensity: VisualDensity.compact,
+            selected: isLast,
+            label: const Text('Dernier Prix Achat',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+            onSelected: (_) => store.setStockValuationMode('LAST_PURCHASE'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildInventoryAndWaste(PosStore store, PosPalette p) {
-    final totalStockValue = store.ingredients
-        .fold<double>(0, (s, i) => s + i.currentStock * i.pmpCostMru);
+    final totalStockValue = store.ingredients.fold<double>(
+        0, (s, i) => s + i.currentStock * store.effectiveIngredientCost(i));
     final lowCount = store.ingredients.where((i) => i.isLowStock).length;
 
     return Padding(
@@ -2841,16 +2874,21 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _kpiChip('Matières Premières',
                       '${store.ingredients.length}', p.primary, p),
-                  _kpiChip('Valorisation Stock (PMP)',
-                      '${totalStockValue.toStringAsFixed(0)} MRU', p.success, p),
+                  _kpiChip(
+                      'Valorisation (${store.stockValuationShortLabel})',
+                      '${totalStockValue.toStringAsFixed(0)} MRU',
+                      p.success,
+                      p),
                   _kpiChip('Alertes Rupture', '$lowCount',
                       lowCount > 0 ? p.danger : p.success, p),
                   if (_inventoryVarianceLogs.isNotEmpty)
                     _kpiChip('Écarts Inventaire',
                         '${_inventoryVarianceLogs.length} contrôle(s)', p.warning, p),
+                  _valuationModeToggle(store, p),
                 ],
               ),
               FilledButton.icon(
@@ -2874,7 +2912,8 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (_, idx) {
                       final ing = store.ingredients[idx];
-                      final valMru = ing.currentStock * ing.pmpCostMru;
+                      final unitCost = store.effectiveIngredientCost(ing);
+                      final valMru = ing.currentStock * unitCost;
                       return Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -2917,7 +2956,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
-                                    'Stock théorique: ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (Seuil min: ${ing.minStock} ${ing.unit}) · PMP: ${ing.pmpCostMru.toStringAsFixed(1)} MRU/${ing.unit} · Valeur: ${valMru.toStringAsFixed(0)} MRU',
+                                    'Stock théorique: ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (Seuil min: ${ing.minStock} ${ing.unit}) · ${store.stockValuationShortLabel}: ${unitCost.toStringAsFixed(1)} MRU/${ing.unit} · Valeur: ${valMru.toStringAsFixed(0)} MRU',
                                     style: TextStyle(
                                         fontSize: 12, color: p.textMuted),
                                   ),
