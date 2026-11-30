@@ -5305,37 +5305,30 @@ class PosStore extends ChangeNotifier {
       final stKey = entry.key;
       final stLabel = '${stationPrinters[stKey]?['label'] ?? stKey}';
       final sb = StringBuffer();
-      sb.writeln('========================================');
-      sb.writeln('  *** BON PREPARATION : ${stLabel.toUpperCase()} ***');
-      sb.writeln('========================================');
-      sb.writeln('Ticket : #${order.ticketNumber}   Heure : $hh:$mm');
-      sb.writeln('Mode   : ${order.serviceMode.label('fr')}');
-      if ((order.tableCode ?? '').trim().isNotEmpty) {
-        sb.writeln('TABLE  : ${order.tableCode}');
-      }
-      if ((order.customerName ?? '').trim().isNotEmpty) {
-        sb.writeln('Client : ${order.customerName}');
-      }
-      if ((order.serverName ?? '').trim().isNotEmpty) {
-        sb.writeln('Serveur: ${order.serverName}');
-      }
+      sb.writeln('--- BON ${stLabel.toUpperCase()} | #${order.ticketNumber} | $hh:$mm ---');
+      final metaParts = <String>[
+        order.serviceMode.label('fr'),
+        if ((order.tableCode ?? '').trim().isNotEmpty) 'TABLE ${order.tableCode}',
+        if ((order.customerName ?? '').trim().isNotEmpty) order.customerName!.trim(),
+        if ((order.serverName ?? '').trim().isNotEmpty) 'Srv:${order.serverName!.trim()}',
+      ];
+      sb.writeln(metaParts.join(' · '));
       sb.writeln('----------------------------------------');
       for (final l in entry.value) {
-        sb.writeln('${l.quantity}x  ${l.item.nameFr.toUpperCase()}');
+        sb.writeln('${l.quantity}x ${l.item.nameFr.toUpperCase()}');
         if (l.selectedModifiers.isNotEmpty) {
-          sb.writeln('    + ${l.selectedModifiers.map((m) => m.nameFr).join(', ')}');
+          sb.writeln('  + ${l.selectedModifiers.map((m) => m.nameFr).join(', ')}');
         }
         final cleanNote = (l.kitchenNote ?? '').trim();
         if (cleanNote.isNotEmpty &&
             cleanNote.toLowerCase() != l.item.nameFr.trim().toLowerCase()) {
-          sb.writeln('    ! NOTE: $cleanNote');
+          sb.writeln('  ! $cleanNote');
         }
       }
       if ((order.orderComment ?? '').trim().isNotEmpty) {
-        sb.writeln('----------------------------------------');
-        sb.writeln('NOTE GLOBALE: ${order.orderComment!.trim()}');
+        sb.writeln('NOTE: ${order.orderComment!.trim()}');
       }
-      sb.writeln('========================================');
+      sb.writeln('----------------------------------------');
 
       final err = await sendDirectPrintJob(
         stationKey: stKey,

@@ -69,32 +69,25 @@ function buildEscPosBuffer({
   const safeCopies = Math.max(1, Math.min(3, Number(copies || 1)));
 
   for (let c = 0; c < safeCopies; c++) {
-    // ESC @ : Initialize printer
-    chunks.push(Buffer.from([0x1b, 0x40]));
-    // ESC t 19 : Select CP858 (Western Europe + Euro)
-    chunks.push(Buffer.from([0x1b, 0x74, 0x13]));
+    // ESC @ : Initialize + ESC t 19 (CP858) + ESC 3 24 (compact line spacing — eco paper)
+    chunks.push(Buffer.from([0x1b, 0x40, 0x1b, 0x74, 0x13, 0x1b, 0x33, 0x18]));
 
     if (isKitchen) {
-      // Slightly larger bold text for kitchen readability
-      chunks.push(Buffer.from([0x1b, 0x45, 0x01])); // Bold ON
-      chunks.push(Buffer.from([0x1d, 0x21, 0x01])); // Double height
+      chunks.push(Buffer.from([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x00])); // Bold, compact height
     } else {
-      chunks.push(Buffer.from([0x1b, 0x45, 0x00])); // Bold OFF
-      chunks.push(Buffer.from([0x1d, 0x21, 0x00])); // Normal size
+      chunks.push(Buffer.from([0x1b, 0x45, 0x00, 0x1d, 0x21, 0x00])); // Normal size
     }
 
     chunks.push(encodeTextCp858(text));
-    // Reset size & feed 4 lines
-    chunks.push(Buffer.from([0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00]));
-    chunks.push(Buffer.from('\n\n\n\n', 'ascii'));
+    // Reset size & minimal 1 line feed (no wasted paper)
+    chunks.push(Buffer.from([0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00, 0x0a]));
 
     if (buzzer) {
-      // ESC B n t : Beep 3 times (supported on Epson/Xprinter/Rongta kitchen printers)
       chunks.push(Buffer.from([0x1b, 0x42, 0x03, 0x02]));
     }
     if (autoCut) {
-      // GS V 66 3 : Partial cut with feed
-      chunks.push(Buffer.from([0x1d, 0x56, 0x42, 0x03]));
+      // GS V 66 1 : Partial cut with minimal feed
+      chunks.push(Buffer.from([0x1d, 0x56, 0x42, 0x01]));
     }
   }
 

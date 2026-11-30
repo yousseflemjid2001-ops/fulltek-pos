@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Full·Tek ERP Pro — Gestion de Production (Boulangerie, Pâtisserie &amp; Cuisine Centrale)</title>
+<style>
+  @page { size: A4 portrait; margin: 0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { margin: 0; padding: 0; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #0f172a; background: #fff; font-size: 9.2pt; line-height: 1.42; }
+  .cover { width: 210mm; height: 296.5mm; background: linear-gradient(155deg, #1a0f07 0%, #2b1810 48%, #0f172a 100%); color: #f8fafc; padding: 20mm 18mm 16mm 18mm; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; page-break-after: always; }
+  .cover::before { content: ""; position: absolute; top: -55mm; right: -45mm; width: 165mm; height: 165mm; border-radius: 50%; background: radial-gradient(circle, rgba(245, 158, 11, 0.25) 0%, rgba(245, 158, 11, 0) 70%); }
+  .cover-top { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(251, 191, 36, 0.25); padding-bottom: 9mm; }
+  .cover-pill { padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(251, 191, 36, 0.55); background: rgba(245, 158, 11, 0.16); color: #fbbf24; font-size: 8.4pt; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+  .cover-mid { position: relative; z-index: 2; margin: 10mm 0; }
+  .cover-kicker { color: #fbbf24; font-size: 9.8pt; font-weight: 900; letter-spacing: 1.8px; text-transform: uppercase; margin-bottom: 5mm; }
+  .cover-title { font-size: 26pt; font-weight: 900; line-height: 1.15; margin: 0 0 6mm 0; color: #ffffff; }
+  .cover-sub { font-size: 11.4pt; color: #e2e8f0; line-height: 1.52; max-width: 168mm; margin: 0 0 10mm 0; }
+  .cover-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5.5mm; margin-top: 8mm; }
+  .cover-card { background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(251, 191, 36, 0.28); border-top: 3px solid #f59e0b; border-radius: 10px; padding: 4.8mm; }
+  .cover-card.green { border-top-color: #10b981; }
+  .cover-card.orange { border-top-color: #e4572e; }
+  .cover-card-val { font-size: 14pt; font-weight: 900; color: #fff; margin-bottom: 2mm; }
+  .cover-card-lbl { font-size: 8.3pt; color: #cbd5e1; line-height: 1.35; }
+  .cover-bottom { position: relative; z-index: 2; border-top: 1px solid rgba(251, 191, 36, 0.25); padding-top: 7mm; display: flex; justify-content: space-between; font-size: 8.6pt; color: #cbd5e1; }
+
+  .page { width: 210mm; height: 296.5mm; padding: 12mm 14mm; position: relative; overflow: hidden; page-break-after: always; display: flex; flex-direction: column; }
+  .page:last-child { page-break-after: auto; }
+  .page-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 3.5mm; margin-bottom: 4.8mm; font-size: 8.2pt; color: #64748b; font-weight: 700; }
+  .page-header .brand { color: #0f172a; font-weight: 900; }
+  .page-header .brand span { color: #d97706; }
+  .page-footer { margin-top: auto; padding-top: 3.5mm; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; font-size: 7.9pt; color: #64748b; }
+
+  h1.sec-title { font-size: 15.5pt; font-weight: 900; color: #0f172a; margin: 0 0 2mm 0; display: flex; align-items: center; gap: 8px; }
+  .sec-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #0f172a; color: #fbbf24; font-size: 10pt; font-weight: 900; }
+  .sec-lead { font-size: 9.3pt; color: #475569; margin: 0 0 4.2mm 0; }
+  h2 { font-size: 10.6pt; font-weight: 800; color: #0f172a; margin: 4mm 0 2mm 0; padding: 4px 10px; background: #f1f5f9; border-left: 4px solid #f59e0b; border-radius: 0 6px 6px 0; }
+  h2.green { border-left-color: #10b981; }
+  h2.red { border-left-color: #ef4444; }
+  h2.blue { border-left-color: #3b82f6; }
+
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 3.8mm 0; font-size: 8.6pt; }
+  th, td { border: 1px solid #cbd5e1; padding: 4.3px 6.5px; text-align: left; vertical-align: top; }
+  th { background: #0f172a; color: #fff; font-weight: 800; font-size: 8.1pt; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.total-row td { background: #fffbeb !important; font-weight: 900; color: #92400e; border-top: 2px solid #f59e0b; }
+
+  .callout { padding: 3mm 4mm; border-radius: 8px; margin: 2.3mm 0 3.2mm 0; font-size: 8.8pt; }
+  .callout.amber { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; }
+  .callout.green { background: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #10b981; }
+  .callout.navy { background: #0f172a; color: #f8fafc; border-left: 4px solid #fbbf24; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4.5mm; margin: 2mm 0 3.2mm 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.8mm; margin: 2mm 0 3.2mm 0; }
+  .box { border: 1px solid #cbd5e1; border-radius: 9px; padding: 3.3mm 3.8mm; background: #fff; }
+  .box-title { font-weight: 900; font-size: 9.3pt; color: #0f172a; margin-bottom: 1.4mm; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 7.5pt; font-weight: 800; }
+  .b-green { background: #dcfce7; color: #166534; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+  .b-red { background: #fee2e2; color: #991b1b; }
+  .b-blue { background: #dbeafe; color: #1e40af; }
+  .formula { font-family: Consolas, monospace; background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 6px; padding: 4.5px 9px; font-size: 8.5pt; font-weight: 700; margin: 1.8mm 0 2.8mm 0; }
+  .diagram-wrap { border: 1px solid #e2e8f0; border-radius: 10px; padding: 3.2mm; background: #f8fafc; margin: 2.2mm 0 3.2mm 0; text-align: center; }
+</style>
+</head>
+<body>
+
+<!-- PAGE 1 : COVER -->
+<section class="cover">
+  <div class="cover-top">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 80" width="230" height="46">
+      <rect x="4" y="10" width="66" height="13" rx="6.5" fill="#FFFFFF"/>
+      <rect x="4" y="31" width="44" height="13" rx="6.5" fill="#E4572E"/>
+      <rect x="4" y="52" width="26" height="13" rx="6.5" fill="#F59E0B"/>
+      <text x="90" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="900" fill="#FFFFFF">Full·Tek</text>
+      <text x="92" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="800" letter-spacing="3.5" fill="#FBBF24">PRODUCTION BOULANGERIE</text>
+    </svg>
+    <span class="cover-pill">Boulangerie · Pâtisserie · Labo</span>
+  </div>
+  <div class="cover-mid">
+    <div class="cover-kicker">Architecture Production &amp; Contrôle des Invendus</div>
+    <h1 class="cover-title">Gestion de Production (Ordres de Fabrication), Stocks Finis &amp; Gestion des Invendus</h1>
+    <p class="cover-sub">
+      Contrairement au restaurant qui fabrique à la commande, une <b>Boulangerie / Pâtisserie / Laboratoire</b> produit par <b>fournées (lots)</b> avant d’ouvrir les ventes. Ce dossier détaille le moteur complet : <b>Ordres de Fabrication (OF)</b>, déstockage matières 1ères en lot, <b>Stock de Produits Finis</b>, <b>Borne Kiosk anti-file d’attente</b> et <b>traitement des invendus de fin de journée</b>.
+    </p>
+    <div class="cover-grid">
+      <div class="cover-card">
+        <div class="cover-card-val">Fournées (OF)</div>
+        <div class="cover-card-lbl">Lancement matin/après-midi : 200 croissants = -farine/beurre +200 produits finis en vitrine.</div>
+      </div>
+      <div class="cover-card green">
+        <div class="cover-card-val">Stock Vitrine</div>
+        <div class="cover-card-lbl">Suivi en direct de ce qui reste à vendre sur le comptoir et sur la Borne Kiosk.</div>
+      </div>
+      <div class="cover-card orange">
+        <div class="cover-card-val">Invendus &amp; -50%</div>
+        <div class="cover-card-lbl">Happy Hour automatique, pertes DLC, don/personnel ou recyclage en chapelure/pâte.</div>
+      </div>
+    </div>
+  </div>
+  <div class="cover-bottom">
+    <div><b>Full·Tek ERP Pro</b> · Boulangerie, Pâtisserie, Traiteur &amp; Cuisine Centrale</div>
+    <div>Document d’Étude Client · app.full-tek.com</div>
+  </div>
+</section>
+
+<!-- PAGE 2 : RESTO VS BOULANGERIE -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>PRODUCTION BOULANGERIE</span></div>
+    <div>1. Différence Fondamentale : Restaurant vs Boulangerie / Pâtisserie</div>
+  </div>
+  <h1 class="sec-title"><span class="sec-num">1</span> Deux Logiques Opposées : Flux Tiré (Resto) vs Flux Poussé (Boulangerie)</h1>
+  <p class="sec-lead">Tu as parfaitement résumé la différence clé : en restaurant, la <b>vente</b> déclenche la fabrication ; en boulangerie-pâtisserie, la <b>production</b> précède la vente.</p>
+
+  <div class="grid-2">
+    <div class="box" style="border-top:4px solid #3b82f6;">
+      <div class="box-title">🍽️ Modèle RESTAURANT (Fabrication à la commande)</div>
+      <ul style="font-size:8.4pt;">
+        <li>Le client commande <b>1 Sandwich Shawarma</b> et paie.</li>
+        <li>La vente confirmée déclenche le bon cuisine.</li>
+        <li>La Fiche Technique déduit <b>directement les matières 1ères</b> (1 pain, 150 g poulet, 30 g frites).</li>
+        <li>Il n’y a pas de « stock de sandwichs prêts » en rayon.</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:4px solid #f59e0b;background:#fffbeb;">
+      <div class="box-title">🥐 Modèle BOULANGERIE / PÂTISSERIE (Production par Lot)</div>
+      <ul style="font-size:8.4pt;">
+        <li>À <b>05h00</b>, le boulanger lance un <b>Ordre de Fabrication (OF)</b> : <i>« 300 Baguettes + 150 Croissants »</i>.</li>
+        <li><b>À la validation de l’OF :</b> les matières 1ères sortent du dépôt (farine, levure, beurre, œufs) et <b>+300 Baguettes / +150 Croissants</b> entrent dans le <b>Stock Produits Finis (Vitrine)</b>.</li>
+        <li><b>À la vente Caisse / Borne :</b> on déduit simplement le Stock Produits Finis (300 → 299…).</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Schéma du Cycle Complet de Production (Fournée → Vitrine → Clôture Invendus)</h2>
+  <div class="diagram-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 112" width="100%" height="96">
+      <defs><marker id="ap1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/></marker></defs>
+      <rect x="6" y="14" width="166" height="82" rx="9" fill="#0f172a"/>
+      <text x="89" y="37" text-anchor="middle" font-size="10" font-weight="900" fill="#fbbf24">1. MATIÈRES 1ÈRES</text>
+      <text x="89" y="55" text-anchor="middle" font-size="8.6" fill="#fff">Farine, Beurre, Sucre</text>
+      <text x="89" y="71" text-anchor="middle" font-size="8.4" fill="#94a3b8">Chocolat, Crème, Œufs</text>
+      <text x="89" y="86" text-anchor="middle" font-size="8.4" fill="#fca5a5">Sortie selon Recette Lot</text>
+      <line x1="174" y1="55" x2="198" y2="55" stroke="#0f172a" stroke-width="2" marker-end="url(#ap1)"/>
+
+      <rect x="202" y="14" width="174" height="82" rx="9" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+      <text x="289" y="37" text-anchor="middle" font-size="10" font-weight="900" fill="#92400e">2. ORDRE FABRICATION</text>
+      <text x="289" y="55" text-anchor="middle" font-size="8.6" fill="#0f172a">Fournée N° OF-06h00</text>
+      <text x="289" y="71" text-anchor="middle" font-size="8.4" fill="#78350f">Prévu: 200 · Réel: 196</text>
+      <text x="289" y="86" text-anchor="middle" font-size="8.4" font-weight="800" fill="#b45309">Coût de revient / pièce</text>
+      <line x1="378" y1="55" x2="402" y2="55" stroke="#0f172a" stroke-width="2" marker-end="url(#ap1)"/>
+
+      <rect x="406" y="14" width="166" height="82" rx="9" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+      <text x="489" y="37" text-anchor="middle" font-size="10" font-weight="900" fill="#065f46">3. VITRINE / BOUTIQUE</text>
+      <text x="489" y="55" text-anchor="middle" font-size="8.6" fill="#0f172a">Stock Produits Finis</text>
+      <text x="489" y="71" text-anchor="middle" font-size="8.4" fill="#047857">Ventes Caisse &amp; Borne</text>
+      <text x="489" y="86" text-anchor="middle" font-size="8.4" font-weight="800" fill="#065f46">Déstockage 1:1 en live</text>
+      <line x1="574" y1="55" x2="598" y2="55" stroke="#0f172a" stroke-width="2" marker-end="url(#ap1)"/>
+
+      <rect x="602" y="14" width="152" height="82" rx="9" fill="#fef2f2" stroke="#ef4444" stroke-width="2"/>
+      <text x="678" y="37" text-anchor="middle" font-size="10" font-weight="900" fill="#991b1b">4. FIN DE JOURNÉE</text>
+      <text x="678" y="55" text-anchor="middle" font-size="8.6" fill="#0f172a">Gestion des Invendus</text>
+      <text x="678" y="71" text-anchor="middle" font-size="8.4" fill="#7f1d1d">Perte / -50% / Don</text>
+      <text x="678" y="86" text-anchor="middle" font-size="8.4" font-weight="800" fill="#b91c1c">Calcul Taux Invendus %</text>
+    </svg>
+  </div>
+
+  <div class="callout amber">
+    <b>Avantage majeur pour les chaînes de boulangeries :</b> Si la fabrication se fait dans un <b>Laboratoire Central</b> et que les pains/gâteaux sont livrés dans 2 ou 3 boutiques, la validation de l’OF au Labo alimente le stock fini du Labo, qui émet ensuite des <b>Bons de Transfert</b> vers chaque boutique !
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Gestion de Production Boulangerie, Pâtisserie &amp; Invendus</div>
+    <div>Page 2 / 4</div>
+  </div>
+</section>
+
+<!-- PAGE 3 : EXEMPLE CHIFFRE + INVENDUS -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>PRODUCTION BOULANGERIE</span></div>
+    <div>2. Exemple Chiffré d’Ordre de Fabrication &amp; Gestion des Invendus</div>
+  </div>
+  <h1 class="sec-title"><span class="sec-num">2</span> Exemple Chiffré : Fournée de 200 Croissants au Beurre</h1>
+  <p class="sec-lead">Le boulanger saisit simplement « Lancer 200 Croissants ». Le système multiplie la fiche technique de base (100 pièces) par 2, déduit les matières premières et calcule le coût unitaire réel :</p>
+
+  <table>
+    <thead>
+      <tr><th>Matière Première Consommée</th><th class="num">Qté Totale Lot (200 pcs)</th><th class="num">PMP</th><th class="num">Coût Matière</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Farine T45 (<code>kg</code>)</td><td class="num">6.00 kg</td><td class="num">35 MRU/kg</td><td class="num">210.0 MRU</td></tr>
+      <tr><td>Beurre de tourage (<code>kg</code>)</td><td class="num">2.40 kg</td><td class="num">320 MRU/kg</td><td class="num">768.0 MRU</td></tr>
+      <tr><td>Sucre, Levure, Sel, Lait, Œufs (dorure)</td><td class="num">Lot</td><td class="num">—</td><td class="num">222.0 MRU</td></tr>
+      <tr class="total-row">
+        <td colspan="3">COÛT TOTAL FOURNÉE (Quantité Réelle Sortie du Four : 196 croissants utilisables · 4 brûlés)</td>
+        <td class="num">1 200.0 MRU (6.12 MRU/pce)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="red">Gestion Professionnelle des Restes / Invendus en Fin de Journée</h2>
+  <p>En boulangerie-pâtisserie, la rentabilité se joue sur le <b>taux d’invendus</b> (objectif pro : <b>&lt; 5 % à 8 %</b>). À la Clôture Z, le système affiche les quantités théoriques restantes en vitrine et propose <b>4 actions comptables propres</b> :</p>
+
+  <table>
+    <thead>
+      <tr><th>Option Invendu</th><th>Cas d’usage</th><th>Impact Stock &amp; Comptabilité</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>1. Happy Hour (-50 %)</b></td><td>Vente à moitié prix 1h avant fermeture (ex: 19h–20h).</td><td>Récupère du cash au lieu de jeter ; marge réduite mais perte évitée.</td></tr>
+      <tr><td><b>2. Déclaration Perte / DLC</b></td><td>Gâteaux à la crème ou pains invendables le lendemain.</td><td><code>Stock Fini → 0</code> · Valeur coût matière (6.12 MRU/pce) imputée en <b>Pertes &amp; Casse</b>.</td></tr>
+      <tr><td><b>3. Recyclage Interne</b></td><td>Pains rassis transformés en chapelure ou croissants en « pain perdu / amandines ».</td><td>Sort du Stock Fini et entre en Stock Matière 1ère « Chapelure / Base » à valeur réduite.</td></tr>
+      <tr><td><b>4. Report J+1</b></td><td>Biscuits secs, gâteaux secs, pains spéciaux longue conservation.</td><td>Reste en Stock Produits Finis pour l’ouverture du lendemain matin.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout green">
+    <b>Pilotage Intelligent des Quantités :</b> Au bout de 15 jours, Full·Tek indique au gérant : <i>« Le vendredi vous jetez en moyenne 18 pains au chocolat mais vous êtes en rupture de baguettes à 18h → ajustez la fournée du matin à -20 pains au chocolat / +40 baguettes. »</i>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Gestion de Production Boulangerie, Pâtisserie &amp; Invendus</div>
+    <div>Page 3 / 4</div>
+  </div>
+</section>
+
+<!-- PAGE 4 : BORNE KIOSK & PLAN -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>PRODUCTION BOULANGERIE</span></div>
+    <div>3. Borne Kiosk Anti-File d’Attente &amp; Synthèse Déploiement</div>
+  </div>
+  <h1 class="sec-title"><span class="sec-num">3</span> Pourquoi la Borne Kiosk + Écran Appel Client Cartonne en Boulangerie</h1>
+  <p class="sec-lead">Comme tu l’as souligné, aux heures de pointe (matin et 18h), les clients font la queue (« un rang ») devant la vitrine. Notre module <b>Borne Client + Écran TV</b> (déjà actif dans Full·Tek) résout ce problème à 100 % :</p>
+
+  <div class="grid-3">
+    <div class="box" style="border-top:3px solid #10b981;">
+      <div class="box-title">1. Commande sur Borne</div>
+      <p style="font-size:8.4pt;color:#475569;">Le client choisit ses croissants, gâteaux ou pains sur l’écran tactile bilingue FR/AR (avec photos) et reçoit son ticket <b>N° B-014</b>.</p>
+    </div>
+    <div class="box" style="border-top:3px solid #3b82f6;">
+      <div class="box-title">2. Préparation Paquet</div>
+      <p style="font-size:8.4pt;color:#475569;">Dès qu’il règle à la caisse, le bon sort sur l’imprimante <b>Comptoir/Pâtisserie</b> pour préparer la boîte sans bloquer la caisse.</p>
+    </div>
+    <div class="box" style="border-top:3px solid #f59e0b;">
+      <div class="box-title">3. Appel Écran TV</div>
+      <p style="font-size:8.4pt;color:#475569;">Dès que le paquet est prêt, le <b>N° B-014</b> passe en vert sur la TV : le client récupère son sac sans file d’attente !</p>
+    </div>
+  </div>
+
+  <h2>Résumé : Ce qui est Prêt vs Ce que l’on Ajoute pour la Production Boulangerie</h2>
+  <table>
+    <thead>
+      <tr><th>Brique</th><th>Statut</th><th>Détail</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Borne Kiosk Bilingue + Écran Appel TV</b></td><td><span class="badge b-green">DÉJÀ ACTIF</span></td><td>Fonctionne déjà en production sur <code>app.full-tek.com</code> avec numéros uniques <code>B-XXX</code>.</td></tr>
+      <tr><td><b>Fiches Techniques &amp; Sous-Recettes</b></td><td><span class="badge b-green">DÉJÀ ACTIF</span></td><td>Conversions g/kg/ml/L, rendement parage %, PMP vs Dernier Achat.</td></tr>
+      <tr><td><b>Module Ordres de Fabrication (OF)</b></td><td><span class="badge b-blue">À ACTIVER</span></td><td>Écran <i>Lancer Fournée</i> (Prévu vs Réel cuit) → déstocke matières 1ères et crédite Stock Fini.</td></tr>
+      <tr><td><b>Clôture Invendus &amp; Recyclage</b></td><td><span class="badge b-blue">À ACTIVER</span></td><td>Assistant fin de journée (Pertes DLC, Happy Hour -50%, Recyclage, Report J+1) + KPI Taux Invendus %.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout navy" style="margin-top:4mm;">
+    <b>Double Impact Commercial :</b> En combinant <b>Ordres de Fabrication + Gestion des Invendus + Borne Kiosk</b>, Full·Tek devient une solution complète aussi bien pour les <b>Restaurants</b> que pour les <b>Boulangeries-Pâtisseries</b> et <b>Traiteurs</b>.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Gestion de Production Boulangerie, Pâtisserie &amp; Invendus</div>
+    <div>Page 4 / 4</div>
+  </div>
+</section>
+
+</body>
+</html>

@@ -129,12 +129,13 @@ function Build-EscPosBytes {
   $textBytes = ConvertTo-Cp858Bytes $Text
 
   for ($c = 0; $c -lt $safeCopies; $c++) {
-    # ESC @ (Init) + ESC t 19 (CP858)
-    $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13)
+    # ESC @ (Init) + ESC t 19 (CP858) + ESC 3 24 (compact 24-dot line spacing to save ~25% thermal paper)
+    $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13, 0x1B, 0x33, 0x18)
     $ms.Write($init, 0, $init.Length)
 
     if ($IsKitchen) {
-      $style = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01)
+      # Bold crisp text (normal height to avoid wrapping & paper waste)
+      $style = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x00)
     } else {
       $style = [byte[]]@(0x1B, 0x45, 0x00, 0x1D, 0x21, 0x00)
     }
@@ -144,8 +145,8 @@ function Build-EscPosBytes {
       $ms.Write($textBytes, 0, $textBytes.Length)
     }
 
-    # Reset style + 4 line feeds
-    $reset = [byte[]]@(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x0A, 0x0A, 0x0A, 0x0A)
+    # Reset style + minimal 1 line feed (no paper waste)
+    $reset = [byte[]]@(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x0A)
     $ms.Write($reset, 0, $reset.Length)
 
     if ($Buzzer) {
@@ -153,7 +154,8 @@ function Build-EscPosBytes {
       $ms.Write($beep, 0, $beep.Length)
     }
     if ($AutoCut) {
-      $cut = [byte[]]@(0x1D, 0x56, 0x42, 0x03)
+      # GS V 66 1 : Partial cut with minimal feed (saves ~2cm per ticket)
+      $cut = [byte[]]@(0x1D, 0x56, 0x42, 0x01)
       $ms.Write($cut, 0, $cut.Length)
     }
   }

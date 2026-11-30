@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Full·Tek Resto — Gestion des Menus, Formules &amp; Combos (Food Cost &amp; Routage)</title>
+<style>
+  @page { size: A4 portrait; margin: 0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { margin: 0; padding: 0; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #0f172a; background: #fff; font-size: 9.2pt; line-height: 1.42; }
+  .cover { width: 210mm; height: 296.5mm; background: linear-gradient(155deg, #070d19 0%, #1e1b4b 55%, #064e3b 100%); color: #f8fafc; padding: 20mm 18mm 16mm 18mm; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; page-break-after: always; }
+  .cover-top { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(148, 163, 184, 0.25); padding-bottom: 9mm; }
+  .cover-pill { padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.16); color: #34d399; font-size: 8.4pt; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+  .cover-mid { position: relative; z-index: 2; margin: 10mm 0; }
+  .cover-kicker { color: #e4572e; font-size: 9.8pt; font-weight: 900; letter-spacing: 1.8px; text-transform: uppercase; margin-bottom: 5mm; }
+  .cover-title { font-size: 26pt; font-weight: 900; line-height: 1.15; margin: 0 0 6mm 0; color: #fff; }
+  .cover-sub { font-size: 11.4pt; color: #cbd5e1; line-height: 1.52; max-width: 168mm; margin: 0 0 10mm 0; }
+  .cover-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5.5mm; margin-top: 8mm; }
+  .cover-card { background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.25); border-top: 3px solid #10b981; border-radius: 10px; padding: 4.8mm; }
+  .cover-card.orange { border-top-color: #e4572e; }
+  .cover-card.gold { border-top-color: #f59e0b; }
+  .cover-card-val { font-size: 14pt; font-weight: 900; color: #fff; margin-bottom: 2mm; }
+  .cover-card-lbl { font-size: 8.3pt; color: #94a3b8; line-height: 1.35; }
+  .cover-bottom { position: relative; z-index: 2; border-top: 1px solid rgba(148, 163, 184, 0.25); padding-top: 7mm; display: flex; justify-content: space-between; font-size: 8.6pt; color: #94a3b8; }
+
+  .page { width: 210mm; height: 296.5mm; padding: 12mm 14mm; position: relative; overflow: hidden; page-break-after: always; display: flex; flex-direction: column; }
+  .page:last-child { page-break-after: auto; }
+  .page-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 3.5mm; margin-bottom: 4.8mm; font-size: 8.2pt; color: #64748b; font-weight: 700; }
+  .page-header .brand { color: #0f172a; font-weight: 900; }
+  .page-header .brand span { color: #e4572e; }
+  .page-footer { margin-top: auto; padding-top: 3.5mm; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; font-size: 7.9pt; color: #64748b; }
+
+  h1.sec-title { font-size: 15.5pt; font-weight: 900; color: #0f172a; margin: 0 0 2mm 0; display: flex; align-items: center; gap: 8px; }
+  .sec-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #0f172a; color: #34d399; font-size: 10pt; font-weight: 900; }
+  .sec-lead { font-size: 9.3pt; color: #475569; margin: 0 0 4.2mm 0; }
+  h2 { font-size: 10.6pt; font-weight: 800; color: #0f172a; margin: 4mm 0 2mm 0; padding: 4px 10px; background: #f1f5f9; border-left: 4px solid #10b981; border-radius: 0 6px 6px 0; }
+  h2.orange { border-left-color: #e4572e; }
+  h2.blue { border-left-color: #3b82f6; }
+
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 3.8mm 0; font-size: 8.6pt; }
+  th, td { border: 1px solid #cbd5e1; padding: 4.3px 6.5px; text-align: left; vertical-align: top; }
+  th { background: #0f172a; color: #fff; font-weight: 800; font-size: 8.1pt; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.total-row td { background: #ecfdf5 !important; font-weight: 900; color: #065f46; border-top: 2px solid #10b981; }
+
+  .callout { padding: 3mm 4mm; border-radius: 8px; margin: 2.3mm 0 3.2mm 0; font-size: 8.8pt; }
+  .callout.green { background: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #10b981; }
+  .callout.amber { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; }
+  .callout.navy { background: #0f172a; color: #f8fafc; border-left: 4px solid #e4572e; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4.5mm; margin: 2mm 0 3.2mm 0; }
+  .box { border: 1px solid #cbd5e1; border-radius: 9px; padding: 3.3mm 3.8mm; background: #fff; }
+  .box-title { font-weight: 900; font-size: 9.3pt; color: #0f172a; margin-bottom: 1.4mm; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 7.5pt; font-weight: 800; }
+  .b-green { background: #dcfce7; color: #166534; }
+  .b-blue { background: #dbeafe; color: #1e40af; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="cover-top">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 80" width="225" height="46">
+      <rect x="4" y="10" width="66" height="13" rx="6.5" fill="#FFFFFF"/>
+      <rect x="4" y="31" width="44" height="13" rx="6.5" fill="#E4572E"/>
+      <rect x="4" y="52" width="26" height="13" rx="6.5" fill="#10B981"/>
+      <text x="90" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="900" fill="#FFFFFF">Full·Tek</text>
+      <text x="92" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="3.5" fill="#34D399">MENUS &amp; FORMULES</text>
+    </svg>
+    <span class="cover-pill">Fast-Food · Resto · Boulangerie</span>
+  </div>
+  <div class="cover-mid">
+    <div class="cover-kicker">Augmentation du Ticket Moyen (+18 % à +25 %)</div>
+    <h1 class="cover-title">Gestion des Menus, Formules &amp; Combos Intelligents</h1>
+    <p class="cover-sub">
+      Comment fonctionne un vrai module <b>Menus &amp; Formules</b> (ex : <i>Menu Shawarma = Sandwich + Frites + Boisson au choix</i> ou <i>Formule Petit-Déjeuner = Café + Croissant + Jus</i>) avec <b>suppléments dynamiques</b>, <b>split automatique Cuisine / Bar</b>, <b>déstockage de chaque composant</b> et <b>calcul du Food Cost réel</b>.
+    </p>
+    <div class="cover-grid">
+      <div class="cover-card">
+        <div class="cover-card-val">+22 %</div>
+        <div class="cover-card-lbl">Hausse moyenne du panier client grâce aux formules Combo sur Caisse &amp; Borne Kiosk.</div>
+      </div>
+      <div class="cover-card orange">
+        <div class="cover-card-val">Multi-Postes</div>
+        <div class="cover-card-lbl">Le sandwich part sur l’imprimante Cuisine/Grill et la boisson part sur l’imprimante Bar.</div>
+      </div>
+      <div class="cover-card gold">
+        <div class="cover-card-val">Stock &amp; Marge</div>
+        <div class="cover-card-lbl">Déstocke les ingrédients exacts de chaque choix et calcule le Food Cost réel de la formule.</div>
+      </div>
+    </div>
+  </div>
+  <div class="cover-bottom">
+    <div><b>Full·Tek Resto</b> · Gestion des Menus, Formules, Suppléments &amp; Borne Kiosk</div>
+    <div>Document d’Étude · app.full-tek.com</div>
+  </div>
+</section>
+
+<!-- PAGE 2 : CE QUI EXISTE VS MENU COMBO PRO -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>MENUS &amp; FORMULES</span></div>
+    <div>1. État Actuel dans Full·Tek &amp; Architecture d’un Menu Combo Pro</div>
+  </div>
+  <h1 class="sec-title"><span class="sec-num">1</span> Comment Fonctionne la Gestion des Menus &amp; Formules</h1>
+  <p class="sec-lead">
+    Tu as déjà dans Full·Tek les <b>Familles + Articles + Groupes de Suppléments/Options</b> (ex : taille, cuisson, sauces, extras payants). Un vrai module <b>Menus / Formules (Combos)</b> va un cran plus loin pour vendre plusieurs produits ensemble à un prix packagé :
+  </p>
+
+  <h2>Structure à 3 Étapes d’une Formule Combo (Ex : Menu Shawarma à 260 MRU)</h2>
+  <table>
+    <thead>
+      <tr><th>Étape de Choix (Borne / Caisse)</th><th>Articles Proposés au Client</th><th class="num">Supplément Prix</th><th>Imprimante Destination</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Étape 1 : Plat Principal</b> (1 choix obligatoire)</td><td>Shawarma Poulet (inclus) · Shawarma Viande (+40 MRU)</td><td class="num">0 / +40 MRU</td><td><code>Cuisine / Grill</code></td></tr>
+      <tr><td><b>Étape 2 : Accompagnement</b> (1 choix obligatoire)</td><td>Frites Classiques (inclus) · Frites Cheddar (+30 MRU) · Salade</td><td class="num">0 / +30 MRU</td><td><code>Friteuse / Snack</code></td></tr>
+      <tr><td><b>Étape 3 : Boisson</b> (1 choix obligatoire)</td><td>Canette Coca / Eau (inclus) · Jus Bissap · Jus Mangue (+30 MRU)</td><td class="num">0 / +30 MRU</td><td><code>Bar / Boissons</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">Pourquoi c’est Puissant pour la Rentabilité &amp; l’Exploitation</h2>
+  <div class="grid-2">
+    <div class="box">
+      <div class="box-title">💰 Calcul Financier Exact (Prix vs Séparé)</div>
+      <table style="margin:1.5mm 0;font-size:8.2pt;">
+        <tbody>
+          <tr><td>Shawarma Poulet seul</td><td class="num">180 MRU</td><td>Coût: 55 MRU</td></tr>
+          <tr><td>Frites seules</td><td class="num">60 MRU</td><td>Coût: 12 MRU</td></tr>
+          <tr><td>Canette Coca seule</td><td class="num">70 MRU</td><td>Coût: 25 MRU</td></tr>
+          <tr><td><b>Total vendu séparément</b></td><td class="num"><b>310 MRU</b></td><td>Marge: 175 MRU</td></tr>
+          <tr class="total-row"><td><b>Prix Formule Menu</b></td><td class="num"><b>260 MRU</b></td><td>Food Cost: <b>41% → 35%</b></td></tr>
+        </tbody>
+      </table>
+      <p style="font-size:8.2pt;color:#475569;">Le client économise 50 MRU et achète les 3 produits, tandis que le restaurant encaisse +80 MRU de chiffre et +43 MRU de marge nette en plus !</p>
+    </div>
+    <div class="box">
+      <div class="box-title">⚙️ Ce qui se passe automatiquement en caisse</div>
+      <ul style="font-size:8.3pt;">
+        <li><b>Ticket Client :</b> affiche <code>1x MENU SHAWARMA (260 MRU)</code> avec en dessous ses choix détaillés.</li>
+        <li><b>Impression Cuisine :</b> le bon Cuisine/Grill reçoit uniquement le plat, et le bon Bar reçoit uniquement la boisson.</li>
+        <li><b>Déstockage &amp; Stats :</b> déduit la fiche technique du Shawarma + les Frites + 1 Canette Coca dans les stocks exacts.</li>
+        <li><b>Horaires Auto :</b> ex. <i>Formule Petit-Déj</i> active de 07h à 11h, <i>Menu Midi</i> de 12h à 15h.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout green">
+    <b>Exemples d’utilisation immédiate :</b><br/>
+    • <b>Fast-Food / Resto :</b> Menu Burger, Menu Shawarma, Menu Tacos, Menu Enfant, Plat du Jour.<br/>
+    • <b>Boulangerie / Salon de Thé :</b> Formule Petit-Déjeuner (Café + Croissant + Jus), Coffret 6 ou 12 Pâtisseries au choix.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Guide Professionnel Gestion des Menus, Formules &amp; Combos</div>
+    <div>Page 2 / 2</div>
+  </div>
+</section>
+
+</body>
+</html>
