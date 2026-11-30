@@ -1998,6 +1998,174 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     pickQtyCtrl.dispose();
   }
 
+  Future<void> _openAddMerchandiseDialog(PosStore store) async {
+    final nameCtrl = TextEditingController();
+    final stockCtrl = TextEditingController(text: '10');
+    final minCtrl = TextEditingController(text: '3');
+    final costCtrl = TextEditingController(text: '0');
+    String unit = 'kg';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Nouvelle Marchandise / Matière Première (Stock)'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Exemples : Canette Coca (pcs), Pain Arabe (pcs), Poulet (kg), Pommes de terre (kg), Huile (L)…',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de la marchandise / matière première',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: unit,
+                        decoration: const InputDecoration(
+                            labelText: 'Unité stock', isDense: true),
+                        items: const [
+                          DropdownMenuItem(value: 'kg', child: Text('kg (poids)')),
+                          DropdownMenuItem(value: 'L', child: Text('L (liquide)')),
+                          DropdownMenuItem(value: 'pcs', child: Text('pcs (pièce / canette)')),
+                          DropdownMenuItem(value: 'boite', child: Text('boite')),
+                          DropdownMenuItem(value: 'sachet', child: Text('sachet')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setD(() => unit = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: costCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Prix d’achat / unité (MRU)',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: stockCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Stock initial',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: minCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Seuil alerte min',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () async {
+                final err = await store.addIngredient(
+                  nameFr: nameCtrl.text.trim(),
+                  unit: unit,
+                  currentStock:
+                      double.tryParse(stockCtrl.text.trim().replaceAll(',', '.')) ??
+                          0,
+                  minThreshold:
+                      double.tryParse(minCtrl.text.trim().replaceAll(',', '.')) ??
+                          2,
+                  pmpCostMru:
+                      double.tryParse(costCtrl.text.trim().replaceAll(',', '.')) ??
+                          0,
+                );
+                if (err != null) {
+                  _toast(err, isError: true);
+                  return;
+                }
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                _toast('Marchandise ajoutée au stock ! Vous pouvez maintenant la lier à vos articles.');
+              },
+              icon: const Icon(Icons.add_rounded, size: 17),
+              label: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    stockCtrl.dispose();
+    minCtrl.dispose();
+    costCtrl.dispose();
+  }
+
+  Future<void> _quickLink1to1Merchandise(PosStore store, MenuItem dish) async {
+    var existingIng = store.ingredients
+        .where((i) => i.nameFr.trim().toLowerCase() == dish.nameFr.trim().toLowerCase())
+        .firstOrNull;
+    if (existingIng == null) {
+      final err = await store.addIngredient(
+        nameFr: dish.nameFr,
+        unit: 'pcs',
+        currentStock: 24,
+        minThreshold: 6,
+        pmpCostMru: (dish.priceMru * 0.5).roundToDouble(),
+      );
+      if (err != null) {
+        _toast(err, isError: true);
+        return;
+      }
+      existingIng = store.ingredients
+          .where((i) => i.nameFr.trim().toLowerCase() == dish.nameFr.trim().toLowerCase())
+          .firstOrNull;
+    }
+    if (existingIng == null) return;
+    final linkErr = await store.saveRecipeBomLine(
+      productId: dish.id,
+      ingredientId: existingIng.id,
+      qtyPerUnit: 1.0,
+    );
+    if (linkErr != null) {
+      _toast(linkErr, isError: true);
+    } else {
+      _toast('🔗 ${dish.nameFr} relié 1:1 à la marchandise « ${existingIng.nameFr} » (1 pcs par vente) !');
+    }
+  }
+
   Widget _buildRecipesAndFoodCost(PosStore store, PosPalette p) {
     final dishes = store.menuItems;
     if (_selectedBomProductId == null && dishes.isNotEmpty) {
@@ -2037,7 +2205,13 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                   ChoiceChip(
                     selected: _recipesSubTab == 0,
                     onSelected: (_) => setState(() => _recipesSubTab = 0),
-                    label: Text('Fiches Plats (${dishes.length})'),
+                    label: Text('Fiches Articles (${dishes.length})'),
+                  ),
+                  ChoiceChip(
+                    selected: _recipesSubTab == 2,
+                    onSelected: (_) => setState(() => _recipesSubTab = 2),
+                    label: Text(
+                        'Marchandises / Matières 1ères (${store.ingredients.length})'),
                   ),
                   ChoiceChip(
                     selected: _recipesSubTab == 1,
@@ -2049,20 +2223,40 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
               ),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.accent,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => _openAddMerchandiseDialog(store),
+                    icon: const Icon(Icons.inventory_2_outlined, size: 17),
+                    label: const Text('+ Nouvelle Marchandise (Stock)'),
+                  ),
                   OutlinedButton.icon(
-                    onPressed: store.ingredients.isEmpty
-                        ? null
-                        : () => _openSubRecipeDialog(store),
+                    onPressed: () {
+                      if (store.ingredients.isEmpty) {
+                        _openAddMerchandiseDialog(store);
+                      } else {
+                        _openSubRecipeDialog(store);
+                      }
+                    },
                     icon: const Icon(Icons.soup_kitchen_outlined, size: 17),
-                    label: const Text('Nouvelle Sous-Recette'),
+                    label: const Text('Sous-Recette'),
                   ),
                   ElevatedButton.icon(
-                    onPressed: dishes.isEmpty || store.ingredients.isEmpty
+                    onPressed: dishes.isEmpty
                         ? null
-                        : () => _openAddRecipeBomDialog(store),
+                        : () {
+                            if (store.ingredients.isEmpty) {
+                              _openAddMerchandiseDialog(store);
+                            } else {
+                              _openAddRecipeBomDialog(store);
+                            }
+                          },
                     icon: const Icon(Icons.add_link_rounded, size: 17),
-                    label: const Text('Lier un Ingrédient (g/kg/ml/L)'),
+                    label: const Text('Lier Marchandise → Article'),
                   ),
                 ],
               ),
@@ -2070,7 +2264,76 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: _recipesSubTab == 1
+            child: _recipesSubTab == 2
+                ? (store.ingredients.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Aucune marchandise / matière première enregistrée (ex: Canette Coca, Pain Arabe, Poulet, Frites).',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: () => _openAddMerchandiseDialog(store),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Créer ma première Marchandise'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: store.ingredients.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final ing = store.ingredients[idx];
+                          final low = ing.currentStock <= ing.minStock;
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                  color: low
+                                      ? p.danger.withValues(alpha: 0.5)
+                                      : p.border),
+                            ),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  backgroundColor: (low ? p.danger : p.primary)
+                                      .withValues(alpha: 0.14),
+                                  child: Icon(Icons.inventory_2_rounded,
+                                      color: low ? p.danger : p.primary,
+                                      size: 19),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(ing.nameFr,
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              color: p.textPrimary)),
+                                      Text(
+                                        'Unité : ${ing.unit} · Stock actuel : ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (alerte ≤ ${ing.minStock.toStringAsFixed(1)}) · PMP : ${ing.pmpCostMru.toStringAsFixed(0)} MRU/${ing.unit}',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: low ? p.danger : p.textMuted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ))
+                : (_recipesSubTab == 1
                 ? (store.subRecipes.isEmpty
                     ? Center(
                         child: Text(
@@ -2213,15 +2476,36 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                           style: OutlinedButton.styleFrom(
                                             visualDensity: VisualDensity.compact,
                                           ),
-                                          onPressed: store.ingredients.isEmpty
-                                              ? null
-                                              : () => _openAddRecipeBomDialog(
-                                                  store,
-                                                  preselectedProduct: d),
+                                          onPressed: () {
+                                            if (store.ingredients.isEmpty) {
+                                              _openAddMerchandiseDialog(store);
+                                            } else {
+                                              _openAddRecipeBomDialog(
+                                                store,
+                                                preselectedProduct: d,
+                                              );
+                                            }
+                                          },
                                           icon: const Icon(Icons.add, size: 15),
-                                          label: const Text('Ingrédient',
+                                          label: const Text('+ Marchandise',
                                               style: TextStyle(fontSize: 11.5)),
                                         ),
+                                        if (lines.isEmpty)
+                                          OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                            ),
+                                            onPressed: () =>
+                                                _quickLink1to1Merchandise(
+                                                    store, d),
+                                            icon: const Icon(
+                                                Icons.link_rounded,
+                                                size: 15),
+                                            label: const Text('Revente 1:1',
+                                                style:
+                                                    TextStyle(fontSize: 11.5)),
+                                          ),
                                         OutlinedButton.icon(
                                           style: OutlinedButton.styleFrom(
                                             visualDensity: VisualDensity.compact,
@@ -2305,7 +2589,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                             ),
                           );
                         },
-                      )),
+                      ))),
           ),
         ],
       ),
