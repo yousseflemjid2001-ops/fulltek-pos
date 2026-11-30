@@ -46,9 +46,10 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _sectionIndex = 0;
   String _salesQuery = '';
   int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto
-  int _recipesSubTab = 0; // 0 = Fiches Plats, 1 = Sous-Recettes (Sauces/Marinades)
+  int _recipesSubTab = 0; // 0 = Fiches Articles, 1 = Sous-Recettes, 2 = Marchandises, 3 = Menu Engineering
   final Map<String, double> _restockQtyByIngId = {};
   final Set<String> _restockSelectedIds = {};
+  final List<Map<String, dynamic>> _inventoryVarianceLogs = [];
   int _accountingSubTab = 0; // 0 = Résultat & TVA, 1 = Charges, 2 = Grand Livre
   int _treasurySubTab = 0; // 0 = Comptes & Flux, 1 = Clôtures Z
   int _teamSubTab = 0; // 0 = Équipe & Droits, 1 = Identité Fiscale (NIF/RC)
@@ -2219,6 +2220,11 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     label: Text(
                         'Sous-Recettes / Sauces (${store.subRecipes.length})'),
                   ),
+                  ChoiceChip(
+                    selected: _recipesSubTab == 3,
+                    onSelected: (_) => setState(() => _recipesSubTab = 3),
+                    label: const Text('📊 Menu Engineering (Stars & Marges)'),
+                  ),
                 ],
               ),
               Wrap(
@@ -2264,7 +2270,9 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: _recipesSubTab == 2
+            child: _recipesSubTab == 3
+                ? _buildMenuEngineeringView(store, dishes, dishFoodCost, p)
+                : (_recipesSubTab == 2
                 ? (store.ingredients.isEmpty
                     ? Center(
                         child: Column(
@@ -2589,10 +2597,224 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                             ),
                           );
                         },
-                      ))),
+                      )))),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildMenuEngineeringView(
+    PosStore store,
+    List<MenuItem> dishes,
+    double Function(MenuItem) dishFoodCost,
+    PosPalette p,
+  ) {
+    if (dishes.isEmpty) {
+      return Center(
+        child: Text(
+          'Aucun article dans le menu.',
+          style: TextStyle(color: p.textMuted),
+        ),
+      );
+    }
+
+    // Count sold quantities per dish across completedOrders
+    final soldById = <String, int>{};
+    for (final ord in store.completedOrders) {
+      for (final line in ord.items) {
+        soldById[line.item.id] = (soldById[line.item.id] ?? 0) + line.quantity;
+      }
+    }
+
+    final rows = dishes.map((d) {
+      final cost = dishFoodCost(d);
+      final priceHt = d.priceMru - (d.priceMru * 16 / 116);
+      final marginHt = priceHt - cost;
+      final fcPct = priceHt > 0 ? (cost / priceHt * 100.0) : 0.0;
+      final sold = soldById[d.id] ?? 0;
+      final totalProfit = sold * marginHt;
+      return (
+        dish: d,
+        cost: cost,
+        priceHt: priceHt,
+        marginHt: marginHt,
+        fcPct: fcPct,
+        sold: sold,
+        totalProfit: totalProfit,
+      );
+    }).toList();
+
+    final avgMargin =
+        rows.fold<double>(0, (s, r) => s + r.marginHt) / rows.length;
+    final totalSoldAll = rows.fold<int>(0, (s, r) => s + r.sold);
+    final avgSold = totalSoldAll > 0 ? (totalSoldAll / rows.length) : 1.0;
+
+    String classify(({
+      MenuItem dish,
+      double cost,
+      double priceHt,
+      double marginHt,
+      double fcPct,
+      int sold,
+      double totalProfit,
+    }) r) {
+      final highMargin = r.marginHt >= avgMargin;
+      final highPop = r.sold >= avgSold;
+      if (highMargin && highPop) return 'STAR';
+      if (highMargin && !highPop) return 'PUZZLE';
+      if (!highMargin && highPop) return 'CASH_COW';
+      return 'DOG';
+    }
+
+    String actionFor(String q) {
+      switch (q) {
+        case 'STAR':
+          return '⭐ STAR : Mettre en avant (Borne/QR) & garder la recette constante';
+        case 'PUZZLE':
+          return '❓ ÉNIGME : Forte marge mais peu vendu → Améliorer photo / suggérer en caisse';
+        case 'CASH_COW':
+          return '🐴 VACHE À LAIT : Fortes ventes → Vendre en Combo + Boisson ou ajuster grammage';
+        default:
+          return '🐕 POIDS MORT : Faible marge & faibles ventes → Revoir prix/recette ou retirer';
+      }
+    }
+
+    Color colorFor(String q) {
+      switch (q) {
+        case 'STAR':
+          return p.success;
+        case 'PUZZLE':
+          return p.accent;
+        case 'CASH_COW':
+          return p.warning;
+        default:
+          return p.danger;
+      }
+    }
+
+    rows.sort((a, b) => b.totalProfit.compareTo(a.totalProfit));
+    final stars = rows.where((r) => classify(r) == 'STAR').length;
+    final puzzles = rows.where((r) => classify(r) == 'PUZZLE').length;
+    final cows = rows.where((r) => classify(r) == 'CASH_COW').length;
+    final dogs = rows.where((r) => classify(r) == 'DOG').length;
+
+    void printMatrixA4() {
+      final esc = const HtmlEscape();
+      final tr = StringBuffer();
+      for (final r in rows) {
+        final q = classify(r);
+        tr.writeln(
+          '<tr><td><b>${esc.convert(r.dish.nameFr)}</b></td>'
+          '<td class="num">${r.dish.priceMru.toStringAsFixed(0)} MRU</td>'
+          '<td class="num">${r.cost.toStringAsFixed(1)} MRU</td>'
+          '<td class="num">${r.marginHt.toStringAsFixed(1)} MRU</td>'
+          '<td class="num">${r.fcPct.toStringAsFixed(1)} %</td>'
+          '<td class="num">${r.sold}</td>'
+          '<td>${esc.convert(actionFor(q))}</td></tr>',
+        );
+      }
+      final html = '''
+<div class="header">
+  <div>
+    <h1>MATRICE MENU ENGINEERING (KASAVANA &amp; SMITH)</h1>
+    <div class="meta">${esc.convert(store.tenantName)} · Marge Moyenne HT: ${avgMargin.toStringAsFixed(1)} MRU · Volume Moyen: ${avgSold.toStringAsFixed(1)} ventes</div>
+  </div>
+</div>
+<h2>Synthèse des 4 Quadrants</h2>
+<p>⭐ Stars : <b>$stars</b> · ❓ Énigmes : <b>$puzzles</b> · 🐴 Vaches à lait : <b>$cows</b> · 🐕 Poids morts : <b>$dogs</b></p>
+<h2>Classement des Articles &amp; Recommandations Stratégiques</h2>
+<table>
+  <thead><tr><th>Article</th><th class="num">Prix TTC</th><th class="num">Coût PMP</th><th class="num">Marge HT</th><th class="num">Food Cost</th><th class="num">Ventes</th><th>Quadrant &amp; Action</th></tr></thead>
+  <tbody>$tr</tbody>
+</table>
+''';
+      printReportA4Html('Menu Engineering - ${store.tenantName}', html);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _kpiChip('⭐ Stars (Marge+ / Ventes+)', '$stars', p.success, p),
+                _kpiChip('❓ Énigmes (Marge+ / Ventes-)', '$puzzles', p.accent, p),
+                _kpiChip('🐴 Vaches à lait (Marge- / Ventes+)', '$cows', p.warning, p),
+                _kpiChip('🐕 Poids morts (Marge- / Ventes-)', '$dogs', p.danger, p),
+              ],
+            ),
+            FilledButton.icon(
+              onPressed: printMatrixA4,
+              icon: const Icon(Icons.print_rounded, size: 17),
+              label: const Text('Rapport Menu Engineering A4'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: ListView.separated(
+            itemCount: rows.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (_, idx) {
+              final r = rows[idx];
+              final q = classify(r);
+              final col = colorFor(q);
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: col.withValues(alpha: 0.45)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${r.dish.icon} ${r.dish.nameFr}',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                                color: p.textPrimary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            actionFor(q),
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: col),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        _kpiChip('Ventes', '${r.sold}', p.primary, p),
+                        _kpiChip('Marge HT/u',
+                            '${r.marginHt.toStringAsFixed(0)} MRU', col, p),
+                        _kpiChip('Food Cost',
+                            '${r.fcPct.toStringAsFixed(1)} %', col, p),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -2626,7 +2848,15 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                       '${totalStockValue.toStringAsFixed(0)} MRU', p.success, p),
                   _kpiChip('Alertes Rupture', '$lowCount',
                       lowCount > 0 ? p.danger : p.success, p),
+                  if (_inventoryVarianceLogs.isNotEmpty)
+                    _kpiChip('Écarts Inventaire',
+                        '${_inventoryVarianceLogs.length} contrôle(s)', p.warning, p),
                 ],
+              ),
+              FilledButton.icon(
+                onPressed: () => _printInventoryVarianceReportA4(store),
+                icon: const Icon(Icons.print_rounded, size: 17),
+                label: const Text('Rapport Écarts & Stock A4'),
               ),
             ],
           ),
@@ -3651,6 +3881,7 @@ $words.
           ? initialDisplayQty.toStringAsFixed(0)
           : initialDisplayQty.toStringAsFixed(2),
     );
+    final yieldCtrl = TextEditingController(text: '100');
 
     await showDialog<void>(
       context: context,
@@ -3665,8 +3896,13 @@ $words.
           }
           final rawEntered =
               double.tryParse(qtyCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-          final convertedQty =
+          final yieldPct = (double.tryParse(
+                      yieldCtrl.text.trim().replaceAll(',', '.')) ??
+                  100.0)
+              .clamp(10.0, 100.0);
+          final netInStockUnit =
               _convertToStockUnit(rawEntered, inputUnit, selIng.unit);
+          final convertedQty = netInStockUnit / (yieldPct / 100.0);
           final previewCost = convertedQty * selIng.pmpCostMru;
 
           return AlertDialog(
@@ -3674,94 +3910,137 @@ $words.
                 ? 'Modifier Quantité · Fiche Technique'
                 : 'Ajouter un Ingrédient à la Fiche Technique'),
             content: SizedBox(
-              width: 460,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: prodId,
-                    decoration: const InputDecoration(labelText: 'Plat du Menu'),
-                    items: store.menuItems
-                        .map((m) => DropdownMenuItem(
-                            value: m.id, child: Text('${m.icon} ${m.nameFr}')))
-                        .toList(),
-                    onChanged: editingLine != null
-                        ? null
-                        : (v) {
-                            if (v != null) setD(() => prodId = v);
-                          },
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: ingId,
-                    decoration: const InputDecoration(
-                        labelText: 'Ingrédient ou Sous-Recette'),
-                    items: store.ingredients
-                        .map((i) => DropdownMenuItem(
-                            value: i.id,
-                            child: Text(
-                                '${i.nameFr} (${i.unit} · PMP ${i.pmpCostMru.toStringAsFixed(0)} MRU)')))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        final nextIng =
-                            store.ingredients.firstWhere((i) => i.id == v);
-                        setD(() {
-                          ingId = v;
-                          inputUnit = _unitOptionsFor(nextIng.unit).first;
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: qtyCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'Quantité par portion (ex: 150)',
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: prodId,
+                      decoration:
+                          const InputDecoration(labelText: 'Plat du Menu'),
+                      items: store.menuItems
+                          .map((m) => DropdownMenuItem(
+                              value: m.id,
+                              child: Text('${m.icon} ${m.nameFr}')))
+                          .toList(),
+                      onChanged: editingLine != null
+                          ? null
+                          : (v) {
+                              if (v != null) setD(() => prodId = v);
+                            },
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: ingId,
+                      decoration: const InputDecoration(
+                          labelText: 'Marchandise / Sous-Recette'),
+                      items: store.ingredients
+                          .map((i) => DropdownMenuItem(
+                              value: i.id,
+                              child: Text(
+                                  '${i.nameFr} (${i.unit} · PMP ${i.pmpCostMru.toStringAsFixed(0)} MRU)')))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          final nextIng =
+                              store.ingredients.firstWhere((i) => i.id == v);
+                          setD(() {
+                            ingId = v;
+                            inputUnit = _unitOptionsFor(nextIng.unit).first;
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: qtyCtrl,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                    decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Quantité nette assiette (ex: 150)',
+                            ),
+                            onChanged: (_) => setD(() {}),
                           ),
-                          onChanged: (_) => setD(() {}),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: inputUnit,
-                          decoration:
-                              const InputDecoration(labelText: 'Unité'),
-                          items: unitOptions
-                              .map((u) =>
-                                  DropdownMenuItem(value: u, child: Text(u)))
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) setD(() => inputUnit = v);
-                          },
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: inputUnit,
+                            decoration:
+                                const InputDecoration(labelText: 'Unité'),
+                            items: unitOptions
+                                .map((u) => DropdownMenuItem(
+                                    value: u, child: Text(u)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => inputUnit = v);
+                            },
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: yieldCtrl,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                    decimal: true),
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Rendement Net % (Épluchage / Parage)',
+                              isDense: true,
+                            ),
+                            onChanged: (_) => setD(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Wrap(
+                          spacing: 4,
+                          children: [
+                            for (final preset in const [
+                              ('100%', '100'),
+                              ('85% Frites', '85'),
+                              ('80% Viande', '80'),
+                              ('72% Poulet', '72'),
+                            ])
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(preset.$1,
+                                    style: const TextStyle(fontSize: 10.5)),
+                                onPressed: () =>
+                                    setD(() => yieldCtrl.text = preset.$2),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: Colors.teal.withValues(alpha: 0.35)),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.teal.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                          color: Colors.teal.withValues(alpha: 0.35)),
+                      child: Text(
+                        'Net assiette : ${rawEntered.toStringAsFixed(rawEntered == rawEntered.roundToDouble() ? 0 : 2)} $inputUnit (Rendement ${yieldPct.toStringAsFixed(0)}%) → Brut déduit stock : ${convertedQty.toStringAsFixed(4)} ${selIng.unit} → Coût Réel : ${previewCost.toStringAsFixed(1)} MRU',
+                        style: const TextStyle(
+                            fontSize: 11.8, fontWeight: FontWeight.w800),
+                      ),
                     ),
-                    child: Text(
-                      'Conversion auto : ${rawEntered.toStringAsFixed(rawEntered == rawEntered.roundToDouble() ? 0 : 2)} $inputUnit = ${convertedQty.toStringAsFixed(4)} ${selIng.unit} → Coût Matière : ${previewCost.toStringAsFixed(1)} MRU',
-                      style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             actions: [
@@ -3796,7 +4075,8 @@ $words.
                       ? 'Quantité modifiée dans la fiche technique.'
                       : 'Fiche technique mise à jour.');
                 },
-                child: Text(editingLine != null ? 'Mettre à jour' : 'Enregistrer'),
+                child: Text(
+                    editingLine != null ? 'Mettre à jour' : 'Enregistrer'),
               ),
             ],
           );
@@ -3804,6 +4084,55 @@ $words.
       ),
     );
     qtyCtrl.dispose();
+    yieldCtrl.dispose();
+  }
+
+  void _printInventoryVarianceReportA4(PosStore store) {
+    final esc = const HtmlEscape();
+    final rows = StringBuffer();
+    double totalVal = 0;
+    for (final i in store.ingredients) {
+      final val = i.currentStock * i.pmpCostMru;
+      totalVal += val;
+      final lastLog = _inventoryVarianceLogs
+          .where((l) => l['ingredientId'] == i.id)
+          .firstOrNull;
+      final theo = lastLog != null
+          ? (lastLog['theoretical'] as num).toStringAsFixed(2)
+          : i.currentStock.toStringAsFixed(2);
+      final real = lastLog != null
+          ? (lastLog['counted'] as num).toStringAsFixed(2)
+          : i.currentStock.toStringAsFixed(2);
+      final diff =
+          lastLog != null ? (lastLog['diffQty'] as num).toDouble() : 0.0;
+      final diffMru =
+          lastLog != null ? (lastLog['diffMru'] as num).toDouble() : 0.0;
+      final diag = lastLog != null
+          ? '${lastLog['diagnostic']}'
+          : 'Conforme (non modifié)';
+      rows.writeln(
+        '<tr><td><b>${esc.convert(i.nameFr)}</b></td>'
+        '<td class="num">$theo ${esc.convert(i.unit)}</td>'
+        '<td class="num">$real ${esc.convert(i.unit)}</td>'
+        '<td class="num">${diff >= 0 ? '+${diff.toStringAsFixed(2)}' : diff.toStringAsFixed(2)} ${esc.convert(i.unit)}</td>'
+        '<td class="num">${diffMru >= 0 ? '+${diffMru.toStringAsFixed(0)}' : diffMru.toStringAsFixed(0)} MRU</td>'
+        '<td>${esc.convert(diag)}</td></tr>',
+      );
+    }
+    final html = '''
+<div class="header">
+  <div>
+    <h1>RAPPORT D'INVENTAIRE &amp; ANALYSE DES ÉCARTS (VARIANCE)</h1>
+    <div class="meta">${esc.convert(store.tenantName)} · Valorisation Stock Totale (PMP) : ${totalVal.toStringAsFixed(0)} MRU</div>
+  </div>
+</div>
+<h2>Comparatif Stock Théorique (Fiches Techniques) vs Stock Réel Compté</h2>
+<table>
+  <thead><tr><th>Marchandise</th><th class="num">Stock Théorique</th><th class="num">Stock Réel</th><th class="num">Écart Qté</th><th class="num">Impact MRU</th><th>Diagnostic</th></tr></thead>
+  <tbody>$rows</tbody>
+</table>
+''';
+    printReportA4Html('Inventaire & Ecarts - ${store.tenantName}', html);
   }
 
   Future<void> _openInventoryCountDialog(PosStore store, Ingredient ing,
@@ -3815,63 +4144,109 @@ $words.
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isWaste
-            ? 'Déclarer Perte / Casse · ${ing.nameFr}'
-            : 'Inventaire Physique · ${ing.nameFr}'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                  'Stock théorique actuel : ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (PMP: ${ing.pmpCostMru.toStringAsFixed(1)} MRU)'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: valCtrl,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: isWaste
-                      ? 'Quantité perdue (${ing.unit}) *'
-                      : 'Stock réel compté (${ing.unit}) *',
-                ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final entered =
+              double.tryParse(valCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+          final diffQty = isWaste ? -entered : (entered - ing.currentStock);
+          final diffMru = diffQty * ing.pmpCostMru;
+          final diag = isWaste
+              ? 'Perte / Casse déclarée'
+              : (diffQty.abs() <= 0.01
+                  ? 'Tolérance normale (< 1%)'
+                  : (diffQty < 0
+                      ? 'Manquant : Sur-dosage cuisine ou sortie non saisie'
+                      : 'Excédent : Livraison non saisie ou erreur comptage'));
+
+          return AlertDialog(
+            title: Text(isWaste
+                ? 'Déclarer Perte / Casse · ${ing.nameFr}'
+                : 'Inventaire Physique & Écart · ${ing.nameFr}'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                      'Stock théorique actuel : ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (PMP: ${ing.pmpCostMru.toStringAsFixed(1)} MRU)'),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: valCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: isWaste
+                          ? 'Quantité perdue (${ing.unit}) *'
+                          : 'Stock réel compté (${ing.unit}) *',
+                    ),
+                    onChanged: (_) => setD(() {}),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: (diffQty < -0.01 ? Colors.red : Colors.teal)
+                          .withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Écart : ${diffQty >= 0 ? '+${diffQty.toStringAsFixed(2)}' : diffQty.toStringAsFixed(2)} ${ing.unit} (${diffMru >= 0 ? '+${diffMru.toStringAsFixed(0)}' : diffMru.toStringAsFixed(0)} MRU)\nDiagnostic : $diag',
+                      style: const TextStyle(
+                          fontSize: 11.8, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Motif / Observation'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: reasonCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Motif / Observation'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  final numVal = double.tryParse(
+                          valCtrl.text.trim().replaceAll(',', '.')) ??
+                      0;
+                  final prevTheo = ing.currentStock;
+                  final err = await store.adjustIngredientInventory(
+                    ingredientId: ing.id,
+                    newStock: isWaste ? null : numVal,
+                    wasteQty: isWaste ? numVal : null,
+                    reason: reasonCtrl.text,
+                    recordAsExpense: true,
+                  );
+                  if (err != null) {
+                    _toast(err, isError: true);
+                    return;
+                  }
+                  if (!isWaste) {
+                    _inventoryVarianceLogs.insert(0, {
+                      'ingredientId': ing.id,
+                      'theoretical': prevTheo,
+                      'counted': numVal,
+                      'diffQty': numVal - prevTheo,
+                      'diffMru': (numVal - prevTheo) * ing.pmpCostMru,
+                      'diagnostic': diag,
+                    });
+                  }
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  _toast(isWaste
+                      ? 'Perte déduite du stock et imputée en charges.'
+                      : 'Stock ajusté et écart enregistré dans le rapport.');
+                },
+                child: const Text('Valider'),
               ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Annuler'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final numVal = double.tryParse(valCtrl.text.trim()) ?? 0;
-              final err = await store.adjustIngredientInventory(
-                ingredientId: ing.id,
-                newStock: isWaste ? null : numVal,
-                wasteQty: isWaste ? numVal : null,
-                reason: reasonCtrl.text,
-                recordAsExpense: true,
-              );
-              if (err != null) {
-                _toast(err, isError: true);
-                return;
-              }
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              _toast(isWaste
-                  ? 'Perte déduite du stock et imputée en charges.'
-                  : 'Stock ajusté selon l\'inventaire physique.');
-            },
-            child: const Text('Valider'),
-          ),
-        ],
+          );
+        },
       ),
     );
     valCtrl.dispose();

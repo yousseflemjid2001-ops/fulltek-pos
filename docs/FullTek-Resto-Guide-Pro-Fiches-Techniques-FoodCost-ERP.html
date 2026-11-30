@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Full·Tek Resto — Référentiel Pro Fiches Techniques, Stocks &amp; Food Cost</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+    color: #0f172a;
+    background: #ffffff;
+    font-size: 9.4pt;
+    line-height: 1.42;
+  }
+
+  /* Cover Page */
+  .cover {
+    width: 210mm;
+    height: 296.5mm;
+    background: linear-gradient(155deg, #070d19 0%, #0f172a 55%, #06382b 100%);
+    color: #f8fafc;
+    padding: 20mm 18mm 16mm 18mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+  }
+  .cover::before {
+    content: "";
+    position: absolute;
+    top: -60mm;
+    right: -50mm;
+    width: 170mm;
+    height: 170mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.24) 0%, rgba(16, 185, 129, 0) 70%);
+  }
+  .cover::after {
+    content: "";
+    position: absolute;
+    bottom: -45mm;
+    left: -35mm;
+    width: 140mm;
+    height: 140mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(228, 87, 46, 0.20) 0%, rgba(228, 87, 46, 0) 70%);
+  }
+  .cover-top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+    padding-bottom: 10mm;
+  }
+  .cover-pill {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    background: rgba(16, 185, 129, 0.14);
+    color: #34d399;
+    font-size: 8.5pt;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .cover-mid {
+    position: relative;
+    z-index: 2;
+    margin: 12mm 0;
+  }
+  .cover-kicker {
+    color: #e4572e;
+    font-size: 10pt;
+    font-weight: 900;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 6mm;
+  }
+  .cover-title {
+    font-size: 27pt;
+    font-weight: 900;
+    line-height: 1.15;
+    margin: 0 0 7mm 0;
+    color: #ffffff;
+  }
+  .cover-sub {
+    font-size: 12pt;
+    color: #cbd5e1;
+    line-height: 1.55;
+    max-width: 162mm;
+    margin: 0 0 12mm 0;
+  }
+  .cover-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6mm;
+    margin-top: 8mm;
+  }
+  .cover-card {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-top: 3px solid #10b981;
+    border-radius: 10px;
+    padding: 5mm;
+  }
+  .cover-card.accent { border-top-color: #e4572e; }
+  .cover-card.gold { border-top-color: #f59e0b; }
+  .cover-card-val {
+    font-size: 16pt;
+    font-weight: 900;
+    color: #ffffff;
+    margin-bottom: 2mm;
+  }
+  .cover-card-lbl {
+    font-size: 8.5pt;
+    color: #94a3b8;
+    line-height: 1.35;
+  }
+  .cover-bottom {
+    position: relative;
+    z-index: 2;
+    border-top: 1px solid rgba(148, 163, 184, 0.25);
+    padding-top: 7mm;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.8pt;
+    color: #94a3b8;
+  }
+
+  /* Standard Content Pages */
+  .page {
+    width: 210mm;
+    height: 296.5mm;
+    padding: 12mm 14mm 12mm 14mm;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    display: flex;
+    flex-direction: column;
+  }
+  .page:last-child {
+    page-break-after: auto;
+  }
+  .page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1.5px solid #e2e8f0;
+    padding-bottom: 4mm;
+    margin-bottom: 6mm;
+    font-size: 8.2pt;
+    color: #64748b;
+    font-weight: 700;
+  }
+  .page-header .brand {
+    color: #0f172a;
+    font-weight: 900;
+    letter-spacing: 0.4px;
+  }
+  .page-header .brand span {
+    color: #e4572e;
+  }
+  .page-footer {
+    margin-top: auto;
+    padding-top: 4mm;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8pt;
+    color: #64748b;
+  }
+
+  h1.sec-title {
+    font-size: 16.5pt;
+    font-weight: 900;
+    color: #0f172a;
+    margin: 0 0 2mm 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sec-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #0f172a;
+    color: #34d399;
+    font-size: 10pt;
+    font-weight: 900;
+  }
+  .sec-lead {
+    font-size: 9.8pt;
+    color: #475569;
+    margin: 0 0 5mm 0;
+  }
+  h2 {
+    font-size: 11.2pt;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 5mm 0 2.5mm 0;
+    padding: 4px 10px;
+    background: #f1f5f9;
+    border-left: 4px solid #10b981;
+    border-radius: 0 6px 6px 0;
+  }
+  h2.orange { border-left-color: #e4572e; }
+  h2.amber { border-left-color: #f59e0b; }
+  h2.indigo { border-left-color: #6366f1; }
+
+  p { margin: 0 0 3mm 0; }
+  ul { margin: 0 0 3.5mm 0; padding-left: 16px; }
+  li { margin-bottom: 1.5mm; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 2.5mm 0 4.5mm 0;
+    font-size: 9pt;
+  }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 5px 7px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #0f172a;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 8.4pt;
+    letter-spacing: 0.2px;
+  }
+  tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+  td.num, th.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  tr.total-row td {
+    background: #ecfdf5 !important;
+    font-weight: 900;
+    color: #065f46;
+    border-top: 2px solid #10b981;
+  }
+
+  .callout {
+    padding: 3.5mm 4.5mm;
+    border-radius: 8px;
+    margin: 3mm 0 4mm 0;
+    font-size: 9.2pt;
+  }
+  .callout.green {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-left: 4px solid #10b981;
+  }
+  .callout.amber {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-left: 4px solid #f59e0b;
+  }
+  .callout.navy {
+    background: #0f172a;
+    color: #f8fafc;
+    border-left: 4px solid #e4572e;
+  }
+  .callout.red {
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-left: 4px solid #ef4444;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5mm;
+    margin: 2mm 0 4mm 0;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4mm;
+    margin: 2mm 0 4mm 0;
+  }
+  .box {
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    padding: 3.8mm 4.2mm;
+    background: #ffffff;
+  }
+  .box-title {
+    font-weight: 900;
+    font-size: 9.6pt;
+    color: #0f172a;
+    margin-bottom: 1.8mm;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 7.8pt;
+    font-weight: 800;
+  }
+  .b-green { background: #dcfce7; color: #166534; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+  .b-red { background: #fee2e2; color: #991b1b; }
+  .b-blue { background: #dbeafe; color: #1e40af; }
+
+  .formula {
+    font-family: Consolas, 'Courier New', monospace;
+    background: #f8fafc;
+    border: 1px dashed #94a3b8;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 9pt;
+    font-weight: 700;
+    color: #0f172a;
+    margin: 2mm 0 3mm 0;
+  }
+  .diagram-wrap {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 4mm;
+    background: #f8fafc;
+    margin: 3mm 0 4mm 0;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 : COUVERTURE ==================== -->
+<section class="cover">
+  <div class="cover-top">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" width="210" height="47">
+      <rect x="4" y="10" width="66" height="13" rx="6.5" fill="#FFFFFF"/>
+      <rect x="4" y="31" width="44" height="13" rx="6.5" fill="#E4572E"/>
+      <rect x="4" y="52" width="26" height="13" rx="6.5" fill="#10B981"/>
+      <text x="90" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="900" fill="#FFFFFF">Full·Tek</text>
+      <text x="92" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="800" letter-spacing="4" fill="#E4572E">RESTO ERP PRO</text>
+    </svg>
+    <span class="cover-pill">Dossier Technique &amp; Gestion · 2026</span>
+  </div>
+
+  <div class="cover-mid">
+    <div class="cover-kicker">Standard International Horeca &amp; Restauration Moderne</div>
+    <h1 class="cover-title">Fiches Techniques, Coût Matière (Food Cost) &amp; Contrôle des Stocks</h1>
+    <p class="cover-sub">
+      Architecture complète inspirée des meilleurs ERP restauration du marché mondial (Apicbase, Oracle MICROS, Lightspeed, Melba, Zelty) — adaptée à 100 % à la réalité opérationnelle en Mauritanie (MRU, TVA 16 %, fournisseurs locaux, multi-imprimantes et déstockage en temps réel).
+    </p>
+
+    <div class="cover-grid">
+      <div class="cover-card">
+        <div class="cover-card-val">26 – 32 %</div>
+        <div class="cover-card-lbl">Objectif Food Cost maîtrisé grâce au calcul PMP automatique par plat et sous-recette.</div>
+      </div>
+      <div class="cover-card accent">
+        <div class="cover-card-val">+3 à +7 %</div>
+        <div class="cover-card-lbl">Gain moyen de marge nette constaté après mise en place des fiches techniques &amp; contrôle d’écarts.</div>
+      </div>
+      <div class="cover-card gold">
+        <div class="cover-card-val">100 % Auto</div>
+        <div class="cover-card-lbl">Déstockage temps réel à chaque vente caisse, QR ou Borne + réassortiment fournisseurs 1-clic.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cover-bottom">
+    <div><b>Full·Tek Resto</b> · Suite POS, Borne Kiosk, Menu QR &amp; Back-Office ERP</div>
+    <div>Document Client · Confidentiel · app.full-tek.com</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 2 : ARCHITECTURE ERP ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>RESTO ERP PRO</span></div>
+    <div>1. Architecture Fiches Techniques &amp; Flux Stock</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">1</span> Architecture d’un Système de Fiches Techniques Haut de Gamme</h1>
+  <p class="sec-lead">
+    Dans tous les grands groupes de restauration (chaînes fast-food, hôtels, brasseries, traiteurs), la règle d’or repose sur une <b>séparation stricte entre ce que l’on achète (Marchandises) et ce que l’on vend (Articles)</b>, reliés par la <b>Fiche Technique (BOM — Bill of Materials)</b>.
+  </p>
+
+  <div class="diagram-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 145" width="100%" height="125">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+        </marker>
+      </defs>
+      <!-- Step 1 -->
+      <rect x="6" y="20" width="132" height="96" rx="10" fill="#0f172a"/>
+      <text x="72" y="46" text-anchor="middle" font-size="11" font-weight="900" fill="#34d399">1. ACHATS</text>
+      <text x="72" y="65" text-anchor="middle" font-size="9.5" fill="#e2e8f0">Fournisseurs</text>
+      <text x="72" y="80" text-anchor="middle" font-size="9.5" fill="#e2e8f0">Factures &amp; BL</text>
+      <text x="72" y="96" text-anchor="middle" font-size="8.5" fill="#94a3b8">Recalcul PMP Auto</text>
+      <line x1="140" y1="68" x2="160" y2="68" stroke="#0f172a" stroke-width="2" marker-end="url(#arr)"/>
+
+      <!-- Step 2 -->
+      <rect x="164" y="20" width="136" height="96" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+      <text x="232" y="46" text-anchor="middle" font-size="11" font-weight="900" fill="#065f46">2. MARCHANDISES</text>
+      <text x="232" y="65" text-anchor="middle" font-size="9.5" fill="#0f172a">Matières 1ères</text>
+      <text x="232" y="80" text-anchor="middle" font-size="9.5" fill="#0f172a">(kg, L, pcs)</text>
+      <text x="232" y="96" text-anchor="middle" font-size="8.5" fill="#047857">+ Sous-Recettes</text>
+      <line x1="302" y1="68" x2="322" y2="68" stroke="#0f172a" stroke-width="2" marker-end="url(#arr)"/>
+
+      <!-- Step 3 -->
+      <rect x="326" y="20" width="136" height="96" rx="10" fill="#fff7ed" stroke="#e4572e" stroke-width="2"/>
+      <text x="394" y="46" text-anchor="middle" font-size="11" font-weight="900" fill="#9a3412">3. FICHES TECH.</text>
+      <text x="394" y="65" text-anchor="middle" font-size="9.5" fill="#0f172a">Recettes &amp; 1:1</text>
+      <text x="394" y="80" text-anchor="middle" font-size="9.5" fill="#0f172a">g / ml / pcs</text>
+      <text x="394" y="96" text-anchor="middle" font-size="8.5" fill="#c2410c">Food Cost &amp; Marge</text>
+      <line x1="464" y1="68" x2="484" y2="68" stroke="#0f172a" stroke-width="2" marker-end="url(#arr)"/>
+
+      <!-- Step 4 -->
+      <rect x="488" y="20" width="124" height="96" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
+      <text x="550" y="46" text-anchor="middle" font-size="11" font-weight="900" fill="#1e40af">4. VENTES POS</text>
+      <text x="550" y="65" text-anchor="middle" font-size="9.5" fill="#0f172a">Caisse / Borne</text>
+      <text x="550" y="80" text-anchor="middle" font-size="9.5" fill="#0f172a">Menu QR</text>
+      <text x="550" y="96" text-anchor="middle" font-size="8.5" fill="#1d4ed8">Déstockage Live</text>
+      <line x1="614" y1="68" x2="634" y2="68" stroke="#0f172a" stroke-width="2" marker-end="url(#arr)"/>
+
+      <!-- Step 5 -->
+      <rect x="638" y="20" width="116" height="96" rx="10" fill="#0f172a"/>
+      <text x="696" y="46" text-anchor="middle" font-size="11" font-weight="900" fill="#f59e0b">5. CONTRÔLE</text>
+      <text x="696" y="65" text-anchor="middle" font-size="9.5" fill="#e2e8f0">Inventaire Réel</text>
+      <text x="696" y="80" text-anchor="middle" font-size="9.5" fill="#e2e8f0">Écarts / Pertes</text>
+      <text x="696" y="96" text-anchor="middle" font-size="8.5" fill="#fbbf24">Réassort Auto</text>
+    </svg>
+  </div>
+
+  <h2>Les 3 Niveaux d’Objets à Bien Distinguer</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:22%;">Notion ERP</th>
+        <th style="width:36%;">Rôle dans le restaurant</th>
+        <th style="width:24%;">Exemples concrets</th>
+        <th style="width:18%;">Unité de gestion</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Article de Vente</b><br/><span class="badge b-blue">Caisse / Menu</span></td>
+        <td>Ce que le client commande et paie sur le ticket caisse, la borne ou le Menu QR. Possède un prix de vente TTC et une imprimante de préparation.</td>
+        <td>Canette Coca, Sandwich Shawarma, Tajine Agneau, Pizza Royale</td>
+        <td>Portion / Unité vendue</td>
+      </tr>
+      <tr>
+        <td><b>Marchandise / Matière 1ère</b><br/><span class="badge b-green">Stock / Achat</span></td>
+        <td>Ce que l’on achète chez le fournisseur et que l’on compte lors de l’inventaire. Valorisée au Coût Moyen Pondéré (PMP).</td>
+        <td>Canette Coca (stock), Pain Arabe, Poulet frais, Pommes de terre, Huile</td>
+        <td>kg, L, pcs, carton, sachet</td>
+      </tr>
+      <tr>
+        <td><b>Sous-Recette (Semi-fini)</b><br/><span class="badge b-amber">Production</span></td>
+        <td>Préparation interne fabriquée en lot à partir de matières premières, puis réutilisée comme ingrédient dans plusieurs plats.</td>
+        <td>Sauce Ail Maison, Marinade Shawarma, Pâte à Pizza, Sauce Tomate</td>
+        <td>kg ou L produit (PMP auto)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Les 3 Types de Fiches Techniques Supportés</h2>
+  <div class="grid-3">
+    <div class="box">
+      <div class="box-title">1. Revente Directe (1:1)</div>
+      <p style="font-size:8.8pt;color:#475569;">Produit acheté et revendu sans transformation (boissons, eaux, pâtisseries industrielles).</p>
+      <div class="formula" style="font-size:8.2pt;">1 Article vendu<br/>= 1 pcs Marchandise</div>
+      <span class="badge b-green">Lien 1-clic dans Full·Tek</span>
+    </div>
+    <div class="box">
+      <div class="box-title">2. Plat / Sandwich Composé</div>
+      <p style="font-size:8.8pt;color:#475569;">Assemblage de plusieurs marchandises + emballage + sous-recettes avec conversion g/kg &amp; ml/L.</p>
+      <div class="formula" style="font-size:8.2pt;">1 Pain + 150g Poulet<br/>+ 30g Frites + 25g Sauce</div>
+      <span class="badge b-blue">Déstockage multi-lignes</span>
+    </div>
+    <div class="box">
+      <div class="box-title">3. Sous-Recette (Lot)</div>
+      <p style="font-size:8.8pt;color:#475569;">Recette intermédiaire produite en gros volume (ex: 5 kg de sauce) dont le PMP/kg alimente les plats.</p>
+      <div class="formula" style="font-size:8.2pt;">Coût Lot / Rendement<br/>= PMP / kg automatique</div>
+      <span class="badge b-amber">Zéro double saisie</span>
+    </div>
+  </div>
+
+  <div class="callout green">
+    <b>Pourquoi cette séparation est indispensable :</b> un même ingrédient (ex : <i>Poulet frais</i> acheté au <b>kg</b>) peut entrer dans 12 plats différents (150 g dans le Shawarma, 250 g dans l’Assiette Grill, 120 g dans la Pizza Poulet). À la fin de la journée, l’ERP additionne automatiquement chaque gramme vendu et vous indique exactement combien de kilos de poulet doivent rester en chambre froide.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Référentiel Professionnel Fiches Techniques &amp; Food Cost</div>
+    <div>Page 2 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 3 : CONVERSIONS, RENDEMENT & PMP ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>RESTO ERP PRO</span></div>
+    <div>2. Unités, Pertes de Préparation &amp; Valorisation PMP</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">2</span> Conversions d’Unités, Rendement Cuisine &amp; Coût PMP</h1>
+  <p class="sec-lead">
+    La précision d’un Food Cost professionnel dépend de trois mécanismes fondamentaux : la conversion automatique d’unités, la prise en compte des pertes de parage/cuisson (Yield %), et la valorisation continue des achats au <b>PMP</b>.
+  </p>
+
+  <h2>A. Conversion Automatique Multi-Unités (Achat → Stock → Recette)</h2>
+  <p>En cuisine, le fournisseur facture souvent en <b>kg</b>, <b>Litres</b> ou <b>cartons</b>, tandis que le chef dose en <b>grammes (g)</b>, <b>millilitres (ml)</b> ou <b>pièces (pcs)</b>. Un système moderne convertit sans erreur :</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Famille</th>
+        <th>Unité d’achat / Stock</th>
+        <th>Saisie en Fiche Technique</th>
+        <th>Conversion automatique</th>
+        <th>Exemple d’application</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Poids</b></td>
+        <td>Kilogramme (<code>kg</code>)</td>
+        <td>Gramme (<code>g</code>) ou <code>kg</code></td>
+        <td><code>150 g = 0.150 kg</code></td>
+        <td>Viande, poulet, fromage, frites, farine, riz</td>
+      </tr>
+      <tr>
+        <td><b>Liquides</b></td>
+        <td>Litre (<code>L</code>)</td>
+        <td><code>ml</code>, <code>cl</code> ou <code>L</code></td>
+        <td><code>250 ml = 25 cl = 0.250 L</code></td>
+        <td>Huile, lait, crème, jus maison, sirops</td>
+      </tr>
+      <tr>
+        <td><b>Conditionnement</b></td>
+        <td>Pièce (<code>pcs</code>) / Pack / Carton</td>
+        <td><code>pcs</code></td>
+        <td><code>1 pack de 24 = 24 pcs</code></td>
+        <td>Canettes Coca, pains burger/arabe, œufs, boîtes</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>B. Coefficient de Perte &amp; Rendement (Épluchage, Parage, Cuisson)</h2>
+  <p>
+    Lorsque vous achetez <b>1 kg brut</b> de pommes de terre ou de viande avec os, vous n’obtenez pas 1 kg net dans l’assiette. Ignorer les pertes de parage sous-estime le coût matière réel de <b>15 % à 30 %</b> !
+  </p>
+  <div class="formula">Coût Réel Net (MRU/kg utile) = Prix d’Achat Brut ÷ (Taux de Rendement %)</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Catégorie Matière Première</th>
+        <th class="num">Perte moyenne (Parage/Cuisson)</th>
+        <th class="num">Rendement net (Yield)</th>
+        <th class="num">Exemple : Achat 100 MRU/kg → Coût Net</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Poulet entier → Filet désossé cuit</td>
+        <td class="num">25 % – 32 %</td>
+        <td class="num">68 % – 75 %</td>
+        <td class="num"><b>133 – 147 MRU / kg net</b></td>
+      </tr>
+      <tr>
+        <td>Viande agneau / bœuf parée &amp; grillée</td>
+        <td class="num">18 % – 25 %</td>
+        <td class="num">75 % – 82 %</td>
+        <td class="num"><b>122 – 133 MRU / kg net</b></td>
+      </tr>
+      <tr>
+        <td>Pommes de terre épluchées (frites maison)</td>
+        <td class="num">15 % – 20 %</td>
+        <td class="num">80 % – 85 %</td>
+        <td class="num"><b>118 – 125 MRU / kg net</b></td>
+      </tr>
+      <tr>
+        <td>Légumes frais (tomates, oignons, salade)</td>
+        <td class="num">12 % – 22 %</td>
+        <td class="num">78 % – 88 %</td>
+        <td class="num"><b>114 – 128 MRU / kg net</b></td>
+      </tr>
+      <tr>
+        <td>Produits calibrés / boissons / pains</td>
+        <td class="num">0 %</td>
+        <td class="num">100 %</td>
+        <td class="num"><b>100 MRU / unité</b></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>C. Valorisation des Stocks : Pourquoi le PMP (Coût Moyen Pondéré) ?</h2>
+  <p>En Mauritanie, les prix fournisseurs (viande, huile, légumes, poulet) fluctuent chaque semaine. Le <b>PMP</b> lisse automatiquement les variations de prix à chaque réception de facture fournisseur :</p>
+  <div class="formula">Nouveau PMP = [(Stock Actuel × Ancien PMP) + (Qté Achetée × Prix Achat)] ÷ (Stock Actuel + Qté Achetée)</div>
+  <div class="callout amber">
+    <b>Exemple concret en MRU :</b> Vous avez <b>10 kg</b> de poulet en stock à <b>180 MRU/kg</b> (valeur 1 800 MRU). Vous réceptionnez une nouvelle livraison de <b>20 kg</b> à <b>210 MRU/kg</b> (valeur 4 200 MRU).<br/>
+    → Nouveau Stock = <b>30 kg</b> · Valeur totale = <b>6 000 MRU</b> → <b>Nouveau PMP = 200 MRU/kg</b>.<br/>
+    Toutes les fiches techniques contenant du poulet voient instantanément leur Food Cost se recalculer à 200 MRU/kg !
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Référentiel Professionnel Fiches Techniques &amp; Food Cost</div>
+    <div>Page 3 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 4 : EXEMPLES CHIFFRÉS MRU ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>RESTO ERP PRO</span></div>
+    <div>3. Cas Pratiques Chiffrés (MRU &amp; TVA 16 %)</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">3</span> Études de Cas Chiffrées (Mauritanie · MRU · TVA 16 %)</h1>
+  <p class="sec-lead">
+    Rappel fiscal Mauritanie : le prix affiché au client est <b>TTC (TVA 16 % incluse)</b>. La rentabilité d’un plat se calcule toujours sur le <b>Prix de Vente HT</b> : <code>Prix HT = Prix TTC ÷ 1.16</code> et <code>Food Cost % = (Coût Matière ÷ Prix HT) × 100</code>.
+  </p>
+
+  <h2 class="indigo">Cas 1 — Revente Directe 1:1 : Canette Coca-Cola 33 cl</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Marchandise liée</th>
+        <th class="num">Qté / Vente</th>
+        <th class="num">PMP Achat</th>
+        <th class="num">Coût Matière</th>
+        <th class="num">Prix Vente TTC</th>
+        <th class="num">Prix HT (16%)</th>
+        <th class="num">Marge HT</th>
+        <th class="num">Food Cost %</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Canette Coca-Cola (stock <code>pcs</code>)</td>
+        <td class="num"><b>1 pcs</b></td>
+        <td class="num">25 MRU</td>
+        <td class="num">25.0 MRU</td>
+        <td class="num">70 MRU</td>
+        <td class="num">60.3 MRU</td>
+        <td class="num"><b>35.3 MRU</b></td>
+        <td class="num"><span class="badge b-amber">41.4 %</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="amber">Cas 2 — Sous-Recette (Lot) : Sauce Ail Maison (Rendement = 1 kg)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Matière Première du Lot</th>
+        <th class="num">Quantité saisie</th>
+        <th class="num">Équivalent Stock</th>
+        <th class="num">PMP Unitaire</th>
+        <th class="num">Coût Ligne</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Huile végétale (<code>L</code>)</td><td class="num">600 ml</td><td class="num">0.600 L</td><td class="num">85 MRU/L</td><td class="num">51.0 MRU</td></tr>
+      <tr><td>Ail frais épluché (<code>kg</code>)</td><td class="num">150 g</td><td class="num">0.150 kg</td><td class="num">240 MRU/kg</td><td class="num">36.0 MRU</td></tr>
+      <tr><td>Œufs / Base mayonnaise (<code>pcs</code>)</td><td class="num">4 pcs</td><td class="num">4 pcs</td><td class="num">8 MRU/pcs</td><td class="num">32.0 MRU</td></tr>
+      <tr><td>Citron, sel, épices (<code>kg</code>)</td><td class="num">100 g</td><td class="num">0.100 kg</td><td class="num">110 MRU/kg</td><td class="num">11.0 MRU</td></tr>
+      <tr class="total-row">
+        <td colspan="4">COÛT TOTAL DU LOT (1.0 kg) → PMP SOUS-RECETTE AUTOMATIQUE</td>
+        <td class="num">130.0 MRU / kg</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Cas 3 — Plat Composé : Sandwich Shawarma Poulet (Prix Vente : 180 MRU TTC · 155.2 MRU HT)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Marchandise / Sous-Recette</th>
+        <th class="num">Quantité / Portion</th>
+        <th class="num">Unité Stock</th>
+        <th class="num">PMP</th>
+        <th class="num">Coût Matière</th>
+        <th class="num">Part du Coût</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Pain Arabe / Libanais</td><td class="num"><b>1 pcs</b></td><td class="num">pcs</td><td class="num">10 MRU</td><td class="num">10.0 MRU</td><td class="num">18.2 %</td></tr>
+      <tr><td>Poulet mariné net</td><td class="num"><b>150 g</b> (0.150 kg)</td><td class="num">kg</td><td class="num">220 MRU</td><td class="num">33.0 MRU</td><td class="num">60.0 %</td></tr>
+      <tr><td>Pommes de terre / Frites</td><td class="num"><b>30 g</b> (0.030 kg)</td><td class="num">kg</td><td class="num">60 MRU</td><td class="num">1.8 MRU</td><td class="num">3.3 %</td></tr>
+      <tr><td>[Sous-recette] Sauce Ail Maison</td><td class="num"><b>25 g</b> (0.025 kg)</td><td class="num">kg</td><td class="num">130 MRU</td><td class="num">3.3 MRU</td><td class="num">6.0 %</td></tr>
+      <tr><td>Crudités (salade, tomates, cornichons)</td><td class="num"><b>30 g</b> (0.030 kg)</td><td class="num">kg</td><td class="num">80 MRU</td><td class="num">2.4 MRU</td><td class="num">4.4 %</td></tr>
+      <tr><td>Emballage (papier alu + sac)</td><td class="num"><b>1 pcs</b></td><td class="num">pcs</td><td class="num">4.5 MRU</td><td class="num">4.5 MRU</td><td class="num">8.2 %</td></tr>
+      <tr class="total-row">
+        <td colspan="4">COÛT MATIÈRE TOTAL · MARGE HT : 100.2 MRU · FOOD COST : 35.4 %</td>
+        <td class="num">55.0 MRU</td>
+        <td class="num">100 %</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">Repères Internationaux de Food Cost % (Aide à la Décision)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Segment Restauration</th>
+        <th class="num">Excellent (Vert)</th>
+        <th class="num">À Surveiller (Orange)</th>
+        <th class="num">Critique (Rouge)</th>
+        <th>Action recommandée si critique</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Fast-Food / Sandwichs / Pizza</b></td><td class="num"><span class="badge b-green">24 – 30 %</span></td><td class="num"><span class="badge b-amber">31 – 36 %</span></td><td class="num"><span class="badge b-red">&gt; 36 %</span></td><td>Revoir grammage viande/fromage ou prix TTC</td></tr>
+      <tr><td><b>Grillades / Plats Traditionnels</b></td><td class="num"><span class="badge b-green">28 – 34 %</span></td><td class="num"><span class="badge b-amber">35 – 42 %</span></td><td class="num"><span class="badge b-red">&gt; 42 %</span></td><td>Renégocier boucher / réduire pertes parage</td></tr>
+      <tr><td><b>Boissons Chaudes / Jus Maison</b></td><td class="num"><span class="badge b-green">14 – 22 %</span></td><td class="num"><span class="badge b-amber">23 – 28 %</span></td><td class="num"><span class="badge b-red">&gt; 28 %</span></td><td>Vérifier dosage café/fruits &amp; vols bar</td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Référentiel Professionnel Fiches Techniques &amp; Food Cost</div>
+    <div>Page 4 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 5 : MENU ENGINEERING ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>RESTO ERP PRO</span></div>
+    <div>4. Menu Engineering &amp; Impact Financier</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">4</span> Menu Engineering (Matrice Kasavana &amp; Smith)</h1>
+  <p class="sec-lead">
+    Une fois vos fiches techniques renseignées, vous connaissez pour chaque plat sa <b>Marge Unitaire (MRU)</b> ET son <b>Volume de Ventes</b>. Les restaurants leaders croisent ces 2 indicateurs pour classer leur carte en 4 quadrants stratégiques :
+  </p>
+
+  <div class="grid-2">
+    <div class="box" style="border-top:4px solid #10b981;background:#f0fdf4;">
+      <div class="box-title">⭐ STARS (Forte Marge + Fortes Ventes)</div>
+      <p style="font-size:9pt;">Vos plats vedettes : rentables et adorés des clients.</p>
+      <ul style="font-size:8.7pt;">
+        <li><b>Action :</b> Mettre en avant sur la Borne Kiosk, le Menu QR et les photos d’accueil.</li>
+        <li>Maintenir strictement la qualité et la fiche technique constante.</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:4px solid #3b82f6;background:#eff6ff;">
+      <div class="box-title">❓ ÉNIGMES / PUZZLES (Forte Marge + Faibles Ventes)</div>
+      <p style="font-size:9pt;">Très rentables, mais peu commandés par les clients.</p>
+      <ul style="font-size:8.7pt;">
+        <li><b>Action :</b> Améliorer la photo, renommer le plat, le proposer en suggestion serveur ou en formule menu.</li>
+        <li>Chaque vente supplémentaire booste fortement le bénéfice net.</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:4px solid #f59e0b;background:#fffbeb;">
+      <div class="box-title">🐴 VACHES À LAIT (Faible Marge + Fortes Ventes)</div>
+      <p style="font-size:9pt;">Produits d’appel très populaires mais à marge serrée.</p>
+      <ul style="font-size:8.7pt;">
+        <li><b>Action :</b> Optimiser le coût matière (-10 g de garniture coûteuse), vendre en <b>Combo + Boisson / Frites</b> (très forte marge).</li>
+        <li>Tester une hausse légère de prix (+10 à +20 MRU).</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:4px solid #ef4444;background:#fef2f2;">
+      <div class="box-title">🐕 POIDS MORTS / DOGS (Faible Marge + Faibles Ventes)</div>
+      <p style="font-size:9pt;">Immobilisent du stock frais et génèrent des pertes/péremptions.</p>
+      <ul style="font-size:8.7pt;">
+        <li><b>Action :</b> Supprimer de la carte ou remplacer par un plat utilisant des ingrédients déjà en stock.</li>
+        <li>Réduit immédiatement le gaspillage et simplifie la cuisine.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 class="orange">Simulation d’Impact Financier Réel sur un Restaurant</h2>
+  <p>Prenons un restaurant réalisant un chiffre d’affaires de <b>3 000 000 MRU / mois</b> (100 000 MRU / jour). Voici l’impact direct de la mise en place rigoureuse des fiches techniques et du contrôle des écarts :</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Indicateur Mensuel</th>
+        <th class="num">Avant (Sans Fiches Tech.)</th>
+        <th class="num">Après (Full·Tek ERP Pro)</th>
+        <th class="num">Gain Mensuel</th>
+        <th class="num">Gain Annuel</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Chiffre d’Affaires Mensuel</td>
+        <td class="num">3 000 000 MRU</td>
+        <td class="num">3 000 000 MRU</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+      </tr>
+      <tr>
+        <td>Coût Matière Réel (Food Cost %)</td>
+        <td class="num"><span class="badge b-red">39.0 %</span> (1 170 000)</td>
+        <td class="num"><span class="badge b-green">34.0 %</span> (1 020 000)</td>
+        <td class="num"><b>+150 000 MRU</b></td>
+        <td class="num"><b>+1 800 000 MRU</b></td>
+      </tr>
+      <tr>
+        <td>Pertes / Casse / Sur-dosage non maîtrisé</td>
+        <td class="num">4.0 % (120 000)</td>
+        <td class="num">1.5 % (45 000)</td>
+        <td class="num"><b>+75 000 MRU</b></td>
+        <td class="num"><b>+900 000 MRU</b></td>
+      </tr>
+      <tr class="total-row">
+        <td>ÉCONOMIE NETTE DIRECTEMENT EN TRÉSORERIE</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td class="num">+225 000 MRU / mois</td>
+        <td class="num">+2 700 000 MRU / an</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout navy">
+    <b>Le chiffre clé à retenir :</b> en restauration, <b>1 MRU économisé sur le coût matière = 1 MRU de bénéfice net direct</b> (contrairement à 1 MRU de vente supplémentaire dont 65 % repartent en charges et marchandises). Maîtriser ses fiches techniques est le levier de rentabilité n° 1 du secteur.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Référentiel Professionnel Fiches Techniques &amp; Food Cost</div>
+    <div>Page 5 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 6 : ACHATS, RÉASSORT & ÉCARTS ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>RESTO ERP PRO</span></div>
+    <div>5. Achats Fournisseurs, Réassortiment &amp; Contrôle des Écarts</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">5</span> Chaîne Achats, Réassortiment Auto &amp; Contrôle d’Écarts (Variance)</h1>
+  <p class="sec-lead">
+    Les fiches techniques ne servent pas uniquement à calculer un prix de revient : elles pilotent automatiquement toute votre chaîne d’approvisionnement et permettent de détecter immédiatement les fuites de stock.
+  </p>
+
+  <h2>1. Boucle d’Approvisionnement Intelligente (Fournisseurs &amp; Achats)</h2>
+  <div class="grid-2">
+    <div class="box">
+      <div class="box-title">⚠️ Alertes Stock &amp; Réassortiment Auto</div>
+      <p style="font-size:8.9pt;color:#475569;">Chaque marchandise possède un <b>seuil d’alerte minimum</b>. Dès que le stock théorique passe sous ce seuil, Full·Tek calcule automatiquement la quantité à recommander.</p>
+      <ul style="font-size:8.6pt;">
+        <li>Zéro rupture de stock en plein coup de feu.</li>
+        <li>Génération 1-clic du <b>Bon de Commande PDF A4</b> ou envoi direct <b>WhatsApp</b> au fournisseur.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <div class="box-title">📦 Réception Facture &amp; Dettes Fournisseurs</div>
+      <p style="font-size:8.9pt;color:#475569;">À l’arrivée de la marchandise, la saisie de la facture fournisseur réalise <b>4 actions automatiques</b> :</p>
+      <ul style="font-size:8.6pt;">
+        <li>Entrée en stock des quantités reçues.</li>
+        <li>Recalcul instantané du <b>PMP</b> de chaque article.</li>
+        <li>Mise à jour du <b>solde dette fournisseur</b> (si paiement partiel/différé).</li>
+        <li>Intégration dans le <b>Grand Livre &amp; TVA</b>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 class="red">2. Contrôle de Gestion : Stock Théorique vs Stock Réel (Analyse d’Écart)</h2>
+  <p>C’est la fonction la plus redoutée des fraudeurs et la plus appréciée des gérants. Chaque semaine (ou chaque mois), vous saisissez votre <b>inventaire physique réel</b> dans Full·Tek Resto, qui le compare au <b>stock théorique</b> calculé par les fiches techniques :</p>
+
+  <div class="formula">Stock Théorique = Stock Initial + Achats Reçus − Consommation Ventes (Fiches Tech.) − Pertes Déclarées</div>
+  <div class="formula">Écart de Stock (Variance) = Stock Réel (Inventaire) − Stock Théorique</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Marchandise</th>
+        <th class="num">Stock Théorique</th>
+        <th class="num">Stock Réel Compté</th>
+        <th class="num">Écart Qté</th>
+        <th class="num">Impact MRU</th>
+        <th>Diagnostic Opérationnel</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Poulet frais</b> (200 MRU/kg)</td>
+        <td class="num">18.5 kg</td>
+        <td class="num">14.0 kg</td>
+        <td class="num"><span class="badge b-red">-4.5 kg</span></td>
+        <td class="num" style="color:#b91c1c;font-weight:900;">-900 MRU</td>
+        <td>Sur-dosage cuisine ou sortie non encaissée</td>
+      </tr>
+      <tr>
+        <td><b>Canette Coca</b> (25 MRU/pcs)</td>
+        <td class="num">84 pcs</td>
+        <td class="num">72 pcs</td>
+        <td class="num"><span class="badge b-red">-12 pcs</span></td>
+        <td class="num" style="color:#b91c1c;font-weight:900;">-300 MRU</td>
+        <td>Boissons consommées/offertes non saisies en caisse</td>
+      </tr>
+      <tr>
+        <td><b>Pain Arabe</b> (10 MRU/pcs)</td>
+        <td class="num">110 pcs</td>
+        <td class="num">109 pcs</td>
+        <td class="num"><span class="badge b-green">-1 pcs</span></td>
+        <td class="num">-10 MRU</td>
+        <td>Tolérance normale (&lt; 1 %)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout amber">
+    <b>Les 5 causes majeures d’écart en restauration :</b> (1) Portions trop généreuses en cuisine faute de balance/louche calibrée, (2) Pertes/casse jetées sans être déclarées dans l’onglet <i>Inventaire &amp; Pertes</i>, (3) Articles offerts au personnel ou aux amis sans saisie <i>Offert</i> en caisse, (4) Écart de poids à la livraison fournisseur non vérifié sur balance, (5) Vol interne.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Référentiel Professionnel Fiches Techniques &amp; Food Cost</div>
+    <div>Page 6 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 7 : FICHE CUISINE A4 & HACCP ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>RESTO ERP PRO</span></div>
+    <div>6. Standardisation Cuisine, Allergènes &amp; Qualité HACCP</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">6</span> Fiche Technique Cuisine Imprimable (A4) &amp; Normes HACCP</h1>
+  <p class="sec-lead">
+    Au-delà des chiffres financiers, une fiche technique professionnelle est le <b>manuel qualité de votre cuisine</b> : elle garantit que le plat a exactement le même goût, le même dressage et le même poids quel que soit le cuisinier en poste.
+  </p>
+
+  <h2>Modèle de Fiche Technique Cuisine A4 (Générée en 1 clic dans Full·Tek Resto)</h2>
+  <div class="box" style="border:2px solid #0f172a;padding:5mm;background:#ffffff;">
+    <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0f172a;padding-bottom:3mm;margin-bottom:3.5mm;">
+      <div>
+        <div style="font-size:13pt;font-weight:900;color:#0f172a;">FICHE TECHNIQUE CUISINE · SHAWARMA POULET</div>
+        <div style="font-size:8.5pt;color:#475569;">Poste : Imprimante Cuisine / Fast-Food · Code SKU : RES-001</div>
+      </div>
+      <div style="text-align:right;font-size:8.8pt;">
+        <div><b>Portions :</b> 1 · <b>Temps :</b> 6 min</div>
+        <div><b>Prix TTC :</b> 180 MRU · <b>Food Cost :</b> 35.4 %</div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin:0 0 3mm 0;">
+      <div>
+        <div style="font-weight:800;font-size:9pt;margin-bottom:2mm;color:#065f46;">Ingrédients &amp; Grammages Exacts</div>
+        <table style="margin:0;font-size:8.3pt;">
+          <thead><tr><th>Marchandise</th><th class="num">Dosage</th><th class="num">Coût</th></tr></thead>
+          <tbody>
+            <tr><td>Pain Arabe frais</td><td class="num"><b>1 pcs</b></td><td class="num">10.0 MRU</td></tr>
+            <tr><td>Poulet mariné net</td><td class="num"><b>150 g</b></td><td class="num">33.0 MRU</td></tr>
+            <tr><td>Frites chaudes</td><td class="num"><b>30 g</b></td><td class="num">1.8 MRU</td></tr>
+            <tr><td>Sauce Ail Maison</td><td class="num"><b>25 g</b></td><td class="num">3.3 MRU</td></tr>
+            <tr><td>Crudités &amp; Emballage</td><td class="num"><b>30 g + 1 pcs</b></td><td class="num">6.9 MRU</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <div style="font-weight:800;font-size:9pt;margin-bottom:2mm;color:#991b1b;">Allergènes &amp; Contrôle Hygiène (HACCP)</div>
+        <div style="padding:6px 8px;background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;font-size:8.3pt;color:#991b1b;font-weight:800;margin-bottom:2.5mm;">
+          ⚠️ ALLERGÈNES : Gluten (Pain) · Œufs (Sauce Ail) · Sésame (traces)
+        </div>
+        <div style="font-size:8.3pt;color:#334155;line-height:1.45;">
+          <b>Température cœur cuisson :</b> ≥ 75 °C<br/>
+          <b>Conservation sauce ail :</b> +3 °C · DLC 48 h max<br/>
+          <b>Matériel :</b> Pince inox calibrée + balance 1 g
+        </div>
+      </div>
+    </div>
+
+    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:3mm 4mm;font-size:8.5pt;">
+      <b>Étapes de Préparation &amp; Dressage :</b><br/>
+      1. Chauffer le pain arabe 15 sec sur plancha · 2. Étaler 25 g de Sauce Ail au centre · 3. Disposer 150 g de poulet tranché chaud + 30 g de frites + 30 g de crudités · 4. Rouler serré, toaster 45 sec sur grill-panini · 5. Emballer papier aluminium + servir chaud immédiatement.
+    </div>
+  </div>
+
+  <h2>Bénéfices Immédiats en Cuisine &amp; Multi-Sites</h2>
+  <div class="grid-3">
+    <div class="box">
+      <div class="box-title">👨‍🍳 Régularité Absolue</div>
+      <p style="font-size:8.6pt;color:#475569;">Si votre chef principal est absent, un nouveau cuisinier suit la fiche A4 plastifiée et sort exactement le même plat au gramme près.</p>
+    </div>
+    <div class="box">
+      <div class="box-title">🛡️ Sécurité Allergènes</div>
+      <p style="font-size:8.6pt;color:#475569;">Traçabilité immédiate des 10 allergènes majeurs (Gluten, Lait, Œufs, Arachides, Sésame, Poisson, Soja…) pour répondre aux clients exigeants.</p>
+    </div>
+    <div class="box">
+      <div class="box-title">🚀 Duplication Franchise</div>
+      <p style="font-size:8.6pt;color:#475569;">Vos fiches techniques constituent le capital savoir-faire de votre marque, prêt à ouvrir un 2e ou 3e restaurant à l’identique.</p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Référentiel Professionnel Fiches Techniques &amp; Food Cost</div>
+    <div>Page 7 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 8 : FULL-TEK RESTO & ROADMAP ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>RESTO ERP PRO</span></div>
+    <div>7. Couverture Full·Tek Resto &amp; Plan de Déploiement 7 Jours</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">7</span> Ce qui est Déjà Actif dans Full·Tek Resto &amp; Extensions Pro</h1>
+  <p class="sec-lead">
+    Votre plateforme <b>Full·Tek Resto (`app.full-tek.com`)</b> intègre déjà nativement le cœur ERP restauration relié en temps réel à la caisse tactile, à la borne Kiosk et au Menu QR.
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:30%;">Fonctionnalité ERP</th>
+        <th style="width:16%;">Statut</th>
+        <th style="width:54%;">Détail Opérationnel dans Full·Tek Resto</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Marchandises / Matières 1ères</b></td>
+        <td><span class="badge b-green">ACTIF</span></td>
+        <td>Création directe dans <i>Fiches Techniques → Marchandises</i> (kg, L, pcs, stock, seuil min, PMP).</td>
+      </tr>
+      <tr>
+        <td><b>Lien Revente Directe 1:1</b></td>
+        <td><span class="badge b-green">ACTIF</span></td>
+        <td>Bouton 1-clic <i>Revente 1:1</i> (ex: Canette Coca vendue = 1 canette déduite du stock).</td>
+      </tr>
+      <tr>
+        <td><b>Conversion d’Unités Auto</b></td>
+        <td><span class="badge b-green">ACTIF</span></td>
+        <td>Saisie intuitive en <code>g / kg / ml / cl / L / pcs</code> avec conversion instantanée et modification directe.</td>
+      </tr>
+      <tr>
+        <td><b>Sous-Recettes (Sauces / Pâtes)</b></td>
+        <td><span class="badge b-green">ACTIF</span></td>
+        <td>Calcul automatique du PMP/kg du lot et réutilisation dans tous les plats de la carte.</td>
+      </tr>
+      <tr>
+        <td><b>Fiche Cuisine A4 &amp; Allergènes</b></td>
+        <td><span class="badge b-green">ACTIF</span></td>
+        <td>Étapes de préparation, temps, portions, 10 allergènes majeurs et impression PDF A4 en 1 clic.</td>
+      </tr>
+      <tr>
+        <td><b>Achats Fournisseurs &amp; PMP</b></td>
+        <td><span class="badge b-green">ACTIF</span></td>
+        <td>Réceptions multi-lignes, recalcul PMP automatique, dettes fournisseurs, réassortiment auto &amp; Bon de Commande PDF/WhatsApp.</td>
+      </tr>
+      <tr>
+        <td><b>Inventaire &amp; Pertes / Casse</b></td>
+        <td><span class="badge b-green">ACTIF</span></td>
+        <td>Saisie inventaire physique, déclaration de pertes cuisine et comptabilisation directe.</td>
+      </tr>
+      <tr>
+        <td><b>Option Enterprise (Phase 2)</b></td>
+        <td><span class="badge b-blue">SUR DEMANDE</span></td>
+        <td>Taux de rendement parage % par ligne, Matrice Menu Engineering graphique auto, gestion Multi-Dépôts / Cuisine Centrale.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">Plan de Mise en Place Rapide (7 Jours pour un Restaurant Complet)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:16%;">Étape</th>
+        <th style="width:28%;">Action concrète</th>
+        <th style="width:56%;">Résultat obtenu</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Jours 1 – 2</b></td><td>Créer les Marchandises (Top 30)</td><td>Enregistrer vos 30 matières principales (viandes, pains, boissons, huiles, emballages) avec prix d’achat et stock initial.</td></tr>
+      <tr><td><b>Jour 3</b></td><td>Lier les Boissons en 1 clic</td><td>Cliquer sur <i>Revente 1:1</i> sur toutes vos boissons et canettes : stock boissons 100 % sous contrôle dès le soir même.</td></tr>
+      <tr><td><b>Jours 4 – 5</b></td><td>Saisir les 15 Plats Best-Sellers</td><td>Renseigner les fiches techniques de vos 15 plats les plus vendus (80 % du CA) + vos 3 ou 4 sauces maison en Sous-Recettes.</td></tr>
+      <tr><td><b>Jour 6</b></td><td>Imprimer les Fiches A4 Cuisine</td><td>Afficher les fiches techniques plastifiées en cuisine et enregistrer les factures fournisseurs dans <i>Fournisseurs &amp; Achats</i>.</td></tr>
+      <tr><td><b>Jour 7</b></td><td>1er Inventaire &amp; Analyse Food Cost</td><td>Comparer le stock théorique vs réel, corriger les 2 ou 3 plats à Food Cost &gt; 38 % et activer le réassortiment WhatsApp.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout green" style="margin-top:4mm;">
+    <b>Accompagnement Full·Tek Resto :</b> notre équipe vous accompagne sur site ou à distance pour saisir vos premières marchandises, calibrer vos fiches techniques et former votre gérant &amp; vos chefs de cuisine.<br/>
+    <b>Plateforme :</b> <code>https://app.full-tek.com</code> · <b>Menu QR Client :</b> <code>https://menu.full-tek.com</code>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Référentiel Professionnel Fiches Techniques &amp; Food Cost</div>
+    <div>Page 8 / 8</div>
+  </div>
+</section>
+
+</body>
+</html>
