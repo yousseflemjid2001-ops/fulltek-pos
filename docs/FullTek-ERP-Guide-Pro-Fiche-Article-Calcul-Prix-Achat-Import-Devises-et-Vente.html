@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Full·Tek ERP Pro — Fiche Article, Aide Calcul Prix d’Achat (Import Multi-Devises) &amp; Prix de Vente</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+    color: #0f172a;
+    background: #ffffff;
+    font-size: 9.2pt;
+    line-height: 1.41;
+  }
+
+  /* Cover Page */
+  .cover {
+    width: 210mm;
+    height: 296.5mm;
+    background: linear-gradient(155deg, #060b16 0%, #0f172a 50%, #1e1b4b 82%, #06382b 100%);
+    color: #f8fafc;
+    padding: 20mm 18mm 16mm 18mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+  }
+  .cover::before {
+    content: "";
+    position: absolute;
+    top: -55mm;
+    right: -45mm;
+    width: 165mm;
+    height: 165mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(245, 158, 11, 0.24) 0%, rgba(245, 158, 11, 0) 70%);
+  }
+  .cover::after {
+    content: "";
+    position: absolute;
+    bottom: -45mm;
+    left: -35mm;
+    width: 145mm;
+    height: 145mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.22) 0%, rgba(16, 185, 129, 0) 70%);
+  }
+  .cover-top {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+    padding-bottom: 9mm;
+  }
+  .cover-pill {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    background: rgba(245, 158, 11, 0.14);
+    color: #fbbf24;
+    font-size: 8.4pt;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .cover-mid {
+    position: relative;
+    z-index: 2;
+    margin: 10mm 0;
+  }
+  .cover-kicker {
+    color: #34d399;
+    font-size: 9.8pt;
+    font-weight: 900;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    margin-bottom: 5mm;
+  }
+  .cover-title {
+    font-size: 25.5pt;
+    font-weight: 900;
+    line-height: 1.15;
+    margin: 0 0 6mm 0;
+    color: #ffffff;
+  }
+  .cover-sub {
+    font-size: 11.4pt;
+    color: #cbd5e1;
+    line-height: 1.52;
+    max-width: 168mm;
+    margin: 0 0 10mm 0;
+  }
+  .cover-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5.5mm;
+    margin-top: 8mm;
+  }
+  .cover-card {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-top: 3px solid #10b981;
+    border-radius: 10px;
+    padding: 4.8mm;
+  }
+  .cover-card.gold { border-top-color: #f59e0b; }
+  .cover-card.orange { border-top-color: #e4572e; }
+  .cover-card-val {
+    font-size: 14pt;
+    font-weight: 900;
+    color: #ffffff;
+    margin-bottom: 2mm;
+  }
+  .cover-card-lbl {
+    font-size: 8.3pt;
+    color: #94a3b8;
+    line-height: 1.35;
+  }
+  .cover-bottom {
+    position: relative;
+    z-index: 2;
+    border-top: 1px solid rgba(148, 163, 184, 0.25);
+    padding-top: 7mm;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.6pt;
+    color: #94a3b8;
+  }
+
+  /* Standard Pages */
+  .page {
+    width: 210mm;
+    height: 296.5mm;
+    padding: 12mm 14mm 12mm 14mm;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    display: flex;
+    flex-direction: column;
+  }
+  .page:last-child { page-break-after: auto; }
+  .page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1.5px solid #e2e8f0;
+    padding-bottom: 3.5mm;
+    margin-bottom: 4.8mm;
+    font-size: 8.2pt;
+    color: #64748b;
+    font-weight: 700;
+  }
+  .page-header .brand { color: #0f172a; font-weight: 900; }
+  .page-header .brand span { color: #e4572e; }
+  .page-footer {
+    margin-top: auto;
+    padding-top: 3.5mm;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    font-size: 7.9pt;
+    color: #64748b;
+  }
+
+  h1.sec-title {
+    font-size: 15.5pt;
+    font-weight: 900;
+    color: #0f172a;
+    margin: 0 0 2mm 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sec-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #0f172a;
+    color: #fbbf24;
+    font-size: 10pt;
+    font-weight: 900;
+  }
+  .sec-lead {
+    font-size: 9.3pt;
+    color: #475569;
+    margin: 0 0 4.2mm 0;
+  }
+  h2 {
+    font-size: 10.6pt;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 4mm 0 2mm 0;
+    padding: 4px 10px;
+    background: #f1f5f9;
+    border-left: 4px solid #10b981;
+    border-radius: 0 6px 6px 0;
+  }
+  h2.blue { border-left-color: #3b82f6; }
+  h2.orange { border-left-color: #e4572e; }
+  h2.amber { border-left-color: #f59e0b; }
+
+  p { margin: 0 0 2.5mm 0; }
+  ul { margin: 0 0 2.8mm 0; padding-left: 16px; }
+  li { margin-bottom: 1.1mm; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 2mm 0 3.8mm 0;
+    font-size: 8.6pt;
+  }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 4.3px 6.5px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #0f172a;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 8.1pt;
+  }
+  tr:nth-child(even) td { background: #f8fafc; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.total-row td { background: #ecfdf5 !important; font-weight: 900; color: #065f46; border-top: 2px solid #10b981; }
+
+  .callout {
+    padding: 3mm 4mm;
+    border-radius: 8px;
+    margin: 2.3mm 0 3.2mm 0;
+    font-size: 8.8pt;
+  }
+  .callout.green { background: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #10b981; }
+  .callout.blue { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #3b82f6; }
+  .callout.amber { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; }
+  .callout.navy { background: #0f172a; color: #f8fafc; border-left: 4px solid #fbbf24; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4.5mm; margin: 2mm 0 3.2mm 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.8mm; margin: 2mm 0 3.2mm 0; }
+  .box { border: 1px solid #cbd5e1; border-radius: 9px; padding: 3.3mm 3.8mm; background: #ffffff; }
+  .box-title { font-weight: 900; font-size: 9.3pt; color: #0f172a; margin-bottom: 1.4mm; }
+
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 7.5pt; font-weight: 800; }
+  .b-green { background: #dcfce7; color: #166534; }
+  .b-blue { background: #dbeafe; color: #1e40af; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+  .b-red { background: #fee2e2; color: #991b1b; }
+
+  .formula {
+    font-family: Consolas, 'Courier New', monospace;
+    background: #f8fafc;
+    border: 1px dashed #94a3b8;
+    border-radius: 6px;
+    padding: 4.5px 9px;
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: #0f172a;
+    margin: 1.8mm 0 2.8mm 0;
+  }
+  .diagram-wrap {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 3.2mm;
+    background: #f8fafc;
+    margin: 2.2mm 0 3.2mm 0;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 : COUVERTURE ==================== -->
+<section class="cover">
+  <div class="cover-top">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 80" width="225" height="46">
+      <rect x="4" y="10" width="66" height="13" rx="6.5" fill="#FFFFFF"/>
+      <rect x="4" y="31" width="44" height="13" rx="6.5" fill="#E4572E"/>
+      <rect x="4" y="52" width="26" height="13" rx="6.5" fill="#F59E0B"/>
+      <text x="90" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="900" fill="#FFFFFF">Full·Tek</text>
+      <text x="92" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="3.5" fill="#FBBF24">INGÉNIERIE FICHE ARTICLE</text>
+    </svg>
+    <span class="cover-pill">Référentiel Tarifaire &amp; Import · 2026</span>
+  </div>
+
+  <div class="cover-mid">
+    <div class="cover-kicker">Restauration · Importateurs · Grossistes · Supermarchés</div>
+    <h1 class="cover-title">Fiche d’Article Pro : Aide au Calcul du Prix d’Achat (Import Multi-Devises) &amp; Aide au Calcul du Prix de Vente</h1>
+    <p class="cover-sub">
+      Comment structurer une <b>Fiche d’Article Resto</b> et une <b>Fiche d’Article Marchandise</b> de niveau international : calcul assisté du <b>Coût de Revient Rendu (Conteneur, Devises USD/EUR/CNY, Fret, Douane, Transit → MRU)</b>, gestion du <b>colisage multi-niveaux</b>, choix <b>PMP vs Dernier Prix d’Achat</b> et <b>simulateur intelligent de Prix de Vente &amp; Marges</b>.
+    </p>
+
+    <div class="cover-grid">
+      <div class="cover-card gold">
+        <div class="cover-card-val">Multi-Devises</div>
+        <div class="cover-card-lbl">Conversion instantanée USD $, EUR €, CNY ¥, MAD, AED → MRU + intégration Fret Maritime, Douane &amp; Transit.</div>
+      </div>
+      <div class="cover-card">
+        <div class="cover-card-val">Colisage Auto</div>
+        <div class="cover-card-lbl">Du Conteneur → Palette → Carton → Pack jusqu’au coût exact à la Pièce, au Kilo ou au Gramme.</div>
+      </div>
+      <div class="cover-card orange">
+        <div class="cover-card-val">Aide Prix Vente</div>
+        <div class="cover-card-lbl">Simulateur par Marge %, Coefficient, Gain MRU ou Objectif Food Cost % + Grille Détail / Demi-Gros / Gros.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cover-bottom">
+    <div><b>Full·Tek Suite</b> · Full·Tek Resto POS &amp; Full·Tek Commercial ERP</div>
+    <div>Document d’Étude &amp; Validation Client · app.full-tek.com</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 2 : ANATOMIE FICHE ARTICLE ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>INGÉNIERIE FICHE ARTICLE</span></div>
+    <div>1. Anatomie de la Fiche Article Resto vs Fiche Article Marchandise</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">1</span> Les 2 Types de Fiches d’Article dans un ERP Moderne</h1>
+  <p class="sec-lead">
+    Qu’il s’agisse d’un restaurant qui importe ses emballages et matières premières, ou d’un commerçant/grossiste qui importe des conteneurs, tout repose sur une <b>Fiche d’Article</b> structurée autour de deux assistants intelligents : <b>l’Aide au Calcul du Prix d’Achat</b> et <b>l’Aide au Calcul du Prix de Vente</b>.
+  </p>
+
+  <div class="grid-2">
+    <div class="box" style="border-top:4px solid #e4572e;">
+      <div class="box-title">🍽️ A. Fiche d’Article RESTO (Produit Vendu)</div>
+      <p style="font-size:8.6pt;color:#475569;">Plats cuisinés, sandwichs, pizzas, grillades, boissons servies.</p>
+      <ul style="font-size:8.3pt;">
+        <li><b>Identité :</b> Nom FR / AR, Famille, Photo HD, SKU / Code-barres.</li>
+        <li><b>Routage Cuisine :</b> Imprimante de préparation assignée (Cuisine, Pizza, Fast-Food, Bar, Grill… jusqu’à 15+ postes) + Options/Suppléments.</li>
+        <li><b>Origine du Coût :</b> Calculé automatiquement par sa <b>Fiche Technique (BOM)</b> ou par lien <b>Revente 1:1</b>.</li>
+        <li><b>Aide Calcul Prix de Vente :</b> Fixe le prix TTC selon l’<b>Objectif Food Cost %</b> (ex: 30 %) ou la marge nette souhaitée en MRU.</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:4px solid #10b981;">
+      <div class="box-title">📦 B. Fiche d’Article MARCHANDISE (Stock / Négoce)</div>
+      <p style="font-size:8.6pt;color:#475569;">Matières 1ères cuisine, boissons, emballages, articles supermarché &amp; gros.</p>
+      <ul style="font-size:8.3pt;">
+        <li><b>Identité &amp; Codes :</b> Désignation FR/AR, Référence Fournisseur, Code-barres Unité &amp; Code-barres Carton (EAN-13).</li>
+        <li><b>Colisage :</b> Unité d’achat (Conteneur / Carton / Sac) ↔ Unité de stock (kg / L / pcs) ↔ Unité de recette (g / ml).</li>
+        <li><b>Aide Calcul Prix d’Achat :</b> Calculateur <b>Import Multi-Devises + Transport + Douane → Coût Rendu MRU</b> (PMP &amp; Dernier Prix d’Achat).</li>
+        <li><b>Aide Calcul Prix de Vente :</b> Calculateur des prix Détail, Demi-Gros, Gros &amp; Prix Plancher Minimum.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Les 6 Blocs Indispensables d’une Fiche Article Marchandise Complète</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:20%;">Bloc Fiche Article</th>
+        <th style="width:42%;">Champs &amp; Paramètres Clés</th>
+        <th style="width:38%;">Utilité Opérationnelle</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>1. Identification</b></td><td>Code SKU, Code-barres EAN, Nom FR/AR, Famille, Sous-famille, Marque, Fournisseur principal.</td><td>Recherche instantanée au scanner, sur la caisse ou lors de la réception fournisseur.</td></tr>
+      <tr><td><b>2. Unités &amp; Colisage</b></td><td>Unité de base (<code>pcs</code>, <code>kg</code>, <code>L</code>), Colisage Carton (ex: <code>24 pcs</code>), Poids net/brut, Rendement net %.</td><td>Permet d’acheter en cartons/conteneurs et de gérer le stock à l’unité ou au gramme.</td></tr>
+      <tr><td><b>3. Aide Prix d’Achat</b></td><td>Prix Fournisseur en Devise (<code>USD/EUR/CNY</code>), Taux de change, Fret, Douane, Transit → <b>Coût Rendu MRU</b>.</td><td>Calcule le <b>vrai coût de revient</b> rendu dépôt (et pas seulement le prix nu de la facture).</td></tr>
+      <tr><td><b>4. Valorisation Stock</b></td><td><b>Dernier Prix d’Achat (DPA)</b>, <b>Prix Moyen Pondéré (PMP)</b>, Ancien PMP, Évolution %.</td><td>Choix en 1 clic pour valoriser l’inventaire et les fiches techniques au PMP ou au Dernier Achat.</td></tr>
+      <tr><td><b>5. Aide Prix de Vente</b></td><td>Taux de Marge %, Taux de Marque %, Coefficient, Prix Détail TTC, Demi-Gros, Gros, Prix Minimum.</td><td>Garantit la rentabilité cible et bloque toute vente en dessous du prix plancher.</td></tr>
+      <tr><td><b>6. Stock &amp; Dépôts</b></td><td>Stock par Dépôt (Central, Cuisine, Site B, AMANA), Seuil d’alerte min, Stock maximum, DLC.</td><td>Déclenche automatiquement les suggestions de réassortiment et les bons de commande.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout green">
+    <b>Le gain pour le gérant :</b> Au lieu de sortir une calculatrice ou un fichier Excel séparé à chaque arrivée de conteneur ou de facture étrangère, <b>tout se calcule directement à l’intérieur de la Fiche d’Article</b> et met à jour les marges en 1 clic.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Fiche d’Article, Calcul Prix d’Achat Multi-Devises &amp; Prix de Vente</div>
+    <div>Page 2 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 3 : AIDE CALCUL PRIX D'ACHAT IMPORT ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>INGÉNIERIE FICHE ARTICLE</span></div>
+    <div>2. Aide au Calcul du Prix d’Achat (Import Multi-Devises &amp; Frais d’Approche)</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">2</span> Aide au Calcul du Prix d’Achat : Du Conteneur en Devise au Coût MRU</h1>
+  <p class="sec-lead">
+    Lorsqu’un restaurateur ou un commerçant importe un conteneur (emballages, cartons de poulet, fromage, boissons, matériel, épicerie) en <b>Dollar ($ USD)</b> ou en <b>Euro (€ EUR)</b>, le prix facturé par l’usine étrangère ne représente souvent que <b>65 % à 78 % du coût réel</b> une fois arrivé au dépôt !
+  </p>
+
+  <h2>Architecture du Calculateur « Coût de Revient Rendu Entrepôt (Landed Cost) »</h2>
+  <div class="diagram-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 118" width="100%" height="102">
+      <defs>
+        <marker id="ar1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f172a"/>
+        </marker>
+      </defs>
+      <rect x="6" y="14" width="160" height="88" rx="9" fill="#0f172a"/>
+      <text x="86" y="37" text-anchor="middle" font-size="10" font-weight="900" fill="#fbbf24">1. ACHAT EN DEVISE</text>
+      <text x="86" y="55" text-anchor="middle" font-size="8.8" fill="#ffffff">USD $ · EUR € · CNY ¥ · MAD</text>
+      <text x="86" y="71" text-anchor="middle" font-size="8.4" fill="#94a3b8">× Taux de Change Réel</text>
+      <text x="86" y="87" text-anchor="middle" font-size="8.5" font-weight="800" fill="#34d399">= Valeur FOB / Facture MRU</text>
+      <line x1="168" y1="58" x2="196" y2="58" stroke="#0f172a" stroke-width="2" marker-end="url(#ar1)"/>
+
+      <rect x="200" y="14" width="185" height="88" rx="9" fill="#eff6ff" stroke="#3b82f6" stroke-width="2"/>
+      <text x="292" y="37" text-anchor="middle" font-size="10" font-weight="900" fill="#1e40af">2. + FRAIS D’APPROCHE</text>
+      <text x="292" y="54" text-anchor="middle" font-size="8.5" fill="#0f172a">+ Fret Maritime / Aérien</text>
+      <text x="292" y="69" text-anchor="middle" font-size="8.5" fill="#0f172a">+ Douane, Taxes &amp; Port (PANPA)</text>
+      <text x="292" y="84" text-anchor="middle" font-size="8.5" fill="#0f172a">+ Transit, Surestaries &amp; Camion</text>
+      <line x1="387" y1="58" x2="415" y2="58" stroke="#0f172a" stroke-width="2" marker-end="url(#ar1)"/>
+
+      <rect x="419" y="14" width="155" height="88" rx="9" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+      <text x="496" y="37" text-anchor="middle" font-size="10" font-weight="900" fill="#92400e">3. ÷ COLISAGE TOTAL</text>
+      <text x="496" y="55" text-anchor="middle" font-size="8.6" fill="#0f172a">Nb Cartons × Unités/Carton</text>
+      <text x="496" y="71" text-anchor="middle" font-size="8.4" fill="#78350f">(ou Poids Net Total kg)</text>
+      <text x="496" y="87" text-anchor="middle" font-size="8.4" font-weight="800" fill="#b45309">- Casse / Perte Transport</text>
+      <line x1="576" y1="58" x2="604" y2="58" stroke="#0f172a" stroke-width="2" marker-end="url(#ar1)"/>
+
+      <rect x="608" y="14" width="146" height="88" rx="9" fill="#ecfdf5" stroke="#10b981" stroke-width="2.2"/>
+      <text x="681" y="37" text-anchor="middle" font-size="10" font-weight="900" fill="#065f46">4. PRIX D’ACHAT NET</text>
+      <text x="681" y="56" text-anchor="middle" font-size="9.5" font-weight="900" fill="#0f172a">Coût Unitaire MRU</text>
+      <text x="681" y="72" text-anchor="middle" font-size="8.3" fill="#047857">Maj Dernier Prix Achat</text>
+      <text x="681" y="87" text-anchor="middle" font-size="8.3" fill="#047857">&amp; Recalcul PMP Auto</text>
+    </svg>
+  </div>
+
+  <h2>Les 6 Composantes Saisies dans l’Assistant « Aide Calcul Prix d’Achat »</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:5%;">N°</th>
+        <th style="width:27%;">Poste de Coût</th>
+        <th style="width:24%;">Devise de Saisie</th>
+        <th style="width:44%;">Détail &amp; Règle de Conversion</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>1</b></td><td><b>Valeur Facture Fournisseur (FOB/EXW)</b></td><td><code>USD $</code>, <code>EUR €</code>, <code>CNY ¥</code>, <code>MAD</code>, <code>MRU</code></td><td>Montant fournisseur converti au <b>taux de change effectif</b> payé par l’importateur (ex: 1 USD = 39.80 MRU · 1 EUR = 43.20 MRU).</td></tr>
+      <tr><td><b>2</b></td><td><b>Fret International &amp; Assurance</b></td><td>Devise ou <code>MRU</code></td><td>Coût du conteneur maritime (20' / 40' / Reefer frigorifique) ou fret aérien + assurance transport.</td></tr>
+      <tr><td><b>3</b></td><td><b>Droits de Douane &amp; Taxes Import</b></td><td><code>MRU</code> (ou % de la valeur CAF)</td><td>Droits de douane, taxes statistiques, redevances douanières selon le code SH du produit.</td></tr>
+      <tr><td><b>4</b></td><td><b>Frais Portuaires, Transit &amp; Manutention</b></td><td><code>MRU</code></td><td>Frais PANPA (Port de Nouakchott / Nouadhibou), honoraire transitaire, dépotage, branchement frigo.</td></tr>
+      <tr><td><b>5</b></td><td><b>Transport Local &amp; Déchargement</b></td><td><code>MRU</code></td><td>Camion port → entrepôt central + main-d’œuvre de déchargement et mise en stock.</td></tr>
+      <tr><td><b>6</b></td><td><b>Frais Bancaires &amp; Change</b></td><td><code>MRU</code> ou <code>%</code></td><td>Commissions de transfert international Swift / Lettre de crédit.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Les 3 Formules Clés Calculées Automatiquement par Full·Tek</h2>
+  <div class="formula">1. Coût Total Rendu Dépôt (MRU) = (Prix Devise × Taux Change) + Fret + Douane + Transit + Transport Local + Banque</div>
+  <div class="formula">2. Coefficient d’Approche = Coût Total Rendu Dépôt (MRU) ÷ Valeur Facture Fournisseur (MRU)   [ex: 1.28 = +28 % de frais]</div>
+  <div class="formula">3. Prix d’Achat Unitaire Rendu (MRU) = Coût Total Rendu Dépôt (MRU) ÷ (Nb Cartons × Unités par Carton)</div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Fiche d’Article, Calcul Prix d’Achat Multi-Devises &amp; Prix de Vente</div>
+    <div>Page 3 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 4 : CAS CHIFFRÉS CONTENEUR ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>INGÉNIERIE FICHE ARTICLE</span></div>
+    <div>3. Études de Cas Chiffrées : Importation Conteneur en USD $ &amp; EUR €</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">3</span> Exemples Chiffrés Réels : Du Prix en Dollars/Euros au Prix MRU</h1>
+  <p class="sec-lead">
+    Voici deux exemples concrets montrant comment l’assistant de la Fiche d’Article calcule le prix de revient exact à la pièce ou au kilo.
+  </p>
+
+  <h2 class="amber">Cas 1 (Restauration) — Importation d’un Conteneur d’Emballages Boîtes Burger/Shawarma en USD ($)</h2>
+  <p>Un propriétaire de restaurant importe de Chine/Turquie <b>500 cartons</b> de boîtes alimentaires personnalisées (chaque carton contient <b>200 boîtes</b>, soit <b>100 000 boîtes</b> au total) facturés <b>4 000 USD $</b> (taux : <code>1 USD = 39.80 MRU</code>) :</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Poste de Coût Saisi sur la Fiche Article</th>
+        <th class="num">Montant en Devise</th>
+        <th class="num">Taux Change</th>
+        <th class="num">Équivalent en MRU</th>
+        <th class="num">Part du Coût</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Facture Fournisseur (500 cartons × 8.00 $)</td><td class="num">4 000.00 USD</td><td class="num">39.80</td><td class="num">159 200 MRU</td><td class="num">72.4 %</td></tr>
+      <tr><td>Fret Maritime &amp; Groupage Conteneur</td><td class="num">750.00 USD</td><td class="num">39.80</td><td class="num">29 850 MRU</td><td class="num">13.6 %</td></tr>
+      <tr><td>Dédouanement &amp; Taxes Douanières</td><td class="num">—</td><td class="num">MRU</td><td class="num">21 500 MRU</td><td class="num">9.8 %</td></tr>
+      <tr><td>Transit, Port PANPA &amp; Camion Dépôt</td><td class="num">—</td><td class="num">MRU</td><td class="num">9 450 MRU</td><td class="num">4.3 %</td></tr>
+      <tr class="total-row">
+        <td colspan="3">COÛT TOTAL RENDU DÉPÔT (Coeff. d’Approche = 1.382 soit +38.2 % de frais)</td>
+        <td class="num">220 000 MRU</td>
+        <td class="num">100 %</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="callout green">
+    <b>Résultat injecté automatiquement dans la Fiche Article :</b><br/>
+    • Coût rendu par <b>Carton (200 pcs)</b> = <code>220 000 ÷ 500</code> = <b>440.00 MRU / carton</b>.<br/>
+    • Coût rendu par <b>Boîte unitaire (pcs)</b> = <code>220 000 ÷ 100 000</code> = <b>2.20 MRU / boîte</b> (au lieu de 1.59 MRU si on oubliait le fret et la douane !).
+  </div>
+
+  <h2 class="blue">Cas 2 (Grossiste / Supermarché / Resto) — Conteneur Multi-Articles en EUR (€) avec Répartition Auto</h2>
+  <p>Lorsque le conteneur contient <b>plusieurs articles différents</b> (ex : Friteuses, Cartons de Fromage Mozzarella, Sacs de Farine), Full·Tek répartit automatiquement les frais globaux du conteneur (Fret + Douane + Transit) au prorata de la <b>Valeur</b>, du <b>Poids</b> ou du <b>Volume</b> :</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Article dans le Conteneur</th>
+        <th class="num">Facture EUR (€)</th>
+        <th class="num">Valeur MRU (×43.2)</th>
+        <th class="num">Quote-part Frais (+25%)</th>
+        <th class="num">Total Rendu MRU</th>
+        <th class="num">Qté Totale</th>
+        <th class="num">Prix Revient Unitaire</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Mozzarella Bloc (kg)</b></td>
+        <td class="num">12 000 €</td>
+        <td class="num">518 400 MRU</td>
+        <td class="num">+129 600 MRU</td>
+        <td class="num">648 000 MRU</td>
+        <td class="num">3 000 kg</td>
+        <td class="num"><b>216.0 MRU / kg</b></td>
+      </tr>
+      <tr>
+        <td><b>Frites Surgelées (kg)</b></td>
+        <td class="num">6 000 €</td>
+        <td class="num">259 200 MRU</td>
+        <td class="num">+64 800 MRU</td>
+        <td class="num">324 000 MRU</td>
+        <td class="num">6 000 kg</td>
+        <td class="num"><b>54.0 MRU / kg</b></td>
+      </tr>
+      <tr>
+        <td><b>Sauce Burger (bidon 5L)</b></td>
+        <td class="num">2 000 €</td>
+        <td class="num">86 400 MRU</td>
+        <td class="num">+21 600 MRU</td>
+        <td class="num">108 000 MRU</td>
+        <td class="num">400 bid.</td>
+        <td class="num"><b>270.0 MRU / bidon</b></td>
+      </tr>
+      <tr class="total-row">
+        <td>TOTAL CONTENEUR</td>
+        <td class="num">20 000 €</td>
+        <td class="num">864 000 MRU</td>
+        <td class="num">+216 000 MRU</td>
+        <td class="num">1 080 000 MRU</td>
+        <td class="num">—</td>
+        <td class="num">Coeff. = 1.250</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Fiche d’Article, Calcul Prix d’Achat Multi-Devises &amp; Prix de Vente</div>
+    <div>Page 4 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 5 : COLISAGE & PMP VS DPA ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>INGÉNIERIE FICHE ARTICLE</span></div>
+    <div>4. Colisage Multi-Niveaux &amp; Arbitrage PMP vs Dernier Prix d’Achat</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">4</span> Colisage Multi-Niveaux &amp; Choix PMP vs Dernier Prix d’Achat</h1>
+  <p class="sec-lead">
+    Sur la Fiche d’Article, le commerçant ou le restaurateur doit pouvoir saisir son prix au <b>Conteneur</b>, au <b>Carton</b> ou au <b>Sac</b>, et voir instantanément le coût à l’<b>Unité de vente</b> et au <b>Gramme</b>, tout en choisissant entre <b>PMP</b> et <b>Dernier Prix d’Achat</b>.
+  </p>
+
+  <h2>1. Convertisseur de Colisage Intégré à la Fiche d’Article</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Article Exemple</th>
+        <th>Conditionnement Achat</th>
+        <th>Colisage Intermédiaire</th>
+        <th>Unité Stock / Détail</th>
+        <th>Unité Fiche Technique</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Canette Coca-Cola 33 cl</b></td>
+        <td>Palette (100 packs)</td>
+        <td>1 Pack = <b>24 canettes</b> (600 MRU)</td>
+        <td><b>1 pcs</b> = <code>25.0 MRU</code></td>
+        <td><code>1 pcs</code> (Revente 1:1)</td>
+      </tr>
+      <tr>
+        <td><b>Huile de Cuisson</b></td>
+        <td>Carton de 4 bidons</td>
+        <td>1 Bidon = <b>5 Litres</b> (425 MRU)</td>
+        <td><b>1 Litre</b> = <code>85.0 MRU</code></td>
+        <td><code>ml</code> ou <code>cl</code> (<code>100 ml = 8.5 MRU</code>)</td>
+      </tr>
+      <tr>
+        <td><b>Riz Basmati</b></td>
+        <td>Tonne (40 sacs)</td>
+        <td>1 Sac = <b>25 kg</b> (1 125 MRU)</td>
+        <td><b>1 kg</b> = <code>45.0 MRU</code></td>
+        <td><code>g</code> (<code>200 g = 9.0 MRU</code>)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="amber">2. Le Double Indicateur de Coût : PMP vs Dernier Prix d’Achat (DPA)</h2>
+  <p>Comme tu l’as souligné, une Fiche d’Article professionnelle conserve et affiche en permanence les <b>deux coûts d’achat</b> :</p>
+
+  <div class="grid-2">
+    <div class="box" style="border-top:4px solid #10b981;">
+      <div class="box-title">📊 1. Prix Moyen Pondéré (PMP)</div>
+      <p style="font-size:8.6pt;color:#475569;">Moyenne pondérée des achats successifs selon les quantités :</p>
+      <div class="formula" style="font-size:8pt;">PMP = Σ (Qté_i × Prix_i) ÷ Σ Qté_i</div>
+      <ul style="font-size:8.3pt;">
+        <li>Exemple : 4 achats de 100 u à 180, 190, 210 et 220 MRU → <b>PMP = 200 MRU</b>.</li>
+        <li><b>Idéal pour :</b> la comptabilité officielle, le bilan de stock et le lissage des variations saisonnières.</li>
+      </ul>
+    </div>
+    <div class="box" style="border-top:4px solid #3b82f6;">
+      <div class="box-title">⚡ 2. Dernier Prix d’Achat (DPA)</div>
+      <p style="font-size:8.6pt;color:#475569;">Coût unitaire rendu de la <b>toute dernière facture ou du dernier conteneur reçu</b> :</p>
+      <div class="formula" style="font-size:8pt;">DPA = Coût Unitaire Rendu du Dernier Achat</div>
+      <ul style="font-size:8.3pt;">
+        <li>Exemple : le dernier arrivage est monté à <b>220 MRU</b> (alors que le PMP est à 200 MRU).</li>
+        <li><b>Idéal pour :</b> fixer le <b>Prix de Vente</b> sans perdre d’argent lorsque le cours du dollar ou du fournisseur monte !</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout navy">
+    <b>Règle d’Or intégrée dans Full·Tek :</b> Sur la Fiche d’Article, lors du calcul du Prix de Vente, le gérant peut cocher <b>« Baser mon calcul de prix de vente sur : [ PMP ] ou [ Dernier Prix d’Achat ] (ou le plus élevé des deux) »</b>. Ainsi, même s’il reste de l’ancien stock moins cher, le prix de vente est immédiatement protégé contre l’inflation !
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Fiche d’Article, Calcul Prix d’Achat Multi-Devises &amp; Prix de Vente</div>
+    <div>Page 5 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 6 : AIDE CALCUL PRIX DE VENTE ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>INGÉNIERIE FICHE ARTICLE</span></div>
+    <div>5. Aide au Calcul du Prix de Vente &amp; Grille Multi-Tarifs</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">5</span> Aide au Calcul du Prix de Vente : Les 4 Méthodes &amp; Multi-Tarifs</h1>
+  <p class="sec-lead">
+    Une fois le Prix d’Achat Rendu (MRU) connu sur la Fiche d’Article, l’assistant <b>Aide Calcul Prix de Vente</b> permet de fixer le prix de vente optimal en saisissant <b>n’importe lequel</b> des 4 paramètres ci-dessous (les 3 autres se calculent instantanément en temps réel) :
+  </p>
+
+  <h2>Les 4 Leviers Interactifs du Calculateur de Prix de Vente</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:24%;">Méthode de Calcul</th>
+        <th style="width:34%;">Formule Mathématique</th>
+        <th style="width:42%;">Exemple (Coût Achat = 100 MRU · TVA = 16 %)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>1. Par Taux de Marge %</b><br/><span class="badge b-blue">Commerce / Gros</span></td>
+        <td><code>Prix HT = Coût ÷ (1 + Marge%)</code></td>
+        <td>Vous tapez <b>+40 % de marge sur coût</b> → Prix HT = <b>140 MRU</b> → Prix TTC conseillé = <b>162.4 MRU</b> (arrondi psycho : <b>165 MRU</b>).</td>
+      </tr>
+      <tr>
+        <td><b>2. Par Taux de Marque %</b><br/><span class="badge b-green">Supermarché / Retail</span></td>
+        <td><code>Prix HT = Coût ÷ (1 − Marque%)</code></td>
+        <td>Vous voulez que la marge représente <b>30 % du CA HT</b> → Prix HT = <code>100 ÷ 0.70</code> = <b>142.9 MRU</b> → Prix TTC = <b>165 MRU</b>.</td>
+      </tr>
+      <tr>
+        <td><b>3. Par Objectif Food Cost %</b><br/><span class="badge b-amber">Restauration</span></td>
+        <td><code>Prix HT = Coût Matière ÷ FoodCost%</code></td>
+        <td>Coût du plat = 55 MRU · Vous ciblez <b>32 % de Food Cost</b> → Prix HT = <code>55 ÷ 0.32</code> = 171.9 MRU → Prix TTC conseillé = <b>200 MRU</b>.</td>
+      </tr>
+      <tr>
+        <td><b>4. Par Gain Net en MRU</b><br/><span class="badge b-red">Direct</span></td>
+        <td><code>Prix HT = Coût + Gain Souhaité MRU</code></td>
+        <td>Vous voulez gagner net <b>+80 MRU HT</b> par unité vendue → Prix HT = 180 MRU → Prix TTC = <b>210 MRU</b>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">Génération Automatique de la Grille Multi-Tarifs sur la Fiche d’Article</h2>
+  <p>Pour les grossistes, demi-grossistes et restaurants B2B/Traiteur, la Fiche d’Article génère jusqu’à <b>4 niveaux de prix</b> + un <b>Prix Plancher</b> :</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Niveau Tarifaire</th>
+        <th class="num">Marge Cible</th>
+        <th class="num">Prix HT Calculé</th>
+        <th class="num">Prix TTC Arrondi</th>
+        <th>Condition d’Application en Caisse / Facturation</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><b>1. Prix Détail (Comptoir / POS)</b></td><td class="num">+50 %</td><td class="num">150.0 MRU</td><td class="num"><b>175 MRU</b></td><td>Tarif standard client particulier à l’unité.</td></tr>
+      <tr><td><b>2. Prix VIP / Carte Privilège</b></td><td class="num">+35 %</td><td class="num">135.0 MRU</td><td class="num"><b>155 MRU</b></td><td>Appliqué automatiquement aux porteurs de carte VIP.</td></tr>
+      <tr><td><b>3. Prix Demi-Gros (Par Pack/Carton)</b></td><td class="num">+22 %</td><td class="num">122.0 MRU</td><td class="num"><b>140 MRU</b></td><td>Appliqué automatiquement à partir de <code>Qté ≥ 10</code> (ou vente au carton).</td></tr>
+      <tr><td><b>4. Prix Gros (Distributeur / B2B)</b></td><td class="num">+12 %</td><td class="num">112.0 MRU</td><td class="num"><b>130 MRU</b></td><td>Facturation B2B / Grossiste à partir de <code>Qté ≥ 50</code>.</td></tr>
+      <tr class="total-row">
+        <td>🔒 PRIX PLANCHER MINIMUM (Sécurité)</td>
+        <td class="num">+5 % min</td>
+        <td class="num">105.0 MRU</td>
+        <td class="num">122 MRU</td>
+        <td>Interdiction stricte aux vendeurs de descendre sous ce prix sans PIN Gérant.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Fiche d’Article, Calcul Prix d’Achat Multi-Devises &amp; Prix de Vente</div>
+    <div>Page 6 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 7 : MAQUETTE VISUELLE ASSISTANT ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>INGÉNIERIE FICHE ARTICLE</span></div>
+    <div>6. Maquette de l’Écran « Fiche Article &amp; Assistants Calcul Prix »</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">6</span> Interface Visuelle sur la Fiche d’Article dans Full·Tek</h1>
+  <p class="sec-lead">
+    Voici comment les deux assistants (<b>Aide Calcul Prix d’Achat Multi-Devises</b> à gauche, et <b>Aide Calcul Prix de Vente &amp; Marges</b> à droite) s’intègrent directement dans la Fiche d’Article en 1 seul écran clair :
+  </p>
+
+  <div class="box" style="border:2px solid #0f172a;padding:4.5mm;background:#f8fafc;">
+    <div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#ffffff;padding:3mm 4mm;border-radius:7px;margin-bottom:4mm;">
+      <div>
+        <div style="font-size:11pt;font-weight:900;">📦 FICHE D’ARTICLE · MOZZARELLA BLOC PREMIUM (SKU-4092)</div>
+        <div style="font-size:8pt;color:#94a3b8;">Famille : Produits Laitiers / Pizza · Unité Stock : kg · Colisage : Carton de 10 kg</div>
+      </div>
+      <span class="badge b-green" style="font-size:8.2pt;padding:4px 10px;">Valorisation active : Dernier Prix Achat</span>
+    </div>
+
+    <div class="grid-2" style="margin:0;">
+      <!-- Left: Purchase Price Calculator -->
+      <div class="box" style="border-top:4px solid #3b82f6;">
+        <div class="box-title" style="color:#1e40af;">🌍 1. Aide au Calcul du Prix d’Achat (Import / Conteneur)</div>
+        <table style="margin:2mm 0;font-size:8.1pt;">
+          <tbody>
+            <tr><td><b>Devise &amp; Taux Change</b></td><td class="num"><b>EUR (€)</b> · <code>1 € = 43.20 MRU</code></td></tr>
+            <tr><td><b>Prix Facture Fournisseur</b></td><td class="num"><code>12 000.00 €</code> (518 400 MRU)</td></tr>
+            <tr><td><b>Quantité Achetée</b></td><td class="num"><code>300 cartons</code> × <code>10 kg</code> = <b>3 000 kg</b></td></tr>
+            <tr><td><b>+ Fret Maritime / Frigo</b></td><td class="num"><code>1 500.00 €</code> (64 800 MRU)</td></tr>
+            <tr><td><b>+ Douane &amp; Taxes (MRU)</b></td><td class="num"><code>48 000 MRU</code></td></tr>
+            <tr><td><b>+ Transit, Port &amp; Camion</b></td><td class="num"><code>16 800 MRU</code></td></tr>
+            <tr class="total-row"><td><b>TOTAL RENDU DÉPÔT</b></td><td class="num"><b>648 000 MRU (Coeff: 1.25)</b></td></tr>
+          </tbody>
+        </table>
+        <div style="background:#eff6ff;border:1px solid #93c5fd;border-radius:6px;padding:2.5mm 3mm;font-size:8.3pt;">
+          • <b>Prix de Revient Carton (10 kg) :</b> <code>2 160.0 MRU</code><br/>
+          • <b>Dernier Prix d’Achat (1 kg) :</b> <b style="color:#1e40af;">216.0 MRU / kg</b><br/>
+          • <b>Nouveau PMP après entrée :</b> <b style="color:#065f46;">208.5 MRU / kg</b>
+        </div>
+      </div>
+
+      <!-- Right: Selling Price Calculator -->
+      <div class="box" style="border-top:4px solid #10b981;">
+        <div class="box-title" style="color:#065f46;">💰 2. Aide au Calcul du Prix de Vente &amp; Marges</div>
+        <table style="margin:2mm 0;font-size:8.1pt;">
+          <tbody>
+            <tr><td><b>Base de Coût Choisie</b></td><td class="num"><b>216.0 MRU / kg</b> (Dernier Achat)</td></tr>
+            <tr><td><b>Taux de Marge souhaité</b></td><td class="num"><code>+38.9 %</code> (ou Food Cost 30%)</td></tr>
+            <tr><td><b>Gain Net HT / kg</b></td><td class="num"><b>+84.0 MRU HT / kg</b></td></tr>
+            <tr><td><b>Prix de Vente HT</b></td><td class="num"><code>300.0 MRU HT</code></td></tr>
+            <tr><td><b>TVA Mauritanie (16 %)</b></td><td class="num"><code>+48.0 MRU</code></td></tr>
+            <tr class="total-row"><td><b>PRIX VENTE DÉTAIL TTC</b></td><td class="num"><b>348 MRU → Arrondi : 350 MRU</b></td></tr>
+          </tbody>
+        </table>
+        <div style="background:#ecfdf5;border:1px solid #6ee7b7;border-radius:6px;padding:2.5mm 3mm;font-size:8.3pt;">
+          • <b>Prix Demi-Gros (≥ 10 kg) :</b> <b>310 MRU TTC</b> (Marge +23.8 %)<br/>
+          • <b>Prix Gros (≥ 50 kg) :</b> <b>285 MRU TTC</b> (Marge +13.8 %)<br/>
+          • <b>🔒 Prix Plancher Min :</b> <b style="color:#b91c1c;">265 MRU TTC</b>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>Arrondi Psychologique &amp; Protection Anti-Perte Automatique</h2>
+  <div class="grid-3">
+    <div class="box">
+      <div class="box-title">🎯 Arrondi Commercial MRU</div>
+      <p style="font-size:8.4pt;color:#475569;">Bouton 1-clic pour arrondir le prix TTC calculé (ex: <code>162.4 MRU</code> → <b>160</b> ou <b>165 MRU</b>) pour faciliter le rendu de monnaie en caisse.</p>
+    </div>
+    <div class="box">
+      <div class="box-title">🔔 Alerte Hausse Fournisseur</div>
+      <p style="font-size:8.4pt;color:#475569;">Si le nouveau coût d’achat rendu fait baisser votre marge sous le seuil critique, Full·Tek vous propose immédiatement le nouveau prix de vente ajusté.</p>
+    </div>
+    <div class="box">
+      <div class="box-title">🔄 Répercussion Fiches Tech.</div>
+      <p style="font-size:8.4pt;color:#475569;">Dès que le prix au kg de la Mozzarella est validé, toutes les Pizzas de la carte mettent à jour leur Food Cost instantanément.</p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Fiche d’Article, Calcul Prix d’Achat Multi-Devises &amp; Prix de Vente</div>
+    <div>Page 7 / 8</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 8 : SYNTHESE & DEPLOIEMENT ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>INGÉNIERIE FICHE ARTICLE</span></div>
+    <div>7. Synthèse des Fonctionnalités &amp; Déploiement dans Full·Tek</div>
+  </div>
+
+  <h1 class="sec-title"><span class="sec-num">7</span> Synthèse &amp; Intégration Directe dans Full·Tek Resto &amp; Commercial</h1>
+  <p class="sec-lead">
+    Ce module d’<b>Aide au Calcul du Prix d’Achat (Import Multi-Devises)</b> et d’<b>Aide au Calcul du Prix de Vente</b> complète parfaitement les modules <b>Fiches Techniques</b> et <b>Multi-Dépôts / AMANA</b>.
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:28%;">Brique Fonctionnelle</th>
+        <th style="width:36%;">Pour la Restauration (Full·Tek Resto)</th>
+        <th style="width:36%;">Pour le Commerce Gros/Détail (Full·Tek Commercial)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Aide Calcul Prix d’Achat (Devises &amp; Conteneur)</b></td>
+        <td>Calcul du coût rendu en MRU des emballages, viandes, fromages ou équipements importés en USD/EUR.</td>
+        <td>Calcul du prix de revient conteneur multi-articles (USD, EUR, CNY, AED, MAD) avec Fret, Douane &amp; Transit.</td>
+      </tr>
+      <tr>
+        <td><b>Colisage Multi-Niveaux</b></td>
+        <td>Achat au carton / sac (25 kg) → Stock en kg / L / pcs → Recette en grammes (g) ou millilitres (ml).</td>
+        <td>Achat au conteneur / palette / carton → Vente en gros (carton), demi-gros (pack) ou détail (unité).</td>
+      </tr>
+      <tr>
+        <td><b>Choix PMP vs Dernier Prix d’Achat (DPA)</b></td>
+        <td>Sélecteur 1-clic déjà actif pour recalculer le Food Cost et l’inventaire selon le PMP ou le dernier achat.</td>
+        <td>Valorisation du stock comptable au PMP et calcul des nouveaux prix de vente sur le Dernier Prix d’Achat.</td>
+      </tr>
+      <tr>
+        <td><b>Aide Calcul Prix de Vente &amp; Marges</b></td>
+        <td>Fixation du prix TTC par <b>Objectif Food Cost %</b> (ex: 30 %), par coefficient ou par marge nette MRU.</td>
+        <td>Calculateur interactif (Marge %, Marque %, Coeff, Gain MRU) + Grille Détail / Demi-Gros / Gros / Plancher.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 class="orange">Les 3 Étapes d’Intégration sur la Fiche d’Article Full·Tek</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:18%;">Étape</th>
+        <th style="width:30%;">Ce qui est ajouté dans l’écran</th>
+        <th style="width:52%;">Résultat pour l’utilisateur</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>Étape 1</b><br/><span class="badge b-green">Fiche Marchandise</span></td>
+        <td>Bouton <b>« 🧮 Aide Calcul Prix d’Achat (Import / Devises) »</b></td>
+        <td>Ouvre le calculateur (Devise USD/EUR/CNY/MAD/MRU, Taux de change, Fret, Douane, Transit, Nb Cartons × Unités/Carton) et remplit automatiquement le coût unitaire en MRU.</td>
+      </tr>
+      <tr>
+        <td><b>Étape 2</b><br/><span class="badge b-blue">Fiche Article Vente</span></td>
+        <td>Bouton <b>« 💰 Aide Calcul Prix de Vente &amp; Marge »</b></td>
+        <td>Permet de taper le % de Marge, le Food Cost cible %, le Coefficient ou le Gain souhaité en MRU pour calculer automatiquement le Prix TTC (avec arrondi à 0 ou 5 MRU).</td>
+      </tr>
+      <tr>
+        <td><b>Étape 3</b><br/><span class="badge b-amber">Grille &amp; Sécurité</span></td>
+        <td>Champs <b>Prix Demi-Gros / Gros / Prix Plancher Minimum</b></td>
+        <td>Affiche la marge nette exacte sur chaque tarif et protège contre toute vente à perte.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout green" style="margin-top:4mm;">
+    <b>Prêt à déployer :</b> Dès que tu as fini de consulter ce PDF (et celui du Multi-Dépôts / AMANA), dis-moi lesquels tu veux qu’on active en premier dans l’application, et je les code directement dans <code>app.full-tek.com</code> !
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro — Fiche d’Article, Calcul Prix d’Achat Multi-Devises &amp; Prix de Vente</div>
+    <div>Page 8 / 8</div>
+  </div>
+</section>
+
+</body>
+</html>
