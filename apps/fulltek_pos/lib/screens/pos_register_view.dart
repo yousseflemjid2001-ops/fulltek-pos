@@ -423,9 +423,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         final prepRes = await store.dispatchKitchenTicketsSilently(closed);
         prepErrors = prepRes.errors;
       }
-      // When direct printing is configured on CAISSE (or any prep printer),
-      // NEVER open the receipt preview modal! Show a message ONLY if a printer is disconnected or change is due.
-      if (caisseEnabled) {
+      // When "Impression Directe Sans Aperçu" is ON (default), NEVER open the receipt preview
+      // modal or browser print dialog — even if no printer is connected yet!
+      if (store.silentDirectPrintEnabled) {
         if (!mounted) return;
         if (caisseErr != null || prepErrors.isNotEmpty) {
           final allErrs = [
@@ -2131,20 +2131,13 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     if (kdsTicket == null || !mounted) return;
 
     // Zero-preview direct printing split strictly per assigned prep printer (Pizza, Fast-Food, Bar, Grill, Cuisine...)
-    final hasAnyPrepPrinter = store.silentDirectPrintEnabled &&
-        store.stationPrinters.entries.any((e) =>
-            e.key != 'CAISSE' &&
-            e.key != 'KIOSK' &&
-            e.value['enabled'] == true &&
-            '${e.value['target'] ?? ''}'.trim().isNotEmpty);
     final prepRes = await store.dispatchKitchenTicketsSilently(
       order,
       onlyItems: unsentBeforeSend.isNotEmpty ? unsentBeforeSend : order.items,
     );
-    final printedAnyKitchen = prepRes.printedCount > 0 || hasAnyPrepPrinter;
 
     if (!mounted) return;
-    if (printedAnyKitchen) {
+    if (store.silentDirectPrintEnabled) {
       if (prepRes.errors.isNotEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -2187,21 +2180,23 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         caisseCfg != null &&
         caisseCfg['enabled'] == true &&
         '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
-    if (caisseEnabled) {
-      final err = await store.sendDirectPrintJob(
-        stationKey: 'CAISSE',
-        text: additionTicket,
-        openDrawerOverride: false,
-      );
-      if (!mounted) return;
-      if (err != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 6),
-            backgroundColor: Colors.red.shade700,
-            content: Text('⚠️ Imprimante Caisse non connectée — $err'),
-          ),
+    if (store.silentDirectPrintEnabled) {
+      if (caisseEnabled) {
+        final err = await store.sendDirectPrintJob(
+          stationKey: 'CAISSE',
+          text: additionTicket,
+          openDrawerOverride: false,
         );
+        if (!mounted) return;
+        if (err != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 6),
+              backgroundColor: Colors.red.shade700,
+              content: Text('⚠️ Imprimante Caisse non connectée — $err'),
+            ),
+          );
+        }
       }
       return;
     }

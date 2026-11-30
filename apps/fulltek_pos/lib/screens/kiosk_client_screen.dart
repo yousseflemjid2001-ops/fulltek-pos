@@ -198,7 +198,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
       text: ticketText,
       openDrawerOverride: false,
     );
-    if (printedCaisse || !mounted) return;
+    if (printedCaisse || store.silentDirectPrintEnabled || !mounted) return;
     showReceiptPreviewDialog(
       context,
       title: '🎫 Ticket Borne · N° ${order.ticketNumber}',

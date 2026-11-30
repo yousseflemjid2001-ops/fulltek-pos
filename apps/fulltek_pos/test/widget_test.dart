@@ -143,7 +143,9 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
-      final store = PosStore()..accountLoggedIn = true;
+      final store = PosStore()
+        ..accountLoggedIn = true
+        ..silentDirectPrintEnabled = false;
       await tester.pumpWidget(FullTekPosApp(store: store));
       await tester.pumpAndSettle();
 
