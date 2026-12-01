@@ -329,11 +329,38 @@ Future<void> showReportXDialog(
     final text = store.generateReportX80mm(
       staffName: chosen == '__ALL__' ? null : chosen,
     );
+    final title = chosen == '__ALL__'
+        ? 'Rapport X Général'
+        : 'Rapport X Caissier · $chosen';
+    final caisseCfg = store.stationPrinters['CAISSE'];
+    final canDirect = store.silentDirectPrintEnabled &&
+        caisseCfg != null &&
+        caisseCfg['enabled'] == true &&
+        '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
+    if (canDirect) {
+      final err = await store.sendDirectPrintJob(
+        stationKey: 'CAISSE',
+        text: text,
+        openDrawerOverride: false,
+      );
+      if (!context.mounted) return;
+      if (err == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('🖨️ $title imprimé directement !')),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade700,
+          content: Text('⚠️ Imprimante Caisse : $err'),
+        ),
+      );
+      return;
+    }
     showReceiptPreviewDialog(
       context,
-      title: chosen == '__ALL__'
-          ? '📄 Rapport X Général'
-          : '📄 Rapport X Caissier · $chosen',
+      title: '📄 $title',
       subtitle: 'Lecture intermédiaire — Compteurs non remis à zéro',
       receiptText: text,
     );

@@ -1,5 +1,19 @@
 import '../models/pos_models.dart';
 
+typedef CashierXzRow = ({
+  String name,
+  int ordersCount,
+  double cashMru,
+  double bankilyMru,
+  double masriviMru,
+  double sedadMru,
+  double bimbankMru,
+  double clickMru,
+  Map<String, double> otherWallets,
+  double karniMru,
+  double totalMru,
+});
+
 /// Generates compact 80mm thermal receipt text (36 columns — zero line-wrapping, bilingual FR/AR)
 /// and KDS kitchen tickets / Blind Z-Closing reports ready for ESC/POS.
 class ReceiptFormatter {
@@ -623,6 +637,7 @@ class ReceiptFormatter {
     List<({String name, int qty, double totalMru})> byArticle = const [],
     List<({String name, int ordersCount, double totalMru})> byCustomer =
         const [],
+    List<CashierXzRow> byCashier = const [],
   }) {
     final now = DateTime.now();
     final dateStr =
@@ -674,6 +689,7 @@ class ReceiptFormatter {
     buf.writeln(_padRow('TOTAL ENCAISSE (X):', formatMru(total)));
     buf.writeln(_line('='));
     _appendCompDetailsSection(buf, compDetails);
+    _appendByCashierSection(buf, byCashier);
     _appendBreakdownSections(
       buf,
       showByFamily: showByFamily,
@@ -686,6 +702,45 @@ class ReceiptFormatter {
     buf.writeln(_center('COMPTEURS NON REMIS A ZERO'));
     buf.writeln(_line('='));
     return buf.toString();
+  }
+
+  static void _appendByCashierSection(
+    StringBuffer buf,
+    List<CashierXzRow> byCashier,
+  ) {
+    if (byCashier.isEmpty) return;
+    buf.writeln(_center('--- DETAIL PAR CAISSIER ---'));
+    for (final c in byCashier) {
+      buf.writeln(_padRow(
+          '${c.name} (${c.ordersCount} cmd)', formatMru(c.totalMru)));
+      if (c.cashMru > 0) {
+        buf.writeln(_padRow('  Especes:', formatMru(c.cashMru)));
+      }
+      if (c.bankilyMru > 0) {
+        buf.writeln(_padRow('  Bankily:', formatMru(c.bankilyMru)));
+      }
+      if (c.masriviMru > 0) {
+        buf.writeln(_padRow('  Masrivi:', formatMru(c.masriviMru)));
+      }
+      if (c.sedadMru > 0) {
+        buf.writeln(_padRow('  Sedad:', formatMru(c.sedadMru)));
+      }
+      if (c.bimbankMru > 0) {
+        buf.writeln(_padRow('  Bimbank:', formatMru(c.bimbankMru)));
+      }
+      if (c.clickMru > 0) {
+        buf.writeln(_padRow('  Click:', formatMru(c.clickMru)));
+      }
+      for (final e in c.otherWallets.entries) {
+        if (e.value > 0) {
+          buf.writeln(_padRow('  ${e.key}:', formatMru(e.value)));
+        }
+      }
+      if (c.karniMru > 0) {
+        buf.writeln(_padRow('  Karni:', formatMru(c.karniMru)));
+      }
+    }
+    buf.writeln(_line());
   }
 
   static void _appendCompDetailsSection(
@@ -775,6 +830,7 @@ class ReceiptFormatter {
     List<({String name, int qty, double totalMru})> byArticle = const [],
     List<({String name, int ordersCount, double totalMru})> byCustomer =
         const [],
+    List<CashierXzRow> byCashier = const [],
   }) {
     final buf = StringBuffer();
     buf.writeln(_line('='));
@@ -815,6 +871,7 @@ class ReceiptFormatter {
     buf.writeln(_line('='));
     buf.writeln(_padRow('TOTAL CA JOUR:', formatMru(z.totalExpectedMru)));
     buf.writeln(_line('='));
+    _appendByCashierSection(buf, byCashier);
     _appendCompDetailsSection(buf, compDetails);
     _appendBreakdownSections(
       buf,

@@ -6950,6 +6950,7 @@ TOTAL TEST :                     250 MRU
         List<({String name, int qty, double totalMru})> byFamily,
         List<({String name, int qty, double totalMru})> byArticle,
         List<({String name, int ordersCount, double totalMru})> byCustomer,
+        List<CashierXzRow> byCashier,
         int compCount,
         double compTotalMru,
         int returnCount,
@@ -7008,6 +7009,7 @@ TOTAL TEST :                     250 MRU
     List<({String name, int qty, double totalMru})> byFamily,
     List<({String name, int qty, double totalMru})> byArticle,
     List<({String name, int ordersCount, double totalMru})> byCustomer,
+    List<CashierXzRow> byCashier,
     int compCount,
     double compTotalMru,
     int returnCount,
@@ -7090,11 +7092,47 @@ TOTAL TEST :                     250 MRU
         .toList()
       ..sort((a, b) => b.totalMru.compareTo(a.totalMru));
 
+    final ordersByCashier = <String, List<PosOrder>>{};
+    for (final o in orders) {
+      final cname = (o.cashierName ?? o.staffName).trim();
+      final key = cname.isEmpty ? 'Caisse' : cname;
+      ordersByCashier.putIfAbsent(key, () => <PosOrder>[]).add(o);
+    }
+    final byCashier = ordersByCashier.entries.map((e) {
+      final list = e.value;
+      final cash = _expectedForMethodInOrders(list, PaymentMethod.cash);
+      final bankily = _expectedForMethodInOrders(list, PaymentMethod.bankily);
+      final masrivi = _expectedForMethodInOrders(list, PaymentMethod.masrivi);
+      final sedad = _expectedForMethodInOrders(list, PaymentMethod.sedad);
+      final bimbank = _expectedForMethodInOrders(list, PaymentMethod.bimbank);
+      final click = _expectedForMethodInOrders(list, PaymentMethod.click);
+      final otherW = _expectedOtherWalletsInOrders(list);
+      final otherSum = otherW.values.fold(0.0, (s, v) => s + v);
+      final karni = _expectedForMethodInOrders(list, PaymentMethod.karni);
+      final tot =
+          cash + bankily + masrivi + sedad + bimbank + click + otherSum + karni;
+      return (
+        name: e.key,
+        ordersCount: list.length,
+        cashMru: cash,
+        bankilyMru: bankily,
+        masriviMru: masrivi,
+        sedadMru: sedad,
+        bimbankMru: bimbank,
+        clickMru: click,
+        otherWallets: otherW,
+        karniMru: karni,
+        totalMru: tot,
+      );
+    }).toList()
+      ..sort((a, b) => b.totalMru.compareTo(a.totalMru));
+
     final rSum = _summarizeRemakes(remakes);
     return (
       byFamily: byFamily,
       byArticle: byArticle,
       byCustomer: byCustomer,
+      byCashier: byCashier,
       compCount: rSum.compCount,
       compTotalMru: rSum.compTotalMru,
       returnCount: rSum.returnCount,
@@ -7118,6 +7156,7 @@ TOTAL TEST :                     250 MRU
       byFamily: bd?.byFamily ?? const [],
       byArticle: bd?.byArticle ?? const [],
       byCustomer: bd?.byCustomer ?? const [],
+      byCashier: bd?.byCashier ?? const [],
     );
   }
 
@@ -7176,6 +7215,7 @@ TOTAL TEST :                     250 MRU
       byFamily: breakdown.byFamily,
       byArticle: breakdown.byArticle,
       byCustomer: breakdown.byCustomer,
+      byCashier: filterByStaff ? const [] : breakdown.byCashier,
     );
   }
 
