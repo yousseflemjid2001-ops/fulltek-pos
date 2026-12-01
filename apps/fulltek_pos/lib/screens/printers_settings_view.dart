@@ -14,6 +14,7 @@ class PrintersSettingsView extends StatefulWidget {
 
 class _PrintersSettingsViewState extends State<PrintersSettingsView> {
   bool _checking = false;
+  int _sectionTab = 0; // 0 = Imprimantes & Matériel, 1 = Poste Caisse & Écran
   String? _testingStation;
   final Map<String, TextEditingController> _targetCtrls = {};
   final Map<String, TextEditingController> _portCtrls = {};
@@ -240,6 +241,37 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
     }
   }
 
+  void _downloadDisableAutoStartBat() {
+    final bat = [
+      '@echo off',
+      'chcp 65001 >nul',
+      'title Full-Tek Resto - Desactivation Demarrage Automatique',
+      'echo ============================================================',
+      'echo   DESACTIVATION DU DEMARRAGE AUTOMATIQUE FULL-TEK',
+      'echo ============================================================',
+      'del /f /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\FullTek-Resto-Caisse.lnk" 2>nul',
+      'del /f /q "%USERPROFILE%\\Desktop\\FullTek Resto Caisse.lnk" 2>nul',
+      'echo.',
+      'echo [OK] Demarrage automatique Windows desactive sur ce PC !',
+      'echo      Vous pouvez toujours ouvrir Full-Tek normalement via votre navigateur.',
+      'echo.',
+      'pause',
+    ].join('\r\n');
+    final ok = downloadTextFile(
+      'Desinstaller-AutoStart-FullTek.bat',
+      bat,
+      mimeType: 'application/octet-stream',
+    );
+    if (ok) {
+      _toast(
+          '🛑 Desinstaller-AutoStart-FullTek.bat téléchargé ! Double-cliquez dessus pour désactiver le démarrage automatique sur ce PC.');
+    } else {
+      _toast(
+          'Script disponible uniquement sur navigateur Web Windows.',
+          isError: true);
+    }
+  }
+
   IconData _stationIcon(String key) {
     switch (key) {
       case 'CAISSE':
@@ -271,7 +303,185 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Top status & 1-click installer banner
+              // Clean logical separation: Imprimantes & Matériel vs Poste Caisse & Écran
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    selected: _sectionTab == 0,
+                    onSelected: (_) => setState(() => _sectionTab = 0),
+                    avatar: const Icon(Icons.print_rounded, size: 17),
+                    label: const Text('Imprimantes & Matériel'),
+                  ),
+                  ChoiceChip(
+                    selected: _sectionTab == 1,
+                    onSelected: (_) => setState(() => _sectionTab = 1),
+                    avatar: const Icon(Icons.desktop_windows_rounded, size: 17),
+                    label: const Text('Poste Caisse, Écran & Windows'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_sectionTab == 1)
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '🖥️ Affichage & Contrôle Plein Écran',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              SwitchListTile(
+                                key: const Key('toggle_reduce_fulltek_btn_switch'),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  'Afficher le bouton « Réduire Full·Tek »',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                      color: p.textPrimary),
+                                ),
+                                subtitle: Text(
+                                  'Permet de descendre la caisse dans la barre des tâches Windows en cas de besoin. Désactivez pour bloquer la caisse en plein écran strict.',
+                                  style: TextStyle(
+                                      fontSize: 12, color: p.textMuted),
+                                ),
+                                value: store.showReduceFullscreenButton,
+                                onChanged: store.setShowReduceFullscreenButton,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '🚀 Démarrage Automatique Windows (Poste Caisse)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Activez uniquement sur un PC dédié à la caisse (pas sur un ordinateur de bureau personnel). Vous pouvez le désactiver en 1 clic à tout moment.',
+                                style: TextStyle(
+                                    fontSize: 12, color: p.textMuted),
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                children: [
+                                  FilledButton.icon(
+                                    key: const Key(
+                                        'download_autostart_caisse_btn'),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: p.primary,
+                                      foregroundColor: p.onPrimary,
+                                    ),
+                                    onPressed: _downloadAutoStartBat,
+                                    icon: const Icon(
+                                        Icons.rocket_launch_rounded,
+                                        size: 17),
+                                    label: const Text(
+                                        'Activer Démarrage Auto Windows'),
+                                  ),
+                                  OutlinedButton.icon(
+                                    key: const Key(
+                                        'disable_autostart_caisse_btn'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: p.danger,
+                                      side: BorderSide(color: p.danger),
+                                    ),
+                                    onPressed: _downloadDisableAutoStartBat,
+                                    icon: const Icon(Icons.stop_circle_outlined,
+                                        size: 17),
+                                    label: const Text(
+                                        'Désactiver Démarrage Auto Windows'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '💻 Application Windows 100 % Hors-Ligne (.exe)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Pour les restaurants qui souhaitent travailler sans aucune connexion Internet (base de données locale sur le PC).',
+                                style: TextStyle(
+                                    fontSize: 12, color: p.textMuted),
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton.icon(
+                                key: const Key(
+                                    'download_windows_offline_exe_btn'),
+                                onPressed: () {
+                                  openExternalUrl(
+                                    'https://github.com/yousseflemjid2001-ops/fulltek-pos/releases/download/windows-offline-latest/FullTek-Resto-Windows-Offline-x64.zip',
+                                  );
+                                  _toast(
+                                      '💻 Téléchargement de FullTek-Resto-Windows-Offline-x64.zip (.exe 100% Hors-Ligne) lancé !');
+                                },
+                                icon: const Icon(Icons.download_rounded,
+                                    size: 17),
+                                label: const Text(
+                                    'Télécharger Version Hors-Ligne (.exe)'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else ...[
+              // Top status & 1-click installer banner (Imprimantes uniquement)
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -371,26 +581,6 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                               icon: const Icon(Icons.download_rounded, size: 17),
                               label: const Text('Installer Print Bridge (Windows)'),
                             ),
-                            FilledButton.tonalIcon(
-                              key: const Key('download_autostart_caisse_btn'),
-                              onPressed: _downloadAutoStartBat,
-                              icon: const Icon(Icons.rocket_launch_rounded,
-                                  size: 17),
-                              label: const Text('Démarrage Auto Caisse (Windows)'),
-                            ),
-                            OutlinedButton.icon(
-                              key: const Key('download_windows_offline_exe_btn'),
-                              onPressed: () {
-                                openExternalUrl(
-                                  'https://github.com/yousseflemjid2001-ops/fulltek-pos/releases/download/windows-offline-latest/FullTek-Resto-Windows-Offline-x64.zip',
-                                );
-                                _toast(
-                                    '💻 Téléchargement de FullTek-Resto-Windows-Offline-x64.zip (.exe 100% Hors-Ligne) lancé ! Décompressez et lancez fulltek_pos.exe.');
-                              },
-                              icon: const Icon(Icons.desktop_windows_rounded,
-                                  size: 17),
-                              label: const Text('Version Hors-Ligne (.exe)'),
-                            ),
                             OutlinedButton.icon(
                               onPressed: _openAddPrepPrinterDialog,
                               icon: const Icon(Icons.add_rounded, size: 17),
@@ -418,24 +608,6 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                       value: store.silentDirectPrintEnabled,
                       onChanged: (v) =>
                           store.setPrintBridgeSettings(silentDirect: v),
-                    ),
-                    SwitchListTile(
-                      key: const Key('toggle_reduce_fulltek_btn_switch'),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        'Afficher le bouton « Réduire Full·Tek » dans la barre supérieure',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
-                            color: p.textPrimary),
-                      ),
-                      subtitle: Text(
-                        'Permet de descendre la caisse dans la barre des tâches Windows en cas de besoin. Désactivez pour bloquer en plein écran strict.',
-                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
-                      ),
-                      value: store.showReduceFullscreenButton,
-                      onChanged: store.setShowReduceFullscreenButton,
                     ),
                   ],
                 ),
@@ -687,6 +859,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                 );
               }),
             ),
+              ],
             ],
           ),
         );

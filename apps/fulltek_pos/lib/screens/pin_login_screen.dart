@@ -5,6 +5,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
 import 'back_office_view.dart';
+import 'kiosk_client_screen.dart';
 import 'team_profiles_view.dart';
 
 class PinLoginScreen extends StatefulWidget {
@@ -193,6 +194,82 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
           builder: (_) => BackOfficeScreen(
             store: store,
             operatorStaff: authorizedStaff,
+          ),
+        ),
+      );
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _openKioskDirect() async {
+    final store = widget.store;
+    final pinCtrl = TextEditingController();
+    String? err;
+    StaffMember? authorizedStaff;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Démarrer la Borne Client (Kiosk)'),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Entrez votre code PIN pour ouvrir directement le mode Borne Client (sans passer par la caisse).',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('kiosk_direct_pin_input'),
+                  controller: pinCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  decoration: InputDecoration(
+                    labelText: 'Code PIN',
+                    prefixIcon: const Icon(Icons.tablet_mac_rounded),
+                    errorText: err,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final pin = pinCtrl.text.trim();
+                final matched = store.staff
+                    .where((s) => s.isActive && s.pinCode == pin)
+                    .firstOrNull;
+                if (matched == null) {
+                  setD(() => err = 'Code PIN invalide.');
+                  return;
+                }
+                authorizedStaff = matched;
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Ouvrir Borne Kiosk'),
+            ),
+          ],
+        ),
+      ),
+    );
+    pinCtrl.dispose();
+
+    if (authorizedStaff != null && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (kioskCtx) => KioskClientScreen(
+            store: store,
+            onExitKiosk: () => Navigator.of(kioskCtx).pop(),
           ),
         ),
       );
@@ -490,6 +567,17 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                 onPressed: _openBackOffice,
                 icon: const Icon(Icons.dashboard_customize_rounded, size: 16),
                 label: const Text('Back-Office'),
+              ),
+              FilledButton.tonalIcon(
+                key: const Key('login_kiosk_direct_btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor:
+                      const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                  foregroundColor: const Color(0xFF0EA5E9),
+                ),
+                onPressed: _openKioskDirect,
+                icon: const Icon(Icons.tablet_mac_rounded, size: 16),
+                label: const Text('Borne Kiosk'),
               ),
             ],
           ),

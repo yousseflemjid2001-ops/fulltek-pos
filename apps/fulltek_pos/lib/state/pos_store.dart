@@ -5735,6 +5735,7 @@ TOTAL TEST :                     250 MRU
   Future<String?> addIngredient({
     required String nameFr,
     String? nameAr,
+    String barcode = '',
     required String unit,
     required double currentStock,
     required double minThreshold,
@@ -5746,6 +5747,7 @@ TOTAL TEST :                     250 MRU
     var ing = Ingredient(
       id: sku,
       sku: sku,
+      barcode: barcode.trim(),
       nameFr: trimmed,
       nameAr: (nameAr != null && nameAr.trim().isNotEmpty) ? nameAr.trim() : trimmed,
       nameEn: trimmed,
@@ -5832,6 +5834,7 @@ TOTAL TEST :                     250 MRU
     required String id,
     required String nameFr,
     String? nameAr,
+    String? barcode,
     required String unit,
     required double currentStock,
     required double minThreshold,
@@ -5845,6 +5848,7 @@ TOTAL TEST :                     250 MRU
     final updated = Ingredient(
       id: old.id,
       sku: old.sku,
+      barcode: barcode != null ? barcode.trim() : old.barcode,
       nameFr: trimmed,
       nameAr: (nameAr != null && nameAr.trim().isNotEmpty)
           ? nameAr.trim()

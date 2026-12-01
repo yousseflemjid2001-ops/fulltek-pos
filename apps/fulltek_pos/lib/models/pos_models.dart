@@ -1985,6 +1985,7 @@ class KdsTicket {
 class Ingredient {
   final String id;
   final String sku;
+  final String barcode;
   final String nameFr;
   final String nameAr;
   final String nameEn;
@@ -1996,6 +1997,7 @@ class Ingredient {
   const Ingredient({
     required this.id,
     required this.sku,
+    this.barcode = '',
     required this.nameFr,
     required this.nameAr,
     this.nameEn = '',
@@ -2014,6 +2016,7 @@ class Ingredient {
   }
 
   Ingredient copyWith({
+    String? barcode,
     double? currentStock,
     double? minStock,
     double? pmpCostMru,
@@ -2021,6 +2024,7 @@ class Ingredient {
     return Ingredient(
       id: id,
       sku: sku,
+      barcode: barcode ?? this.barcode,
       nameFr: nameFr,
       nameAr: nameAr,
       nameEn: nameEn,
@@ -2036,6 +2040,7 @@ class Ingredient {
     return Ingredient(
       id: '${json['id'] ?? json['sku'] ?? ''}',
       sku: '${json['sku'] ?? ''}',
+      barcode: '${json['barcode'] ?? ''}',
       nameFr: nameFr,
       nameAr: '${json['nameAr'] ?? json['name_ar'] ?? nameFr}',
       nameEn: '${json['nameEn'] ?? json['name_en'] ?? nameFr}',
@@ -2053,6 +2058,7 @@ class Ingredient {
   Map<String, dynamic> toJson() => {
         'id': id,
         'sku': sku,
+        if (barcode.isNotEmpty) 'barcode': barcode,
         'nameFr': nameFr,
         'nameAr': nameAr,
         'nameEn': nameEn,

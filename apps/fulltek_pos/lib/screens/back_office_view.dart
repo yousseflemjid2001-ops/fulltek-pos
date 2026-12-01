@@ -2004,6 +2004,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     Ingredient? existing,
   }) async {
     final nameCtrl = TextEditingController(text: existing?.nameFr ?? '');
+    final barcodeCtrl = TextEditingController(text: existing?.barcode ?? '');
     final stockCtrl = TextEditingController(
         text: existing != null ? existing.currentStock.toStringAsFixed(2) : '10');
     final minCtrl = TextEditingController(
@@ -2037,6 +2038,16 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                   controller: nameCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Nom de la marchandise / matière première',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: barcodeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Code-Barres EAN / Scanner (optionnel)',
+                    hintText: 'Ex: 6111035001234',
+                    prefixIcon: Icon(Icons.qr_code_scanner_rounded, size: 18),
                     isDense: true,
                   ),
                 ),
@@ -2124,6 +2135,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                 final err = existing == null
                     ? await store.addIngredient(
                         nameFr: nameCtrl.text.trim(),
+                        barcode: barcodeCtrl.text.trim(),
                         unit: unit,
                         currentStock: stockVal,
                         minThreshold: minVal,
@@ -2132,6 +2144,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     : await store.updateIngredient(
                         id: existing.id,
                         nameFr: nameCtrl.text.trim(),
+                        barcode: barcodeCtrl.text.trim(),
                         unit: unit,
                         currentStock: stockVal,
                         minThreshold: minVal,
@@ -2156,6 +2169,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
       ),
     );
     nameCtrl.dispose();
+    barcodeCtrl.dispose();
     stockCtrl.dispose();
     minCtrl.dispose();
     costCtrl.dispose();
@@ -2551,7 +2565,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                               fontWeight: FontWeight.w800,
                                               color: p.textPrimary)),
                                       Text(
-                                        'Unité : ${ing.unit} · Stock actuel : ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (alerte ≤ ${ing.minStock.toStringAsFixed(1)}) · PMP : ${ing.pmpCostMru.toStringAsFixed(0)} MRU/${ing.unit}',
+                                        'Unité : ${ing.unit}${ing.barcode.isNotEmpty ? ' · Code-barres : ${ing.barcode}' : ''} · Stock actuel : ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (alerte ≤ ${ing.minStock.toStringAsFixed(1)}) · PMP : ${ing.pmpCostMru.toStringAsFixed(0)} MRU/${ing.unit}',
                                         style: TextStyle(
                                             fontSize: 12,
                                             color: low ? p.danger : p.textMuted),

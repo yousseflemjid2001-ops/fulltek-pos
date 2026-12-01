@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Full·Tek Resto — Architecture Logique du Paramétrage, Navigation &amp; Fiches Articles</title>
+<style>
+  @page { size: A4 portrait; margin: 0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  body { margin: 0; padding: 0; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif; color: #0f172a; background: #fff; font-size: 8.9pt; line-height: 1.38; }
+
+  .cover { width: 210mm; height: 296.5mm; background: linear-gradient(155deg, #070d19 0%, #172554 52%, #064e3b 100%); color: #f8fafc; padding: 18mm 17mm 15mm 17mm; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; page-break-after: always; }
+  .cover-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(148,163,184,0.25); padding-bottom: 8mm; }
+  .cover-pill { padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(52,211,153,0.55); background: rgba(16,185,129,0.16); color: #34d399; font-size: 8.2pt; font-weight: 800; letter-spacing: 0.9px; text-transform: uppercase; }
+  .cover-kicker { color: #e4572e; font-size: 9.6pt; font-weight: 900; letter-spacing: 1.7px; text-transform: uppercase; margin-bottom: 4.5mm; }
+  .cover-title { font-size: 25.5pt; font-weight: 900; line-height: 1.14; margin: 0 0 5.5mm 0; color: #fff; }
+  .cover-sub { font-size: 10.6pt; color: #cbd5e1; line-height: 1.5; max-width: 170mm; margin: 0 0 8mm 0; }
+  .cover-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; margin-top: 6mm; }
+  .cover-card { background: rgba(15,23,42,0.75); border: 1px solid rgba(148,163,184,0.25); border-top: 3px solid #10b981; border-radius: 10px; padding: 4.5mm; }
+  .cover-card.orange { border-top-color: #e4572e; }
+  .cover-card.blue { border-top-color: #38bdf8; }
+  .cover-card-val { font-size: 13pt; font-weight: 900; color: #fff; margin-bottom: 1.8mm; }
+  .cover-card-lbl { font-size: 8pt; color: #94a3b8; line-height: 1.35; }
+  .cover-bottom { border-top: 1px solid rgba(148,163,184,0.25); padding-top: 6mm; display: flex; justify-content: space-between; font-size: 8.4pt; color: #94a3b8; }
+
+  .page { width: 210mm; height: 296.5mm; padding: 11mm 13.5mm; position: relative; overflow: hidden; page-break-after: always; display: flex; flex-direction: column; }
+  .page:last-child { page-break-after: auto; }
+  .page-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 3mm; margin-bottom: 4mm; font-size: 8pt; color: #64748b; font-weight: 700; }
+  .page-header .brand { color: #0f172a; font-weight: 900; }
+  .page-header .brand span { color: #e4572e; }
+  .page-footer { margin-top: auto; padding-top: 3mm; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; font-size: 7.7pt; color: #64748b; }
+
+  h1.sec-title { font-size: 14.5pt; font-weight: 900; color: #0f172a; margin: 0 0 1.8mm 0; display: flex; align-items: center; gap: 8px; }
+  .sec-num { display: inline-flex; align-items: center; justify-content: center; width: 23px; height: 23px; border-radius: 6px; background: #0f172a; color: #34d399; font-size: 9.8pt; font-weight: 900; flex-shrink: 0; }
+  .sec-lead { font-size: 8.8pt; color: #475569; margin: 0 0 3.5mm 0; }
+  h2 { font-size: 10pt; font-weight: 800; color: #0f172a; margin: 3.2mm 0 1.8mm 0; padding: 3.5px 9px; background: #f1f5f9; border-left: 4px solid #10b981; border-radius: 0 6px 6px 0; }
+  h2.orange { border-left-color: #e4572e; }
+  h2.blue { border-left-color: #2563eb; }
+  h2.purple { border-left-color: #7c3aed; }
+
+  table { width: 100%; border-collapse: collapse; margin: 1.8mm 0 3mm 0; font-size: 8.2pt; }
+  th, td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: #0f172a; color: #fff; font-weight: 800; font-size: 7.8pt; }
+  tr:nth-child(even) td { background: #f8fafc; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin: 2mm 0 3mm 0; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5mm; margin: 2mm 0 3mm 0; }
+  .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 3mm 3.5mm; background: #fff; }
+  .box-title { font-weight: 900; font-size: 8.8pt; color: #0f172a; margin-bottom: 1.3mm; }
+  .callout { padding: 2.8mm 3.6mm; border-radius: 8px; margin: 2mm 0 2.8mm 0; font-size: 8.3pt; }
+  .callout.green { background: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #10b981; }
+  .callout.blue { background: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; }
+  .callout.navy { background: #0f172a; color: #f8fafc; border-left: 4px solid #e4572e; }
+  .diagram-box { border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 3.5mm; background: #f8fafc; margin: 2mm 0 3.2mm 0; }
+  ul { margin: 1mm 0 0 0; padding-left: 4.5mm; }
+  li { margin-bottom: 1mm; }
+</style>
+</head>
+<body>
+
+<!-- PAGE 1 : COVER -->
+<section class="cover">
+  <div class="cover-top">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 80" width="225" height="46">
+      <rect x="4" y="10" width="66" height="13" rx="6.5" fill="#FFFFFF"/>
+      <rect x="4" y="31" width="44" height="13" rx="6.5" fill="#E4572E"/>
+      <rect x="4" y="52" width="26" height="13" rx="6.5" fill="#10B981"/>
+      <text x="90" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="900" fill="#FFFFFF">Full·Tek</text>
+      <text x="92" y="67" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="3.5" fill="#34D399">ARCHITECTURE UX</text>
+    </svg>
+    <span class="cover-pill">Standards POS Pro · Organigramme</span>
+  </div>
+  <div>
+    <div class="cover-kicker">Clarté · Logique Métier · Ergonomie Client</div>
+    <h1 class="cover-title">Organigramme &amp; Architecture Logique du Paramétrage et de la Navigation</h1>
+    <p class="cover-sub">
+      Blueprint officiel pour classer chaque réglage à sa <b>place logique</b> (Imprimantes séparées de l’Écran/Windows, Restaurant séparé de la Sécurité), garantir un <b>accès direct depuis l’écran d’accueil</b> (Caisse, Borne Kiosk, Back-Office, Paramétrage) et unifier la <b>Fiche Marchandise / Article</b> avec code-barres.
+    </p>
+    <div class="cover-grid">
+      <div class="cover-card">
+        <div class="cover-card-val">5 Pôles Clairs</div>
+        <div class="cover-card-lbl">Restaurant · Poste/Écran · Imprimantes · Exploitation Resto · Équipe &amp; Sécurité.</div>
+      </div>
+      <div class="cover-card blue">
+        <div class="cover-card-val">Accès Direct</div>
+        <div class="cover-card-lbl">Écran PIN principal → Caisse, Borne Kiosk, Back-Office ou Paramétrage en 1 clic, tout en gardant la souplesse interne.</div>
+      </div>
+      <div class="cover-card orange">
+        <div class="cover-card-val">Fiche Unifiée</div>
+        <div class="cover-card-lbl">Code-Barres EAN, Unité, PMP, Stock, Alerte, Modifier &amp; Supprimer protégé si mouvementé.</div>
+      </div>
+    </div>
+  </div>
+  <div class="cover-bottom">
+    <div><b>Full·Tek Resto ERP &amp; POS</b> · Architecture Logique &amp; Organigramme</div>
+    <div>Document d’Architecture · 4 Pages</div>
+  </div>
+</section>
+
+<!-- PAGE 2 : ORGANIGRAMME DU PARAMETRAGE (5 POLES) -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ARCHITECTURE UX</span></div>
+    <div>1. Organigramme Logique du Menu « Paramétrage » (Zéro Mélange)</div>
+  </div>
+  <h1 class="sec-title"><span class="sec-num">1</span> Les 5 Pôles Logiques du Paramétrage</h1>
+  <p class="sec-lead">
+    Règle d’or des meilleurs logiciels POS (Lightspeed, Zelty, Square, Micros) : un client ne doit jamais chercher un réglage d’<b>écran</b> dans les <b>imprimantes</b>, ni un réglage de <b>ticket</b> dans le <b>stock</b>.
+  </p>
+
+  <div class="diagram-box">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 220" width="100%" height="190">
+      <!-- Root -->
+      <rect x="245" y="8" width="210" height="36" rx="8" fill="#0f172a"/>
+      <text x="350" y="31" text-anchor="middle" fill="#34d399" font-family="Segoe UI, Arial" font-size="13" font-weight="900">⚙️ PARAMÉTRAGE FULL·TEK</text>
+      <!-- Connector lines -->
+      <line x1="350" y1="44" x2="350" y2="68" stroke="#64748b" stroke-width="2"/>
+      <line x1="70" y1="68" x2="630" y2="68" stroke="#64748b" stroke-width="2"/>
+      <line x1="70" y1="68" x2="70" y2="88" stroke="#10b981" stroke-width="2"/>
+      <line x1="210" y1="68" x2="210" y2="88" stroke="#2563eb" stroke-width="2"/>
+      <line x1="350" y1="68" x2="350" y2="88" stroke="#e4572e" stroke-width="2"/>
+      <line x1="490" y1="68" x2="490" y2="88" stroke="#d97706" stroke-width="2"/>
+      <line x1="630" y1="68" x2="630" y2="88" stroke="#7c3aed" stroke-width="2"/>
+      <!-- 5 Branches -->
+      <rect x="8" y="88" width="124" height="122" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+      <text x="70" y="106" text-anchor="middle" fill="#065f46" font-size="10" font-weight="900">1. RESTAURANT</text>
+      <text x="16" y="124" fill="#1e293b" font-size="8.6">• Nom FR / AR</text>
+      <text x="16" y="139" fill="#1e293b" font-size="8.6">• Logo &amp; Adresse</text>
+      <text x="16" y="154" fill="#1e293b" font-size="8.6">• NIF / RC / Tél</text>
+      <text x="16" y="169" fill="#1e293b" font-size="8.6">• Pied de ticket</text>
+      <text x="16" y="184" fill="#1e293b" font-size="8.6">• Heure clôture Z</text>
+      <text x="16" y="199" fill="#1e293b" font-size="8.6">• Devise &amp; TVA</text>
+
+      <rect x="148" y="88" width="124" height="122" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+      <text x="210" y="106" text-anchor="middle" fill="#1e40af" font-size="10" font-weight="900">2. POSTE &amp; ÉCRAN</text>
+      <text x="156" y="124" fill="#1e293b" font-size="8.6">• Plein écran</text>
+      <text x="156" y="139" fill="#1e293b" font-size="8.6">• Réduire (ON/OFF)</text>
+      <text x="156" y="154" fill="#1e293b" font-size="8.6">• Auto-Start Win</text>
+      <text x="156" y="169" fill="#1e293b" font-size="8.6">• Désactiver Auto</text>
+      <text x="156" y="184" fill="#1e293b" font-size="8.6">• Version .exe</text>
+      <text x="156" y="199" fill="#1e293b" font-size="8.6">• Zoom &amp; Thème</text>
+
+      <rect x="288" y="88" width="124" height="122" rx="8" fill="#fff7ed" stroke="#e4572e" stroke-width="1.5"/>
+      <text x="350" y="106" text-anchor="middle" fill="#9a3412" font-size="10" font-weight="900">3. IMPRIMANTES</text>
+      <text x="296" y="124" fill="#1e293b" font-size="8.6">• Print Bridge</text>
+      <text x="296" y="139" fill="#1e293b" font-size="8.6">• Tiroir-caisse</text>
+      <text x="296" y="154" fill="#1e293b" font-size="8.6">• Caisse 80mm</text>
+      <text x="296" y="169" fill="#1e293b" font-size="8.6">• Cuisine / Grill</text>
+      <text x="296" y="184" fill="#1e293b" font-size="8.6">• Bar / Pizza (+∞)</text>
+      <text x="296" y="199" fill="#1e293b" font-size="8.6">• Sans Aperçu</text>
+
+      <rect x="428" y="88" width="124" height="122" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+      <text x="490" y="106" text-anchor="middle" fill="#92400e" font-size="10" font-weight="900">4. EXPLOITATION</text>
+      <text x="436" y="124" fill="#1e293b" font-size="8.6">• Salle / Emporter</text>
+      <text x="436" y="139" fill="#1e293b" font-size="8.6">• Livraison &amp; Zones</text>
+      <text x="436" y="154" fill="#1e293b" font-size="8.6">• Borne &amp; QR Menu</text>
+      <text x="436" y="169" fill="#1e293b" font-size="8.6">• PMP vs Dern. Achat</text>
+      <text x="436" y="184" fill="#1e293b" font-size="8.6">• Mode 86 &amp; Combos</text>
+      <text x="436" y="199" fill="#1e293b" font-size="8.6">• Blocage Z Tables</text>
+
+      <rect x="568" y="88" width="124" height="122" rx="8" fill="#faf5ff" stroke="#7c3aed" stroke-width="1.5"/>
+      <text x="630" y="106" text-anchor="middle" fill="#5b21b6" font-size="10" font-weight="900">5. SÉCURITÉ &amp; BD</text>
+      <text x="576" y="124" fill="#1e293b" font-size="8.6">• Profils RBAC (9)</text>
+      <text x="576" y="139" fill="#1e293b" font-size="8.6">• PIN &amp; Badges</text>
+      <text x="576" y="154" fill="#1e293b" font-size="8.6">• Licence Ed25519</text>
+      <text x="576" y="169" fill="#1e293b" font-size="8.6">• Backup Auto Z</text>
+      <text x="576" y="184" fill="#1e293b" font-size="8.6">• Synchro Cloud</text>
+      <text x="576" y="199" fill="#1e293b" font-size="8.6">• Purge / Reset</text>
+    </svg>
+  </div>
+
+  <h2>Tableau de Répartition Claire (Qui Touche à Quoi ?)</h2>
+  <table>
+    <thead>
+      <tr><th>Pôle Paramétrage</th><th>Profil Autorisé</th><th>Fréquence d’usage</th><th>Bénéfice Client</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>1. Restaurant &amp; Ticket</b></td><td>Propriétaire / Admin</td><td>1 fois à l’installation</td><td>Identité visuelle &amp; mentions légales NIF/RC propres.</td></tr>
+      <tr><td><b>2. Poste Caisse &amp; Écran</b></td><td>Technicien / Gérant</td><td>Par appareil (PC Caisse ≠ PC Bureau)</td><td>Plein écran + Auto-Start sur caisse, mode normal sur PC bureau.</td></tr>
+      <tr><td><b>3. Imprimantes &amp; Matériel</b></td><td>Technicien / Gérant</td><td>Installation / changement imprimante</td><td>Zéro mélange avec les réglages écran ; test 1 clic par poste.</td></tr>
+      <tr><td><b>4. Exploitation Resto</b></td><td>Propriétaire / Gérant</td><td>Mensuel / saisonnier</td><td>Active/désactive Livraison, Borne, PMP, Mode 86 sans risque matériel.</td></tr>
+      <tr><td><b>5. Équipe, Sécurité &amp; BD</b></td><td>Propriétaire (Master)</td><td>Recrutement / Clôture</td><td>Contrôle strict des droits, sauvegardes et protection anti-fraude.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout green">
+    <b>✅ Déjà appliqué aujourd’hui :</b> Dans Full·Tek, l’écran <i>Imprimantes</i> vient d’être séparé en 2 onglets distincts : <b>🖨️ Imprimantes &amp; Matériel</b> d’un côté, et <b>🖥️ Poste Caisse, Écran &amp; Windows</b> de l’autre (avec activation/désactivation du Démarrage Auto et du bouton <i>Réduire Full·Tek</i>).
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Architecture Logique du Paramétrage &amp; Navigation</div>
+    <div>Page 2 / 4</div>
+  </div>
+</section>
+
+<!-- PAGE 3 : NAVIGATION PRINCIPALE & SOUPLESSE MULTI-POSTES -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ARCHITECTURE UX</span></div>
+    <div>2. Navigation Écran d’Accueil : Accès Direct + Souplesse Caisse ↔ Borne ↔ Back-Office</div>
+  </div>
+  <h1 class="sec-title"><span class="sec-num">2</span> Parcours Utilisateur : Accès Direct dès l’Écran PIN</h1>
+  <p class="sec-lead">
+    Un opérateur qui allume la <b>Borne Client</b> le matin ne doit pas passer par la caisse pour ouvrir la borne. Chaque point d’entrée est accessible directement depuis l’écran principal, tout en conservant les passerelles internes.
+  </p>
+
+  <div class="diagram-box">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 205" width="100%" height="180">
+      <rect x="215" y="10" width="270" height="40" rx="10" fill="#0f172a"/>
+      <text x="350" y="28" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="900">🔐 ÉCRAN D’ACCUEIL RESTAURANT (PIN / BADGE)</text>
+      <text x="350" y="42" text-anchor="middle" fill="#94a3b8" font-size="8.5">Connexion mémorisée · Ex : Restaurant Karim</text>
+
+      <!-- Arrows down -->
+      <line x1="350" y1="50" x2="350" y2="70" stroke="#64748b" stroke-width="2"/>
+      <line x1="95" y1="70" x2="605" y2="70" stroke="#64748b" stroke-width="2"/>
+      <line x1="95" y1="70" x2="95" y2="92" stroke="#10b981" stroke-width="2"/>
+      <line x1="265" y1="70" x2="265" y2="92" stroke="#0ea5e9" stroke-width="2"/>
+      <line x1="435" y1="70" x2="435" y2="92" stroke="#7c3aed" stroke-width="2"/>
+      <line x1="605" y1="70" x2="605" y2="92" stroke="#475569" stroke-width="2"/>
+
+      <!-- 4 Direct destinations -->
+      <rect x="20" y="92" width="150" height="62" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+      <text x="95" y="114" text-anchor="middle" fill="#065f46" font-size="11" font-weight="900">💳 CAISSE POS</text>
+      <text x="95" y="130" text-anchor="middle" fill="#334155" font-size="8.5">PIN Caissier / Serveur</text>
+      <text x="95" y="143" text-anchor="middle" fill="#334155" font-size="8">Ventes · Tables · Z</text>
+
+      <rect x="190" y="92" width="150" height="62" rx="8" fill="#f0f9ff" stroke="#0ea5e9" stroke-width="2"/>
+      <text x="265" y="114" text-anchor="middle" fill="#0369a1" font-size="11" font-weight="900">🖥️ BORNE KIOSK</text>
+      <text x="265" y="130" text-anchor="middle" fill="#334155" font-size="8.5">Accès Direct (Nouveau !)</text>
+      <text x="265" y="143" text-anchor="middle" fill="#334155" font-size="8">Commande autonome B-XXX</text>
+
+      <rect x="360" y="92" width="150" height="62" rx="8" fill="#faf5ff" stroke="#7c3aed" stroke-width="2"/>
+      <text x="435" y="114" text-anchor="middle" fill="#5b21b6" font-size="11" font-weight="900">📊 BACK-OFFICE</text>
+      <text x="435" y="130" text-anchor="middle" fill="#334155" font-size="8.5">PIN Patron / Gérant</text>
+      <text x="435" y="143" text-anchor="middle" fill="#334155" font-size="8">Achats · Stock · Recettes</text>
+
+      <rect x="530" y="92" width="150" height="62" rx="8" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+      <text x="605" y="114" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="900">⚙️ PARAMÉTRAGE</text>
+      <text x="605" y="130" text-anchor="middle" fill="#334155" font-size="8.5">PIN Master / Admin</text>
+      <text x="605" y="143" text-anchor="middle" fill="#334155" font-size="8">Équipe · Postes · Profils</text>
+
+      <!-- Bi-directional flexibility bar -->
+      <rect x="45" y="168" width="610" height="28" rx="6" fill="#0f172a"/>
+      <text x="350" y="186" text-anchor="middle" fill="#fbbf24" font-size="9.5" font-weight="800">⇄ SOUPLESSE CONSERVÉE : Caisse ⇄ Borne Kiosk ⇄ Back-Office ⇄ KDS à tout moment (selon droits PIN)</text>
+    </svg>
+  </div>
+
+  <div class="grid-2">
+    <div class="box">
+      <div class="box-title">⚡ Gain de Temps Terrain (Matin &amp; Rush)</div>
+      <ul style="font-size:8.2pt;">
+        <li><b>Poste Caisse :</b> le caissier tape son PIN 4 chiffres → encaisse en 3 secondes.</li>
+        <li><b>Poste Borne Client :</b> clic direct sur <b>Borne Kiosk</b> → PIN → écran tactile client prêt immédiatement !</li>
+        <li><b>PC Patron / Bureau :</b> clic direct sur <b>Back-Office</b> (sans ouvrir la caisse, et sans démarrage auto plein écran).</li>
+      </ul>
+    </div>
+    <div class="box">
+      <div class="box-title">🔒 Contrôle Plein Écran Intelligent</div>
+      <ul style="font-size:8.2pt;">
+        <li>Sur un <b>PC Caisse dédié</b> : Auto-Start activé + bouton <i>Réduire Full·Tek</i> désactivable pour verrouiller les caissiers.</li>
+        <li>Sur un <b>PC de travail / Patron</b> : Auto-Start désactivé en 1 clic + bouton <i>Réduire Full·Tek</i> activé pour basculer librement vers Windows.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Architecture Logique du Paramétrage &amp; Navigation</div>
+    <div>Page 3 / 4</div>
+  </div>
+</section>
+
+<!-- PAGE 4 : FICHE MARCHANDISE / ARTICLE UNIFIEE & IA -->
+<section class="page">
+  <div class="page-header">
+    <div class="brand">Full·Tek <span>ARCHITECTURE UX</span></div>
+    <div>3. Fiche Marchandise / Article Unifiée &amp; Assistant IA Multi-Métiers</div>
+  </div>
+  <h1 class="sec-title"><span class="sec-num">3</span> Fiche Marchandise / Article Unifiée (Code-Barres &amp; Protection)</h1>
+  <p class="sec-lead">
+    Une marchandise (matière première ou produit fini de revente) suit les mêmes standards rigoureux qu’un ERP commercial complet : identification unique, code-barres, traçabilité et interdiction de suppression après mouvement.
+  </p>
+
+  <table>
+    <thead>
+      <tr><th style="width:24%;">Champ de la Fiche</th><th style="width:42%;">Rôle Opérationnel &amp; Comptable</th><th style="width:34%;">Exemple Concret</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Nom FR / AR</b></td><td>Affichage Back-Office, Caisse, Tickets &amp; Bons de Commande</td><td><code>Sucre Cristal / سكر</code> · <code>Canette Coca</code></td></tr>
+      <tr><td><b>Code-Barres (EAN)</b></td><td>Scan rapide à la réception fournisseur, en inventaire et en caisse</td><td><code>6111035001234</code></td></tr>
+      <tr><td><b>Unité de Stock</b></td><td>Unité de référence avec conversion auto dans les recettes (g↔kg, ml↔L)</td><td><code>kg</code> · <code>L</code> · <code>pcs</code> · <code>boite</code> · <code>sachet</code></td></tr>
+      <tr><td><b>Prix Achat / PMP</b></td><td>Valorisation du stock (PMP ou Dernier Prix Achat) et calcul Food Cost</td><td><code>45 MRU/kg</code></td></tr>
+      <tr><td><b>Stock &amp; Seuil Alerte</b></td><td>Alerte rupture rouge + base de calcul pour l’Assistant IA Commandes</td><td>Stock <code>50 kg</code> · Alerte <code>≤ 10 kg</code></td></tr>
+      <tr><td><b>Règle Modifier / Supprimer</b></td><td><b>Modifier :</b> toujours autorisé. <b>Supprimer :</b> autorisé uniquement si <b>jamais mouvementé</b> (aucune recette, sous-recette ou achat lié).</td><td>Icône 🗑️ si libre · Icône 🔒 bloquée si mouvementé</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="purple">Vision Évolutive : Assistant IA Décisionnel Partagé (Python FastAPI)</h2>
+  <div class="grid-3">
+    <div class="box">
+      <div class="box-title">🤖 Déjà Actif (v1)</div>
+      <p style="font-size:8pt;margin:0;color:#334155;"><b>Assistant IA Commandes</b> intégré dans Full·Tek : calcule les quantités à commander sur <b>3 j / 7 j / 14 j / 30 j</b> selon vos ventes et seuils + export Bon de Commande A4.</p>
+    </div>
+    <div class="box">
+      <div class="box-title">🐍 Moteur Python (v2)</div>
+      <p style="font-size:8pt;margin:0;color:#334155;">Service <b>FastAPI + Machine Learning</b> partagé entre <b>Resto, Pâtisserie, Supermarché, Gescom, Pharmacie &amp; Hôtel</b> pour prévoir la demande avec saisonnalité.</p>
+    </div>
+    <div class="box">
+      <div class="box-title">💬 Copilote Patron</div>
+      <p style="font-size:8pt;margin:0;color:#334155;">Questions en français/arabe : <i>« Prépare ma commande pour la semaine »</i>, <i>« Quels produits perdent de la marge ? »</i>, <i>« Quels articles expirent bientôt ? »</i>.</p>
+    </div>
+  </div>
+
+  <div class="callout navy">
+    <b>🎯 Feuille de route validée :</b> Chaque écran garde une logique claire, chaque profil accède en 1 clic à son outil (Caisse, Borne, Back-Office, Paramétrage), et la base reste 100 % protégée contre les suppressions accidentelles d’articles mouvementés.
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Resto — Architecture Logique du Paramétrage &amp; Navigation</div>
+    <div>Page 4 / 4</div>
+  </div>
+</section>
+
+</body>
+</html>
