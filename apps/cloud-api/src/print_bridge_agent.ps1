@@ -120,8 +120,10 @@ public class FtThermalRaster {
     }
     if (lines.Count == 0) return new byte[0];
 
-    float basePt = isKitchen ? 27.0f : 25.0f;
-    float tallPt = isKitchen ? 34.0f : 32.0f;
+    float basePt = isKitchen ? 24.0f : 22.5f;
+    float tallPt = isKitchen ? 28.0f : 27.0f;
+    const float marginX = 12.0f;
+    const float maxDrawW = widthPx - (marginX * 2.0f);
 
     using (Font fMono = new Font("Consolas", basePt, FontStyle.Bold, GraphicsUnit.Pixel))
     using (Font fMonoTall = new Font("Consolas", tallPt, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -132,7 +134,7 @@ public class FtThermalRaster {
       foreach (string l in lines) {
         string t = l.Trim();
         bool emph = Regex.IsMatch(t, @"^(TOTAL|NET A PAYER|RESTE A PAYER)", RegexOptions.IgnoreCase);
-        int h = emph ? 40 : (isKitchen ? 34 : 31);
+        int h = emph ? 36 : (isKitchen ? 31 : 28);
         heights.Add(h);
         totalH += h;
       }
@@ -150,15 +152,28 @@ public class FtThermalRaster {
           string t = l.Trim();
           bool emph = Regex.IsMatch(t, @"^(TOTAL|NET A PAYER|RESTE A PAYER)", RegexOptions.IgnoreCase);
           bool arab = HasArabic(l);
-          Font f = arab ? (emph ? fArabTall : fArab) : (emph ? fMonoTall : fMono);
-          using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap)) {
-            if (arab && !l.Contains("  ")) {
-              sf.Alignment = StringAlignment.Center;
-              sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
-            } else {
-              sf.Alignment = StringAlignment.Near;
+          Font baseF = arab ? (emph ? fArabTall : fArab) : (emph ? fMonoTall : fMono);
+          Font drawF = baseF;
+          bool disposeDrawF = false;
+          try {
+            SizeF sz = g.MeasureString(l, baseF, 4000, StringFormat.GenericTypographic);
+            if (sz.Width > maxDrawW && sz.Width > 1f) {
+              float scaled = Math.Max(13.0f, baseF.Size * (maxDrawW / sz.Width) * 0.96f);
+              drawF = new Font(baseF.FontFamily, scaled, FontStyle.Bold, GraphicsUnit.Pixel);
+              disposeDrawF = true;
             }
-            g.DrawString(l, f, Brushes.Black, new RectangleF(4, y, widthPx - 8, heights[i] + 4), sf);
+            using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic)) {
+              sf.FormatFlags |= StringFormatFlags.NoWrap;
+              if (arab && !l.Contains("  ")) {
+                sf.Alignment = StringAlignment.Center;
+                sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+              } else {
+                sf.Alignment = StringAlignment.Near;
+              }
+              g.DrawString(l, drawF, Brushes.Black, new RectangleF(marginX, y, maxDrawW, heights[i] + 4), sf);
+            }
+          } finally {
+            if (disposeDrawF) drawF.Dispose();
           }
           y += heights[i];
         }
