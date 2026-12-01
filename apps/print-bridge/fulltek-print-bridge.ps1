@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.0.0-native-win'
+$Version = '2.1.0-native-win-476px'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -120,11 +120,13 @@ public class FtThermalRaster {
     }
     if (lines.Count == 0) return new byte[0];
 
-    float basePt = isKitchen ? 24.0f : 22.0f;
-    float tallPt = isKitchen ? 27.0f : 25.5f;
+    float basePt = isKitchen ? 23.0f : 21.5f;
+    float tallPt = isKitchen ? 26.0f : 24.5f;
     const float marginX = 16.0f;
-    const float maxDrawW = widthPx - (marginX * 2.0f);
-    const float fitTargetW = maxDrawW - 10.0f;
+    // Use 476px safe printable width (right edge at 492px) so it fits 100% cleanly
+    // on ALL 80mm thermal printers (including 72mm / 512-dot heads) with zero MRU clipping!
+    const float maxDrawW = 476.0f;
+    const float fitTargetW = 466.0f;
 
     using (Font fMono = new Font("Consolas", basePt, FontStyle.Bold, GraphicsUnit.Pixel))
     using (Font fMonoTall = new Font("Consolas", tallPt, FontStyle.Bold, GraphicsUnit.Pixel))
