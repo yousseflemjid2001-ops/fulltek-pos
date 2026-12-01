@@ -190,16 +190,27 @@ class PosStore extends ChangeNotifier {
   int _syncCounter = 1;
   int _kdsCounter = 1;
 
+  static const bool kOfflineOnlyMode =
+      bool.fromEnvironment('OFFLINE_ONLY', defaultValue: false);
+
   PosStore({HttpBridgeFn? httpRequest, bool? enablePersistence})
       : _httpRequest = httpRequest ?? httpBridgeRequest,
-        _enablePersistence = enablePersistence ?? kIsWeb {
+        _enablePersistence = enablePersistence ?? (kIsWeb || kOfflineOnlyMode) {
     _initSystemProfiles();
     deliveryZones = List<DeliveryZone>.from(DeliveryZone.nouakchottPresets);
     if (_enablePersistence) {
       // Production mode: never seed fake demo restaurant data; start clean
-      // and load strictly from Cloud API (PostgreSQL/SQLite).
+      // and load strictly from Cloud API (PostgreSQL/SQLite) or local DB.
       _resetTenantOperationalState();
       _restoreFromStorage();
+      if (kOfflineOnlyMode && !accountLoggedIn) {
+        _seedMauritanianRestaurantData();
+        accountLoggedIn = true;
+        accountOffline = true;
+        tenantCode = 'LOCAL-POS';
+        tenantName = 'Mon Restaurant (Mode Local)';
+        _saveToStorage();
+      }
     } else {
       // Unit-test mode: keep deterministic seed fixture when persistence is disabled.
       _seedMauritanianRestaurantData();

@@ -1,0 +1,56 @@
+name: Build FullTek Resto Windows Offline (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apps/fulltek_pos/lib/**'
+      - 'apps/fulltek_pos/pubspec.yaml'
+      - '.github/workflows/build-windows-offline.yml'
+
+jobs:
+  build-windows-offline:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        working-directory: apps/fulltek_pos
+        run: flutter pub get
+
+      - name: Build Windows Release (100% Offline Mode)
+        working-directory: apps/fulltek_pos
+        run: flutter build windows --release --dart-define=OFFLINE_ONLY=true
+
+      - name: Bundle Print Bridge & Offline README
+        shell: pwsh
+        run: |
+          $out = "apps/fulltek_pos/build/windows/x64/runner/Release"
+          Copy-Item "apps/print-bridge/fulltek-print-bridge.ps1" "$out/fulltek-print-bridge.ps1" -Force
+          Copy-Item "apps/print-bridge/FullTek-AutoStart-Caisse.bat" "$out/FullTek-AutoStart-Caisse.bat" -Force
+          @"
+          FULL-TEK RESTO — EDITION WINDOWS 100% HORS-LIGNE (.EXE)
+          =======================================================
+          1. Lancez fulltek_pos.exe (aucune connexion Internet requise).
+          2. Toutes vos donnees sont enregistrees localement dans :
+             %APPDATA%\FullTekResto\fulltek_local_db.json
+          3. Codes PIN par defaut (a modifier dans Equipe & Profils) :
+             - Proprietaire (Master) : 1234
+             - Caissier : 2222
+          "@ | Set-Content -Encoding UTF8 "$out/LISEZ-MOI-OFFLINE.txt"
+          Compress-Archive -Path "$out\*" -DestinationPath "FullTek-Resto-Windows-Offline-x64.zip" -Force
+
+      - name: Upload Windows Offline ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FullTek-Resto-Windows-Offline-x64
+          path: FullTek-Resto-Windows-Offline-x64.zip
+          retention-days: 90
