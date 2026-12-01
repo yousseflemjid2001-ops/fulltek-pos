@@ -204,6 +204,7 @@ class PosStore extends ChangeNotifier {
       // and load strictly from Cloud API (PostgreSQL/SQLite) or local DB.
       _resetTenantOperationalState();
       _restoreFromStorage();
+      _restorePrinterConfigDedicated();
       if (kOfflineOnlyMode && !accountLoggedIn) {
         _seedMauritanianRestaurantData();
         accountLoggedIn = true;
@@ -282,6 +283,63 @@ class PosStore extends ChangeNotifier {
   }
 
   static const _storageKey = 'fulltek_pos_state_v1';
+  static const _printersStorageKey = 'fulltek_printers_cfg_v1';
+
+  void _savePrinterConfigDedicated() {
+    try {
+      localStorageWrite(
+        _printersStorageKey,
+        jsonEncode({
+          'printBridgeUrl': printBridgeUrl,
+          'silentDirectPrintEnabled': silentDirectPrintEnabled,
+          'showReduceFullscreenButton': showReduceFullscreenButton,
+          'stationPrinters': stationPrinters,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void _restorePrinterConfigDedicated() {
+    try {
+      final raw = localStorageRead(_printersStorageKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final map = jsonDecode(raw);
+      if (map is! Map) return;
+      if (map['printBridgeUrl'] is String &&
+          (map['printBridgeUrl'] as String).trim().isNotEmpty) {
+        printBridgeUrl = (map['printBridgeUrl'] as String).trim();
+      }
+      if (map['silentDirectPrintEnabled'] is bool) {
+        silentDirectPrintEnabled = map['silentDirectPrintEnabled'] as bool;
+      }
+      if (map['showReduceFullscreenButton'] is bool) {
+        showReduceFullscreenButton = map['showReduceFullscreenButton'] as bool;
+      }
+      final rawPrinters = map['stationPrinters'] as Map?;
+      if (rawPrinters != null) {
+        for (final entry in rawPrinters.entries) {
+          final k = '${entry.key}'.toUpperCase();
+          if (entry.value is Map) {
+            final v = Map<String, dynamic>.from(entry.value as Map);
+            final base = stationPrinters[k] ??
+                {
+                  'label': '${v['label'] ?? 'Imprimante $k'}',
+                  'enabled': false,
+                  'type': 'network',
+                  'target': '',
+                  'port': 9100,
+                  'paperWidth': 80,
+                  'autoCut': true,
+                  'openDrawer': false,
+                  'buzzer': true,
+                  'copies': 1,
+                };
+            stationPrinters[k] = {...base, ...v};
+          }
+        }
+      }
+    } catch (_) {}
+  }
 
   @override
   void notifyListeners() {
@@ -5254,6 +5312,7 @@ class PosStore extends ChangeNotifier {
     if (silentDirect != null) {
       silentDirectPrintEnabled = silentDirect;
     }
+    _savePrinterConfigDedicated();
     _saveToStorage();
     notifyListeners();
   }
@@ -5261,6 +5320,7 @@ class PosStore extends ChangeNotifier {
   void updateStationPrinter(String stationKey, Map<String, dynamic> patch) {
     final cur = stationPrinters[stationKey] ?? <String, dynamic>{};
     stationPrinters[stationKey] = {...cur, ...patch};
+    _savePrinterConfigDedicated();
     _saveToStorage();
     notifyListeners();
   }
@@ -5313,6 +5373,7 @@ class PosStore extends ChangeNotifier {
       'copies': 1,
       'isCustom': true,
     };
+    _savePrinterConfigDedicated();
     _saveToStorage();
     notifyListeners();
     return key;
@@ -5321,6 +5382,7 @@ class PosStore extends ChangeNotifier {
   void deleteCustomPrepPrinter(String stationKey) {
     if (builtInPrinterKeys.contains(stationKey)) return;
     stationPrinters.remove(stationKey);
+    _savePrinterConfigDedicated();
     _saveToStorage();
     notifyListeners();
   }

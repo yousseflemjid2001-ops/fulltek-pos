@@ -2117,16 +2117,17 @@ class _PosRegisterViewState extends State<PosRegisterView> {
       }
     }
 
-    final sentMode = order.serviceMode;
+    final freshOrder = store.activeOrder ?? order;
+    final sentMode = freshOrder.serviceMode;
     final unsentBeforeSend =
-        order.items.where((i) => !i.sentToKitchen && i.quantity > 0).toList();
+        freshOrder.items.where((i) => !i.sentToKitchen && i.quantity > 0).toList();
     final kdsTicket = store.sendActiveOrderToKitchenAndPark();
     if (kdsTicket == null || !mounted) return;
 
     // Zero-preview direct printing split strictly per assigned prep printer (Pizza, Fast-Food, Bar, Grill, Cuisine...)
     final prepRes = await store.dispatchKitchenTicketsSilently(
-      order,
-      onlyItems: unsentBeforeSend.isNotEmpty ? unsentBeforeSend : order.items,
+      freshOrder,
+      onlyItems: unsentBeforeSend.isNotEmpty ? unsentBeforeSend : freshOrder.items,
     );
 
     if (!mounted) return;

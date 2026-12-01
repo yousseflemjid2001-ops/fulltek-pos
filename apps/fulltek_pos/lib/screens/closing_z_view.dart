@@ -212,9 +212,44 @@ class _ClosingZViewState extends State<ClosingZView> {
       ],
     );
 
+    _printOrPreviewXzReport(
+      'Rapport Z / X · $periodTitle',
+      reportText,
+    );
+  }
+
+  Future<void> _printOrPreviewXzReport(String title, String reportText) async {
+    final store = widget.store;
+    final caisseCfg = store.stationPrinters['CAISSE'];
+    final canDirect = store.silentDirectPrintEnabled &&
+        caisseCfg != null &&
+        caisseCfg['enabled'] == true &&
+        '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
+    if (canDirect) {
+      final err = await store.sendDirectPrintJob(
+        stationKey: 'CAISSE',
+        text: reportText,
+        openDrawerOverride: false,
+      );
+      if (!mounted) return;
+      if (err == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('🖨️ $title imprimé directement !')),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade700,
+          content: Text('⚠️ Imprimante Caisse : $err'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
     showReceiptPreviewDialog(
       context,
-      title: 'Rapport Z / X · $periodTitle',
+      title: title,
       receiptText: reportText,
     );
   }
@@ -306,10 +341,9 @@ class _ClosingZViewState extends State<ClosingZView> {
         widget.store.exportFullLocalBackupJson(),
       );
     }
-    showReceiptPreviewDialog(
-      context,
-      title: widget.store.i18n.t('closing_z_report'),
-      receiptText: widget.store.formatClosingZ80mm(z),
+    _printOrPreviewXzReport(
+      widget.store.i18n.t('closing_z_report'),
+      widget.store.formatClosingZ80mm(z),
     );
   }
 
@@ -905,10 +939,9 @@ class _ClosingZViewState extends State<ClosingZView> {
                   ),
                   trailing: IconButton(
                     icon: const Icon(Icons.receipt_outlined, size: 18),
-                    onPressed: () => showReceiptPreviewDialog(
-                      context,
-                      title: i18n.t('closing_z_report'),
-                      receiptText: store.formatClosingZ80mm(z),
+                    onPressed: () => _printOrPreviewXzReport(
+                      i18n.t('closing_z_report'),
+                      store.formatClosingZ80mm(z),
                     ),
                   ),
                 );
