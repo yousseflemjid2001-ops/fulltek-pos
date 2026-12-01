@@ -561,23 +561,41 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                 key: const Key('login_back_office_btn'),
                 style: FilledButton.styleFrom(
                   backgroundColor:
-                      const Color(0xFF7C3AED).withValues(alpha: 0.14),
+                      const Color(0xFF7C3AED).withValues(alpha: 0.16),
                   foregroundColor: const Color(0xFF7C3AED),
+                  minimumSize: const Size(160, 52),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 20, vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 onPressed: _openBackOffice,
-                icon: const Icon(Icons.dashboard_customize_rounded, size: 16),
-                label: const Text('Back-Office'),
+                icon: const Icon(Icons.dashboard_customize_rounded, size: 22),
+                label: const Text(
+                  'Back-Office',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
               ),
               FilledButton.tonalIcon(
                 key: const Key('login_kiosk_direct_btn'),
                 style: FilledButton.styleFrom(
                   backgroundColor:
-                      const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                      const Color(0xFF0EA5E9).withValues(alpha: 0.16),
                   foregroundColor: const Color(0xFF0EA5E9),
+                  minimumSize: const Size(160, 52),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 20, vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 onPressed: _openKioskDirect,
-                icon: const Icon(Icons.tablet_mac_rounded, size: 16),
-                label: const Text('Borne Kiosk'),
+                icon: const Icon(Icons.tablet_mac_rounded, size: 22),
+                label: const Text(
+                  'Borne Kiosk',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
               ),
             ],
           ),
