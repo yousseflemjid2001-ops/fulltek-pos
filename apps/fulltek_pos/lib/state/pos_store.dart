@@ -5545,6 +5545,7 @@ class PosStore extends ChangeNotifier {
     required String text,
     bool isKitchen = false,
     bool? openDrawerOverride,
+    bool allowBackupFailover = true,
   }) async {
     final cfg = stationPrinters[stationKey];
     if (cfg == null || cfg['enabled'] != true) {
@@ -5555,6 +5556,7 @@ class PosStore extends ChangeNotifier {
       return 'Cible imprimante $stationKey non renseignée.';
     }
     final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
+    String? primaryError;
     try {
       final res = await _httpRequest(
         'POST',
@@ -5579,15 +5581,39 @@ class PosStore extends ChangeNotifier {
       }
       try {
         final err = jsonDecode(res.body);
-        return '${err['error'] ?? 'Erreur impression HTTP ${res.statusCode}'}';
+        primaryError = '${err['error'] ?? 'Erreur impression HTTP ${res.statusCode}'}';
       } catch (_) {
-        return 'Erreur impression HTTP ${res.statusCode}';
+        primaryError = 'Erreur impression HTTP ${res.statusCode}';
       }
     } catch (_) {
       printBridgeConnected = false;
       notifyListeners();
-      return 'Print Bridge non joignable sur $base';
+      primaryError = 'Print Bridge non joignable sur $base';
     }
+
+    // Automatic Failover to Backup Printer ("Imprimante de Secours") if configured
+    final backupKey = '${cfg['backupStation'] ?? ''}'.trim().toUpperCase();
+    if (allowBackupFailover &&
+        backupKey.isNotEmpty &&
+        backupKey != stationKey &&
+        stationPrinters.containsKey(backupKey)) {
+      final backupCfg = stationPrinters[backupKey];
+      if (backupCfg != null &&
+          backupCfg['enabled'] == true &&
+          '${backupCfg['target'] ?? ''}'.trim().isNotEmpty) {
+        final backupErr = await sendDirectPrintJob(
+          stationKey: backupKey,
+          text: '*** SECOURS $stationKey ***\n$text',
+          isKitchen: isKitchen,
+          openDrawerOverride: false,
+          allowBackupFailover: false,
+        );
+        if (backupErr == null) {
+          return null;
+        }
+      }
+    }
+    return primaryError;
   }
 
   Future<bool> trySilentDirectPrint({

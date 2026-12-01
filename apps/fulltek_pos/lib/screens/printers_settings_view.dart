@@ -795,6 +795,41 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                               _buildBluetoothTargetRow(
                                   store, key, targetCtrl, p),
                             const SizedBox(height: 10),
+                            DropdownButtonFormField<String>(
+                              initialValue: store.stationPrinters.containsKey(
+                                      '${cfg['backupStation'] ?? ''}')
+                                  ? '${cfg['backupStation']}'
+                                  : '',
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Imprimante de Secours (en cas de panne / réseau coupé)',
+                                prefixIcon:
+                                    Icon(Icons.shield_outlined, size: 18),
+                              ),
+                              items: [
+                                const DropdownMenuItem<String>(
+                                  value: '',
+                                  child: Text('Aucune (pas de bascule auto)'),
+                                ),
+                                ...store.stationPrinters.entries
+                                    .where((e) => e.key != key)
+                                    .map(
+                                      (e) => DropdownMenuItem<String>(
+                                        value: e.key,
+                                        child: Text(
+                                          '${e.value['label'] ?? e.key}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                              ],
+                              onChanged: (v) {
+                                store.updateStationPrinter(
+                                    key, {'backupStation': v ?? ''});
+                              },
+                            ),
+                            const SizedBox(height: 10),
                             // Options row
                             Wrap(
                               spacing: 12,

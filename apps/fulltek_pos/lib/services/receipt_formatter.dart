@@ -1,9 +1,9 @@
 import '../models/pos_models.dart';
 
-/// Generates 80mm thermal receipt text (42 columns, bilingual FR/AR)
+/// Generates compact 80mm thermal receipt text (36 columns — zero line-wrapping, bilingual FR/AR)
 /// and KDS kitchen tickets / Blind Z-Closing reports ready for ESC/POS.
 class ReceiptFormatter {
-  static const int width = 42;
+  static const int width = 36;
 
   static String _line([String ch = '-']) => ch * width;
 
@@ -59,43 +59,37 @@ class ReceiptFormatter {
   }) {
     final buf = StringBuffer();
     if (order.isTraining) {
-      buf.writeln(_line('='));
-      buf.writeln('*** TICKET DE FORMATION - NON VALIDE ***');
-      buf.writeln(_line('='));
+      buf.writeln('*** TICKET FORMATION - NON VALIDE ***');
     }
-    buf.writeln(_line('='));
     buf.writeln(_center('FULL-TEK RESTO POS'));
-    buf.writeln(_center(storeName.trim().isEmpty ? 'FULL-TEK RESTO' : storeName.trim()));
-    if (storeNameAr.trim().isNotEmpty) {
-      buf.writeln(_center(storeNameAr.trim()));
+    final cleanStore = storeName.trim();
+    if (cleanStore.isNotEmpty) {
+      buf.writeln(_center(cleanStore));
     }
-    if (address.trim().isNotEmpty) {
-      buf.writeln(_center(address.trim()));
-    }
-    if (phone.trim().isNotEmpty) {
-      buf.writeln(_center('Tel: ${phone.trim()}'));
+    final infoParts = <String>[
+      if (address.trim().isNotEmpty) address.trim(),
+      if (phone.trim().isNotEmpty) phone.trim(),
+    ];
+    if (infoParts.isNotEmpty) {
+      buf.writeln(_center(infoParts.join(' · ')));
     }
     if (nif.trim().isNotEmpty || rc.trim().isNotEmpty) {
       final taxParts = <String>[
-        if (nif.trim().isNotEmpty) 'NIF: ${nif.trim()}',
-        if (rc.trim().isNotEmpty) 'RC: ${rc.trim()}',
+        if (nif.trim().isNotEmpty) 'NIF:${nif.trim()}',
+        if (rc.trim().isNotEmpty) 'RC:${rc.trim()}',
       ];
       buf.writeln(_center(taxParts.join(' · ')));
     }
-    buf.writeln(_line('='));
-    buf.writeln(_padRow(
-      'Ticket: ${order.ticketNumber}',
-      order.tableCode != null ? 'Table: ${order.tableCode}' : 'COMPTOIR',
-    ));
+    buf.writeln(_line());
     final modeLabel = switch (order.serviceMode) {
       ServiceMode.dineIn =>
-        'Sur place${order.tableCode != null ? ' · ${order.tableCode}' : ''}',
+        order.tableCode != null ? 'Table ${order.tableCode}' : 'Sur place',
       ServiceMode.takeaway =>
-        'Emporter${order.takeawayNumber != null ? ' N°${order.takeawayNumber}' : ''}',
+        'Emporter${order.takeawayNumber != null ? ' #${order.takeawayNumber}' : ''}',
       ServiceMode.delivery =>
-        'Livraison - ${order.deliveryZone?.nameFr ?? 'Nouakchott'}',
+        'Livraison (${order.deliveryZone?.nameFr ?? 'Nkc'})',
     };
-    buf.writeln('Mode: $modeLabel');
+    buf.writeln(_padRow('#${order.ticketNumber}', modeLabel));
     if (order.customerName != null && order.customerName!.trim().isNotEmpty) {
       buf.writeln('Client: ${order.customerName!.trim()}');
     }
@@ -127,66 +121,53 @@ class ReceiptFormatter {
     final dateStr =
         '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} '
         '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-    final hasTableServer = (order.serverName != null &&
-            order.serverName!.trim().isNotEmpty) ||
-        order.tableCode != null;
-    final effectiveServer =
-        (order.serverName != null && order.serverName!.trim().isNotEmpty)
-            ? order.serverName!.trim()
-            : order.staffName;
     final effectiveCashier =
         (order.cashierName != null && order.cashierName!.trim().isNotEmpty)
             ? order.cashierName!.trim()
             : order.staffName;
-    if (hasTableServer) {
-      buf.writeln('Date: $dateStr');
-      buf.writeln('Serveur: $effectiveServer');
-      if (effectiveCashier != effectiveServer) {
-        buf.writeln('Caissier: $effectiveCashier');
-      }
-    } else {
-      buf.writeln('Date: $dateStr');
-      buf.writeln('Caissier: $effectiveCashier');
-    }
+    buf.writeln('$dateStr · $effectiveCashier');
     buf.writeln(_line());
 
     for (final line in order.items) {
       final takeawayTag =
           (line.isTakeaway && order.serviceMode != ServiceMode.takeaway)
-              ? ' [EMPORTER]'
+              ? ' [EMP]'
               : '';
       final qtyName = '${line.quantity}x ${line.item.nameFr}$takeawayTag';
       final priceStr = line.isComp ? 'OFFERT' : formatMru(line.lineTotal);
       buf.writeln(_padRow(qtyName, priceStr));
-      buf.writeln('   ${line.item.nameAr}');
       for (final m in line.selectedModifiers) {
         final extra =
             m.extraPriceMru > 0 ? ' (+${formatMru(m.extraPriceMru)})' : '';
-        buf.writeln('   + ${m.nameFr}$extra');
+        buf.writeln(' + ${m.nameFr}$extra');
       }
       if (!line.isComp && line.lineDiscountMru > 0) {
-        buf.writeln(
-            '   Remise article: -${formatMru(line.lineDiscountMru)}');
+        buf.writeln(' Remise: -${formatMru(line.lineDiscountMru)}');
       }
       if (line.kitchenNote != null && line.kitchenNote!.isNotEmpty) {
-        for (final l in _wrapLines('* ${line.kitchenNote!}')) {
+        for (final l in _wrapLines('* ${line.kitchenNote!}', indent: ' ')) {
           buf.writeln(l);
         }
       }
     }
 
     if (order.orderComment != null && order.orderComment!.trim().isNotEmpty) {
-      buf.writeln(_line());
-      for (final l in _wrapLines('COMMENTAIRE: ${order.orderComment!.trim()}',
+      for (final l in _wrapLines('NOTE: ${order.orderComment!.trim()}',
           indent: '')) {
         buf.writeln(l);
       }
     }
     buf.writeln(_line());
-    buf.writeln(_padRow('Sous-total / المجموع:', formatMru(order.subtotal)));
+    final hasExtras = order.discountAmount > 0 ||
+        order.arbounDepositMru > 0 ||
+        order.deliveryFeeMru > 0 ||
+        (showTva && tvaRatePercent > 0);
+    if (hasExtras) {
+      buf.writeln(_padRow('Sous-total:', formatMru(order.subtotal)));
+    }
     if (order.discountAmount > 0) {
       final discLabel = order.discountAmountFixedMru > 0
-          ? 'Remise globale:'
+          ? 'Remise:'
           : 'Remise (${order.discountPercent.toStringAsFixed(0)}%):';
       buf.writeln(_padRow(
         discLabel,
@@ -200,69 +181,45 @@ class ReceiptFormatter {
       ));
     }
     if (order.deliveryFeeMru > 0) {
-      final feeStr = formatMru(order.deliveryFeeMru);
-      final zoneName = order.deliveryZone?.nameFr;
-      if (zoneName != null &&
-          'Frais livraison ($zoneName):'.length + feeStr.length + 1 <= width) {
-        buf.writeln(_padRow('Frais livraison ($zoneName):', feeStr));
-      } else {
-        buf.writeln(_padRow('Frais livraison:', feeStr));
-        if (zoneName != null) {
-          buf.writeln('   Zone: $zoneName');
-        }
-      }
+      buf.writeln(_padRow('Livraison:', formatMru(order.deliveryFeeMru)));
     }
     if (showTva && tvaRatePercent > 0) {
       final tvaAmt = order.grossTotal <= 0
           ? 0
           : (order.grossTotal * tvaRatePercent / (100.0 + tvaRatePercent))
               .round();
-      final htAmt = order.grossTotal - tvaAmt;
       final rateLabel = tvaRatePercent == tvaRatePercent.roundToDouble()
           ? tvaRatePercent.toStringAsFixed(0)
           : tvaRatePercent.toStringAsFixed(1);
-      buf.writeln(_line());
-      buf.writeln(_padRow('Sous-total HT:', formatMru(htAmt)));
-      buf.writeln(_padRow('Dont TVA $rateLabel %:', formatMru(tvaAmt.toDouble())));
+      buf.writeln(_padRow('Dont TVA $rateLabel%:', formatMru(tvaAmt.toDouble())));
     }
-    buf.writeln(_line('='));
-    buf.writeln(_padRow('TOTAL TTC / الإجمالي:', formatMru(order.netTotal)));
-    buf.writeln(_line('='));
+    buf.writeln(_padRow('TOTAL TTC:', formatMru(order.netTotal)));
+    buf.writeln(_line());
 
     for (final p in order.payments) {
-      final String label;
-      if (p.method == PaymentMethod.otherWallet) {
-        final w = p.displayLabel;
-        final ar = MauritanianWallets.arabicNames[w];
-        label = ar != null ? '$w / $ar' : w;
-      } else {
-        label = switch (p.method) {
-          PaymentMethod.cash => 'Cash / نقداً',
-          PaymentMethod.bankily => 'Bankily / بنكيلي',
-          PaymentMethod.masrivi => 'Masrivi / مصرفي',
-          PaymentMethod.sedad => 'Sedad / سداد',
-          PaymentMethod.bimbank => 'Bimbank / بيم بنك',
-          PaymentMethod.click => 'Click / كليك',
-          PaymentMethod.otherWallet => p.displayLabel,
-          PaymentMethod.karni => 'Credit Karni / كارني',
-        };
-      }
+      final String label = switch (p.method) {
+        PaymentMethod.cash => 'Especes / Cash',
+        PaymentMethod.bankily => 'Bankily / بنكيلي',
+        PaymentMethod.masrivi => 'Masrivi / مصرفي',
+        PaymentMethod.sedad => 'Sedad / سداد',
+        PaymentMethod.bimbank => 'Bimbank',
+        PaymentMethod.click => 'Click',
+        PaymentMethod.otherWallet => p.displayLabel,
+        PaymentMethod.karni => 'Credit Karni',
+      };
       buf.writeln(_padRow(label, formatMru(p.amountMru)));
       if (p.reference != null && p.reference!.isNotEmpty) {
-        buf.writeln('   Ref: ${p.reference}');
+        buf.writeln(' Ref: ${p.reference}');
       }
     }
     if (order.changeDue > 0) {
-      buf.writeln(
-          _padRow('Monnaie rendue / الباقي:', formatMru(order.changeDue)));
+      buf.writeln(_padRow('Monnaie rendue:', formatMru(order.changeDue)));
     }
-    buf.writeln(_line());
     if (footer.trim().isNotEmpty) {
       buf.writeln(_center(footer.trim()));
     }
-    buf.writeln(_center('Propulse par Full-Tek POS (Mauritanie)'));
     if (order.isTraining) {
-      buf.writeln('*** TICKET DE FORMATION - NON VALIDE ***');
+      buf.writeln('*** TICKET FORMATION - NON VALIDE ***');
     }
     buf.writeln(_line('='));
     return buf.toString();
