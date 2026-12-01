@@ -5773,6 +5773,177 @@ TOTAL TEST :                     250 MRU
     return null;
   }
 
+  /// Checks whether an ingredient / marchandise has already been moved or used
+  /// in a recipe BOM, sub-recipe, or supplier purchase (protects accounting integrity).
+  bool isIngredientMoved(Ingredient ing) {
+    final usedInBom = recipesBom.any(
+      (b) =>
+          b.ingredientId == ing.id ||
+          (ing.sku.isNotEmpty && b.ingredientSku == ing.sku),
+    );
+    if (usedInBom) return true;
+
+    final usedInSub = subRecipes.any((sub) {
+      final lines = (sub['lines'] as List?) ?? const [];
+      return lines.any((l) => l is Map && '${l['ingredientId'] ?? ''}' == ing.id);
+    });
+    if (usedInSub) return true;
+
+    final usedInPurchases = restoPurchases.any((p) {
+      return p.items.any((line) =>
+          line.ingredientId == ing.id ||
+          (ing.nameFr.isNotEmpty &&
+              line.name.trim().toLowerCase() ==
+                  ing.nameFr.trim().toLowerCase()));
+    });
+    if (usedInPurchases) return true;
+
+    return false;
+  }
+
+  /// Updates an existing ingredient / marchandise locally and syncs if online.
+  Future<String?> updateIngredient({
+    required String id,
+    required String nameFr,
+    String? nameAr,
+    required String unit,
+    required double currentStock,
+    required double minThreshold,
+    required double pmpCostMru,
+  }) async {
+    final idx = ingredients.indexWhere((i) => i.id == id);
+    if (idx == -1) return 'Marchandise introuvable.';
+    final trimmed = nameFr.trim();
+    if (trimmed.isEmpty) return 'Nom de la marchandise requis.';
+    final old = ingredients[idx];
+    final updated = Ingredient(
+      id: old.id,
+      sku: old.sku,
+      nameFr: trimmed,
+      nameAr: (nameAr != null && nameAr.trim().isNotEmpty)
+          ? nameAr.trim()
+          : trimmed,
+      nameEn: old.nameEn.isNotEmpty ? old.nameEn : trimmed,
+      unit: unit.trim().isEmpty ? old.unit : unit.trim(),
+      currentStock: currentStock < 0 ? 0 : currentStock,
+      minStock: minThreshold < 0 ? 0 : minThreshold,
+      pmpCostMru: pmpCostMru < 0 ? 0 : pmpCostMru,
+    );
+    ingredients[idx] = updated;
+    notifyListeners();
+
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final key = old.sku.isNotEmpty ? old.sku : old.id;
+        await _httpRequest(
+          'PATCH',
+          '$apiBaseUrl/api/pos/ingredients/${Uri.encodeComponent(key)}',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({
+            'nameFr': updated.nameFr,
+            'nameAr': updated.nameAr,
+            'unit': updated.unit,
+            'currentStock': updated.currentStock,
+            'minStock': updated.minStock,
+            'pmpCostMru': updated.pmpCostMru,
+          }),
+        );
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Deletes an ingredient ONLY if it has never been moved (no recipe, sub-recipe, or purchase).
+  Future<String?> deleteIngredient(String id) async {
+    final idx = ingredients.indexWhere((i) => i.id == id);
+    if (idx == -1) return 'Marchandise introuvable.';
+    final ing = ingredients[idx];
+    if (isIngredientMoved(ing)) {
+      return 'Suppression refusée : « ${ing.nameFr} » est déjà mouvementé (utilisé dans une fiche technique, une sous-recette ou un achat fournisseur).';
+    }
+    ingredients.removeAt(idx);
+    notifyListeners();
+
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final key = ing.sku.isNotEmpty ? ing.sku : ing.id;
+        await _httpRequest(
+          'DELETE',
+          '$apiBaseUrl/api/pos/ingredients/${Uri.encodeComponent(key)}',
+          headers: {'Authorization': 'Bearer $cloudJwtToken'},
+        );
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Smart AI Purchase Forecaster: computes recommended order quantities for each
+  /// ingredient over the next [horizonDays] (e.g. 3, 7, or 14 days) based on
+  /// recent sales consumption (recipes BOM) + safety min-stock threshold.
+  List<Map<String, dynamic>> buildAiPurchaseForecast({int horizonDays = 7}) {
+    final days = horizonDays < 1 ? 1 : horizonDays;
+    final cutoff = DateTime.now().subtract(const Duration(days: 14));
+    final recentOrders = _completedOrders
+        .where((o) => o.createdAt.isAfter(cutoff))
+        .toList();
+    final observedDays = recentOrders.isEmpty
+        ? 1.0
+        : DateTime.now()
+            .difference(recentOrders
+                .map((o) => o.createdAt)
+                .reduce((a, b) => a.isBefore(b) ? a : b))
+            .inDays
+            .clamp(1, 14)
+            .toDouble();
+
+    final usedByIngId = <String, double>{};
+    for (final ord in recentOrders) {
+      for (final line in ord.items) {
+        final matching = _matchingBomLinesForItem(line, ord.serviceMode);
+        for (final b in matching) {
+          usedByIngId[b.ingredientId] =
+              (usedByIngId[b.ingredientId] ?? 0) + (b.qtyPerUnit * line.quantity);
+        }
+      }
+    }
+
+    final suggestions = <Map<String, dynamic>>[];
+    for (final ing in ingredients) {
+      final totalUsed = usedByIngId[ing.id] ?? 0.0;
+      final dailyUse = totalUsed > 0
+          ? (totalUsed / observedDays)
+          : (ing.minStock > 0 ? ing.minStock / 3.0 : 0.0);
+      final neededForHorizon = (dailyUse * days) + ing.minStock;
+      final toOrderRaw = neededForHorizon - ing.currentStock;
+      if (toOrderRaw > 0.01) {
+        final toOrder = ing.unit == 'pcs'
+            ? toOrderRaw.ceilToDouble()
+            : double.parse(toOrderRaw.toStringAsFixed(2));
+        final unitCost = effectiveIngredientCost(ing);
+        final estCost = toOrder * unitCost;
+        suggestions.add({
+          'ingredient': ing,
+          'dailyUse': dailyUse,
+          'needed': neededForHorizon,
+          'toOrder': toOrder,
+          'unitCost': unitCost,
+          'estCost': estCost,
+          'urgent': ing.currentStock <= ing.minStock,
+        });
+      }
+    }
+    suggestions.sort((a, b) {
+      final ua = a['urgent'] == true ? 0 : 1;
+      final ub = b['urgent'] == true ? 0 : 1;
+      if (ua != ub) return ua.compareTo(ub);
+      return (b['estCost'] as double).compareTo(a['estCost'] as double);
+    });
+    return suggestions;
+  }
+
   /// Restocks or adjusts an ingredient's stock & recalculates weighted PMP cost.
   Future<String?> restockIngredient({
     required String ingredientId,

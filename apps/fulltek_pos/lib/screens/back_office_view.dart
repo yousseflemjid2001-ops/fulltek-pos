@@ -1999,18 +1999,29 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     pickQtyCtrl.dispose();
   }
 
-  Future<void> _openAddMerchandiseDialog(PosStore store) async {
-    final nameCtrl = TextEditingController();
-    final stockCtrl = TextEditingController(text: '10');
-    final minCtrl = TextEditingController(text: '3');
-    final costCtrl = TextEditingController(text: '0');
-    String unit = 'kg';
+  Future<void> _openAddMerchandiseDialog(
+    PosStore store, {
+    Ingredient? existing,
+  }) async {
+    final nameCtrl = TextEditingController(text: existing?.nameFr ?? '');
+    final stockCtrl = TextEditingController(
+        text: existing != null ? existing.currentStock.toStringAsFixed(2) : '10');
+    final minCtrl = TextEditingController(
+        text: existing != null ? existing.minStock.toStringAsFixed(2) : '3');
+    final costCtrl = TextEditingController(
+        text: existing != null ? existing.pmpCostMru.toStringAsFixed(0) : '0');
+    const allowedUnits = ['kg', 'L', 'pcs', 'boite', 'sachet'];
+    String unit = (existing != null && allowedUnits.contains(existing.unit))
+        ? existing.unit
+        : 'kg';
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: const Text('Nouvelle Marchandise / Matière Première (Stock)'),
+          title: Text(existing == null
+              ? 'Nouvelle Marchandise / Matière Première (Stock)'
+              : 'Modifier la Marchandise (${existing.nameFr})'),
           content: SizedBox(
             width: 440,
             child: Column(
@@ -2101,27 +2112,43 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             ),
             ElevatedButton.icon(
               onPressed: () async {
-                final err = await store.addIngredient(
-                  nameFr: nameCtrl.text.trim(),
-                  unit: unit,
-                  currentStock:
-                      double.tryParse(stockCtrl.text.trim().replaceAll(',', '.')) ??
-                          0,
-                  minThreshold:
-                      double.tryParse(minCtrl.text.trim().replaceAll(',', '.')) ??
-                          2,
-                  pmpCostMru:
-                      double.tryParse(costCtrl.text.trim().replaceAll(',', '.')) ??
-                          0,
-                );
+                final stockVal =
+                    double.tryParse(stockCtrl.text.trim().replaceAll(',', '.')) ??
+                        0;
+                final minVal =
+                    double.tryParse(minCtrl.text.trim().replaceAll(',', '.')) ??
+                        2;
+                final costVal =
+                    double.tryParse(costCtrl.text.trim().replaceAll(',', '.')) ??
+                        0;
+                final err = existing == null
+                    ? await store.addIngredient(
+                        nameFr: nameCtrl.text.trim(),
+                        unit: unit,
+                        currentStock: stockVal,
+                        minThreshold: minVal,
+                        pmpCostMru: costVal,
+                      )
+                    : await store.updateIngredient(
+                        id: existing.id,
+                        nameFr: nameCtrl.text.trim(),
+                        unit: unit,
+                        currentStock: stockVal,
+                        minThreshold: minVal,
+                        pmpCostMru: costVal,
+                      );
                 if (err != null) {
                   _toast(err, isError: true);
                   return;
                 }
                 if (ctx.mounted) Navigator.of(ctx).pop();
-                _toast('Marchandise ajoutée au stock ! Vous pouvez maintenant la lier à vos articles.');
+                _toast(existing == null
+                    ? 'Marchandise ajoutée au stock ! Vous pouvez maintenant la lier à vos articles.'
+                    : 'Marchandise « ${nameCtrl.text.trim()} » mise à jour.');
               },
-              icon: const Icon(Icons.add_rounded, size: 17),
+              icon: Icon(
+                  existing == null ? Icons.add_rounded : Icons.check_rounded,
+                  size: 17),
               label: const Text('Enregistrer'),
             ),
           ],
@@ -2132,6 +2159,192 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     stockCtrl.dispose();
     minCtrl.dispose();
     costCtrl.dispose();
+  }
+
+  Future<void> _openAiPurchaseAssistantDialog(PosStore store) async {
+    int horizonDays = 7;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final p = FullTekThemes.paletteOf(ctx);
+          final suggestions =
+              store.buildAiPurchaseForecast(horizonDays: horizonDays);
+          final totalEst = suggestions.fold<double>(
+              0, (s, r) => s + (r['estCost'] as double));
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded, size: 22),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text('Assistant IA · Préparation Commande Achats'),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 640,
+              height: 440,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        'Horizon de couverture :',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 12.5),
+                      ),
+                      for (final d in [3, 7, 14, 30])
+                        ChoiceChip(
+                          selected: horizonDays == d,
+                          label: Text(
+                            d == 7
+                                ? '7 jours (1 semaine)'
+                                : d == 14
+                                    ? '14 jours'
+                                    : d == 30
+                                        ? '30 jours'
+                                        : '$d jours',
+                          ),
+                          onSelected: (_) => setD(() => horizonDays = d),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: p.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'Analyse automatique sur vos ventes & fiches techniques : ${suggestions.length} marchandise(s) à commander pour couvrir les $horizonDays prochains jours · Budget estimé : ${totalEst.toStringAsFixed(0)} MRU.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: suggestions.isEmpty
+                        ? Center(
+                            child: Text(
+                              '✅ Vos stocks actuels couvrent déjà les $horizonDays prochains jours !',
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: suggestions.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 6),
+                            itemBuilder: (_, idx) {
+                              final row = suggestions[idx];
+                              final ing = row['ingredient'] as Ingredient;
+                              final toOrder = row['toOrder'] as double;
+                              final dailyUse = row['dailyUse'] as double;
+                              final estCost = row['estCost'] as double;
+                              final urgent = row['urgent'] == true;
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: p.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: urgent
+                                        ? p.danger.withValues(alpha: 0.6)
+                                        : p.border,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${urgent ? '🔴 ' : ''}${ing.nameFr}',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800),
+                                          ),
+                                          Text(
+                                            'Stock: ${ing.currentStock.toStringAsFixed(1)} ${ing.unit} · Conso/j: ${dailyUse.toStringAsFixed(2)} ${ing.unit} · Alerte: ${ing.minStock.toStringAsFixed(1)}',
+                                            style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: p.textMuted),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          'Commander : ${toOrder.toStringAsFixed(ing.unit == 'pcs' ? 0 : 2)} ${ing.unit}',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            color: p.primary,
+                                          ),
+                                        ),
+                                        Text(
+                                          '≈ ${estCost.toStringAsFixed(0)} MRU',
+                                          style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: p.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+              if (suggestions.isNotEmpty)
+                ElevatedButton.icon(
+                  onPressed: () {
+                    final rowsHtml = suggestions.map((r) {
+                      final ing = r['ingredient'] as Ingredient;
+                      final qty = r['toOrder'] as double;
+                      final unitCost = r['unitCost'] as double;
+                      final est = r['estCost'] as double;
+                      return '<tr><td><b>${ing.nameFr}</b></td><td style="text-align:right">${ing.currentStock.toStringAsFixed(2)} ${ing.unit}</td><td style="text-align:right"><b>${qty.toStringAsFixed(ing.unit == 'pcs' ? 0 : 2)} ${ing.unit}</b></td><td style="text-align:right">${unitCost.toStringAsFixed(0)} MRU</td><td style="text-align:right"><b>${est.toStringAsFixed(0)} MRU</b></td></tr>';
+                    }).join();
+                    printReportA4Html(
+                      'Bon de Commande IA — Couverture $horizonDays jours',
+                      '<h2>${store.tenantName} — Proposition de Commande Achats ($horizonDays jours)</h2>'
+                          '<p>Généré automatiquement par l’Assistant IA Full·Tek selon l’historique de consommation et les seuils d’alerte.</p>'
+                          '<table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:12px;">'
+                          '<tr style="background:#0f172a;color:#fff"><th>Marchandise</th><th>Stock Actuel</th><th>Qté à Commander</th><th>Prix Unit.</th><th>Total Estimé</th></tr>'
+                          '$rowsHtml'
+                          '<tr style="background:#ecfdf5"><td colspan="4"><b>TOTAL ESTIMÉ</b></td><td style="text-align:right"><b>${totalEst.toStringAsFixed(0)} MRU</b></td></tr>'
+                          '</table>',
+                    );
+                  },
+                  icon: const Icon(Icons.print_rounded, size: 17),
+                  label: const Text('Imprimer Bon de Commande A4'),
+                ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _quickLink1to1Merchandise(PosStore store, MenuItem dish) async {
@@ -2243,6 +2456,14 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     label: const Text('+ Nouvelle Marchandise (Stock)'),
                   ),
                   OutlinedButton.icon(
+                    key: const Key('ai_purchase_assistant_btn'),
+                    onPressed: store.ingredients.isEmpty
+                        ? null
+                        : () => _openAiPurchaseAssistantDialog(store),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+                    label: const Text('Assistant IA Commandes'),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: () {
                       if (store.ingredients.isEmpty) {
                         _openAddMerchandiseDialog(store);
@@ -2337,6 +2558,77 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                       ),
                                     ],
                                   ),
+                                ),
+                                IconButton(
+                                  key: Key('edit_merchandise_${ing.id}'),
+                                  tooltip: 'Modifier la marchandise',
+                                  icon: Icon(Icons.edit_rounded,
+                                      size: 19, color: p.textPrimary),
+                                  onPressed: () => _openAddMerchandiseDialog(
+                                    store,
+                                    existing: ing,
+                                  ),
+                                ),
+                                Builder(
+                                  builder: (_) {
+                                    final moved = store.isIngredientMoved(ing);
+                                    return IconButton(
+                                      key: Key('delete_merchandise_${ing.id}'),
+                                      tooltip: moved
+                                          ? 'Déjà mouvementé (suppression protégée)'
+                                          : 'Supprimer la marchandise',
+                                      icon: Icon(
+                                        moved
+                                            ? Icons.lock_outline_rounded
+                                            : Icons.delete_outline_rounded,
+                                        size: 19,
+                                        color: moved ? p.textMuted : p.danger,
+                                      ),
+                                      onPressed: () async {
+                                        if (moved) {
+                                          _toast(
+                                            'Suppression refusée : « ${ing.nameFr} » est déjà mouvementé (utilisé dans une fiche technique, sous-recette ou achat).',
+                                            isError: true,
+                                          );
+                                          return;
+                                        }
+                                        final confirmed = await showDialog<bool>(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            title: const Text(
+                                                'Supprimer la marchandise'),
+                                            content: Text(
+                                                'Voulez-vous vraiment supprimer « ${ing.nameFr} » du stock ?'),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () =>
+                                                    Navigator.of(ctx).pop(false),
+                                                child: const Text('Annuler'),
+                                              ),
+                                              ElevatedButton(
+                                                style: ElevatedButton.styleFrom(
+                                                  backgroundColor: p.danger,
+                                                  foregroundColor: Colors.white,
+                                                ),
+                                                onPressed: () =>
+                                                    Navigator.of(ctx).pop(true),
+                                                child: const Text('Supprimer'),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                        if (confirmed != true) return;
+                                        final err =
+                                            await store.deleteIngredient(ing.id);
+                                        if (err != null) {
+                                          _toast(err, isError: true);
+                                        } else {
+                                          _toast(
+                                              'Marchandise « ${ing.nameFr} » supprimée.');
+                                        }
+                                      },
+                                    );
+                                  },
                                 ),
                               ],
                             ),
