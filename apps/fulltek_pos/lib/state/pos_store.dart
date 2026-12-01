@@ -90,6 +90,7 @@ class PosStore extends ChangeNotifier {
   String printBridgeUrl = 'http://127.0.0.1:19100';
   bool silentDirectPrintEnabled = true;
   bool showReduceFullscreenButton = true;
+  String ticketLanguageMode = 'BILINGUAL'; // FR | AR | BILINGUAL
   bool printBridgeConnected = false;
   String? printBridgeVersion;
   List<Map<String, dynamic>> discoveredUsbPrinters = [];
@@ -293,6 +294,7 @@ class PosStore extends ChangeNotifier {
           'printBridgeUrl': printBridgeUrl,
           'silentDirectPrintEnabled': silentDirectPrintEnabled,
           'showReduceFullscreenButton': showReduceFullscreenButton,
+          'ticketLanguageMode': ticketLanguageMode,
           'stationPrinters': stationPrinters,
         }),
       );
@@ -314,6 +316,12 @@ class PosStore extends ChangeNotifier {
       }
       if (map['showReduceFullscreenButton'] is bool) {
         showReduceFullscreenButton = map['showReduceFullscreenButton'] as bool;
+      }
+      if (map['ticketLanguageMode'] is String) {
+        final lm = (map['ticketLanguageMode'] as String).trim().toUpperCase();
+        if (lm == 'FR' || lm == 'AR' || lm == 'BILINGUAL') {
+          ticketLanguageMode = lm;
+        }
       }
       final rawPrinters = map['stationPrinters'] as Map?;
       if (rawPrinters != null) {
@@ -5565,11 +5573,17 @@ class PosStore extends ChangeNotifier {
       sb.writeln(metaParts.join(' · '));
       sb.writeln('----------------------------------------');
       for (final l in entry.value) {
-        sb.writeln('${l.quantity}x ${l.item.nameFr.toUpperCase()}');
+        final frName = l.item.nameFr.trim();
         final arName = l.item.nameAr.trim();
-        if (arName.isNotEmpty &&
-            arName.toLowerCase() != l.item.nameFr.trim().toLowerCase()) {
-          sb.writeln('  $arName');
+        if (ticketLanguageMode == 'AR' && arName.isNotEmpty) {
+          sb.writeln('${l.quantity}x $arName');
+        } else {
+          sb.writeln('${l.quantity}x ${frName.toUpperCase()}');
+          if (ticketLanguageMode != 'FR' &&
+              arName.isNotEmpty &&
+              arName.toLowerCase() != frName.toLowerCase()) {
+            sb.writeln('  $arName');
+          }
         }
         if (l.selectedModifiers.isNotEmpty) {
           sb.writeln('  + ${l.selectedModifiers.map((m) => m.nameFr).join(', ')}');
@@ -5601,6 +5615,15 @@ class PosStore extends ChangeNotifier {
 
   void setShowReduceFullscreenButton(bool enabled) {
     showReduceFullscreenButton = enabled;
+    _savePrinterConfigDedicated();
+    notifyListeners();
+  }
+
+  void setTicketLanguageMode(String mode) {
+    final norm = mode.trim().toUpperCase();
+    if (norm != 'FR' && norm != 'AR' && norm != 'BILINGUAL') return;
+    ticketLanguageMode = norm;
+    _savePrinterConfigDedicated();
     notifyListeners();
   }
 

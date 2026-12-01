@@ -609,6 +609,37 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                       onChanged: (v) =>
                           store.setPrintBridgeSettings(silentDirect: v),
                     ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Langue des tickets (Caisse & Cuisine) :',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                              color: p.textPrimary),
+                        ),
+                        ChoiceChip(
+                          selected: store.ticketLanguageMode == 'FR',
+                          label: const Text('Français uniquement'),
+                          onSelected: (_) => store.setTicketLanguageMode('FR'),
+                        ),
+                        ChoiceChip(
+                          selected: store.ticketLanguageMode == 'AR',
+                          label: const Text('العربية uniquement'),
+                          onSelected: (_) => store.setTicketLanguageMode('AR'),
+                        ),
+                        ChoiceChip(
+                          selected: store.ticketLanguageMode == 'BILINGUAL',
+                          label: const Text('Bilingue (FR + AR)'),
+                          onSelected: (_) =>
+                              store.setTicketLanguageMode('BILINGUAL'),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),

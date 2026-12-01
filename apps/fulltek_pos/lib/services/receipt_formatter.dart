@@ -70,6 +70,7 @@ class ReceiptFormatter {
     String footer = 'Merci de votre visite ! شكراً لزيارتكم',
     bool showTva = true,
     double tvaRatePercent = 16.0,
+    String ticketLanguageMode = 'BILINGUAL', // FR | AR | BILINGUAL
   }) {
     final buf = StringBuffer();
     if (order.isTraining) {
@@ -142,16 +143,26 @@ class ReceiptFormatter {
     buf.writeln('$dateStr · $effectiveCashier');
     buf.writeln(_line());
 
+    final langMode = ticketLanguageMode.toUpperCase();
+    final isArOnly = langMode == 'AR';
+    final isFrOnly = langMode == 'FR';
+
     for (final line in order.items) {
       final takeawayTag =
           (line.isTakeaway && order.serviceMode != ServiceMode.takeaway)
               ? ' [EMP]'
               : '';
-      final qtyName = '${line.quantity}x ${line.item.nameFr}$takeawayTag';
+      final arName = line.item.nameAr.trim();
+      final frName = line.item.nameFr.trim();
+      final primaryName =
+          (isArOnly && arName.isNotEmpty) ? arName : frName;
+      final qtyName = '${line.quantity}x $primaryName$takeawayTag';
       final priceStr = line.isComp ? 'OFFERT' : formatMru(line.lineTotal);
       buf.writeln(_padRow(qtyName, priceStr));
-      final arName = line.item.nameAr.trim();
-      if (arName.isNotEmpty && arName != line.item.nameFr.trim()) {
+      if (!isFrOnly &&
+          !isArOnly &&
+          arName.isNotEmpty &&
+          arName != frName) {
         buf.writeln('  $arName');
       }
       for (final m in line.selectedModifiers) {
@@ -234,7 +245,19 @@ class ReceiptFormatter {
       buf.writeln(_padRow('Monnaie rendue:', formatMru(order.changeDue)));
     }
     if (footer.trim().isNotEmpty) {
-      buf.writeln(_center(footer.trim()));
+      String cleanFooter = footer.trim();
+      if (isFrOnly) {
+        cleanFooter = cleanFooter
+            .replaceAll(RegExp(r'[\u0600-\u06FF\u0750-\u077F]+'), '')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+      } else if (isArOnly &&
+          !RegExp(r'[\u0600-\u06FF]').hasMatch(cleanFooter)) {
+        cleanFooter = 'شكراً لزيارتكم';
+      }
+      if (cleanFooter.isNotEmpty) {
+        buf.writeln(_center(cleanFooter));
+      }
     }
     if (order.isTraining) {
       buf.writeln('*** TICKET FORMATION - NON VALIDE ***');

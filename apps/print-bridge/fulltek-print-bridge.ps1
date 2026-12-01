@@ -120,19 +120,19 @@ public class FtThermalRaster {
     }
     if (lines.Count == 0) return new byte[0];
 
-    float basePt = isKitchen ? 17.5f : 15.5f;
-    float tallPt = isKitchen ? 20.0f : 19.0f;
+    float basePt = isKitchen ? 27.0f : 25.0f;
+    float tallPt = isKitchen ? 34.0f : 32.0f;
 
     using (Font fMono = new Font("Consolas", basePt, FontStyle.Bold, GraphicsUnit.Pixel))
     using (Font fMonoTall = new Font("Consolas", tallPt, FontStyle.Bold, GraphicsUnit.Pixel))
-    using (Font fArab = new Font("Tahoma", basePt + 1.0f, FontStyle.Bold, GraphicsUnit.Pixel))
-    using (Font fArabTall = new Font("Tahoma", tallPt + 1.0f, FontStyle.Bold, GraphicsUnit.Pixel)) {
+    using (Font fArab = new Font("Tahoma", basePt, FontStyle.Bold, GraphicsUnit.Pixel))
+    using (Font fArabTall = new Font("Tahoma", tallPt, FontStyle.Bold, GraphicsUnit.Pixel)) {
       List<int> heights = new List<int>();
       int totalH = 6;
       foreach (string l in lines) {
         string t = l.Trim();
         bool emph = Regex.IsMatch(t, @"^(TOTAL|NET A PAYER|RESTE A PAYER)", RegexOptions.IgnoreCase);
-        int h = emph ? 27 : 22;
+        int h = emph ? 40 : (isKitchen ? 34 : 31);
         heights.Add(h);
         totalH += h;
       }

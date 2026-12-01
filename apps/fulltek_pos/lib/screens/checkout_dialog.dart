@@ -679,6 +679,7 @@ String buildReceiptForClosedOrder(PosOrder order, {PosStore? store}) {
     footer: store.receiptFooter,
     showTva: store.tvaEnabled,
     tvaRatePercent: store.tvaRatePercent,
+    ticketLanguageMode: store.ticketLanguageMode,
   );
 }
 
