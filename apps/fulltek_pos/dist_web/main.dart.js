@@ -35781,10 +35781,10 @@ if(e==="left")h="left"
 else h=e==="right"?"right":"center"
 p=h
 o=q?'<div class="logo-wrap" style="text-align:'+A.d(p)+';"><img src="'+d+'" alt="Logo" /></div>':""
-n=c?"13.5px":"11px"
-m=c?"800":"500"
-l=c?"1.22":"1.18"
-k='<!DOCTYPE html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n<title>'+A.d(s)+"</title>\n<style>\n  @page { size: 80mm auto; margin: 1mm; }\n  body {\n    font-family: 'Courier New', Courier, monospace;\n    font-size: "+A.d(n)+";\n    font-weight: "+A.d(m)+";\n    line-height: "+A.d(l)+';\n    width: 76mm;\n    margin: 0 auto;\n    color: #000;\n    background: #fff;\n    -webkit-print-color-adjust: exact;\n  }\n  .logo-wrap {\n    margin: 0 0 6px 0;\n  }\n  .logo-wrap img {\n    max-width: 54mm;\n    max-height: 22mm;\n    object-fit: contain;\n    filter: grayscale(100%) contrast(125%);\n  }\n  pre {\n    font-family: inherit;\n    font-size: inherit;\n    font-weight: inherit;\n    white-space: pre-wrap;\n    word-break: break-word;\n    margin: 0;\n  }\n  @media print {\n    .no-print { display: none; }\n  }\n</style>\n</head>\n<body onload="window.focus(); window.print();">\n  '+A.d(o)+"\n  <pre>"+A.d(r)+"</pre>\n</body>\n</html>\n"
+n=c?"14.5px":"13.5px"
+m=c?"800":"700"
+l=c?"1.25":"1.24"
+k='<!DOCTYPE html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n<title>'+A.d(s)+"</title>\n<style>\n  @page { size: 80mm auto; margin: 1mm; }\n  body {\n    font-family: Consolas, 'Courier New', Courier, monospace;\n    font-size: "+A.d(n)+";\n    font-weight: "+A.d(m)+";\n    line-height: "+A.d(l)+';\n    letter-spacing: -0.25px;\n    width: 76mm;\n    margin: 0 auto;\n    color: #000;\n    background: #fff;\n    -webkit-print-color-adjust: exact;\n  }\n  .logo-wrap {\n    margin: 0 0 6px 0;\n  }\n  .logo-wrap img {\n    max-width: 54mm;\n    max-height: 22mm;\n    object-fit: contain;\n    filter: grayscale(100%) contrast(125%);\n  }\n  pre {\n    font-family: inherit;\n    font-size: inherit;\n    font-weight: inherit;\n    white-space: pre-wrap;\n    word-break: break-word;\n    margin: 0;\n  }\n  @media print {\n    .no-print { display: none; }\n  }\n</style>\n</head>\n<body onload="window.focus(); window.print();">\n  '+A.d(o)+"\n  <pre>"+A.d(r)+"</pre>\n</body>\n</html>\n"
 j=A.a6Q([k],"text/html")
 g=(self.URL||self.webkitURL).createObjectURL(j)
 g.toString

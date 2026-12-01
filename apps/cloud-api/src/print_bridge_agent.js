@@ -69,16 +69,27 @@ function buildEscPosBuffer({
   const safeCopies = Math.max(1, Math.min(3, Number(copies || 1)));
 
   for (let c = 0; c < safeCopies; c++) {
-    // ESC @ : Initialize + ESC t 19 (CP858) + ESC 3 24 (compact line spacing — eco paper)
-    chunks.push(Buffer.from([0x1b, 0x40, 0x1b, 0x74, 0x13, 0x1b, 0x33, 0x18]));
+    // ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Large Font A 12x24) + ESC 3 26 (compact crisp spacing)
+    chunks.push(Buffer.from([0x1b, 0x40, 0x1b, 0x74, 0x13, 0x1b, 0x4d, 0x00, 0x1b, 0x33, 0x1a]));
 
-    if (isKitchen) {
-      chunks.push(Buffer.from([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x00])); // Bold, compact height
-    } else {
-      chunks.push(Buffer.from([0x1b, 0x45, 0x00, 0x1d, 0x21, 0x00])); // Normal size
+    const boldNormal = Buffer.from([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x00]); // Bold Font A (dark & crisp)
+    const boldTall = Buffer.from([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01]);   // Double-height Bold for headers & totals
+
+    const lines = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    let headerHighlighted = false;
+    for (const line of lines) {
+      const trim = line.trim();
+      let isEmphasis = false;
+      if (!headerHighlighted && trim.length > 0 && !/^[=\-*_]+$/.test(trim)) {
+        isEmphasis = true;
+        headerHighlighted = true;
+      } else if (/(TOTAL|NET A PAYER|RESTE A PAYER|MONTANT|BON |COMMANDE #|TICKET #|TABLE )/i.test(trim)) {
+        isEmphasis = true;
+      }
+      chunks.push(isEmphasis ? boldTall : boldNormal);
+      chunks.push(encodeTextCp858(`${line}\n`));
     }
 
-    chunks.push(encodeTextCp858(text));
     // Reset size & minimal 1 line feed (no wasted paper)
     chunks.push(Buffer.from([0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00, 0x0a]));
 

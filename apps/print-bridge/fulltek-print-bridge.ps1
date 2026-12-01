@@ -129,20 +129,35 @@ function Build-EscPosBytes {
   $textBytes = ConvertTo-Cp858Bytes $Text
 
   for ($c = 0; $c -lt $safeCopies; $c++) {
-    # ESC @ (Init) + ESC t 19 (CP858) + ESC 3 24 (compact 24-dot line spacing to save ~25% thermal paper)
-    $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13, 0x1B, 0x33, 0x18)
+    # ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Large Font A 12x24) + ESC 3 26 (compact crisp spacing)
+    $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x1A)
     $ms.Write($init, 0, $init.Length)
 
-    if ($IsKitchen) {
-      # Bold crisp text (normal height to avoid wrapping & paper waste)
-      $style = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x00)
-    } else {
-      $style = [byte[]]@(0x1B, 0x45, 0x00, 0x1D, 0x21, 0x00)
-    }
-    $ms.Write($style, 0, $style.Length)
+    # Bold ON (ESC E 1) for ALL tickets (Caisse & Cuisine) so thermal print is dark and crisp
+    $boldNormal = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x00)
+    $boldTall   = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01)
 
-    if ($textBytes.Length -gt 0) {
-      $ms.Write($textBytes, 0, $textBytes.Length)
+    $lines = ("$Text" -replace "`r`n", "`n" -replace "`r", "`n") -split "`n"
+    $headerHighlighted = $false
+    foreach ($line in $lines) {
+      $trim = $line.Trim()
+      $isEmphasis = $false
+      if (-not $headerHighlighted -and $trim.Length -gt 0 -and -not ($trim -match '^[=\-\*_]+$')) {
+        $isEmphasis = $true
+        $headerHighlighted = $true
+      } elseif ($trim -match '(?i)(TOTAL|NET A PAYER|RESTE A PAYER|MONTANT|BON |COMMANDE #|TICKET #|TABLE )') {
+        $isEmphasis = $true
+      }
+
+      if ($isEmphasis) {
+        $ms.Write($boldTall, 0, $boldTall.Length)
+      } else {
+        $ms.Write($boldNormal, 0, $boldNormal.Length)
+      }
+      $lb = ConvertTo-Cp858Bytes ($line + "`n")
+      if ($lb.Length -gt 0) {
+        $ms.Write($lb, 0, $lb.Length)
+      }
     }
 
     # Reset style + minimal 1 line feed (no paper waste)
