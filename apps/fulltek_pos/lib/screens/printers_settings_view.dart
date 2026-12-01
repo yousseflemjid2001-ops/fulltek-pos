@@ -379,6 +379,19 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                               label: const Text('Démarrage Auto Caisse (Windows)'),
                             ),
                             OutlinedButton.icon(
+                              key: const Key('download_windows_offline_exe_btn'),
+                              onPressed: () {
+                                openExternalUrl(
+                                  'https://github.com/yousseflemjid2001-ops/fulltek-pos/releases/download/windows-offline-latest/FullTek-Resto-Windows-Offline-x64.zip',
+                                );
+                                _toast(
+                                    '💻 Téléchargement de FullTek-Resto-Windows-Offline-x64.zip (.exe 100% Hors-Ligne) lancé ! Décompressez et lancez fulltek_pos.exe.');
+                              },
+                              icon: const Icon(Icons.desktop_windows_rounded,
+                                  size: 17),
+                              label: const Text('Version Hors-Ligne (.exe)'),
+                            ),
+                            OutlinedButton.icon(
                               onPressed: _openAddPrepPrinterDialog,
                               icon: const Icon(Icons.add_rounded, size: 17),
                               label: const Text('+ Ajouter Imprimante Préparation'),

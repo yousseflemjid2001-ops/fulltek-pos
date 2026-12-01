@@ -9,6 +9,9 @@ on:
       - 'apps/fulltek_pos/pubspec.yaml'
       - '.github/workflows/build-windows-offline.yml'
 
+permissions:
+  contents: write
+
 jobs:
   build-windows-offline:
     runs-on: windows-latest
@@ -54,3 +57,17 @@ jobs:
           name: FullTek-Resto-Windows-Offline-x64
           path: FullTek-Resto-Windows-Offline-x64.zip
           retention-days: 90
+
+      - name: Publish Direct Download Release (windows-offline-latest)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "windows-offline-latest"
+          $zip = "FullTek-Resto-Windows-Offline-x64.zip"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber
+          } else {
+            gh release create $tag $zip --title "Full·Tek Resto — Version Windows 100% Hors-Ligne (.exe)" --notes "Version Windows Desktop 100% hors-ligne (base locale sur disque + Print Bridge inclus)."
+          }
