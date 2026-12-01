@@ -87,6 +87,120 @@ if (-not ('FtNativeRawPrint' -as [type])) {
   Add-Type -TypeDefinition $rawPrintCode -Language CSharp
 }
 
+# 1b. Native Windows GDI+ Thermal Raster Renderer (GS v 0) for crisp Arabic + French 80mm printing
+Add-Type -AssemblyName System.Drawing
+$rasterCode = @"
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.IO;
+using System.Text.RegularExpressions;
+
+public class FtThermalRaster {
+  public static bool HasArabic(string text) {
+    if (string.IsNullOrEmpty(text)) return false;
+    foreach (char c in text) {
+      if ((c >= 0x0600 && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) || (c >= 0xFB50 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public static byte[] RenderTextToEscPosRaster(string text, bool isKitchen) {
+    const int widthPx = 576; // 80mm @ 203 DPI (72 bytes/row)
+    const int widthBytes = widthPx / 8;
+    string normalized = (text ?? "").Replace("\r\n", "\n").Replace("\r", "\n");
+    string[] rawLines = normalized.Split('\n');
+    List<string> lines = new List<string>();
+    foreach (string l in rawLines) {
+      if (l.Trim().Length > 0) lines.Add(l);
+    }
+    if (lines.Count == 0) return new byte[0];
+
+    float basePt = isKitchen ? 17.5f : 15.5f;
+    float tallPt = isKitchen ? 20.0f : 19.0f;
+
+    using (Font fMono = new Font("Consolas", basePt, FontStyle.Bold, GraphicsUnit.Pixel))
+    using (Font fMonoTall = new Font("Consolas", tallPt, FontStyle.Bold, GraphicsUnit.Pixel))
+    using (Font fArab = new Font("Tahoma", basePt + 1.0f, FontStyle.Bold, GraphicsUnit.Pixel))
+    using (Font fArabTall = new Font("Tahoma", tallPt + 1.0f, FontStyle.Bold, GraphicsUnit.Pixel)) {
+      List<int> heights = new List<int>();
+      int totalH = 6;
+      foreach (string l in lines) {
+        string t = l.Trim();
+        bool emph = Regex.IsMatch(t, @"^(TOTAL|NET A PAYER|RESTE A PAYER)", RegexOptions.IgnoreCase);
+        int h = emph ? 27 : 22;
+        heights.Add(h);
+        totalH += h;
+      }
+      totalH += 6;
+
+      using (Bitmap bmp = new Bitmap(widthPx, totalH))
+      using (Graphics g = Graphics.FromImage(bmp)) {
+        g.Clear(Color.White);
+        g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
+        g.SmoothingMode = SmoothingMode.None;
+
+        int y = 4;
+        for (int i = 0; i < lines.Count; i++) {
+          string l = lines[i];
+          string t = l.Trim();
+          bool emph = Regex.IsMatch(t, @"^(TOTAL|NET A PAYER|RESTE A PAYER)", RegexOptions.IgnoreCase);
+          bool arab = HasArabic(l);
+          Font f = arab ? (emph ? fArabTall : fArab) : (emph ? fMonoTall : fMono);
+          using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap)) {
+            if (arab && !l.Contains("  ")) {
+              sf.Alignment = StringAlignment.Center;
+              sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+            } else {
+              sf.Alignment = StringAlignment.Near;
+            }
+            g.DrawString(l, f, Brushes.Black, new RectangleF(4, y, widthPx - 8, heights[i] + 4), sf);
+          }
+          y += heights[i];
+        }
+
+        // Convert 576 x totalH bitmap into ESC/POS GS v 0 raster command
+        MemoryStream ms = new MemoryStream();
+        ms.Write(new byte[] { 0x1B, 0x40 }, 0, 2); // ESC @
+        // Print in horizontal strips of max 250px height for universal printer buffer safety
+        int stripMax = 250;
+        for (int y0 = 0; y0 < totalH; y0 += stripMax) {
+          int h = Math.Min(stripMax, totalH - y0);
+          ms.Write(new byte[] {
+            0x1D, 0x76, 0x30, 0x00,
+            (byte)(widthBytes & 0xFF), (byte)((widthBytes >> 8) & 0xFF),
+            (byte)(h & 0xFF), (byte)((h >> 8) & 0xFF)
+          }, 0, 8);
+          for (int row = 0; row < h; row++) {
+            int py = y0 + row;
+            for (int bx = 0; bx < widthBytes; bx++) {
+              byte b = 0;
+              for (int bit = 0; bit < 8; bit++) {
+                int px = bx * 8 + bit;
+                Color c = bmp.GetPixel(px, py);
+                if (c.R < 180 || c.G < 180 || c.B < 180) {
+                  b |= (byte)(1 << (7 - bit));
+                }
+              }
+              ms.WriteByte(b);
+            }
+          }
+        }
+        return ms.ToArray();
+      }
+    }
+  }
+}
+"@
+
+if (-not ('FtThermalRaster' -as [type])) {
+  Add-Type -TypeDefinition $rasterCode -Language CSharp -ReferencedAssemblies System.Drawing
+}
+
 # 2. ESC/POS Byte Builder (Pure ASCII keys for PowerShell 5.1 safety — CP858 French accents, Compact Bold, Auto-Cut, Drawer, Buzzer)
 $Cp858Map = @{
   0x00C7 = 0x80; 0x00FC = 0x81; 0x00E9 = 0x82; 0x00E2 = 0x83;
@@ -137,35 +251,47 @@ function Build-EscPosBytes {
   $ms = New-Object System.IO.MemoryStream
   $safeCopies = [Math]::Max(1, [Math]::Min(3, $Copies))
 
+  $hasArabic = [FtThermalRaster]::HasArabic("$Text")
+
   for ($c = 0; $c -lt $safeCopies; $c++) {
-    # ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Font A 12x24) + ESC 3 22 (tight eco-paper spacing)
-    $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x16)
-    $ms.Write($init, 0, $init.Length)
-
-    # Crisp Bold ON (ESC E 1) for readability, double-height ONLY on TOTAL/NET A PAYER to stay ultra-compact
-    $boldNormal = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x00)
-    $boldTall   = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01)
-
-    $lines = ("$Text" -replace "`r`n", "`n" -replace "`r", "`n") -split "`n"
-    foreach ($line in $lines) {
-      $trim = $line.Trim()
-      # Skip consecutive redundant empty lines to save thermal paper
-      if ($trim.Length -eq 0) { continue }
-      $isEmphasis = ($trim -match '(?i)^(TOTAL|NET A PAYER|RESTE A PAYER)')
-      if ($isEmphasis) {
-        $ms.Write($boldTall, 0, $boldTall.Length)
-      } else {
-        $ms.Write($boldNormal, 0, $boldNormal.Length)
+    if ($hasArabic) {
+      # True Arabic + French crisp 80mm thermal raster (GS v 0 — 576 dots @ 203 DPI)
+      $rasterBytes = [FtThermalRaster]::RenderTextToEscPosRaster("$Text", $IsKitchen)
+      if ($rasterBytes.Length -gt 0) {
+        $ms.Write($rasterBytes, 0, $rasterBytes.Length)
       }
-      $lb = ConvertTo-Cp858Bytes ($line + "`n")
-      if ($lb.Length -gt 0) {
-        $ms.Write($lb, 0, $lb.Length)
+      $feed = [byte[]]@(0x0A, 0x0A, 0x0A)
+      $ms.Write($feed, 0, $feed.Length)
+    } else {
+      # ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Font A 12x24) + ESC 3 22 (tight eco-paper spacing)
+      $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x16)
+      $ms.Write($init, 0, $init.Length)
+
+      # Crisp Bold ON (ESC E 1) for readability, double-height ONLY on TOTAL/NET A PAYER to stay ultra-compact
+      $boldNormal = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x00)
+      $boldTall   = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01)
+
+      $lines = ("$Text" -replace "`r`n", "`n" -replace "`r", "`n") -split "`n"
+      foreach ($line in $lines) {
+        $trim = $line.Trim()
+        # Skip consecutive redundant empty lines to save thermal paper
+        if ($trim.Length -eq 0) { continue }
+        $isEmphasis = ($trim -match '(?i)^(TOTAL|NET A PAYER|RESTE A PAYER)')
+        if ($isEmphasis) {
+          $ms.Write($boldTall, 0, $boldTall.Length)
+        } else {
+          $ms.Write($boldNormal, 0, $boldNormal.Length)
+        }
+        $lb = ConvertTo-Cp858Bytes ($line + "`n")
+        if ($lb.Length -gt 0) {
+          $ms.Write($lb, 0, $lb.Length)
+        }
       }
+
+      # Reset style + 3 minimal line feeds so paper clears the cutter blade cleanly
+      $reset = [byte[]]@(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x0A, 0x0A, 0x0A)
+      $ms.Write($reset, 0, $reset.Length)
     }
-
-    # Reset style + 3 minimal line feeds so paper clears the cutter blade cleanly
-    $reset = [byte[]]@(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x0A, 0x0A, 0x0A)
-    $ms.Write($reset, 0, $reset.Length)
 
     if ($Buzzer) {
       $beep = [byte[]]@(0x1B, 0x42, 0x03, 0x02)

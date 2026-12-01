@@ -5512,6 +5512,11 @@ class PosStore extends ChangeNotifier {
       sb.writeln('----------------------------------------');
       for (final l in entry.value) {
         sb.writeln('${l.quantity}x ${l.item.nameFr.toUpperCase()}');
+        final arName = l.item.nameAr.trim();
+        if (arName.isNotEmpty &&
+            arName.toLowerCase() != l.item.nameFr.trim().toLowerCase()) {
+          sb.writeln('  $arName');
+        }
         if (l.selectedModifiers.isNotEmpty) {
           sb.writeln('  + ${l.selectedModifiers.map((m) => m.nameFr).join(', ')}');
         }
@@ -6951,6 +6956,8 @@ TOTAL TEST :                     250 MRU
         List<({String name, int qty, double totalMru})> byArticle,
         List<({String name, int ordersCount, double totalMru})> byCustomer,
         List<CashierXzRow> byCashier,
+        DateTime? firstSaleAt,
+        DateTime? lastSaleAt,
         int compCount,
         double compTotalMru,
         int returnCount,
@@ -7010,6 +7017,8 @@ TOTAL TEST :                     250 MRU
     List<({String name, int qty, double totalMru})> byArticle,
     List<({String name, int ordersCount, double totalMru})> byCustomer,
     List<CashierXzRow> byCashier,
+    DateTime? firstSaleAt,
+    DateTime? lastSaleAt,
     int compCount,
     double compTotalMru,
     int returnCount,
@@ -7127,12 +7136,23 @@ TOTAL TEST :                     250 MRU
     }).toList()
       ..sort((a, b) => b.totalMru.compareTo(a.totalMru));
 
+    DateTime? firstSaleAt;
+    DateTime? lastSaleAt;
+    for (final o in orders) {
+      final t1 = o.createdAt;
+      final t2 = o.paidAt ?? o.createdAt;
+      if (firstSaleAt == null || t1.isBefore(firstSaleAt)) firstSaleAt = t1;
+      if (lastSaleAt == null || t2.isAfter(lastSaleAt)) lastSaleAt = t2;
+    }
+
     final rSum = _summarizeRemakes(remakes);
     return (
       byFamily: byFamily,
       byArticle: byArticle,
       byCustomer: byCustomer,
       byCashier: byCashier,
+      firstSaleAt: firstSaleAt,
+      lastSaleAt: lastSaleAt,
       compCount: rSum.compCount,
       compTotalMru: rSum.compTotalMru,
       returnCount: rSum.returnCount,
@@ -7157,6 +7177,8 @@ TOTAL TEST :                     250 MRU
       byArticle: bd?.byArticle ?? const [],
       byCustomer: bd?.byCustomer ?? const [],
       byCashier: bd?.byCashier ?? const [],
+      firstSaleAt: bd?.firstSaleAt,
+      lastSaleAt: bd?.lastSaleAt,
     );
   }
 
@@ -7216,6 +7238,8 @@ TOTAL TEST :                     250 MRU
       byArticle: breakdown.byArticle,
       byCustomer: breakdown.byCustomer,
       byCashier: filterByStaff ? const [] : breakdown.byCashier,
+      firstSaleAt: breakdown.firstSaleAt,
+      lastSaleAt: breakdown.lastSaleAt,
     );
   }
 

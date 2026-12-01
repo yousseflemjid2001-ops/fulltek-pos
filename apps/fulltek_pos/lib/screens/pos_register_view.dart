@@ -5721,6 +5721,57 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900),
               ),
             ),
+          if (store.completedOrders.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              key: const Key('reprint_last_ticket_btn'),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: () async {
+                final last = store.completedOrders.first;
+                final txt =
+                    '*** DUPLICATA ***\n${buildReceiptForClosedOrder(last, store: store)}';
+                final caisseCfg = store.stationPrinters['CAISSE'];
+                final canDirect = store.silentDirectPrintEnabled &&
+                    caisseCfg != null &&
+                    caisseCfg['enabled'] == true &&
+                    '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
+                if (canDirect) {
+                  final err = await store.sendDirectPrintJob(
+                    stationKey: 'CAISSE',
+                    text: txt,
+                    openDrawerOverride: false,
+                  );
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: err != null ? Colors.red.shade700 : null,
+                      content: Text(err != null
+                          ? '⚠️ Imprimante Caisse : $err'
+                          : '🖨️ Dernier ticket (#${last.ticketNumber}) réimprimé !'),
+                    ),
+                  );
+                  return;
+                }
+                if (!mounted) return;
+                showReceiptPreviewDialog(
+                  context,
+                  title: 'Dernier ticket · #${last.ticketNumber}',
+                  receiptText: txt,
+                  logoDataUrl: store.receiptLogoDataUrl,
+                  logoPosition: store.receiptLogoPosition,
+                );
+              },
+              icon: const Icon(Icons.print_rounded, size: 16),
+              label: Text(
+                'Imprimer dernier ticket (#${store.completedOrders.first.ticketNumber})',
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
         ],
       ),
     );

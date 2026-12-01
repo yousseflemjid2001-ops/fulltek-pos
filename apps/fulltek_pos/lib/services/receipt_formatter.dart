@@ -150,6 +150,10 @@ class ReceiptFormatter {
       final qtyName = '${line.quantity}x ${line.item.nameFr}$takeawayTag';
       final priceStr = line.isComp ? 'OFFERT' : formatMru(line.lineTotal);
       buf.writeln(_padRow(qtyName, priceStr));
+      final arName = line.item.nameAr.trim();
+      if (arName.isNotEmpty && arName != line.item.nameFr.trim()) {
+        buf.writeln('  $arName');
+      }
       for (final m in line.selectedModifiers) {
         final extra =
             m.extraPriceMru > 0 ? ' (+${formatMru(m.extraPriceMru)})' : '';
@@ -321,6 +325,10 @@ class ReceiptFormatter {
       final qtyName = '${line.quantity}x ${line.item.nameFr}$takeawayTag';
       final priceStr = line.isComp ? 'OFFERT' : formatMru(line.lineTotal);
       buf.writeln(_padRow(qtyName, priceStr));
+      final arName = line.item.nameAr.trim();
+      if (arName.isNotEmpty && arName != line.item.nameFr.trim()) {
+        buf.writeln('  $arName');
+      }
       if (line.item.nameAr.isNotEmpty) {
         buf.writeln('   ${line.item.nameAr}');
       }
@@ -638,6 +646,8 @@ class ReceiptFormatter {
     List<({String name, int ordersCount, double totalMru})> byCustomer =
         const [],
     List<CashierXzRow> byCashier = const [],
+    DateTime? firstSaleAt,
+    DateTime? lastSaleAt,
   }) {
     final now = DateTime.now();
     final dateStr =
@@ -658,7 +668,14 @@ class ReceiptFormatter {
     buf.writeln(_center('LECTURE INTERMEDIAIRE (SANS CLOTURE)'));
     buf.writeln(_center(restaurantName));
     buf.writeln(_line('='));
+    String fmtHm(DateTime? d) => d == null
+        ? '--:--'
+        : '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
     buf.writeln('Date: $dateStr');
+    if (firstSaleAt != null || lastSaleAt != null) {
+      buf.writeln(_padRow(
+          '1ere vente: ${fmtHm(firstSaleAt)}', 'Dern.: ${fmtHm(lastSaleAt)}'));
+    }
     buf.writeln('Perimetre: $scopeLabel');
     buf.writeln(_padRow('Tickets encaisses:', '$ordersCount'));
     buf.writeln(_padRow('Tables en cours:', '$openTablesCount'));
@@ -831,12 +848,22 @@ class ReceiptFormatter {
     List<({String name, int ordersCount, double totalMru})> byCustomer =
         const [],
     List<CashierXzRow> byCashier = const [],
+    DateTime? firstSaleAt,
+    DateTime? lastSaleAt,
   }) {
     final buf = StringBuffer();
+    final zDt = z.closedAt;
+    final zDate =
+        '${zDt.day.toString().padLeft(2, '0')}/${zDt.month.toString().padLeft(2, '0')}/${zDt.year}';
+    String fmtHmZ(DateTime? d) => d == null
+        ? '--:--'
+        : '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
     buf.writeln(_line('='));
     buf.writeln(_center('CLOTURE Z AVEUGLE · FULL-TEK'));
     buf.writeln(_line('='));
-    buf.writeln(_padRow('ID:', z.id));
+    buf.writeln(_padRow('Date: $zDate', 'ID: ${z.id}'));
+    buf.writeln(_padRow(
+        'Ouverture: ${fmtHmZ(firstSaleAt)}', 'Cloture: ${fmtHmZ(zDt)}'));
     buf.writeln(_padRow('Caissier:', z.cashierName));
     buf.writeln(_padRow('Commandes:', '${z.ordersCount}'));
     buf.writeln(_padRow('Offerts (Comp):',
