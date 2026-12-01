@@ -23,7 +23,10 @@ class PosStore extends ChangeNotifier {
   String _lang = 'fr';
   StaffMember? _currentStaff;
 
-  String apiBaseUrl = const String.fromEnvironment('API_BASE_URL', defaultValue: 'http://localhost:4000');
+  String apiBaseUrl = const String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://api.full-tek.com',
+  );
   String? cloudJwtToken;
   bool isSyncing = false;
   String? lastSyncMessage;
