@@ -69,36 +69,30 @@ function buildEscPosBuffer({
   const safeCopies = Math.max(1, Math.min(3, Number(copies || 1)));
 
   for (let c = 0; c < safeCopies; c++) {
-    // ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Large Font A 12x24) + ESC 3 26 (compact crisp spacing)
-    chunks.push(Buffer.from([0x1b, 0x40, 0x1b, 0x74, 0x13, 0x1b, 0x4d, 0x00, 0x1b, 0x33, 0x1a]));
+    // ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Font A 12x24) + ESC 3 22 (tight eco-paper spacing)
+    chunks.push(Buffer.from([0x1b, 0x40, 0x1b, 0x74, 0x13, 0x1b, 0x4d, 0x00, 0x1b, 0x33, 0x16]));
 
-    const boldNormal = Buffer.from([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x00]); // Bold Font A (dark & crisp)
-    const boldTall = Buffer.from([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01]);   // Double-height Bold for headers & totals
+    const boldNormal = Buffer.from([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x00]); // Bold Font A (dark & compact)
+    const boldTall = Buffer.from([0x1b, 0x45, 0x01, 0x1d, 0x21, 0x01]);   // Double-height Bold ONLY on TOTAL
 
     const lines = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-    let headerHighlighted = false;
     for (const line of lines) {
       const trim = line.trim();
-      let isEmphasis = false;
-      if (!headerHighlighted && trim.length > 0 && !/^[=\-*_]+$/.test(trim)) {
-        isEmphasis = true;
-        headerHighlighted = true;
-      } else if (/(TOTAL|NET A PAYER|RESTE A PAYER|MONTANT|BON |COMMANDE #|TICKET #|TABLE )/i.test(trim)) {
-        isEmphasis = true;
-      }
+      if (!trim) continue;
+      const isEmphasis = /^(TOTAL|NET A PAYER|RESTE A PAYER)/i.test(trim);
       chunks.push(isEmphasis ? boldTall : boldNormal);
       chunks.push(encodeTextCp858(`${line}\n`));
     }
 
-    // Reset size & minimal 1 line feed (no wasted paper)
-    chunks.push(Buffer.from([0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00, 0x0a]));
+    // Reset size & 3 minimal feeds so paper clears cutter cleanly
+    chunks.push(Buffer.from([0x1d, 0x21, 0x00, 0x1b, 0x45, 0x00, 0x0a, 0x0a, 0x0a]));
 
     if (buzzer) {
       chunks.push(Buffer.from([0x1b, 0x42, 0x03, 0x02]));
     }
     if (autoCut) {
-      // GS V 66 1 : Partial cut with minimal feed
-      chunks.push(Buffer.from([0x1d, 0x56, 0x42, 0x01]));
+      // GS V 66 0 : Standard Epson Partial Auto-Cut
+      chunks.push(Buffer.from([0x1d, 0x56, 0x42, 0x00]));
     }
   }
 

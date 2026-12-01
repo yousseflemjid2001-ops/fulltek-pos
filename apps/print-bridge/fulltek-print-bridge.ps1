@@ -87,20 +87,20 @@ if (-not ('FtNativeRawPrint' -as [type])) {
   Add-Type -TypeDefinition $rawPrintCode -Language CSharp
 }
 
-# 2. ESC/POS Byte Builder (CP858 French accents, Kitchen bold/2x height, Cut, Drawer, Buzzer)
+# 2. ESC/POS Byte Builder (Pure ASCII keys for PowerShell 5.1 safety — CP858 French accents, Compact Bold, Auto-Cut, Drawer, Buzzer)
 $Cp858Map = @{
-  [int][char]'Ç' = 0x80; [int][char]'ü' = 0x81; [int][char]'é' = 0x82; [int][char]'â' = 0x83;
-  [int][char]'ä' = 0x84; [int][char]'à' = 0x85; [int][char]'ç' = 0x87; [int][char]'ê' = 0x88;
-  [int][char]'ë' = 0x89; [int][char]'è' = 0x8A; [int][char]'ï' = 0x8B; [int][char]'î' = 0x8C;
-  [int][char]'ì' = 0x8D; [int][char]'Ä' = 0x8E; [int][char]'É' = 0x90; [int][char]'ô' = 0x93;
-  [int][char]'ö' = 0x94; [int][char]'ò' = 0x95; [int][char]'û' = 0x96; [int][char]'ù' = 0x97;
-  [int][char]'ÿ' = 0x98; [int][char]'Ö' = 0x99; [int][char]'Ü' = 0x9A; [int][char]'€' = 0xD5;
-  [int][char]'°' = 0xF8; [int][char]'À' = 0xB7; [int][char]'Â' = 0xB6; [int][char]'È' = 0xD4;
-  [int][char]'Ê' = 0xD2; [int][char]'Ë' = 0xD3; [int][char]'Î' = 0xD7; [int][char]'Ï' = 0xD8;
-  [int][char]'Ô' = 0xE2; [int][char]'Ù' = 0xEB; [int][char]'Û' = 0xEA; [int][char]'«' = 0xAE;
-  [int][char]'»' = 0xAF; [int][char]'·' = 0xFA; [int][char]'×' = 0x78; [int][char]'—' = 0x2D;
-  [int][char]'–' = 0x2D; [int][char]'’' = 0x27; [int][char]'‘' = 0x27; [int][char]'“' = 0x22;
-  [int][char]'”' = 0x22; [int][char]'œ' = 0x6F; [int][char]'Œ' = 0x4F;
+  0x00C7 = 0x80; 0x00FC = 0x81; 0x00E9 = 0x82; 0x00E2 = 0x83;
+  0x00E4 = 0x84; 0x00E0 = 0x85; 0x00E7 = 0x87; 0x00EA = 0x88;
+  0x00EB = 0x89; 0x00E8 = 0x8A; 0x00EF = 0x8B; 0x00EE = 0x8C;
+  0x00EC = 0x8D; 0x00C4 = 0x8E; 0x00C9 = 0x90; 0x00F4 = 0x93;
+  0x00F6 = 0x94; 0x00F2 = 0x95; 0x00FB = 0x96; 0x00F9 = 0x97;
+  0x00FF = 0x98; 0x00D6 = 0x99; 0x00DC = 0x9A; 0x20AC = 0xD5;
+  0x00B0 = 0xF8; 0x00C0 = 0xB7; 0x00C2 = 0xB6; 0x00C8 = 0xD4;
+  0x00CA = 0xD2; 0x00CB = 0xD3; 0x00CE = 0xD7; 0x00CF = 0xD8;
+  0x00D4 = 0xE2; 0x00D9 = 0xEB; 0x00DB = 0xEA; 0x00AB = 0xAE;
+  0x00BB = 0xAF; 0x00B7 = 0xFA; 0x00D7 = 0x78; 0x2014 = 0x2D;
+  0x2013 = 0x2D; 0x2019 = 0x27; 0x2018 = 0x27; 0x201C = 0x22;
+  0x201D = 0x22; 0x0153 = 0x6F; 0x0152 = 0x4F;
 }
 
 function ConvertTo-Cp858Bytes([string]$Text) {
@@ -110,7 +110,7 @@ function ConvertTo-Cp858Bytes([string]$Text) {
     $code = [int]$ch
     if ($code -eq 10 -or $code -eq 13 -or ($code -ge 32 -and $code -le 126)) {
       $list.Add([byte]$code)
-    } elseif ($Cp858Map.ContainsKey($code)) {
+    } elseif ($null -ne $Cp858Map -and $Cp858Map.ContainsKey($code)) {
       $list.Add([byte]$Cp858Map[$code])
     } else {
       $norm = $ch.ToString().Normalize([System.Text.NormalizationForm]::FormD)
@@ -136,29 +136,22 @@ function Build-EscPosBytes {
   )
   $ms = New-Object System.IO.MemoryStream
   $safeCopies = [Math]::Max(1, [Math]::Min(3, $Copies))
-  $textBytes = ConvertTo-Cp858Bytes $Text
 
   for ($c = 0; $c -lt $safeCopies; $c++) {
-    # ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Large Font A 12x24) + ESC 3 26 (compact crisp spacing)
-    $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x1A)
+    # ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Font A 12x24) + ESC 3 22 (tight eco-paper spacing)
+    $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x16)
     $ms.Write($init, 0, $init.Length)
 
-    # Bold ON (ESC E 1) for ALL tickets (Caisse & Cuisine) so thermal print is dark and crisp
+    # Crisp Bold ON (ESC E 1) for readability, double-height ONLY on TOTAL/NET A PAYER to stay ultra-compact
     $boldNormal = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x00)
     $boldTall   = [byte[]]@(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01)
 
     $lines = ("$Text" -replace "`r`n", "`n" -replace "`r", "`n") -split "`n"
-    $headerHighlighted = $false
     foreach ($line in $lines) {
       $trim = $line.Trim()
-      $isEmphasis = $false
-      if (-not $headerHighlighted -and $trim.Length -gt 0 -and -not ($trim -match '^[=\-\*_]+$')) {
-        $isEmphasis = $true
-        $headerHighlighted = $true
-      } elseif ($trim -match '(?i)(TOTAL|NET A PAYER|RESTE A PAYER|MONTANT|BON |COMMANDE #|TICKET #|TABLE )') {
-        $isEmphasis = $true
-      }
-
+      # Skip consecutive redundant empty lines to save thermal paper
+      if ($trim.Length -eq 0) { continue }
+      $isEmphasis = ($trim -match '(?i)^(TOTAL|NET A PAYER|RESTE A PAYER)')
       if ($isEmphasis) {
         $ms.Write($boldTall, 0, $boldTall.Length)
       } else {
@@ -170,8 +163,8 @@ function Build-EscPosBytes {
       }
     }
 
-    # Reset style + minimal 1 line feed (no paper waste)
-    $reset = [byte[]]@(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x0A)
+    # Reset style + 3 minimal line feeds so paper clears the cutter blade cleanly
+    $reset = [byte[]]@(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x0A, 0x0A, 0x0A)
     $ms.Write($reset, 0, $reset.Length)
 
     if ($Buzzer) {
@@ -179,8 +172,8 @@ function Build-EscPosBytes {
       $ms.Write($beep, 0, $beep.Length)
     }
     if ($AutoCut) {
-      # GS V 66 1 : Partial cut with minimal feed (saves ~2cm per ticket)
-      $cut = [byte[]]@(0x1D, 0x56, 0x42, 0x01)
+      # GS V 66 0 : Standard Epson Partial Auto-Cut (supported by Xprinter, Epson, Rongta, Star, Bixolon)
+      $cut = [byte[]]@(0x1D, 0x56, 0x42, 0x00)
       $ms.Write($cut, 0, $cut.Length)
     }
   }

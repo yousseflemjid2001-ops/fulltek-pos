@@ -21,9 +21,9 @@ bool platformPrint80mm(
     final logoBlock = hasLogo
         ? '<div class="logo-wrap" style="text-align:$alignCss;"><img src="$logoDataUrl" alt="Logo" /></div>'
         : '';
-    final fontSizeCss = isKitchenTicket ? '14.5px' : '13.5px';
+    final fontSizeCss = isKitchenTicket ? '12.5px' : '11.5px';
     final fontWeightCss = isKitchenTicket ? '800' : '700';
-    final lineHeightCss = isKitchenTicket ? '1.25' : '1.24';
+    final lineHeightCss = isKitchenTicket ? '1.14' : '1.12';
     final docHtml = '''
 <!DOCTYPE html>
 <html lang="fr">
@@ -31,15 +31,16 @@ bool platformPrint80mm(
 <meta charset="utf-8">
 <title>$escapedTitle</title>
 <style>
-  @page { size: 80mm auto; margin: 1mm; }
+  @page { size: 80mm auto; margin: 0.5mm; }
   body {
     font-family: Consolas, 'Courier New', Courier, monospace;
     font-size: $fontSizeCss;
     font-weight: $fontWeightCss;
     line-height: $lineHeightCss;
     letter-spacing: -0.25px;
-    width: 76mm;
+    width: 74mm;
     margin: 0 auto;
+    padding: 0;
     color: #000;
     background: #fff;
     -webkit-print-color-adjust: exact;

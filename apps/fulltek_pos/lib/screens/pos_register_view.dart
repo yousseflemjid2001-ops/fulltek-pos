@@ -383,9 +383,6 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final store = widget.store;
     final baseReceipt = buildReceiptForClosedOrder(closed, store: store);
     final kitchenSlip = store.lastCheckoutKitchenTicketText;
-    final receipt = (kitchenSlip != null && kitchenSlip.trim().isNotEmpty)
-        ? '$baseReceipt\n\n..... DECOUPER (BON PREPARATION) .....\n\n$kitchenSlip'
-        : baseReceipt;
     final changeBanner = closed.changeDue > 0
         ? '💰 MONNAIE À RENDRE : ${closed.changeDue.toStringAsFixed(0)} MRU'
         : (kitchenSlip != null
@@ -393,33 +390,24 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             : store.i18n.t('open_drawer'));
 
     if (store.shouldAutoPrintLastReceipt) {
-      // Check if ANY prep printer is enabled
-      final hasAnyPrepPrinter = store.stationPrinters.entries.any((e) =>
-          e.key != 'CAISSE' &&
-          e.key != 'KIOSK' &&
-          e.value['enabled'] == true &&
-          '${e.value['target'] ?? ''}'.trim().isNotEmpty);
       final caisseCfg = store.stationPrinters['CAISSE'];
       final caisseEnabled = store.silentDirectPrintEnabled &&
           caisseCfg != null &&
           caisseCfg['enabled'] == true &&
           '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
 
-      // Zero-preview direct ESC/POS printing when Print Bridge + CAISSE printer are configured
-      final caisseText =
-          (hasAnyPrepPrinter || kitchenSlip == null || kitchenSlip.trim().isEmpty)
-              ? baseReceipt
-              : receipt;
+      // Customer receipt NEVER glues the kitchen/prep slip onto it;
+      // prep slips print separately on their own configured prep printers.
       String? caisseErr;
       bool printedCaisse = false;
       if (caisseEnabled) {
         caisseErr = await store.sendDirectPrintJob(
           stationKey: 'CAISSE',
-          text: caisseText,
+          text: baseReceipt,
         );
         printedCaisse = caisseErr == null;
         if (printedCaisse && kitchenSlip != null && kitchenSlip.trim().isNotEmpty) {
-          // Small pause so Windows USB spooler finishes CAISSE job before starting PREP job on same printer
+          // Small pause so Windows USB spooler finishes CAISSE job before starting PREP job
           await Future<void>.delayed(const Duration(milliseconds: 280));
         }
       }
@@ -460,7 +448,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         context,
         title: 'Ticket Final · ${store.i18n.t('receipt_preview')}',
         subtitle: changeBanner,
-        receiptText: receipt,
+        receiptText: baseReceipt,
         logoDataUrl: store.receiptLogoDataUrl,
         logoPosition: store.receiptLogoPosition,
       );
@@ -481,7 +469,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               context,
               title: 'Ticket Final · ${widget.store.i18n.t('receipt_preview')}',
               subtitle: changeBanner,
-              receiptText: receipt,
+              receiptText: baseReceipt,
               logoDataUrl: widget.store.receiptLogoDataUrl,
               logoPosition: widget.store.receiptLogoPosition,
             );
