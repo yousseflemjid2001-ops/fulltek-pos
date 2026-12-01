@@ -37,6 +37,16 @@ public class FtNativeRawPrint {
   public static extern bool EndPagePrinter(IntPtr hPrinter);
   [DllImport("winspool.Drv", EntryPoint = "WritePrinter", SetLastError = true)]
   public static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, int dwCount, out int dwWritten);
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")]
+  public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+  public static bool MinimizeForegroundWindow() {
+    IntPtr hWnd = GetForegroundWindow();
+    if (hWnd == IntPtr.Zero) return false;
+    return ShowWindow(hWnd, 6); // SW_MINIMIZE
+  }
 
   public static void SendBytes(string printerName, byte[] bytes) {
     IntPtr hPrinter = IntPtr.Zero;
@@ -343,6 +353,12 @@ while ($listener.IsListening) {
       if ($req.HttpMethod -eq 'GET' -and $path -eq '/printers') {
         $disc = Get-DiscoveredPrinters
         Write-JsonResponse $res 200 $disc
+        continue
+      }
+
+      if ($req.HttpMethod -eq 'POST' -and $path -eq '/window/minimize') {
+        $minimized = [FtNativeRawPrint]::MinimizeForegroundWindow()
+        Write-JsonResponse $res 200 @{ ok = $true; minimized = $minimized }
         continue
       }
 

@@ -89,6 +89,7 @@ class PosStore extends ChangeNotifier {
   // Direct ESC/POS Print Bridge (zero preview, USB / Network RJ45+Wi-Fi / DB9 / Bluetooth)
   String printBridgeUrl = 'http://127.0.0.1:19100';
   bool silentDirectPrintEnabled = true;
+  bool showReduceFullscreenButton = true;
   bool printBridgeConnected = false;
   String? printBridgeVersion;
   List<Map<String, dynamic>> discoveredUsbPrinters = [];
@@ -316,6 +317,7 @@ class PosStore extends ChangeNotifier {
       'businessDayCutoffHour': businessDayCutoffHour,
       'blockZWhenOpenTables': blockZWhenOpenTables,
       'autoLocalBackupOnZ': autoLocalBackupOnZ,
+      'showReduceFullscreenButton': showReduceFullscreenButton,
       'uiZoom': uiZoom,
       'registerName': registerName,
       'registerHandlesDineIn': registerHandlesDineIn,
@@ -529,6 +531,10 @@ class PosStore extends ChangeNotifier {
         }
         if (map['autoLocalBackupOnZ'] is bool) {
           autoLocalBackupOnZ = map['autoLocalBackupOnZ'] == true;
+        if (map['showReduceFullscreenButton'] is bool) {
+          showReduceFullscreenButton =
+              map['showReduceFullscreenButton'] == true;
+        }
         }
         if (map['uiZoom'] is num) {
           uiZoom = (map['uiZoom'] as num).toDouble().clamp(0.80, 1.30);
@@ -5470,6 +5476,26 @@ class PosStore extends ChangeNotifier {
       }
     }
     return (printedCount: printedCount, errors: errors);
+  }
+
+  void setShowReduceFullscreenButton(bool enabled) {
+    showReduceFullscreenButton = enabled;
+    notifyListeners();
+  }
+
+  /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.
+  Future<bool> minimizeWindowViaBridge() async {
+    try {
+      final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
+      final res = await _httpRequest('POST', '$base/window/minimize');
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body);
+        return data is Map && data['minimized'] == true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> checkPrintBridgeStatus() async {

@@ -972,6 +972,32 @@ class _PosShellScreenState extends State<PosShellScreen> {
                                 : 'Plein écran',
                           ),
                         ),
+                        if (store.showReduceFullscreenButton) ...[
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            key: const Key('hub_reduce_fulltek_btn'),
+                            onPressed: () async {
+                              if (isFullscreenActive()) {
+                                final next = await toggleFullscreen();
+                                if (mounted) setState(() => _isFullscreen = next);
+                              }
+                              final minimized =
+                                  await store.minimizeWindowViaBridge();
+                              if (!minimized && mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    duration: Duration(seconds: 3),
+                                    content: Text(
+                                      'Plein écran réduit. Pour descendre dans la barre des tâches en 1 clic, lancez Print Bridge ou utilisez F11 / Alt+Tab.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.minimize_rounded, size: 17),
+                            label: const Text('Réduire Full·Tek'),
+                          ),
+                        ],
                       ],
                     ),
                   ],
@@ -1676,6 +1702,50 @@ class _PosShellScreenState extends State<PosShellScreen> {
                 child: Icon(Icons.palette_rounded, color: p.primary, size: 22),
               ),
             ),
+            // Optional "Réduire Full·Tek" button in top bar on desktop/POS monitors (>= 1360px)
+            if (store.showReduceFullscreenButton &&
+                MediaQuery.sizeOf(context).width >= 1360)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: OutlinedButton.icon(
+                  key: const Key('reduce_fulltek_btn'),
+                  style: OutlinedButton.styleFrom(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    visualDensity: VisualDensity.compact,
+                    side: BorderSide(color: p.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () async {
+                    if (isFullscreenActive()) {
+                      final next = await toggleFullscreen();
+                      if (mounted) setState(() => _isFullscreen = next);
+                    }
+                    final minimized = await store.minimizeWindowViaBridge();
+                    if (!minimized && mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          duration: Duration(seconds: 3),
+                          content: Text(
+                            'Plein écran réduit. Pour descendre dans la barre des tâches en 1 clic, lancez Print Bridge ou utilisez F11 / Alt+Tab.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  icon: Icon(Icons.minimize_rounded, color: p.primary, size: 17),
+                  label: Text(
+                    'Réduire Full·Tek',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
             // Fullscreen quick button in top bar
             IconButton(
               key: const Key('fullscreen_btn'),

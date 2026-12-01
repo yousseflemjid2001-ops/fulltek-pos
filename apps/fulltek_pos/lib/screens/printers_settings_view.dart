@@ -419,6 +419,24 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                       onChanged: (v) =>
                           store.setPrintBridgeSettings(silentDirect: v),
                     ),
+                    SwitchListTile(
+                      key: const Key('toggle_reduce_fulltek_btn_switch'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'Afficher le bouton « Réduire Full·Tek » dans la barre supérieure',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            color: p.textPrimary),
+                      ),
+                      subtitle: Text(
+                        'Permet de descendre la caisse dans la barre des tâches Windows en cas de besoin. Désactivez pour bloquer en plein écran strict.',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                      value: store.showReduceFullscreenButton,
+                      onChanged: store.setShowReduceFullscreenButton,
+                    ),
                   ],
                 ),
               ),
