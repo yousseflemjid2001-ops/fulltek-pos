@@ -7,6 +7,7 @@ import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
+import '../widgets/pricing_assistants.dart';
 import 'closing_z_view.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
@@ -2084,6 +2085,32 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.calculate_rounded, size: 16),
+                    label: const Text(
+                      '🧮 Aide Calcul Prix d’Achat (Import Multi-Devises & Colisage)',
+                      style: TextStyle(fontSize: 11.8, fontWeight: FontWeight.w700),
+                    ),
+                    onPressed: () async {
+                      final computed = await showPurchasePriceAssistantDialog(
+                        context: ctx,
+                        palette: PosPalette.of(ctx),
+                        articleName: nameCtrl.text.trim(),
+                        unitLabel: unit,
+                        initialUnitCostMru:
+                            double.tryParse(costCtrl.text.trim()) ?? 0,
+                        currentStock: existing?.currentStock ?? 0,
+                        currentPmpMru: existing?.pmpCostMru ?? 0,
+                      );
+                      if (computed != null) {
+                        setD(() => costCtrl.text = computed.toStringAsFixed(2));
+                      }
+                    },
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Row(

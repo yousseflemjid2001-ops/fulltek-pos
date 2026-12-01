@@ -399,9 +399,11 @@ class _PosRegisterViewState extends State<PosRegisterView> {
 
       // Customer receipt NEVER glues the kitchen/prep slip onto it;
       // prep slips print separately on their own configured prep printers.
+      // When "Ticket Caisse OFF" (Admin eco-paper mode) is active, NO print job is sent
+      // to the CAISSE printer or Windows spooler (so zero old receipts ever queue up).
       String? caisseErr;
       bool printedCaisse = false;
-      if (caisseEnabled) {
+      if (caisseEnabled && !store.receiptTicketOff) {
         caisseErr = await store.sendDirectPrintJob(
           stationKey: 'CAISSE',
           text: baseReceipt,
@@ -410,6 +412,13 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         if (printedCaisse && kitchenSlip != null && kitchenSlip.trim().isNotEmpty) {
           // Small pause so Windows USB spooler finishes CAISSE job before starting PREP job
           await Future<void>.delayed(const Duration(milliseconds: 280));
+        }
+      } else if (caisseEnabled && store.receiptTicketOff) {
+        // Still kick cash drawer on Cash payments without printing paper receipt
+        final hasCashPayment = closed.payments
+            .any((pay) => pay.method == PaymentMethod.cash && pay.amountMru > 0);
+        if (hasCashPayment && caisseCfg['openDrawer'] == true) {
+          await store.openCashDrawerNow();
         }
       }
       List<String> prepErrors = const [];
@@ -5871,6 +5880,39 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _openOrderCommentDialog();
+                },
+              ),
+              _quickFuncTile(
+                key: const Key('quick_ticket_off_btn'),
+                icon: store.receiptTicketOff
+                    ? Icons.print_disabled_rounded
+                    : Icons.receipt_rounded,
+                label: store.receiptTicketOff
+                    ? 'Ticket Caisse : OFF\n(Éco-papier · Admin)'
+                    : 'Ticket Caisse : ON\n(Désactiver · Admin)',
+                color: store.receiptTicketOff
+                    ? Colors.redAccent
+                    : (store.canToggleReceiptTicketOff
+                        ? p.success
+                        : p.textMuted),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  final next = !store.receiptTicketOff;
+                  final err = store.setReceiptTicketOff(next);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: err != null
+                          ? Colors.red.shade700
+                          : (next ? Colors.orange.shade800 : Colors.green.shade700),
+                      content: Text(
+                        err ??
+                            (next
+                                ? '🚫 Ticket Caisse OFF (Éco-papier) — aucun reçu envoyé à l’imprimante. Bons Cuisine actifs.'
+                                : '✅ Ticket Caisse ON — impression des reçus clients réactivée.'),
+                      ),
+                    ),
+                  );
                 },
               ),
             ],

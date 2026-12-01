@@ -3,6 +3,7 @@ import '../models/pos_models.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
+import '../widgets/pricing_assistants.dart';
 import '../widgets/touch_numpad.dart';
 
 class MenuStockView extends StatefulWidget {
@@ -546,6 +547,48 @@ class _MenuStockViewState extends State<MenuStockView> {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      key: const Key('dish_selling_price_assistant_btn'),
+                      icon: const Icon(Icons.price_check_rounded, size: 17),
+                      label: const Text(
+                        '💰 Aide Calcul Prix de Vente & Marge (Food Cost / TVA / Multi-Tarifs)',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                      onPressed: () async {
+                        final bomCost = existing != null
+                            ? store.computeDishFoodCostMru(existing)
+                            : 0.0;
+                        final res = await showSellingPriceAssistantDialog(
+                          context: ctx,
+                          palette: PosPalette.of(ctx),
+                          articleName: frCtrl.text.trim().isNotEmpty
+                              ? frCtrl.text.trim()
+                              : (existing?.nameFr ?? ''),
+                          baseCostMru: bomCost > 0
+                              ? bomCost
+                              : ((double.tryParse(priceCtrl.text.trim()) ?? 0) *
+                                  0.30),
+                          defaultTvaPercent:
+                              store.tvaEnabled ? store.tvaRatePercent : 0.0,
+                          isRestoDish: true,
+                          allowVipApply: true,
+                        );
+                        if (res != null) {
+                          setD(() {
+                            priceCtrl.text =
+                                res.retailPriceTtc.toStringAsFixed(0);
+                            if (res.applyVip && res.vipPriceTtc != null) {
+                              vipPriceCtrl.text =
+                                  res.vipPriceTtc!.toStringAsFixed(0);
+                            }
+                          });
+                        }
+                      },
+                    ),
                   ),
                   const SizedBox(height: 10),
                   if (store.categories.isNotEmpty)
@@ -1128,6 +1171,34 @@ class _MenuStockViewState extends State<MenuStockView> {
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      key: const Key('ing_purchase_price_assistant_btn'),
+                      icon: const Icon(Icons.calculate_rounded, size: 16),
+                      label: const Text(
+                        '🧮 Aide Calcul Prix d\'Achat (Import / Devises)',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                      onPressed: () async {
+                        final computed = await showPurchasePriceAssistantDialog(
+                          context: ctx,
+                          palette: PosPalette.of(ctx),
+                          articleName: frCtrl.text.trim(),
+                          unitLabel: unitCtrl.text.trim().isEmpty
+                              ? 'unité'
+                              : unitCtrl.text.trim(),
+                          initialUnitCostMru:
+                              double.tryParse(costCtrl.text.trim()) ?? 0,
+                        );
+                        if (computed != null) {
+                          setD(() =>
+                              costCtrl.text = computed.toStringAsFixed(2));
+                        }
+                      },
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Row(

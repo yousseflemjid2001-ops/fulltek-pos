@@ -91,6 +91,7 @@ class PosStore extends ChangeNotifier {
   bool silentDirectPrintEnabled = true;
   bool showReduceFullscreenButton = true;
   String ticketLanguageMode = 'BILINGUAL'; // FR | AR | BILINGUAL
+  bool receiptTicketOff = false; // Admin-only eco-paper mode: skips CAISSE customer receipt (prep slips still print)
   bool printBridgeConnected = false;
   String? printBridgeVersion;
   List<Map<String, dynamic>> discoveredUsbPrinters = [];
@@ -295,6 +296,7 @@ class PosStore extends ChangeNotifier {
           'silentDirectPrintEnabled': silentDirectPrintEnabled,
           'showReduceFullscreenButton': showReduceFullscreenButton,
           'ticketLanguageMode': ticketLanguageMode,
+          'receiptTicketOff': receiptTicketOff,
           'stationPrinters': stationPrinters,
         }),
       );
@@ -322,6 +324,9 @@ class PosStore extends ChangeNotifier {
         if (lm == 'FR' || lm == 'AR' || lm == 'BILINGUAL') {
           ticketLanguageMode = lm;
         }
+      }
+      if (map['receiptTicketOff'] is bool) {
+        receiptTicketOff = map['receiptTicketOff'] as bool;
       }
       final rawPrinters = map['stationPrinters'] as Map?;
       if (rawPrinters != null) {
@@ -5627,6 +5632,22 @@ class PosStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Seuls le Propriétaire, l'Admin Site et le Gérant peuvent activer/désactiver le mode "Ticket Caisse OFF" (paramètre sensible).
+  bool get canToggleReceiptTicketOff =>
+      currentStaff?.role == PosRole.owner ||
+      currentStaff?.role == PosRole.adminSite ||
+      currentStaff?.role == PosRole.manager;
+
+  String? setReceiptTicketOff(bool off) {
+    if (!canToggleReceiptTicketOff) {
+      return 'Accès refusé : seul un Administrateur ou Gérant peut modifier le mode Ticket OFF.';
+    }
+    receiptTicketOff = off;
+    _savePrinterConfigDedicated();
+    notifyListeners();
+    return null;
+  }
+
   /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.
   Future<bool> minimizeWindowViaBridge() async {
     try {
@@ -6228,6 +6249,26 @@ TOTAL TEST :                     250 MRU
             m.nameFr == b.modifierKey,
       );
     }).toList();
+  }
+
+  /// Coût matière estimé (Fiche Technique / BOM) d'un plat pour l'Aide au Calcul du Prix de Vente.
+  double computeDishFoodCostMru(MenuItem item) {
+    final fakeLine = OrderItem(
+      lineId: 'preview-${item.id}',
+      item: item,
+      quantity: 1,
+    );
+    double cost = 0.0;
+    for (final b in _matchingBomLinesForItem(fakeLine, ServiceMode.dineIn)) {
+      final ingIdx = ingredients.indexWhere(
+        (i) =>
+            i.id == b.ingredientId ||
+            (b.ingredientSku.isNotEmpty && i.sku == b.ingredientSku),
+      );
+      if (ingIdx == -1) continue;
+      cost += b.qtyPerUnit * effectiveIngredientCost(ingredients[ingIdx]);
+    }
+    return cost;
   }
 
   double _deductBomForOrderLine(OrderItem line, ServiceMode mode) {

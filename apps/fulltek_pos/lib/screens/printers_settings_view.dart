@@ -609,6 +609,56 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                       onChanged: (v) =>
                           store.setPrintBridgeSettings(silentDirect: v),
                     ),
+                    SwitchListTile(
+                      key: const Key('receipt_ticket_off_switch'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Row(
+                        children: [
+                          Icon(
+                            store.receiptTicketOff
+                                ? Icons.print_disabled_rounded
+                                : Icons.receipt_rounded,
+                            size: 17,
+                            color: store.receiptTicketOff
+                                ? Colors.redAccent
+                                : p.success,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Mode Ticket Caisse OFF (Éco-Papier · Réservé Admin / Gérant)',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                                color: store.receiptTicketOff
+                                    ? Colors.redAccent
+                                    : p.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Text(
+                        store.canToggleReceiptTicketOff
+                            ? 'Si activé : le reçu client n’est pas imprimé et n’est pas envoyé dans la file Windows (aucun retard à la réactivation). Les bons de préparation Cuisine/Bar impriment toujours.'
+                            : '🔒 Paramètre sensible réservé à l’Administrateur ou au Gérant.',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                      value: store.receiptTicketOff,
+                      onChanged: store.canToggleReceiptTicketOff
+                          ? (v) {
+                              final err = store.setReceiptTicketOff(v);
+                              if (err != null) {
+                                _toast(err, isError: true);
+                              } else {
+                                _toast(v
+                                    ? '🚫 Ticket Caisse OFF activé (Éco-papier — bons Cuisine toujours actifs).'
+                                    : '✅ Ticket Caisse ON réactivé.');
+                              }
+                            }
+                          : null,
+                    ),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 8,

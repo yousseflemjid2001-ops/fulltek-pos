@@ -1,0 +1,1415 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Full·Tek Station Pro — ERP & Automatisation Industrielle pour Stations-Service</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+
+  :root {
+    --navy: #0B192C;
+    --navy-light: #132845;
+    --emerald: #059669;
+    --emerald-bright: #10B981;
+    --emerald-soft: #ECFDF5;
+    --amber: #D97706;
+    --amber-soft: #FFFBEB;
+    --red: #DC2626;
+    --red-soft: #FEF2F2;
+    --blue: #2563EB;
+    --blue-soft: #EFF6FF;
+    --slate-900: #0F172A;
+    --slate-700: #334155;
+    --slate-600: #475569;
+    --slate-500: #64748B;
+    --slate-200: #E2E8F0;
+    --slate-100: #F1F5F9;
+    --slate-50: #F8FAFC;
+    --white: #FFFFFF;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: var(--slate-900);
+    background: #CBD5E1;
+    line-height: 1.42;
+    font-size: 9.6pt;
+  }
+
+  .page {
+    width: 210mm;
+    height: 297mm;
+    background: var(--white);
+    margin: 0 auto 12mm auto;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+  }
+
+  @media print {
+    body { background: var(--white); }
+    .page { margin: 0; box-shadow: none; }
+  }
+
+  /* ==================== PAGE 1: COVER ==================== */
+  .cover {
+    background: linear-gradient(155deg, #07111F 0%, #0D213A 55%, #07302A 100%);
+    color: var(--white);
+    padding: 18mm 16mm 14mm 16mm;
+    justify-content: space-between;
+  }
+
+  .cover-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(255,255,255,0.14);
+    padding-bottom: 5mm;
+  }
+
+  .brand-lockup {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #10B981, #059669);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    font-size: 16pt;
+    color: #fff;
+    box-shadow: 0 6px 18px rgba(16, 185, 129, 0.35);
+  }
+
+  .brand-name {
+    font-size: 15pt;
+    font-weight: 900;
+    letter-spacing: -0.3px;
+  }
+
+  .brand-sub {
+    font-size: 7.5pt;
+    text-transform: uppercase;
+    letter-spacing: 1.6px;
+    color: #6EE7B7;
+    font-weight: 700;
+  }
+
+  .cover-tag {
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(110, 231, 183, 0.4);
+    color: #A7F3D0;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .cover-hero {
+    margin-top: 8mm;
+  }
+
+  .eyebrow {
+    color: #34D399;
+    font-size: 8.8pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 4mm;
+  }
+
+  .cover h1 {
+    font-size: 31pt;
+    font-weight: 900;
+    line-height: 1.08;
+    letter-spacing: -0.8px;
+    margin-bottom: 5mm;
+  }
+
+  .cover h1 span {
+    color: #34D399;
+  }
+
+  .cover-lead {
+    font-size: 11.2pt;
+    color: #CBD5E1;
+    max-width: 165mm;
+    line-height: 1.5;
+    margin-bottom: 7mm;
+  }
+
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 7mm;
+  }
+
+  .pill {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.18);
+    color: #F8FAFC;
+    padding: 5px 11px;
+    border-radius: 8px;
+    font-size: 8.3pt;
+    font-weight: 600;
+  }
+
+  .cover-diagram-box {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 14px;
+    padding: 6mm;
+    margin-bottom: 6mm;
+  }
+
+  .cover-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4mm;
+    margin-bottom: 5mm;
+  }
+
+  .cover-kpi {
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    border-radius: 10px;
+    padding: 4mm 3.5mm;
+  }
+
+  .cover-kpi .val {
+    font-size: 15pt;
+    font-weight: 900;
+    color: #34D399;
+    margin-bottom: 2px;
+  }
+
+  .cover-kpi .lbl {
+    font-size: 7.7pt;
+    color: #CBD5E1;
+    font-weight: 600;
+  }
+
+  .cover-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid rgba(255,255,255,0.14);
+    padding-top: 4mm;
+    font-size: 8pt;
+    color: #94A3B8;
+  }
+
+  /* ==================== INNER PAGE CHROME ==================== */
+  .page-header {
+    padding: 9mm 14mm 4.5mm 14mm;
+    border-bottom: 1.5px solid var(--slate-200);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    background: var(--slate-50);
+  }
+
+  .page-header .sec-num {
+    font-size: 7.5pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 1.4px;
+    color: var(--emerald);
+    margin-bottom: 2px;
+  }
+
+  .page-header h2 {
+    font-size: 15.5pt;
+    font-weight: 900;
+    color: var(--navy);
+    letter-spacing: -0.4px;
+    line-height: 1.15;
+  }
+
+  .page-header .brand-mini {
+    text-align: right;
+    font-size: 7.5pt;
+    color: var(--slate-500);
+    font-weight: 700;
+  }
+
+  .page-header .brand-mini strong {
+    color: var(--navy);
+    font-size: 8.5pt;
+    display: block;
+  }
+
+  .page-body {
+    padding: 6.5mm 14mm 6mm 14mm;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5mm;
+  }
+
+  .page-footer {
+    padding: 3.5mm 14mm;
+    border-top: 1px solid var(--slate-200);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 7.5pt;
+    color: var(--slate-500);
+    background: var(--slate-50);
+  }
+
+  .page-footer .pg {
+    font-weight: 800;
+    color: var(--navy);
+  }
+
+  /* ==================== REUSABLE BLOCKS ==================== */
+  .intro-box {
+    background: linear-gradient(90deg, #F0FDF4 0%, #FFFFFF 100%);
+    border-left: 4px solid var(--emerald);
+    border-top: 1px solid #BBF7D0;
+    border-right: 1px solid #E2E8F0;
+    border-bottom: 1px solid #E2E8F0;
+    border-radius: 8px;
+    padding: 4mm 5mm;
+    font-size: 9.2pt;
+    color: var(--slate-700);
+  }
+
+  .intro-box strong { color: var(--navy); }
+
+  .alert-box {
+    background: var(--red-soft);
+    border-left: 4px solid var(--red);
+    border-radius: 8px;
+    padding: 3.8mm 5mm;
+    font-size: 8.9pt;
+    color: #7F1D1D;
+  }
+
+  .amber-box {
+    background: var(--amber-soft);
+    border-left: 4px solid var(--amber);
+    border-radius: 8px;
+    padding: 3.8mm 5mm;
+    font-size: 8.9pt;
+    color: #78350F;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4.5mm;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4mm;
+  }
+
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3.5mm;
+  }
+
+  .card {
+    border: 1px solid var(--slate-200);
+    border-radius: 10px;
+    padding: 4.2mm;
+    background: var(--white);
+  }
+
+  .card-dark {
+    background: var(--navy);
+    color: var(--white);
+    border-radius: 10px;
+    padding: 4.5mm;
+  }
+
+  .card-soft {
+    background: var(--slate-50);
+    border: 1px solid var(--slate-200);
+    border-radius: 10px;
+    padding: 4.2mm;
+  }
+
+  .card-title {
+    font-size: 10.2pt;
+    font-weight: 800;
+    color: var(--navy);
+    margin-bottom: 2.2mm;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .card-dark .card-title {
+    color: #34D399;
+  }
+
+  .badge {
+    display: inline-block;
+    font-size: 7pt;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+
+  .badge-green { background: #D1FAE5; color: #065F46; }
+  .badge-red { background: #FEE2E2; color: #991B1B; }
+  .badge-blue { background: #DBEAFE; color: #1E40AF; }
+  .badge-amber { background: #FEF3C7; color: #92400E; }
+
+  ul.clean {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2mm;
+  }
+
+  ul.clean li {
+    position: relative;
+    padding-left: 14px;
+    font-size: 8.8pt;
+    color: var(--slate-700);
+  }
+
+  ul.clean li::before {
+    content: "▸";
+    position: absolute;
+    left: 0;
+    color: var(--emerald);
+    font-weight: 900;
+  }
+
+  .card-dark ul.clean li {
+    color: #E2E8F0;
+  }
+
+  /* ==================== TABLES ==================== */
+  table.comp {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8pt;
+    line-height: 1.32;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--slate-200);
+  }
+
+  table.comp th {
+    padding: 2.2mm 2.8mm;
+    text-align: left;
+    font-weight: 800;
+    font-size: 7.7pt;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+
+  table.comp thead tr {
+    background: var(--navy);
+    color: var(--white);
+  }
+
+  table.comp th.col-pro {
+    background: #065F46;
+    color: #ECFDF5;
+  }
+
+  table.comp td {
+    padding: 1.8mm 2.8mm;
+    border-bottom: 1px solid var(--slate-200);
+    vertical-align: top;
+  }
+
+  table.comp tbody tr:nth-child(even) {
+    background: var(--slate-50);
+  }
+
+  table.comp td.col-pro {
+    background: rgba(16, 185, 129, 0.06);
+    font-weight: 600;
+    color: #064E3B;
+  }
+
+  .yes { color: var(--emerald); font-weight: 900; }
+  .no { color: var(--red); font-weight: 900; }
+
+  /* ==================== FORMULA BOX ==================== */
+  .formula-bar {
+    background: linear-gradient(135deg, #0B192C 0%, #11324D 100%);
+    color: var(--white);
+    border-radius: 10px;
+    padding: 4mm 5mm;
+    text-align: center;
+  }
+
+  .formula-bar .f-label {
+    font-size: 7.5pt;
+    text-transform: uppercase;
+    letter-spacing: 1.4px;
+    color: #6EE7B7;
+    font-weight: 800;
+    margin-bottom: 2mm;
+  }
+
+  .formula-bar .f-eq {
+    font-size: 9.5pt;
+    font-weight: 800;
+    letter-spacing: 0.1px;
+    white-space: nowrap;
+  }
+
+  .formula-bar .f-sub {
+    font-size: 8pt;
+    color: #CBD5E1;
+    margin-top: 1.8mm;
+  }
+
+  /* ==================== PACKS ==================== */
+  .pack {
+    border: 1.5px solid var(--slate-200);
+    border-radius: 12px;
+    padding: 4.5mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: var(--white);
+  }
+
+  .pack.featured {
+    border: 2px solid var(--emerald);
+    background: linear-gradient(180deg, #ECFDF5 0%, #FFFFFF 35%);
+    box-shadow: 0 6px 20px rgba(5, 150, 105, 0.12);
+  }
+
+  .pack h3 {
+    font-size: 11.2pt;
+    font-weight: 900;
+    color: var(--navy);
+    margin: 2mm 0 1.5mm 0;
+  }
+
+  .pack .pack-desc {
+    font-size: 8.1pt;
+    color: var(--slate-600);
+    margin-bottom: 3mm;
+    min-height: 11mm;
+  }
+
+  .pack .pack-cta {
+    margin-top: 3.5mm;
+    padding: 2.3mm;
+    text-align: center;
+    border-radius: 7px;
+    font-weight: 800;
+    font-size: 8.2pt;
+    background: var(--slate-100);
+    color: var(--navy);
+  }
+
+  .pack.featured .pack-cta {
+    background: var(--emerald);
+    color: var(--white);
+  }
+
+  .step-box {
+    border: 1px solid var(--slate-200);
+    border-radius: 9px;
+    padding: 3.2mm;
+    background: var(--slate-50);
+  }
+
+  .step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--emerald);
+    color: #fff;
+    font-weight: 900;
+    font-size: 8.5pt;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 2mm;
+  }
+
+  .contact-banner {
+    background: linear-gradient(135deg, #0B192C 0%, #064E3B 100%);
+    color: var(--white);
+    border-radius: 12px;
+    padding: 5.5mm 6mm;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6mm;
+  }
+</style>
+</head>
+<body>
+
+<!-- ====================================================================== -->
+<!-- PAGE 1 : COUVERTURE EXECUTIVE                                          -->
+<!-- ====================================================================== -->
+<section class="page cover">
+  <div>
+    <div class="cover-top">
+      <div class="brand-lockup">
+        <div class="brand-icon">FT</div>
+        <div>
+          <div class="brand-name">Full·Tek Station Pro</div>
+          <div class="brand-sub">Forecourt Automation &amp; Station ERP · Mauritanie</div>
+        </div>
+      </div>
+      <div class="cover-tag">Dossier Technique &amp; Commercial 2026</div>
+    </div>
+
+    <div class="cover-hero">
+      <div class="eyebrow">Automatisation Industrielle · Contrôle Piste &amp; Cuves · ERP Multi-Activités</div>
+      <h1>Pilotez votre <span>Station-Service</span> avec la précision d'un réseau pétrolier international.</h1>
+      <p class="cover-lead">
+        Contrairement aux simples applications de caisse à saisie manuelle, <strong>Full·Tek Station Pro</strong> s'interface directement avec vos <strong>distributeurs de carburant (FCC)</strong> et vos <strong>sondes de jaugeage électronique souterraines (ATG)</strong>, tout en unifiant votre Boutique, votre Café, votre Lavage Auto et vos Flottes B2B.
+      </p>
+
+      <div class="pill-row">
+        <div class="pill">⛽ Contrôle Pompes (FCC : DOMS / PTS-2 / IFSF)</div>
+        <div class="pill">🛢️ Jaugeage Cuves Souterraines (ATG : Veeder-Root / OPW)</div>
+        <div class="pill">🛒 Boutique · ☕ Café · 🚗 Lavage &amp; Vidange</div>
+        <div class="pill">💳 Bankily · Masrivi · Sedad · Bimbank · Click</div>
+        <div class="pill">🚛 Cartes Flottes B2B &amp; Bons Carburant</div>
+        <div class="pill">⚡ 100% Hors-Ligne &amp; Supervision Cloud</div>
+      </div>
+    </div>
+
+    <!-- HERO ARCHITECTURE PREVIEW SVG -->
+    <div class="cover-diagram-box">
+      <svg viewBox="0 0 680 155" width="100%" height="145" xmlns="http://www.w3.org/2000/svg">
+        <!-- Box 1: Pumps & Tanks -->
+        <rect x="6" y="14" width="182" height="126" rx="10" fill="#10253F" stroke="#34D399" stroke-width="1.4"/>
+        <text x="97" y="34" fill="#6EE7B7" font-size="9" font-weight="800" text-anchor="middle">1. ÉQUIPEMENTS TERRAIN</text>
+        <rect x="18" y="45" width="158" height="36" rx="6" fill="#1B3A5C"/>
+        <text x="97" y="61" fill="#FFFFFF" font-size="9.5" font-weight="800" text-anchor="middle">⛽ Distributeurs / Pompes</text>
+        <text x="97" y="74" fill="#94A3B8" font-size="7.5" text-anchor="middle">Gilbarco · Tokheim · Wayne · Tatsuno</text>
+        <rect x="18" y="90" width="158" height="38" rx="6" fill="#1B3A5C"/>
+        <text x="97" y="106" fill="#FFFFFF" font-size="9.5" font-weight="800" text-anchor="middle">🛢️ Cuves Souterraines (ATG)</text>
+        <text x="97" y="119" fill="#94A3B8" font-size="7.5" text-anchor="middle">Niveau · Volume 15°C · Eau · Fuites</text>
+
+        <!-- Arrow 1 -->
+        <path d="M192 77 L232 77" stroke="#34D399" stroke-width="2.5" marker-end="url(#arr)"/>
+        <text x="212" y="69" fill="#A7F3D0" font-size="7" font-weight="700" text-anchor="middle">Protocoles</text>
+        <text x="212" y="91" fill="#A7F3D0" font-size="7" font-weight="700" text-anchor="middle">Industriels</text>
+
+        <!-- Box 2: Hardware Interface -->
+        <rect x="236" y="14" width="188" height="126" rx="10" fill="#0B3B31" stroke="#34D399" stroke-width="1.8"/>
+        <text x="330" y="34" fill="#6EE7B7" font-size="9" font-weight="800" text-anchor="middle">2. INTERFAÇAGE MATÉRIEL</text>
+        <rect x="248" y="45" width="164" height="36" rx="6" fill="#065F46"/>
+        <text x="330" y="61" fill="#FFFFFF" font-size="9.5" font-weight="800" text-anchor="middle">Contrôleur Piste (FCC)</text>
+        <text x="330" y="74" fill="#D1FAE5" font-size="7.5" text-anchor="middle">DOMS PSS 5000 · PTS-2 · IFSF</text>
+        <rect x="248" y="90" width="164" height="38" rx="6" fill="#065F46"/>
+        <text x="330" y="106" fill="#FFFFFF" font-size="9.5" font-weight="800" text-anchor="middle">Console Jaugeage (ATG)</text>
+        <text x="330" y="119" fill="#D1FAE5" font-size="7.5" text-anchor="middle">Veeder-Root TLS-450+ · OPW</text>
+
+        <!-- Arrow 2 -->
+        <path d="M428 77 L468 77" stroke="#34D399" stroke-width="2.5"/>
+        <polygon points="468,72 478,77 468,82" fill="#34D399"/>
+        <polygon points="228,72 238,77 228,82" fill="#34D399"/>
+        <text x="451" y="69" fill="#A7F3D0" font-size="7" font-weight="700" text-anchor="middle">TCP/IP</text>
+        <text x="451" y="91" fill="#A7F3D0" font-size="7" font-weight="700" text-anchor="middle">Temps Réel</text>
+
+        <!-- Box 3: Full-Tek ERP -->
+        <rect x="480" y="14" width="194" height="126" rx="10" fill="#10253F" stroke="#FBBF24" stroke-width="1.6"/>
+        <text x="577" y="34" fill="#FDE68A" font-size="9" font-weight="800" text-anchor="middle">3. FULL·TEK STATION PRO</text>
+        <rect x="492" y="45" width="170" height="24" rx="5" fill="#1E3A5F"/>
+        <text x="577" y="60" fill="#FFFFFF" font-size="8.3" font-weight="700" text-anchor="middle">Caisse Unifiée + Wet-Stock</text>
+        <rect x="492" y="74" width="170" height="24" rx="5" fill="#1E3A5F"/>
+        <text x="577" y="89" fill="#FFFFFF" font-size="8.3" font-weight="700" text-anchor="middle">Boutique · Café · Lavage Auto</text>
+        <rect x="492" y="103" width="170" height="25" rx="5" fill="#065F46"/>
+        <text x="577" y="119" fill="#ECFDF5" font-size="8.3" font-weight="800" text-anchor="middle">Dashboard Dirigeant Multi-Sites</text>
+      </svg>
+    </div>
+  </div>
+
+  <div>
+    <div class="cover-kpis">
+      <div class="cover-kpi">
+        <div class="val">0%</div>
+        <div class="lbl">Saisie manuelle d'index pompiste (anti-fraude)</div>
+      </div>
+      <div class="cover-kpi">
+        <div class="val">±0,5 mm</div>
+        <div class="lbl">Précision jaugeage électronique cuves ATG</div>
+      </div>
+      <div class="cover-kpi">
+        <div class="val">4-en-1</div>
+        <div class="lbl">Carburant, Boutique, Café &amp; Lavage unifiés</div>
+      </div>
+      <div class="cover-kpi">
+        <div class="val">24/7</div>
+        <div class="lbl">Continuité Offline-First &amp; Alertes Dirigeant</div>
+      </div>
+    </div>
+
+    <div class="cover-footer">
+      <div><strong>Full·Tek Solutions Mauritanie</strong> · Tevragh-Zeina, Nouakchott · https://app.full-tek.com</div>
+      <div>Document Confidentiel Client · Édition Stations-Service &amp; Réseaux Pétroliers</div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 2 : LE CONSTAT TERRAIN & TABLEAU COMPARATIF                       -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">01 · Le Constat Terrain en Mauritanie</div>
+      <h2>Pourquoi une simple « Application de Caisse » ne protège PAS votre Station</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Station Pro</strong>Comparatif Industriel</div>
+  </div>
+
+  <div class="page-body">
+    <div class="alert-box">
+      <strong>Le piège des logiciels génériques « rebaptisés Station-Service » :</strong> Plusieurs applications de caisse grand public proposent un simple écran où le pompiste ou le gérant <strong>saisit manuellement les index</strong> en fin de quart. Sans liaison physique avec les pompes (FCC) ni avec les cuves souterraines (ATG), le logiciel <strong>ne contrôle rien</strong> : il se contente d'enregistrer ce que l'opérateur veut bien taper.
+    </div>
+
+    <div class="grid-3">
+      <div class="card-soft">
+        <div class="card-title"><span class="badge badge-red">Risque 1</span> Vols &amp; Manquants Livraison</div>
+        <p style="font-size:8.4pt;color:var(--slate-700);">Sans jaugeage électronique ATG en cuve, impossible de vérifier si le camion-citerne a réellement dépoté <strong>30 000 L</strong> ou seulement <strong>29 200 L</strong>. Un écart de 1% coûte plusieurs millions de MRU par an.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title"><span class="badge badge-red">Risque 2</span> Écarts de Quarts &amp; Fraude</div>
+        <p style="font-size:8.4pt;color:var(--slate-700);">La saisie manuelle des index ouvre la porte aux erreurs de lecture, ventes non encaissées, remises fictives et décalages entre le volume distribué à la piste et la trésorerie remise en caisse.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title"><span class="badge badge-red">Risque 3</span> Eau en Cuve &amp; Fuites</div>
+        <p style="font-size:8.4pt;color:var(--slate-700);">Une infiltration d'eau en fond de cuve détruit les injecteurs de vos clients (crise réputationnelle) et une micro-fuite souterraine vide votre marge chaque nuit sans alerte.</p>
+      </div>
+    </div>
+
+    <table class="comp">
+      <thead>
+        <tr>
+          <th style="width:26%;">Critère Métier &amp; Contrôle</th>
+          <th style="width:35%;">Logiciel de Caisse Basique (Saisie Manuelle)</th>
+          <th class="col-pro" style="width:39%;">Full·Tek Station Pro (Interfacé FCC + ATG)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Relevé des Index Pompes</strong></td>
+          <td><span class="no">✗</span> Saisi à la main par le pompiste/gérant (erreurs &amp; falsifications possibles).</td>
+          <td class="col-pro"><span class="yes">✓</span> Remontée électronique automatique en temps réel depuis les distributeurs (FCC).</td>
+        </tr>
+        <tr>
+          <td><strong>Autorisation &amp; Préréglage Pompe</strong></td>
+          <td><span class="no">✗</span> Aucun lien : la pompe distribue librement sans contrôle de la caisse.</td>
+          <td class="col-pro"><span class="yes">✓</span> Pré-paiement / Préréglage (ex. 5 000 MRU ou 50 L), verrouillage &amp; arrêt d'urgence depuis la caisse.</td>
+        </tr>
+        <tr>
+          <td><strong>Contrôle des Cuves Souterraines</strong></td>
+          <td><span class="no">✗</span> Stock « théorique » estimé par calcul, souvent faux de plusieurs milliers de litres.</td>
+          <td class="col-pro"><span class="yes">✓</span> Sondes ATG (Veeder-Root / OPW) : niveau réel au mm, volume compensé 15°C en direct.</td>
+        </tr>
+        <tr>
+          <td><strong>Détection Eau &amp; Fuites Cuves</strong></td>
+          <td><span class="no">✗</span> Inexistant (nécessite une pige manuelle à la pâte détectrice).</td>
+          <td class="col-pro"><span class="yes">✓</span> Alarme automatique instantanée (écran + mobile dirigeant) dès détection d'eau ou de fuite.</td>
+        </tr>
+        <tr>
+          <td><strong>Contrôle Livraison Citerne</strong></td>
+          <td><span class="no">✗</span> Validation aveugle du Bon de Livraison papier du transporteur.</td>
+          <td class="col-pro"><span class="yes">✓</span> Comparaison automatique Volume BL vs Volume réellement entré en cuve (alerte manquant).</td>
+        </tr>
+        <tr>
+          <td><strong>Réconciliation Wet-Stock</strong></td>
+          <td><span class="no">✗</span> Impossible sans double mesure physique (Pompes vs Cuves).</td>
+          <td class="col-pro"><span class="yes">✓</span> Écart quotidien calculé automatiquement : détecte volucompteur déréglé, fuite ou vol.</td>
+        </tr>
+        <tr>
+          <td><strong>Changement de Prix Carburant</strong></td>
+          <td><span class="no">✗</span> Manipulation manuelle sur chaque pompe + panneau totem séparément.</td>
+          <td class="col-pro"><span class="yes">✓</span> Mise à jour centralisée et horodatée sur toutes les pompes et le totem en un clic.</td>
+        </tr>
+        <tr>
+          <td><strong>Multi-Activités (Boutique, Café, Lavage)</strong></td>
+          <td><span class="no">~</span> Module basique sans gestion cuisine, fiches véhicules ni commissions.</td>
+          <td class="col-pro"><span class="yes">✓</span> 4 pôles natifs unifiés (Piste + Supérette + Full·Tek Resto/Café + Lavage/Vidange).</td>
+        </tr>
+        <tr>
+          <td><strong>Cartes Flottes &amp; Bons B2B</strong></td>
+          <td><span class="no">~</span> Simple crédit client sans contrôle véhicule ni plafonds.</td>
+          <td class="col-pro"><span class="yes">✓</span> Badges RFID / Bons sécurisés, plafonds par véhicule, suivi kilométrique L/100km &amp; facturation mensuelle.</td>
+        </tr>
+        <tr>
+          <td><strong>Résilience Hors-Ligne</strong></td>
+          <td><span class="no">~</span> Dépendant du navigateur Web ; risque de perte de cache local.</td>
+          <td class="col-pro"><span class="yes">✓</span> Serveur local station + Base dédiée Offline-First + Synchronisation Cloud chiffrée.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="intro-box">
+      <strong>Approche Progressive &amp; Pragmatique :</strong> Votre station n'est pas encore équipée de sondes ATG ou de contrôleur FCC ? <strong>Full·Tek Station Pro</strong> fonctionne dès le Jour 1 en mode <em>Gestion Complète</em>, puis se connecte sans changer de logiciel dès que vous déployez vos équipements piste/cuves !
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Station Pro · ERP &amp; Automatisation Stations-Service</div>
+    <div class="pg">Page 2 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 3 : ARCHITECTURE INDUSTRIELLE & INTERFAÇAGE POMPES (FCC)          -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">02 · Ingénierie &amp; Interfaçage Matériel</div>
+      <h2>Contrôle des Pompes (FCC) &amp; Architecture Industrielle Complète</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Station Pro</strong>Standard Pétrolier</div>
+  </div>
+
+  <div class="page-body">
+    <div class="intro-box">
+      Le <strong>Forecourt Controller (FCC)</strong> est le « cerveau industriel » installé dans le local technique de votre station. Il dialogue en continu avec chaque pistolet de vos distributeurs et transmet chaque litre pompé à <strong>Full·Tek Station Pro</strong> en moins d'une seconde.
+    </div>
+
+    <!-- FULL TECHNICAL ARCHITECTURE SVG -->
+    <div class="card" style="padding:4mm;background:#F8FAFC;">
+      <div style="font-size:8.5pt;font-weight:800;color:var(--navy);margin-bottom:2.5mm;text-transform:uppercase;letter-spacing:0.6px;">
+        Schéma d'Interfaçage Matériel — Standard International des Réseaux Pétroliers
+      </div>
+      <svg viewBox="0 0 680 185" width="100%" height="175" xmlns="http://www.w3.org/2000/svg">
+        <!-- Layer 1 -->
+        <rect x="4" y="6" width="165" height="172" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+        <rect x="4" y="6" width="165" height="24" rx="8" fill="#0B192C"/>
+        <text x="86" y="21" fill="#6EE7B7" font-size="8" font-weight="800" text-anchor="middle">PISTE &amp; SOUS-SOL</text>
+
+        <rect x="14" y="38" width="145" height="40" rx="6" fill="#EFF6FF" stroke="#93C5FD"/>
+        <text x="86" y="54" fill="#1E3A8A" font-size="8.5" font-weight="800" text-anchor="middle">⛽ Distributeurs Carburant</text>
+        <text x="86" y="68" fill="#475569" font-size="7" text-anchor="middle">Gilbarco · Tokheim · Wayne · Tatsuno</text>
+
+        <rect x="14" y="86" width="145" height="40" rx="6" fill="#ECFDF5" stroke="#6EE7B7"/>
+        <text x="86" y="102" fill="#065F46" font-size="8.5" font-weight="800" text-anchor="middle">🛢️ Sondes Cuves (ATG)</text>
+        <text x="86" y="116" fill="#475569" font-size="7" text-anchor="middle">Essence · Gasoil · GPL · Eau · Temp.</text>
+
+        <rect x="14" y="134" width="145" height="36" rx="6" fill="#FFFBEB" stroke="#FCD34D"/>
+        <text x="86" y="150" fill="#92400E" font-size="8.5" font-weight="800" text-anchor="middle">📟 Totem Prix &amp; RFID</text>
+        <text x="86" y="162" fill="#475569" font-size="7" text-anchor="middle">Affichage LED · Badges Pompistes</text>
+
+        <!-- Connectors 1 -> 2 -->
+        <line x1="169" y1="58" x2="218" y2="58" stroke="#2563EB" stroke-width="2"/>
+        <polygon points="216,54 224,58 216,62" fill="#2563EB"/>
+        <text x="195" y="51" fill="#1E40AF" font-size="6.8" font-weight="700" text-anchor="middle">RS-485</text>
+
+        <line x1="169" y1="106" x2="218" y2="106" stroke="#059669" stroke-width="2"/>
+        <polygon points="216,102 224,106 216,110" fill="#059669"/>
+        <text x="195" y="99" fill="#065F46" font-size="6.8" font-weight="700" text-anchor="middle">Sondes</text>
+
+        <line x1="169" y1="152" x2="218" y2="152" stroke="#D97706" stroke-width="2"/>
+        <polygon points="216,148 224,152 216,156" fill="#D97706"/>
+
+        <!-- Layer 2 -->
+        <rect x="224" y="6" width="176" height="172" rx="8" fill="#0B192C" stroke="#10B981" stroke-width="1.6"/>
+        <text x="312" y="23" fill="#34D399" font-size="8.2" font-weight="800" text-anchor="middle">CONTRÔLEURS INDUSTRIELS</text>
+
+        <rect x="236" y="34" width="152" height="58" rx="6" fill="#132845" stroke="#38BDF8"/>
+        <text x="312" y="50" fill="#FFFFFF" font-size="8.8" font-weight="800" text-anchor="middle">Forecourt Controller (FCC)</text>
+        <text x="312" y="64" fill="#BAE6FD" font-size="7.4" text-anchor="middle">DOMS PSS 5000 / Technotrade PTS-2</text>
+        <text x="312" y="78" fill="#94A3B8" font-size="7" text-anchor="middle">Protocoles IFSF · Two-Wire · Dart</text>
+
+        <rect x="236" y="102" width="152" height="64" rx="6" fill="#064E3B" stroke="#34D399"/>
+        <text x="312" y="118" fill="#FFFFFF" font-size="8.8" font-weight="800" text-anchor="middle">Console Jaugeage (ATG)</text>
+        <text x="312" y="132" fill="#A7F3D0" font-size="7.4" text-anchor="middle">Veeder-Root TLS-450PLUS</text>
+        <text x="312" y="145" fill="#A7F3D0" font-size="7.4" text-anchor="middle">OPW SiteSentinel · Franklin EVO</text>
+        <text x="312" y="158" fill="#6EE7B7" font-size="6.8" text-anchor="middle">Alarmes Eau · Fuites · Livraisons</text>
+
+        <!-- Connectors 2 -> 3 -->
+        <line x1="400" y1="92" x2="452" y2="92" stroke="#10B981" stroke-width="2.5"/>
+        <polygon points="450,87 460,92 450,97" fill="#10B981"/>
+        <text x="427" y="83" fill="#065F46" font-size="7" font-weight="800" text-anchor="middle">LAN / JSON</text>
+        <text x="427" y="104" fill="#065F46" font-size="6.8" font-weight="700" text-anchor="middle">Temps Réel</text>
+
+        <!-- Layer 3 -->
+        <rect x="460" y="6" width="215" height="172" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.6"/>
+        <rect x="460" y="6" width="215" height="24" rx="8" fill="#059669"/>
+        <text x="567" y="21" fill="#FFFFFF" font-size="8.2" font-weight="800" text-anchor="middle">FULL·TEK STATION PRO (ERP)</text>
+
+        <rect x="472" y="38" width="191" height="36" rx="6" fill="#F0FDF4" stroke="#BBF7D0"/>
+        <text x="567" y="53" fill="#065F46" font-size="8.5" font-weight="800" text-anchor="middle">🖥️ Caisse Tactile Piste &amp; Boutique</text>
+        <text x="567" y="66" fill="#475569" font-size="7" text-anchor="middle">Tickets 80mm FR/AR · Wallets MRU · Flottes</text>
+
+        <rect x="472" y="82" width="191" height="38" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
+        <text x="567" y="97" fill="#0F172A" font-size="8.5" font-weight="800" text-anchor="middle">📊 Back-Office Station (BOS)</text>
+        <text x="567" y="110" fill="#475569" font-size="7" text-anchor="middle">Wet-Stock · Quarts · Clôture Z · Marges</text>
+
+        <rect x="472" y="128" width="191" height="40" rx="6" fill="#0B192C"/>
+        <text x="567" y="144" fill="#34D399" font-size="8.5" font-weight="800" text-anchor="middle">☁️ Cloud Dirigeant Multi-Stations</text>
+        <text x="567" y="158" fill="#CBD5E1" font-size="7" text-anchor="middle">Supervision Mobile · Alertes WhatsApp</text>
+      </svg>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="badge badge-blue">FCC</span> Pilotage Actif des Distributeurs</div>
+        <ul class="clean">
+          <li><strong>Compatibilité Multi-Marques :</strong> Gilbarco Veeder-Root, Tokheim, Wayne Dresser, Tatsuno, Mepsan, Censtar, Scheidt &amp; Bachmann via contrôleur universel <strong>DOMS PSS 5000</strong> ou <strong>Technotrade PTS-2</strong>.</li>
+          <li><strong>Modes d'Exploitation Flexibles :</strong> Pré-paiement strict (préréglage montant en MRU ou volume en Litres), Post-paiement avec suivi en direct, ou mode Pompiste avec badge RFID.</li>
+          <li><strong>Index Électroniques Inviolables :</strong> Lecture automatique des totalisateurs électroniques à chaque ouverture/fermeture de quart — zéro erreur de recopie.</li>
+          <li><strong>Sécurité &amp; Arrêt d'Urgence :</strong> Verrouillage d'un pistolet ou arrêt global de la piste directement depuis l'écran caisse.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="badge badge-green">Bénéfices</span> Ce que gagne le Propriétaire</div>
+        <ul class="clean">
+          <li><strong>Élimination des Ventes « Oubliées » :</strong> Chaque décrochage de pistolet crée instantanément une transaction en attente d'encaissement sur la caisse.</li>
+          <li><strong>Synchronisation Prix Instantanée :</strong> En cas de révision officielle des prix du carburant, mettez à jour toutes les pompes et le totem LED en une seule opération tracée.</li>
+          <li><strong>Identification Automatique du Pompiste :</strong> Chaque pompiste badge (RFID/NFC) sur la pompe : son chiffre d'affaires exact est calculé à la seconde près.</li>
+          <li><strong>Historique Complet par Pistolet :</strong> Suivez les débits, détectez une pompe lente ou un volucompteur déréglé avant de perdre des litres.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card-dark">
+      <div class="card-title">💡 Pourquoi le contrôleur Technotrade PTS-2 ou DOMS PSS 5000 est un atout majeur en Mauritanie ?</div>
+      <p style="font-size:8.6pt;color:#E2E8F0;line-height:1.48;">
+        Beaucoup de stations en Mauritanie disposent d'un parc mixte (ex. 2 pompes Gilbarco + 2 pompes Tokheim ou Censtar). Grâce à un contrôleur universel comme <strong>PTS-2</strong> (compact, économique, robuste aux coupures électriques) ou <strong>DOMS PSS 5000</strong> (standard des majors pétrolières), <strong>Full·Tek Station Pro</strong> unifie 100% de vos pompes et sondes dans une seule interface moderne sans avoir à remplacer vos distributeurs existants.
+      </p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Station Pro · Contrôle Piste &amp; Forecourt Controller (FCC)</div>
+    <div class="pg">Page 3 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 4 : JAUGEAGE ÉLECTRONIQUE DES CUVES (ATG) & WET-STOCK             -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">03 · Contrôle des Cuves Souterraines (ATG)</div>
+      <h2>Jaugeage Électronique, Détection d'Eau &amp; Réconciliation Wet-Stock</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Station Pro</strong>Zéro Perte Carburant</div>
+  </div>
+
+  <div class="page-body">
+    <div class="grid-2" style="align-items:stretch;">
+      <!-- SVG TANK DIAGRAM -->
+      <div class="card" style="background:#F8FAFC;display:flex;flex-direction:column;justify-content:center;">
+        <div style="font-size:8.5pt;font-weight:800;color:var(--navy);margin-bottom:2mm;text-transform:uppercase;">
+          Anatomie d'une Cuve Souterraine Connectée (Sonde ATG)
+        </div>
+        <svg viewBox="0 0 320 205" width="100%" height="195" xmlns="http://www.w3.org/2000/svg">
+          <!-- Ground surface -->
+          <rect x="0" y="0" width="320" height="32" fill="#E2E8F0"/>
+          <text x="160" y="19" fill="#334155" font-size="8" font-weight="800" text-anchor="middle">SOL / DALLE BÉTON PISTE</text>
+          <!-- Underground soil -->
+          <rect x="0" y="32" width="320" height="173" fill="#F1F5F9"/>
+
+          <!-- Tank shell -->
+          <rect x="26" y="64" width="268" height="114" rx="48" fill="#FFFFFF" stroke="#0F172A" stroke-width="3"/>
+
+          <!-- Fuel fill (Gasoil / Essence) -->
+          <clipPath id="tankClip">
+            <rect x="28" y="66" width="264" height="110" rx="46"/>
+          </clipPath>
+          <g clip-path="url(#tankClip)">
+            <!-- Fuel level -->
+            <rect x="26" y="96" width="268" height="68" fill="#10B981" fill-opacity="0.28"/>
+            <line x1="26" y1="96" x2="294" y2="96" stroke="#059669" stroke-width="2" stroke-dasharray="4,3"/>
+            <!-- Water layer at bottom -->
+            <rect x="26" y="164" width="268" height="16" fill="#2563EB" fill-opacity="0.45"/>
+          </g>
+
+          <!-- Probe shaft -->
+          <rect x="155" y="28" width="10" height="146" fill="#0F172A" rx="2"/>
+          <!-- Probe head -->
+          <rect x="142" y="20" width="36" height="14" rx="3" fill="#059669"/>
+          <text x="160" y="30" fill="#FFFFFF" font-size="7" font-weight="800" text-anchor="middle">ATG</text>
+
+          <!-- Fuel float -->
+          <rect x="148" y="91" width="24" height="10" rx="3" fill="#059669" stroke="#FFFFFF" stroke-width="1"/>
+          <!-- Water float -->
+          <rect x="148" y="159" width="24" height="9" rx="3" fill="#2563EB" stroke="#FFFFFF" stroke-width="1"/>
+
+          <!-- Labels -->
+          <text x="44" y="84" fill="#64748B" font-size="7.5" font-weight="700">Espace Vapeur (Ullage)</text>
+          <text x="44" y="124" fill="#065F46" font-size="8.5" font-weight="900">CARBURANT : 18 450 L</text>
+          <text x="44" y="137" fill="#065F46" font-size="7.4" font-weight="700">Volume 15°C · Temp: 28.4°C</text>
+
+          <text x="184" y="125" fill="#0F172A" font-size="7.5" font-weight="800">Flotteur Produit</text>
+          <text x="184" y="136" fill="#475569" font-size="7">Précision ±0,5 mm</text>
+
+          <text x="174" y="169" fill="#1E40AF" font-size="7.1" font-weight="900">⚠ EAU : 18 mm (Alerte)</text>
+          <text x="160" y="195" fill="#475569" font-size="7.5" font-weight="700" text-anchor="middle">Compatible Veeder-Root TLS-450PLUS · OPW · Franklin EVO</text>
+        </svg>
+      </div>
+
+      <!-- ATG CAPABILITIES -->
+      <div class="card">
+        <div class="card-title"><span class="badge badge-green">ATG</span> Ce que surveille Full·Tek 24h/24</div>
+        <ul class="clean">
+          <li><strong>Volume Réel &amp; Compensé à 15°C :</strong> En Mauritanie, la chaleur dilate le carburant ! Les sondes ATG mesurent la température sur toute la hauteur pour un stock exact compensé à 15°C.</li>
+          <li><strong>Détection d'Eau en Fond de Cuve :</strong> Alarme immédiate dès que le niveau d'eau atteint le seuil critique (ex. 15 mm) avant toute aspiration vers les pompes.</li>
+          <li><strong>Contrôle Anti-Fraude des Livraisons Citerne :</strong> Détection automatique du début et de la fin du dépotage. Le système compare le <em>Bon de Livraison</em> au <em>Volume réellement entré</em> en cuve et affiche l'écart exact (ex. −420 L manquants !).</li>
+          <li><strong>Détection Continue de Fuites :</strong> Surveillance nocturne et statique des cuves pour repérer toute micro-fuite souterraine invisible.</li>
+          <li><strong>Alertes Rupture Sèche (Ullage) :</strong> Calcul automatique de l'autonomie restante en jours selon la vitesse de vente + capacité libre exacte avant commande camion.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- WET-STOCK FORMULA -->
+    <div class="formula-bar">
+      <div class="f-label">Réconciliation Automatique Wet-Stock (Business Inventory Reconciliation — BIR)</div>
+      <div class="f-eq">Écart Réel = Stock Mesuré ATG − ( Stock Initial ATG + Livraisons ATG − Ventes Pompes FCC )</div>
+      <div class="f-sub">Calculée automatiquement à chaque quart et chaque fin de journée · Alerte immédiate si l'écart dépasse votre seuil de tolérance (ex. ±0,3%)</div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9.3pt;">🔍 Écart Négatif Chronique</div>
+        <p style="font-size:8.2pt;color:var(--slate-700);">Détecte immédiatement un <strong>volucompteur de pompe déréglé</strong> (qui donne trop de carburant au client), une <strong>fuite tuyauterie</strong> ou un détournement lors du dépotage.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9.3pt;">🧾 Preuve Irréfutable Fournisseur</div>
+        <p style="font-size:8.2pt;color:var(--slate-700);">Imprimez un <strong>Ticket Officiel de Réception Citerne</strong> (Volume avant, Volume après, Température, Net dépoté) à faire signer par le chauffeur avant son départ.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9.3pt;">📈 Courbe de Calibration (Barémage)</div>
+        <p style="font-size:8.2pt;color:var(--slate-700);">Import des tables de barémage officielles de chaque cuve cylindrique + auto-calibration fine pour une fiabilité comptable totale.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Station Pro · Jaugeage Électronique ATG &amp; Wet-Stock</div>
+    <div class="pg">Page 4 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 5 : LES 4 CENTRES DE PROFIT UNIFIÉS                               -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">04 · ERP Multi-Activités Intégré</div>
+      <h2>Une Seule Plateforme pour vos 4 Centres de Profit</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Station Pro</strong>Piste · Boutique · Café · Lavage</div>
+  </div>
+
+  <div class="page-body">
+    <div class="intro-box">
+      Aujourd'hui, une station-service rentable ne vend plus uniquement du carburant : la <strong>Boutique</strong>, le <strong>Café/Snack</strong> et le <strong>Lavage/Vidange</strong> génèrent jusqu'à <strong>40% de la marge nette</strong>. Full·Tek unifie les 4 pôles dans un seul logiciel avec comptabilité analytique séparée par activité.
+    </div>
+
+    <div class="grid-2">
+      <!-- Pôle 1 -->
+      <div class="card" style="border-top:4px solid #059669;">
+        <div class="card-title">⛽ 1. Piste Carburants &amp; Quarts Pompistes</div>
+        <ul class="clean">
+          <li><strong>Gestion Multi-Carburants :</strong> Essence Super, Gasoil, Gasoil Excellium, GPL, Pétrole lampant, Bouteilles de Gaz.</li>
+          <li><strong>Quarts / Relèves Automatisés :</strong> Ouverture et clôture de quart (Matin / Soir / Nuit) par îlot ou par pompiste avec calcul automatique du théorique à encaisser.</li>
+          <li><strong>Caisse Aveugle Pompiste :</strong> Le pompiste déclare ses espèces et reçus Bankily/Masrivi sans voir le théorique → écart calculé automatiquement.</li>
+          <li><strong>Tickets 80mm Bilingues FR/AR :</strong> Impression instantanée avec NIF, RC, immatriculation véhicule, volume, prix unitaire et mode de paiement.</li>
+        </ul>
+      </div>
+
+      <!-- Pôle 2 -->
+      <div class="card" style="border-top:4px solid #2563EB;">
+        <div class="card-title">🛒 2. Boutique / Supérette &amp; Lubrifiants</div>
+        <ul class="clean">
+          <li><strong>Encaissement Ultra-Rapide :</strong> Douchette code-barres EAN, recherche tactile instantanée, ticket combiné <em>Carburant + Boutique</em> sur une seule facture si souhaité.</li>
+          <li><strong>Gestion Complète des Stocks :</strong> Inventaires, bons d'achat fournisseurs, alertes seuil mini, dates de péremption et valorisation du stock (PMP).</li>
+          <li><strong>Rayon Lubrifiants &amp; Accessoires :</strong> Huiles moteur (5W30, 10W40, 15W40), filtres, liquides de refroidissement, accessoires auto.</li>
+          <li><strong>Analyse des Marges :</strong> Top articles vendus, taux de marge par famille, détection de la démarque inconnue.</li>
+        </ul>
+      </div>
+
+      <!-- Pôle 3 -->
+      <div class="card" style="border-top:4px solid #D97706;">
+        <div class="card-title">☕ 3. Café / Snack &amp; Restauration (Module Full·Tek Resto)</div>
+        <ul class="clean">
+          <li><strong>Caisse Café &amp; Restauration Native :</strong> Salles, terrasses, vente à emporter, menus/formules petit-déjeuner et combos.</li>
+          <li><strong>Routage Multi-Imprimantes :</strong> Envoi automatique des commandes boissons au Bar et plats chauds en Cuisine sans erreur.</li>
+          <li><strong>Fiches Techniques &amp; Contrôle Matières :</strong> Déstockage automatique du café en grains, lait, pain, viennoiseries à chaque vente.</li>
+          <li><strong>Borne Client / Menu QR :</strong> Permet aux voyageurs de commander rapidement pendant le plein ou le lavage de leur voiture.</li>
+        </ul>
+      </div>
+
+      <!-- Pôle 4 -->
+      <div class="card" style="border-top:4px solid #7C3AED;">
+        <div class="card-title">🚗 4. Lavage Auto, Vidange &amp; Pneumatique</div>
+        <ul class="clean">
+          <li><strong>Grille Tarifaire par Gabarit :</strong> Berline, 4x4 / Pick-up, Utilitaire, Camion — Lavage complet, extérieur, intérieur, moteur, lustrage.</li>
+          <li><strong>Fiches Véhicules &amp; Historique Entretien :</strong> Suivi par numéro d'immatriculation (date dernière vidange, huile utilisée, kilométrage, filtre changé).</li>
+          <li><strong>Commissions Laveurs &amp; Mécaniciens :</strong> Calcul automatique de la part ou prime par prestation réalisée pour chaque ouvrier.</li>
+          <li><strong>Alerte Fidélisation Client :</strong> Rappel automatique de la prochaine vidange ou offre fidélité (ex. 10e lavage offert).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="amber-box">
+      <strong>Rentabilité Analytique en 1 Clic :</strong> Chaque soir, votre Clôture Z ventile automatiquement le Chiffre d'Affaires, la Marge et la Trésorerie par centre de profit (<strong>Piste %</strong> · <strong>Boutique %</strong> · <strong>Café %</strong> · <strong>Lavage &amp; Vidange %</strong>). Vous savez exactement quel pôle rapporte le plus !
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Station Pro · Gestion Unifiée Piste, Boutique, Café &amp; Lavage</div>
+    <div class="pg">Page 5 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 6 : PAIEMENTS MAURITANIE, FLOTTES B2B & ANTI-FRAUDE               -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">05 · Paiements Locaux, Flottes B2B &amp; Contrôle Financier</div>
+      <h2>Wallets Mauritanie, Cartes Flottes Entreprises &amp; Clôture Z Aveugle</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Station Pro</strong>Sécurité Trésorerie</div>
+  </div>
+
+  <div class="page-body">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="badge badge-green">Mauritanie</span> Encaissements Multi-Canaux Natifs</div>
+        <p style="font-size:8.4pt;color:var(--slate-600);margin-bottom:2.8mm;">
+          Full·Tek est nativement conçu pour les usages financiers réels en Mauritanie (devise <strong>MRU</strong>) :
+        </p>
+        <ul class="clean">
+          <li><strong>Espèces MRU &amp; Paiement Mixte :</strong> Un client peut régler un plein de 4 000 MRU moitié en Espèces et moitié via Bankily sur le même ticket.</li>
+          <li><strong>Wallets Mobiles Mauritaniens :</strong> Ventilation dédiée <strong>Bankily</strong>, <strong>Masrivi</strong>, <strong>Sedad</strong>, <strong>Bimbank</strong>, <strong>Click</strong> (et tout autre wallet personnalisé) avec référence de transaction.</li>
+          <li><strong>Chèques &amp; Virements Entreprises :</strong> Suivi des encaissements différés et rapprochement bancaire simplifié.</li>
+          <li><strong>Caisse Multi-Caissiers :</strong> Détail exact des encaissements par caissier et par pompiste dans les Rapports X et Z.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="badge badge-blue">B2B</span> Gestion Flottes &amp; Cartes Carburant</div>
+        <p style="font-size:8.4pt;color:var(--slate-600);margin-bottom:2.8mm;">
+          Fidélisez les sociétés de transport, mines, BTP, ONG et administrations grâce à un module Flottes professionnel :
+        </p>
+        <ul class="clean">
+          <li><strong>Badges RFID / Cartes Prépayées ou Crédit (Karni B2B) :</strong> Identification sécurisée du véhicule et du chauffeur par code PIN ou badge.</li>
+          <li><strong>Plafonds &amp; Restrictions Intelligentes :</strong> Limite par plein, par jour ou par mois, restriction du type de carburant (ex. Gasoil uniquement) et horaires autorisés.</li>
+          <li><strong>Contrôle Kilométrique :</strong> Saisie obligatoire du compteur km → calcul automatique de la consommation réelle (<strong>L/100 km</strong>) pour détecter les abus.</li>
+          <li><strong>Facturation Mensuelle Automatique :</strong> Génération en 1 clic du relevé détaillé PDF par véhicule et de la facture globale conforme (NIF/RC/TVA).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card-dark">
+      <div class="card-title">🛡️ Dispositif Anti-Fraude &amp; Audit Interne de Niveau Bancaire</div>
+      <div class="grid-3" style="margin-top:2.5mm;">
+        <div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:3.2mm;">
+          <div style="color:#34D399;font-weight:800;font-size:8.8pt;margin-bottom:1.5mm;">1. Clôture Z Aveugle</div>
+          <p style="font-size:8pt;color:#CBD5E1;">Le caissier/pompiste compte sa caisse physique sans connaître le montant attendu par le système. Tout écart positif ou négatif est immédiatement consigné et alerté au dirigeant.</p>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:3.2mm;">
+          <div style="color:#FBBF24;font-weight:800;font-size:8.8pt;margin-bottom:1.5mm;">2. Journal d'Audit Inaltérable</div>
+          <p style="font-size:8pt;color:#CBD5E1;">Chaque annulation, remise, changement de prix, ouverture tiroir-caisse ou mode dégradé est horodaté avec l'identité exacte de l'utilisateur (code PIN / badge).</p>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:3.2mm;">
+          <div style="color:#60A5FA;font-weight:800;font-size:8.8pt;margin-bottom:1.5mm;">3. Alertes Dirigeant en Direct</div>
+          <p style="font-size:8pt;color:#CBD5E1;">Notification instantanée sur téléphone en cas d'écart de caisse important, d'eau détectée en cuve, de manquant livraison citerne ou de pompe hors-ligne.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-soft">
+      <div class="card-title">📄 Conformité Fiscale &amp; Rapports Comptables Prêts pour votre Expert-Comptable</div>
+      <div class="grid-4" style="margin-top:2mm;">
+        <div style="font-size:8.1pt;color:var(--slate-700);"><strong>• Rapport X &amp; Z 80mm</strong><br/>Impression thermique directe + archivage historique illimité.</div>
+        <div style="font-size:8.1pt;color:var(--slate-700);"><strong>• Exports Excel / CSV / PDF</strong><br/>Journal des ventes, achats citernes, marges et TVA.</div>
+        <div style="font-size:8.1pt;color:var(--slate-700);"><strong>• Livre de Police Cuves</strong><br/>Registre réglementaire entrées / sorties / stocks réels.</div>
+        <div style="font-size:8.1pt;color:var(--slate-700);"><strong>• Suivi Créances Clients</strong><br/>Balance âgée, relances et historique paiements flottes.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Station Pro · Paiements Mauritanie, Flottes B2B &amp; Audit Anti-Fraude</div>
+    <div class="pg">Page 6 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 7 : MULTI-STATIONS, HORS-LIGNE & ÉCOSYSTÈME MATÉRIEL              -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">06 · Pilotage Dirigeant &amp; Fiabilité Opérationnelle</div>
+      <h2>Supervision Multi-Stations, Mode 100% Hors-Ligne &amp; Matériel Clé en Main</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Station Pro</strong>Réseau &amp; Infrastructure</div>
+  </div>
+
+  <div class="page-body">
+    <!-- EXECUTIVE DASHBOARD MOCKUP SVG -->
+    <div class="card" style="background:#0B192C;color:#FFFFFF;padding:4.5mm;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3mm;">
+        <div style="font-size:9pt;font-weight:800;color:#34D399;">📊 APERÇU TABLEAU DE BORD DIRIGEANT — RÉSEAU MULTI-STATIONS (TEMPS RÉEL)</div>
+        <span class="badge badge-green">● EN LIGNE · SYNC AUTO</span>
+      </div>
+      <div class="grid-4" style="margin-bottom:3.5mm;">
+        <div style="background:#132845;border-radius:8px;padding:3mm;border-left:3px solid #10B981;">
+          <div style="font-size:7pt;color:#94A3B8;font-weight:700;">CA JOUR CONSOLIDÉ</div>
+          <div style="font-size:12.5pt;font-weight:900;color:#FFFFFF;margin:1mm 0;">1 845 600 MRU</div>
+          <div style="font-size:7pt;color:#34D399;">+11,4% vs semaine préc.</div>
+        </div>
+        <div style="background:#132845;border-radius:8px;padding:3mm;border-left:3px solid #3B82F6;">
+          <div style="font-size:7pt;color:#94A3B8;font-weight:700;">VOLUME DISTRIBUÉ</div>
+          <div style="font-size:12.5pt;font-weight:900;color:#FFFFFF;margin:1mm 0;">28 420 Litres</div>
+          <div style="font-size:7pt;color:#93C5FD;">Gasoil 64% · Essence 36%</div>
+        </div>
+        <div style="background:#132845;border-radius:8px;padding:3mm;border-left:3px solid #F59E0B;">
+          <div style="font-size:7pt;color:#94A3B8;font-weight:700;">HORS-CARBURANT</div>
+          <div style="font-size:12.5pt;font-weight:900;color:#FFFFFF;margin:1mm 0;">264 900 MRU</div>
+          <div style="font-size:7pt;color:#FDE68A;">Boutique · Café · Lavage</div>
+        </div>
+        <div style="background:#132845;border-radius:8px;padding:3mm;border-left:3px solid #10B981;">
+          <div style="font-size:7pt;color:#94A3B8;font-weight:700;">ÉCART WET-STOCK</div>
+          <div style="font-size:12.5pt;font-weight:900;color:#34D399;margin:1mm 0;">-0,08 %</div>
+          <div style="font-size:7pt;color:#A7F3D0;">Conforme · 0 Alerte Eau</div>
+        </div>
+      </div>
+
+      <!-- Tank level bars -->
+      <div class="grid-3" style="gap:3mm;">
+        <div style="background:rgba(255,255,255,0.06);border-radius:7px;padding:2.8mm;">
+          <div style="display:flex;justify-content:space-between;gap:4px;font-size:7.3pt;font-weight:700;margin-bottom:1.5mm;white-space:nowrap;">
+            <span>Cuve 1 · Gasoil (30k L)</span><span style="color:#34D399;">74% · 22 200 L</span>
+          </div>
+          <div style="height:7px;background:#1E293B;border-radius:99px;overflow:hidden;"><div style="width:74%;height:100%;background:#10B981;"></div></div>
+          <div style="font-size:6.8pt;color:#94A3B8;margin-top:1.2mm;">Autonomie : 4,5 jours · Eau : 0 mm</div>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:7px;padding:2.8mm;">
+          <div style="display:flex;justify-content:space-between;gap:4px;font-size:7.3pt;font-weight:700;margin-bottom:1.5mm;white-space:nowrap;">
+            <span>Cuve 2 · Essence (20k L)</span><span style="color:#FBBF24;">31% · 6 200 L</span>
+          </div>
+          <div style="height:7px;background:#1E293B;border-radius:99px;overflow:hidden;"><div style="width:31%;height:100%;background:#F59E0B;"></div></div>
+          <div style="font-size:6.8pt;color:#FDE68A;margin-top:1.2mm;">⚠ Réappro. sous 48h · Ullage: 13 800 L</div>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:7px;padding:2.8mm;">
+          <div style="display:flex;justify-content:space-between;gap:4px;font-size:7.3pt;font-weight:700;margin-bottom:1.5mm;white-space:nowrap;">
+            <span>Cuve 3 · Gasoil+ (20k L)</span><span style="color:#34D399;">82% · 16 400 L</span>
+          </div>
+          <div style="height:7px;background:#1E293B;border-radius:99px;overflow:hidden;"><div style="width:82%;height:100%;background:#38BDF8;"></div></div>
+          <div style="font-size:6.8pt;color:#94A3B8;margin-top:1.2mm;">Autonomie : 6 jours · Eau : 0 mm</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="badge badge-green">Résilience</span> Architecture 100% Hors-Ligne</div>
+        <ul class="clean">
+          <li><strong>Zéro Arrêt de Piste :</strong> Une coupure Internet (Mattel, Mauritel, Chinguitel) n'arrête jamais vos pompes ni vos caisses.</li>
+          <li><strong>Base Locale Sécurisée :</strong> Toutes les transactions, index, jaugeages et ventes boutique sont enregistrés localement sur le serveur de la station.</li>
+          <li><strong>Synchronisation Automatique :</strong> Dès le retour de la connexion, les données remontent de façon chiffrée vers votre tableau de bord Cloud Dirigeant.</li>
+          <li><strong>Protection Électrique :</strong> Recommandation onduleur (UPS) sur le contrôleur FCC, la console ATG et la caisse principale pour une continuité totale.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="badge badge-blue">Clé en Main</span> Écosystème Matériel Fourni &amp; Intégré</div>
+        <ul class="clean">
+          <li><strong>Contrôleurs FCC :</strong> Technotrade PTS-2 ou DOMS PSS 5000 configurés sur mesure pour vos marques de pompes existantes.</li>
+          <li><strong>Jaugeage ATG :</strong> Console et sondes magnétostrictives certifiées ATEX (zone explosive) pour vos cuves souterraines.</li>
+          <li><strong>Terminaux de Caisse &amp; Piste :</strong> Caisse tactile POS Windows/Android, imprimantes thermiques 80mm haute vitesse bilingues FR/AR, tiroir-caisse, douchettes code-barres.</li>
+          <li><strong>Terminaux Mobiles Pompistes (Option) :</strong> Encaissement &amp; impression ticket directement à côté du véhicule sur la piste.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="intro-box">
+      <strong>Interface 100% Bilingue Français / Arabe (العربية) :</strong> Les écrans caissiers, tickets clients, bons de livraison et rapports dirigeants fonctionnent en Français, en Arabe ou en mode Bilingue selon la préférence de chaque utilisateur.
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Station Pro · Supervision Multi-Stations &amp; Infrastructure Offline-First</div>
+    <div class="pg">Page 7 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 8 : PACKS, FEUILLE DE ROUTE & CONTACT COMMERCIAL                  -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">07 · Offres, Déploiement &amp; Accompagnement</div>
+      <h2>Choisissez la Formule Adaptée à votre Station-Service</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Station Pro</strong>Offre Modulaire</div>
+  </div>
+
+  <div class="page-body">
+    <div class="grid-3">
+      <!-- Pack 1 -->
+      <div class="pack">
+        <div>
+          <span class="badge badge-blue">Formule 1</span>
+          <h3>Pack Essentiel</h3>
+          <p class="pack-desc">Idéal pour démarrer rapidement la digitalisation complète de votre station avant l'équipement matériel piste/cuves.</p>
+          <ul class="clean">
+            <li>Gestion Piste &amp; Quarts pompistes</li>
+            <li>Boutique / Supérette (Code-barres &amp; Stock)</li>
+            <li>Module Café / Snack &amp; Lavage Auto</li>
+            <li>Wallets Mauritanie (Bankily, Masrivi, Sedad...)</li>
+            <li>Gestion Flottes &amp; Bons Carburant B2B</li>
+            <li>Clôture Z Aveugle &amp; Mode Hors-Ligne</li>
+            <li><strong>Évolutif</strong> vers FCC &amp; ATG à tout moment</li>
+          </ul>
+        </div>
+        <div class="pack-cta">Sur Devis · Installation 48h</div>
+      </div>
+
+      <!-- Pack 2 -->
+      <div class="pack featured">
+        <div>
+          <span class="badge badge-green">★ Recommandé</span>
+          <h3>Pack Pro Interfacé</h3>
+          <p class="pack-desc">Le standard anti-fraude : liaison temps réel avec vos distributeurs de carburant + gestion unifiée des 4 pôles.</p>
+          <ul class="clean">
+            <li><strong>Tout le Pack Essentiel inclus</strong></li>
+            <li><strong>Interfaçage Pompes (FCC)</strong> : PTS-2 ou DOMS</li>
+            <li>Index électroniques 100% automatiques</li>
+            <li>Préréglage montant/litres &amp; arrêt d'urgence</li>
+            <li>Badges RFID identification pompistes</li>
+            <li>Changement de prix centralisé pompes/totem</li>
+            <li>Dashboard Dirigeant temps réel sur mobile</li>
+          </ul>
+        </div>
+        <div class="pack-cta">Audit Technique Gratuit + Devis</div>
+      </div>
+
+      <!-- Pack 3 -->
+      <div class="pack">
+        <div>
+          <span class="badge badge-amber">Réseaux &amp; Majors</span>
+          <h3>Pack Industriel Intégral</h3>
+          <p class="pack-desc">Contrôle absolu de la citerne jusqu'au pistolet, conçu pour les stations à fort débit et réseaux multi-sites.</p>
+          <ul class="clean">
+            <li><strong>Tout le Pack Pro Interfacé inclus</strong></li>
+            <li><strong>Jaugeage Cuves (ATG)</strong> : Veeder-Root / OPW</li>
+            <li>Réconciliation Wet-Stock automatique (BIR)</li>
+            <li>Détection eau en cuve &amp; fuites 24h/24</li>
+            <li>Contrôle anti-fraude livraisons citernes</li>
+            <li>Supervision consolidée Multi-Stations</li>
+            <li>SLA Support prioritaire &amp; maintenance</li>
+          </ul>
+        </div>
+        <div class="pack-cta">Étude Ingénierie Sur Mesure</div>
+      </div>
+    </div>
+
+    <!-- DEPLOYMENT ROADMAP -->
+    <div>
+      <div style="font-size:9.2pt;font-weight:900;color:var(--navy);margin-bottom:2.8mm;text-transform:uppercase;letter-spacing:0.5px;">
+        Méthodologie de Déploiement Clé en Main en 4 Étapes
+      </div>
+      <div class="grid-4">
+        <div class="step-box">
+          <div class="step-num">1</div>
+          <div style="font-weight:800;font-size:8.6pt;color:var(--navy);margin-bottom:1mm;">Audit Technique Site</div>
+          <p style="font-size:7.8pt;color:var(--slate-600);">Relevé des marques/modèles de pompes, nombre de pistolets, cuves souterraines et câblage existant.</p>
+        </div>
+        <div class="step-box">
+          <div class="step-num">2</div>
+          <div style="font-weight:800;font-size:8.6pt;color:var(--navy);margin-bottom:1mm;">Interfaçage &amp; Config</div>
+          <p style="font-size:7.8pt;color:var(--slate-600);">Installation du contrôleur FCC/ATG, raccordement caisse Full·Tek, import catalogue boutique &amp; flottes.</p>
+        </div>
+        <div class="step-box">
+          <div class="step-num">3</div>
+          <div style="font-weight:800;font-size:8.6pt;color:var(--navy);margin-bottom:1mm;">Formation Équipes</div>
+          <p style="font-size:7.8pt;color:var(--slate-600);">Formation pratique sur site des pompistes, caissiers, gérant de station et dirigeant (FR &amp; AR).</p>
+        </div>
+        <div class="step-box">
+          <div class="step-num">4</div>
+          <div style="font-weight:800;font-size:8.6pt;color:var(--navy);margin-bottom:1mm;">Mise en Service &amp; SAV</div>
+          <p style="font-size:7.8pt;color:var(--slate-600);">Accompagnement au démarrage, première réconciliation Wet-Stock et support technique local réactif.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ROI BOX -->
+    <div class="intro-box" style="padding:3.8mm 5mm;">
+      <strong>Un investissement autofinancé en quelques mois :</strong> Sur une station débitant 15 000 L/jour, la simple élimination de <strong>0,5% à 1% de pertes invisibles</strong> (erreurs d'index, manquants livraison citerne, écarts de quarts, fuites non détectées) représente une économie directe de <strong>plusieurs millions de MRU par an</strong> — rentabilisant intégralement votre système dès le premier semestre.
+    </div>
+
+    <!-- CONTACT CTA -->
+    <div class="contact-banner">
+      <div>
+        <div style="font-size:7.5pt;font-weight:800;text-transform:uppercase;letter-spacing:1.4px;color:#6EE7B7;margin-bottom:1.5mm;">
+          Passez au Standard Industriel dès Aujourd'hui
+        </div>
+        <div style="font-size:13.5pt;font-weight:900;margin-bottom:2mm;">
+          Demandez votre Démonstration &amp; Audit Technique Gratuit
+        </div>
+        <div style="font-size:8.5pt;color:#CBD5E1;">
+          Notre équipe d'ingénieurs se déplace sur votre station à Nouakchott et partout en Mauritanie pour évaluer la compatibilité de vos pompes et cuves.
+        </div>
+      </div>
+      <div style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.22);border-radius:10px;padding:4mm 5mm;min-width:64mm;font-size:8.3pt;line-height:1.65;">
+        <div style="font-weight:900;color:#34D399;font-size:9.2pt;margin-bottom:1mm;">Full·Tek Solutions</div>
+        <div>📍 Tevragh-Zeina, Nouakchott, Mauritanie</div>
+        <div>🌐 <strong>https://app.full-tek.com</strong></div>
+        <div>✉️ contact@full-tek.com</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Station Pro · Dossier Commercial &amp; Technique Client</div>
+    <div class="pg">Page 8 / 8</div>
+  </div>
+</section>
+
+</body>
+</html>
