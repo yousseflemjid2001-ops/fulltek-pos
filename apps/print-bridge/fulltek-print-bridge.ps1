@@ -120,10 +120,11 @@ public class FtThermalRaster {
     }
     if (lines.Count == 0) return new byte[0];
 
-    float basePt = isKitchen ? 24.0f : 22.5f;
-    float tallPt = isKitchen ? 28.0f : 27.0f;
-    const float marginX = 12.0f;
+    float basePt = isKitchen ? 24.0f : 22.0f;
+    float tallPt = isKitchen ? 27.0f : 25.5f;
+    const float marginX = 16.0f;
     const float maxDrawW = widthPx - (marginX * 2.0f);
+    const float fitTargetW = maxDrawW - 10.0f;
 
     using (Font fMono = new Font("Consolas", basePt, FontStyle.Bold, GraphicsUnit.Pixel))
     using (Font fMonoTall = new Font("Consolas", tallPt, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -134,7 +135,7 @@ public class FtThermalRaster {
       foreach (string l in lines) {
         string t = l.Trim();
         bool emph = Regex.IsMatch(t, @"^(TOTAL|NET A PAYER|RESTE A PAYER)", RegexOptions.IgnoreCase);
-        int h = emph ? 36 : (isKitchen ? 31 : 28);
+        int h = emph ? 35 : (isKitchen ? 31 : 28);
         heights.Add(h);
         totalH += h;
       }
@@ -153,27 +154,69 @@ public class FtThermalRaster {
           bool emph = Regex.IsMatch(t, @"^(TOTAL|NET A PAYER|RESTE A PAYER)", RegexOptions.IgnoreCase);
           bool arab = HasArabic(l);
           Font baseF = arab ? (emph ? fArabTall : fArab) : (emph ? fMonoTall : fMono);
-          Font drawF = baseF;
-          bool disposeDrawF = false;
-          try {
-            SizeF sz = g.MeasureString(l, baseF, 4000, StringFormat.GenericTypographic);
-            if (sz.Width > maxDrawW && sz.Width > 1f) {
-              float scaled = Math.Max(13.0f, baseF.Size * (maxDrawW / sz.Width) * 0.96f);
-              drawF = new Font(baseF.FontFamily, scaled, FontStyle.Bold, GraphicsUnit.Pixel);
-              disposeDrawF = true;
-            }
-            using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic)) {
-              sf.FormatFlags |= StringFormatFlags.NoWrap;
-              if (arab && !l.Contains("  ")) {
-                sf.Alignment = StringAlignment.Center;
-                sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
-              } else {
-                sf.Alignment = StringAlignment.Near;
+
+          // Split clean 2-column rows (e.g. "TOTAL TTC:     400 MRU" or "Bankily / ...   200 MRU")
+          // so the right amount is ALWAYS flush-right inside the safe printable width and never clips or BiDi-swaps.
+          string[] cols = Regex.Split(t, @"\s{2,}");
+          bool isTwoCol = (cols.Length == 2 && !t.StartsWith("-") && !t.StartsWith("=") && !t.StartsWith("*"));
+
+          if (isTwoCol) {
+            string leftTxt = cols[0];
+            string rightTxt = cols[1];
+            Font fL = HasArabic(leftTxt) ? (emph ? fArabTall : fArab) : (emph ? fMonoTall : fMono);
+            Font fR = HasArabic(rightTxt) ? (emph ? fArabTall : fArab) : (emph ? fMonoTall : fMono);
+            Font drawFL = fL;
+            Font drawFR = fR;
+            bool dispL = false;
+            bool dispR = false;
+            try {
+              SizeF szL = g.MeasureString(leftTxt, fL, 4000, StringFormat.GenericTypographic);
+              SizeF szR = g.MeasureString(rightTxt, fR, 4000, StringFormat.GenericTypographic);
+              float needed = szL.Width + szR.Width + 14.0f;
+              if (needed > fitTargetW && needed > 1f) {
+                float ratio = (fitTargetW / needed) * 0.94f;
+                drawFL = new Font(fL.FontFamily, Math.Max(13.0f, fL.Size * ratio), FontStyle.Bold, GraphicsUnit.Pixel);
+                drawFR = new Font(fR.FontFamily, Math.Max(13.0f, fR.Size * ratio), FontStyle.Bold, GraphicsUnit.Pixel);
+                dispL = true;
+                dispR = true;
               }
-              g.DrawString(l, drawF, Brushes.Black, new RectangleF(marginX, y, maxDrawW, heights[i] + 4), sf);
+              using (StringFormat sfL = new StringFormat(StringFormat.GenericTypographic))
+              using (StringFormat sfR = new StringFormat(StringFormat.GenericTypographic)) {
+                sfL.FormatFlags |= StringFormatFlags.NoWrap;
+                sfL.Alignment = StringAlignment.Near;
+                sfR.FormatFlags |= StringFormatFlags.NoWrap;
+                sfR.Alignment = StringAlignment.Far;
+                RectangleF rect = new RectangleF(marginX, y, maxDrawW, heights[i] + 4);
+                g.DrawString(leftTxt, drawFL, Brushes.Black, rect, sfL);
+                g.DrawString(rightTxt, drawFR, Brushes.Black, rect, sfR);
+              }
+            } finally {
+              if (dispL) drawFL.Dispose();
+              if (dispR) drawFR.Dispose();
             }
-          } finally {
-            if (disposeDrawF) drawF.Dispose();
+          } else {
+            Font drawF = baseF;
+            bool disposeDrawF = false;
+            try {
+              SizeF sz = g.MeasureString(l, baseF, 4000, StringFormat.GenericTypographic);
+              if (sz.Width > fitTargetW && sz.Width > 1f) {
+                float scaled = Math.Max(13.0f, baseF.Size * (fitTargetW / sz.Width) * 0.94f);
+                drawF = new Font(baseF.FontFamily, scaled, FontStyle.Bold, GraphicsUnit.Pixel);
+                disposeDrawF = true;
+              }
+              using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic)) {
+                sf.FormatFlags |= StringFormatFlags.NoWrap;
+                if (arab && !l.Contains("  ")) {
+                  sf.Alignment = StringAlignment.Center;
+                  sf.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+                } else {
+                  sf.Alignment = StringAlignment.Near;
+                }
+                g.DrawString(l, drawF, Brushes.Black, new RectangleF(marginX, y, maxDrawW, heights[i] + 4), sf);
+              }
+            } finally {
+              if (disposeDrawF) drawF.Dispose();
+            }
           }
           y += heights[i];
         }
@@ -278,8 +321,8 @@ function Build-EscPosBytes {
       $feed = [byte[]]@(0x0A, 0x0A, 0x0A)
       $ms.Write($feed, 0, $feed.Length)
     } else {
-      # ESC @ (Init) + ESC t 19 (CP858) + ESC M 0 (Font A 12x24) + ESC 3 22 (tight eco-paper spacing)
-      $init = [byte[]]@(0x1B, 0x40, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x16)
+      # ESC @ (Init) + GS L 28 0 (3.5mm left margin to center 36-col ticket on 80mm roll) + ESC t 19 (CP858) + ESC M 0 (Font A 12x24) + ESC 3 22 (tight eco-paper spacing)
+      $init = [byte[]]@(0x1B, 0x40, 0x1D, 0x4C, 0x1C, 0x00, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x16)
       $ms.Write($init, 0, $init.Length)
 
       # Crisp Bold ON (ESC E 1) for readability, double-height ONLY on TOTAL/NET A PAYER to stay ultra-compact
