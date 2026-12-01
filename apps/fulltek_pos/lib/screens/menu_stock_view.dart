@@ -1505,6 +1505,20 @@ class _MenuStockViewState extends State<MenuStockView> {
                 ),
               ),
               IconButton(
+                tooltip: 'Monter la famille',
+                onPressed: idx == 0
+                    ? null
+                    : () => store.moveCategoryOrder(c.id, -1),
+                icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+              ),
+              IconButton(
+                tooltip: 'Descendre la famille',
+                onPressed: idx >= cats.length - 1
+                    ? null
+                    : () => store.moveCategoryOrder(c.id, 1),
+                icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+              ),
+              IconButton(
                 key: Key('edit_family_${c.id}'),
                 tooltip: 'Renommer',
                 onPressed: () => _openCategoryDialog(existing: c),
@@ -1643,6 +1657,24 @@ class _MenuStockViewState extends State<MenuStockView> {
                 ),
               ),
               const SizedBox(width: 6),
+              IconButton(
+                tooltip: 'Mettre tout en haut (Favori)',
+                onPressed: () => store.moveMenuItemOrder(m.id, toTop: true),
+                icon: Icon(Icons.vertical_align_top_rounded,
+                    color: p.accent, size: 18),
+              ),
+              IconButton(
+                tooltip: 'Monter dans la famille',
+                onPressed: () => store.moveMenuItemOrder(m.id, delta: -1),
+                icon: Icon(Icons.arrow_upward_rounded,
+                    color: p.textMuted, size: 18),
+              ),
+              IconButton(
+                tooltip: 'Descendre dans la famille',
+                onPressed: () => store.moveMenuItemOrder(m.id, delta: 1),
+                icon: Icon(Icons.arrow_downward_rounded,
+                    color: p.textMuted, size: 18),
+              ),
               IconButton(
                 key: Key('portion86_dish_${m.id}'),
                 tooltip: 'Mode 86 · Compteur de portions',

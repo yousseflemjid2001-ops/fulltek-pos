@@ -4100,6 +4100,60 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  /// Moves a category up (delta = -1) or down (delta = +1) in the POS sidebar order.
+  void moveCategoryOrder(String categoryId, int delta) {
+    final idx = categories.indexWhere((c) => c.id == categoryId);
+    if (idx == -1) return;
+    final nextIdx = (idx + delta).clamp(0, categories.length - 1);
+    if (nextIdx == idx) return;
+    final moved = categories.removeAt(idx);
+    categories.insert(nextIdx, moved);
+    for (int i = 0; i < categories.length; i++) {
+      final c = categories[i];
+      categories[i] = MenuCategory(
+        id: c.id,
+        nameFr: c.nameFr,
+        nameAr: c.nameAr,
+        nameEn: c.nameEn,
+        icon: c.icon,
+        imageUrl: c.imageUrl,
+        sortOrder: i,
+        active: c.active,
+      );
+    }
+    notifyListeners();
+  }
+
+  /// Moves a menu item up (-1), down (+1), or straight to the top of its category (toTop = true).
+  void moveMenuItemOrder(String itemId, {int delta = 0, bool toTop = false}) {
+    final idx = menuItems.indexWhere((m) => m.id == itemId);
+    if (idx == -1) return;
+    final item = menuItems[idx];
+    if (toTop) {
+      menuItems.removeAt(idx);
+      menuItems.insert(0, item);
+      notifyListeners();
+      return;
+    }
+    if (delta == 0) return;
+    // Find previous/next item in the same category for intuitive per-family reordering
+    final sameCatIndices = <int>[];
+    for (int i = 0; i < menuItems.length; i++) {
+      if (menuItems[i].categoryId == item.categoryId) {
+        sameCatIndices.add(i);
+      }
+    }
+    final posInCat = sameCatIndices.indexOf(idx);
+    if (posInCat == -1) return;
+    final targetPosInCat = (posInCat + delta).clamp(0, sameCatIndices.length - 1);
+    if (targetPosInCat == posInCat) return;
+    final swapIdx = sameCatIndices[targetPosInCat];
+    final tmp = menuItems[swapIdx];
+    menuItems[swapIdx] = item;
+    menuItems[idx] = tmp;
+    notifyListeners();
+  }
+
   /// Sets or clears the Mode 86 portion counter for a menu item.
   /// Passing `null` restores unlimited availability; `0` marks the item sold out (86).
   void setMenuItemPortionCounter(String itemId, int? portions) {
