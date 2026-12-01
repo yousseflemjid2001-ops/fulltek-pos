@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.1.0-native-win-476px'
+$Version = '2.2.0-native-win-476px-bigkitchen'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -120,8 +120,8 @@ public class FtThermalRaster {
     }
     if (lines.Count == 0) return new byte[0];
 
-    float basePt = isKitchen ? 23.0f : 21.5f;
-    float tallPt = isKitchen ? 26.0f : 24.5f;
+    float basePt = isKitchen ? 28.5f : 21.5f;
+    float tallPt = isKitchen ? 32.0f : 24.5f;
     const float marginX = 16.0f;
     // Use 476px safe printable width (right edge at 492px) so it fits 100% cleanly
     // on ALL 80mm thermal printers (including 72mm / 512-dot heads) with zero MRU clipping!
@@ -137,7 +137,7 @@ public class FtThermalRaster {
       foreach (string l in lines) {
         string t = l.Trim();
         bool emph = Regex.IsMatch(t, @"^(TOTAL|NET A PAYER|RESTE A PAYER)", RegexOptions.IgnoreCase);
-        int h = emph ? 35 : (isKitchen ? 31 : 28);
+        int h = emph ? 35 : (isKitchen ? 37 : 28);
         heights.Add(h);
         totalH += h;
       }
@@ -336,7 +336,7 @@ function Build-EscPosBytes {
         $trim = $line.Trim()
         # Skip consecutive redundant empty lines to save thermal paper
         if ($trim.Length -eq 0) { continue }
-        $isEmphasis = ($trim -match '(?i)^(TOTAL|NET A PAYER|RESTE A PAYER)')
+        $isEmphasis = ($trim -match '(?i)^(TOTAL|NET A PAYER|RESTE A PAYER)') -or ($IsKitchen -and ($trim -match '^\d+x\s+' -or $trim -match '^(NOTE:|COMMENTAIRE:)'))
         if ($isEmphasis) {
           $ms.Write($boldTall, 0, $boldTall.Length)
         } else {

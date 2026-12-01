@@ -1368,6 +1368,7 @@ function createApp(options = {}) {
         res.writeHead(200, {
           'Content-Type': 'text/plain; charset=utf-8',
           'Content-Disposition': 'attachment; filename="fulltek-print-bridge.ps1"',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
           'Access-Control-Allow-Origin': '*',
         });
         res.end(content);
