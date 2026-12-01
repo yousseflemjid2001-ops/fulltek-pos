@@ -11,6 +11,7 @@ import '../widgets/touch_numpad.dart';
 import 'checkout_dialog.dart';
 import 'modifiers_dialog.dart';
 import 'remake_comp_dialog.dart';
+import 'shift_handover_dialog.dart';
 import 'split_bill_dialog.dart';
 
 class PosRegisterView extends StatefulWidget {
@@ -5711,68 +5712,217 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               ),
             )
           else
-            ElevatedButton.icon(
-              key: const Key('open_checkout_btn'),
-              onPressed: canPay ? _openCheckout : null,
-              icon: const Icon(Icons.point_of_sale_rounded),
-              label: Text(
-                '${i18n.t('checkout').toUpperCase()} · ${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
-                style:
-                    const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900),
-              ),
+            Row(
+              children: [
+                OutlinedButton(
+                  key: const Key('pos_quick_functions_btn'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 11, vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: _openPosQuickFunctionsSheet,
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.apps_rounded, size: 19),
+                      SizedBox(width: 4),
+                      Text(
+                        'Plus',
+                        style: TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    key: const Key('open_checkout_btn'),
+                    onPressed: canPay ? _openCheckout : null,
+                    icon: const Icon(Icons.point_of_sale_rounded),
+                    label: Text(
+                      '${i18n.t('checkout').toUpperCase()} · ${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
+                      style: const TextStyle(
+                          fontSize: 14.5, fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          if (store.completedOrders.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            OutlinedButton.icon(
-              key: const Key('reprint_last_ticket_btn'),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                visualDensity: VisualDensity.compact,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _reprintLastCustomerTicket() async {
+    final store = widget.store;
+    if (store.completedOrders.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Aucun ticket encaissé pour le moment.')),
+      );
+      return;
+    }
+    final last = store.completedOrders.first;
+    final txt =
+        '*** DUPLICATA ***\n${buildReceiptForClosedOrder(last, store: store)}';
+    final caisseCfg = store.stationPrinters['CAISSE'];
+    final canDirect = store.silentDirectPrintEnabled &&
+        caisseCfg != null &&
+        caisseCfg['enabled'] == true &&
+        '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
+    if (canDirect) {
+      final err = await store.sendDirectPrintJob(
+        stationKey: 'CAISSE',
+        text: txt,
+        openDrawerOverride: false,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: err != null ? Colors.red.shade700 : null,
+          content: Text(err != null
+              ? '⚠️ Imprimante Caisse : $err'
+              : '🖨️ Dernier ticket (#${last.ticketNumber}) réimprimé !'),
+        ),
+      );
+      return;
+    }
+    if (!mounted) return;
+    showReceiptPreviewDialog(
+      context,
+      title: 'Dernier ticket · #${last.ticketNumber}',
+      receiptText: txt,
+      logoDataUrl: store.receiptLogoDataUrl,
+      logoPosition: store.receiptLogoPosition,
+    );
+  }
+
+  Future<void> _openPosQuickFunctionsSheet() async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    final lastTicketNum = store.completedOrders.isNotEmpty
+        ? '#${store.completedOrders.first.ticketNumber}'
+        : null;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.apps_rounded, size: 22),
+            SizedBox(width: 8),
+            Text('Fonctions Rapides Caisse'),
+          ],
+        ),
+        content: SizedBox(
+          width: 460,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _quickFuncTile(
+                key: const Key('reprint_last_ticket_btn'),
+                icon: Icons.print_rounded,
+                label: lastTicketNum != null
+                    ? 'Imprimer dernier ticket\n($lastTicketNum)'
+                    : 'Imprimer dernier ticket',
+                color: p.primary,
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _reprintLastCustomerTicket();
+                },
               ),
-              onPressed: () async {
-                final last = store.completedOrders.first;
-                final txt =
-                    '*** DUPLICATA ***\n${buildReceiptForClosedOrder(last, store: store)}';
-                final caisseCfg = store.stationPrinters['CAISSE'];
-                final canDirect = store.silentDirectPrintEnabled &&
-                    caisseCfg != null &&
-                    caisseCfg['enabled'] == true &&
-                    '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
-                if (canDirect) {
-                  final err = await store.sendDirectPrintJob(
-                    stationKey: 'CAISSE',
-                    text: txt,
-                    openDrawerOverride: false,
-                  );
+              _quickFuncTile(
+                key: const Key('quick_open_drawer_btn'),
+                icon: Icons.point_of_sale_outlined,
+                label: 'Ouvrir tiroir-caisse\n(Sans vente)',
+                color: p.accent,
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  final err = await store.openCashDrawerNow();
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       backgroundColor: err != null ? Colors.red.shade700 : null,
-                      content: Text(err != null
-                          ? '⚠️ Imprimante Caisse : $err'
-                          : '🖨️ Dernier ticket (#${last.ticketNumber}) réimprimé !'),
+                      content: Text(
+                          err ?? '💵 Impulsion envoyée au tiroir-caisse !'),
                     ),
                   );
-                  return;
-                }
-                if (!mounted) return;
-                showReceiptPreviewDialog(
-                  context,
-                  title: 'Dernier ticket · #${last.ticketNumber}',
-                  receiptText: txt,
-                  logoDataUrl: store.receiptLogoDataUrl,
-                  logoPosition: store.receiptLogoPosition,
-                );
-              },
-              icon: const Icon(Icons.print_rounded, size: 16),
-              label: Text(
-                'Imprimer dernier ticket (#${store.completedOrders.first.ticketNumber})',
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                },
               ),
-            ),
-          ],
+              _quickFuncTile(
+                key: const Key('quick_report_x_btn'),
+                icon: Icons.receipt_long_rounded,
+                label: 'Rapport X Rapide\n(Sans clôture)',
+                color: const Color(0xFF0EA5E9),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  showReportXDialog(context, store);
+                },
+              ),
+              _quickFuncTile(
+                key: const Key('quick_order_comment_btn'),
+                icon: Icons.comment_outlined,
+                label: 'Commentaire\ncommande cuisine',
+                color: const Color(0xFFF59E0B),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openOrderCommentDialog();
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fermer'),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _quickFuncTile({
+    Key? key,
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return SizedBox(
+      width: 215,
+      height: 76,
+      child: Material(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(icon, color: color, size: 24),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
