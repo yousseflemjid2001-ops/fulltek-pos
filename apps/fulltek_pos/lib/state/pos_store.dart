@@ -210,6 +210,7 @@ class PosStore extends ChangeNotifier {
       _resetTenantOperationalState();
       _restoreFromStorage();
       _restorePrinterConfigDedicated();
+      Future.microtask(restorePrinterConfigFromBridge);
       if (kOfflineOnlyMode && !accountLoggedIn) {
         _seedMauritanianRestaurantData();
         accountLoggedIn = true;
@@ -290,20 +291,102 @@ class PosStore extends ChangeNotifier {
   static const _storageKey = 'fulltek_pos_state_v1';
   static const _printersStorageKey = 'fulltek_printers_cfg_v1';
 
+  String _encodePrinterConfigPayload() {
+    return jsonEncode({
+      'printBridgeUrl': printBridgeUrl,
+      'silentDirectPrintEnabled': silentDirectPrintEnabled,
+      'showReduceFullscreenButton': showReduceFullscreenButton,
+      'ticketLanguageMode': ticketLanguageMode,
+      'receiptTicketOff': receiptTicketOff,
+      'stationPrinters': stationPrinters,
+    });
+  }
+
   void _savePrinterConfigDedicated() {
     try {
-      localStorageWrite(
-        _printersStorageKey,
-        jsonEncode({
-          'printBridgeUrl': printBridgeUrl,
-          'silentDirectPrintEnabled': silentDirectPrintEnabled,
-          'showReduceFullscreenButton': showReduceFullscreenButton,
-          'ticketLanguageMode': ticketLanguageMode,
-          'receiptTicketOff': receiptTicketOff,
-          'stationPrinters': stationPrinters,
-        }),
-      );
+      final payload = _encodePrinterConfigPayload();
+      localStorageWrite(_printersStorageKey, payload);
+      // Also persist directly on the Windows PC disk via Print Bridge so changing
+      // Chrome profile / browser / clearing cache NEVER resets printers!
+      if (_enablePersistence) {
+        final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
+        _httpRequest(
+          'POST',
+          '$base/config',
+          headers: const {'Content-Type': 'application/json'},
+          body: payload,
+        ).catchError((_) => const HttpBridgeResponse(0, ''));
+      }
     } catch (_) {}
+  }
+
+  bool _applyPrinterConfigMap(Map map, {bool onlyIfMissingOrDisabled = false}) {
+    bool changed = false;
+    if (!onlyIfMissingOrDisabled) {
+      if (map['printBridgeUrl'] is String &&
+          (map['printBridgeUrl'] as String).trim().isNotEmpty) {
+        printBridgeUrl = (map['printBridgeUrl'] as String).trim();
+        changed = true;
+      }
+      if (map['silentDirectPrintEnabled'] is bool) {
+        silentDirectPrintEnabled = map['silentDirectPrintEnabled'] as bool;
+        changed = true;
+      }
+      if (map['showReduceFullscreenButton'] is bool) {
+        showReduceFullscreenButton = map['showReduceFullscreenButton'] as bool;
+        changed = true;
+      }
+      if (map['ticketLanguageMode'] is String) {
+        final lm = (map['ticketLanguageMode'] as String).trim().toUpperCase();
+        if (lm == 'FR' || lm == 'AR' || lm == 'BILINGUAL') {
+          ticketLanguageMode = lm;
+          changed = true;
+        }
+      }
+      if (map['receiptTicketOff'] is bool) {
+        receiptTicketOff = map['receiptTicketOff'] as bool;
+        changed = true;
+      }
+    }
+    final rawPrinters = map['stationPrinters'] as Map?;
+    if (rawPrinters != null) {
+      final hasAnyEnabledInMemory =
+          stationPrinters.values.any((c) => c['enabled'] == true);
+      for (final entry in rawPrinters.entries) {
+        final k = '${entry.key}'.toUpperCase();
+        if (entry.value is Map) {
+          final v = Map<String, dynamic>.from(entry.value as Map);
+          final cur = stationPrinters[k];
+          if (onlyIfMissingOrDisabled &&
+              hasAnyEnabledInMemory &&
+              cur != null &&
+              cur['enabled'] == true) {
+            continue;
+          }
+          if (onlyIfMissingOrDisabled &&
+              v['enabled'] != true &&
+              cur != null) {
+            continue;
+          }
+          final base = cur ??
+              {
+                'label': '${v['label'] ?? 'Imprimante $k'}',
+                'enabled': false,
+                'type': 'network',
+                'target': '',
+                'port': 9100,
+                'paperWidth': 80,
+                'autoCut': true,
+                'openDrawer': false,
+                'buzzer': true,
+                'copies': 1,
+              };
+          stationPrinters[k] = {...base, ...v};
+          changed = true;
+        }
+      }
+    }
+    return changed;
   }
 
   void _restorePrinterConfigDedicated() {
@@ -312,49 +395,34 @@ class PosStore extends ChangeNotifier {
       if (raw == null || raw.trim().isEmpty) return;
       final map = jsonDecode(raw);
       if (map is! Map) return;
-      if (map['printBridgeUrl'] is String &&
-          (map['printBridgeUrl'] as String).trim().isNotEmpty) {
-        printBridgeUrl = (map['printBridgeUrl'] as String).trim();
-      }
-      if (map['silentDirectPrintEnabled'] is bool) {
-        silentDirectPrintEnabled = map['silentDirectPrintEnabled'] as bool;
-      }
-      if (map['showReduceFullscreenButton'] is bool) {
-        showReduceFullscreenButton = map['showReduceFullscreenButton'] as bool;
-      }
-      if (map['ticketLanguageMode'] is String) {
-        final lm = (map['ticketLanguageMode'] as String).trim().toUpperCase();
-        if (lm == 'FR' || lm == 'AR' || lm == 'BILINGUAL') {
-          ticketLanguageMode = lm;
-        }
-      }
-      if (map['receiptTicketOff'] is bool) {
-        receiptTicketOff = map['receiptTicketOff'] as bool;
-      }
-      final rawPrinters = map['stationPrinters'] as Map?;
-      if (rawPrinters != null) {
-        for (final entry in rawPrinters.entries) {
-          final k = '${entry.key}'.toUpperCase();
-          if (entry.value is Map) {
-            final v = Map<String, dynamic>.from(entry.value as Map);
-            final base = stationPrinters[k] ??
-                {
-                  'label': '${v['label'] ?? 'Imprimante $k'}',
-                  'enabled': false,
-                  'type': 'network',
-                  'target': '',
-                  'port': 9100,
-                  'paperWidth': 80,
-                  'autoCut': true,
-                  'openDrawer': false,
-                  'buzzer': true,
-                  'copies': 1,
-                };
-            stationPrinters[k] = {...base, ...v};
-          }
-        }
-      }
+      _applyPrinterConfigMap(map);
     } catch (_) {}
+  }
+
+  /// Restores printer settings saved permanently on the Windows PC disk
+  /// (`%LOCALAPPDATA%\FullTekPrintBridge\printers-config.json`), so switching
+  /// Chrome profiles, clearing cache, or opening Edge never disables printers.
+  Future<bool> restorePrinterConfigFromBridge() async {
+    try {
+      final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
+      final res = await _httpRequest('GET', '$base/config');
+      if (res.statusCode < 200 || res.statusCode >= 300) return false;
+      final map = jsonDecode(res.body);
+      if (map is! Map || map['empty'] == true) return false;
+      final hasAnyEnabledLocal =
+          stationPrinters.values.any((c) => c['enabled'] == true);
+      final changed = _applyPrinterConfigMap(
+        map,
+        onlyIfMissingOrDisabled: hasAnyEnabledLocal,
+      );
+      if (changed) {
+        localStorageWrite(_printersStorageKey, _encodePrinterConfigPayload());
+        notifyListeners();
+      }
+      return changed;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override

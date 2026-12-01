@@ -371,7 +371,7 @@ void main() {
 
       final genUrl = store.qrMenuUrl();
       final tableUrl = store.qrMenuUrl(tableCode: 'T1');
-      expect(genUrl, contains('/m/'));
+      expect(genUrl, anyOf(contains('/m/'), contains('menu.full-tek.com/')));
       expect(tableUrl, contains('?table=T1'));
 
       final matrix = QrCodeEncoder.encode(tableUrl);

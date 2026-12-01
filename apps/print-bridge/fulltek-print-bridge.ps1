@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.2.0-native-win-476px-bigkitchen'
+$Version = '2.3.0-native-win-persist'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -539,6 +539,39 @@ while ($listener.IsListening) {
         $minimized = [FtNativeRawPrint]::MinimizeForegroundWindow()
         Write-JsonResponse $res 200 @{ ok = $true; minimized = $minimized }
         continue
+      }
+
+      if ($path -eq '/config') {
+        $cfgDir = Join-Path $env:LOCALAPPDATA 'FullTekPrintBridge'
+        $cfgFile = Join-Path $cfgDir 'printers-config.json'
+        if ($req.HttpMethod -eq 'GET') {
+          if (Test-Path $cfgFile) {
+            $rawCfg = [System.IO.File]::ReadAllText($cfgFile, [System.Text.Encoding]::UTF8)
+            $bufCfg = [System.Text.Encoding]::UTF8.GetBytes($rawCfg)
+            $res.StatusCode = 200
+            $res.ContentType = 'application/json; charset=utf-8'
+            $res.Headers['Access-Control-Allow-Origin'] = '*'
+            $res.Headers['Access-Control-Allow-Private-Network'] = 'true'
+            $res.Headers['Cache-Control'] = 'no-store'
+            $res.ContentLength64 = $bufCfg.Length
+            $res.OutputStream.Write($bufCfg, 0, $bufCfg.Length)
+            $res.OutputStream.Close()
+          } else {
+            Write-JsonResponse $res 200 @{ ok = $true; empty = $true }
+          }
+          continue
+        }
+        if ($req.HttpMethod -eq 'POST') {
+          $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+          $rawBody = $reader.ReadToEnd()
+          $reader.Close()
+          if (-not (Test-Path $cfgDir)) { New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null }
+          if (-not [string]::IsNullOrWhiteSpace($rawBody)) {
+            [System.IO.File]::WriteAllText($cfgFile, $rawBody, [System.Text.Encoding]::UTF8)
+          }
+          Write-JsonResponse $res 200 @{ ok = $true; saved = $true }
+          continue
+        }
       }
 
       if ($req.HttpMethod -eq 'POST' -and ($path -eq '/print' -or $path -eq '/drawer')) {
