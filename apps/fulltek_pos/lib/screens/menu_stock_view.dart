@@ -330,13 +330,99 @@ class _MenuStockViewState extends State<MenuStockView> {
     );
   }
 
-  Future<void> _openDishDialog({MenuItem? existing}) async {
+  Future<void> _openPortionCounterDialog(MenuItem item) async {
+    final ctrl = TextEditingController(
+      text: item.remainingPortions != null ? '${item.remainingPortions}' : '',
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Mode 86 · Portions (${item.nameFr})'),
+        content: SizedBox(
+          width: 340,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Définissez le nombre de portions disponibles aujourd\'hui. L\'article passera automatiquement en ÉPUISÉ (86) dès que le compteur atteint 0.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Portions restantes (vide = illimité)',
+                  hintText: 'Ex: 20',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final preset in [0, 5, 10, 20, 30])
+                    ActionChip(
+                      label: Text(preset == 0 ? '0 (Épuisé 86)' : '$preset'),
+                      onPressed: () => ctrl.text = '$preset',
+                    ),
+                  ActionChip(
+                    label: const Text('∞ Illimité'),
+                    onPressed: () => ctrl.clear(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final raw = ctrl.text.trim();
+              final val = raw.isEmpty ? null : int.tryParse(raw);
+              widget.store.setMenuItemPortionCounter(item.id, val);
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  Future<void> _openDishDialog({
+    MenuItem? existing,
+    bool initialCombo = false,
+  }) async {
     final store = widget.store;
     final frCtrl = TextEditingController(text: existing?.nameFr ?? '');
     final arCtrl = TextEditingController(text: existing?.nameAr ?? '');
     final priceCtrl = TextEditingController(
         text: existing != null ? existing.priceMru.toStringAsFixed(0) : '');
-    final iconCtrl = TextEditingController(text: existing?.icon ?? '🍽');
+    final takeawayPriceCtrl = TextEditingController(
+        text: existing?.takeawayPriceMru != null
+            ? existing!.takeawayPriceMru!.toStringAsFixed(0)
+            : '');
+    final deliveryPriceCtrl = TextEditingController(
+        text: existing?.deliveryPriceMru != null
+            ? existing!.deliveryPriceMru!.toStringAsFixed(0)
+            : '');
+    final vipPriceCtrl = TextEditingController(
+        text: existing?.vipPriceMru != null
+            ? existing!.vipPriceMru!.toStringAsFixed(0)
+            : '');
+    final portionsCtrl = TextEditingController(
+        text: existing?.remainingPortions != null
+            ? '${existing!.remainingPortions}'
+            : '');
+    final iconCtrl = TextEditingController(
+        text: existing?.icon ?? (initialCombo ? '🍱' : '🍽'));
     final imageCtrl = TextEditingController(text: existing?.imageUrl ?? '');
     const presetPhotos = <String, String>{
       'Thiéboudienne': 'assets/images/menu/resto_thieb.jpg',
@@ -367,18 +453,24 @@ class _MenuStockViewState extends State<MenuStockView> {
     bool isTop = existing?.isTop ?? false;
     bool available = existing?.available ?? true;
     bool manualPrice = existing?.manualPrice ?? false;
+    bool isCombo = existing?.isCombo ?? initialCombo;
     final modGroups = List<ModifierGroup>.from(existing?.modifiers ?? const []);
     final modNameCtrl = TextEditingController();
     final modPriceCtrl = TextEditingController(text: '0');
-    String modGroupLabel = 'Suppléments';
-    bool modRequired = false;
+    String modGroupLabel =
+        isCombo ? 'Étape 1 · Plat Principal' : 'Suppléments';
+    bool modRequired = isCombo;
+    String modLinkedItemId = '';
+    String modStation = '';
     String? err;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: Text(existing == null ? 'Nouveau plat' : 'Modifier le plat'),
+          title: Text(existing == null
+              ? (isCombo ? 'Nouvelle Formule / Menu Combo' : 'Nouveau plat')
+              : (isCombo ? 'Modifier la Formule Combo' : 'Modifier le plat')),
           content: SingleChildScrollView(
             child: SizedBox(
               width: 420,
@@ -550,6 +642,19 @@ class _MenuStockViewState extends State<MenuStockView> {
                   ),
                   const SizedBox(height: 8),
                   SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('🍱 Formule / Menu Combo (Multi-étapes)'),
+                    subtitle: const Text(
+                        'Routage multi-imprimantes Cuisine/Bar & déstockage par choix'),
+                    value: isCombo,
+                    onChanged: (v) => setD(() {
+                      isCombo = v;
+                      if (v && iconCtrl.text.trim() == '🍽') {
+                        iconCtrl.text = '🍱';
+                      }
+                    }),
+                  ),
+                  SwitchListTile(
                     key: const Key('dish_manual_price_switch'),
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Saisie prix manuel en caisse (MRU)'),
@@ -570,13 +675,73 @@ class _MenuStockViewState extends State<MenuStockView> {
                     value: available,
                     onChanged: (v) => setD(() => available = v),
                   ),
-                  const Divider(height: 20),
+                  const SizedBox(height: 8),
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      'Suppléments & Options (ex: +Fromage, Taille, Sauce)',
+                      'Multi-Prix par Canal & Mode 86 (optionnel)',
                       style:
-                          TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                          TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: takeawayPriceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Emporter',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: deliveryPriceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Livraison',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: vipPriceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'VIP / Khaima',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: portionsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Portions 86',
+                            hintText: '∞',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 20),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      isCombo
+                          ? 'Étapes du Menu Combo (Plat → Accompagnement → Boisson)'
+                          : 'Suppléments & Options (ex: +Fromage, Taille, Sauce)',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 13),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -588,8 +753,20 @@ class _MenuStockViewState extends State<MenuStockView> {
                           initialValue: modGroupLabel,
                           isDense: true,
                           decoration:
-                              const InputDecoration(labelText: 'Groupe'),
+                              const InputDecoration(labelText: 'Étape / Groupe'),
                           items: const [
+                            DropdownMenuItem(
+                                value: 'Étape 1 · Plat Principal',
+                                child: Text('Étape 1 · Plat Principal (Requis)')),
+                            DropdownMenuItem(
+                                value: 'Étape 2 · Accompagnement',
+                                child: Text('Étape 2 · Accompagnement (Requis)')),
+                            DropdownMenuItem(
+                                value: 'Étape 3 · Boisson',
+                                child: Text('Étape 3 · Boisson (Requis)')),
+                            DropdownMenuItem(
+                                value: 'Étape 4 · Dessert Upsell',
+                                child: Text('Étape 4 · Dessert (Optionnel)')),
                             DropdownMenuItem(
                                 value: 'Suppléments',
                                 child: Text('Suppléments (Multiple)')),
@@ -607,14 +784,85 @@ class _MenuStockViewState extends State<MenuStockView> {
                             if (v == null) return;
                             setD(() {
                               modGroupLabel = v;
-                              modRequired =
-                                  (v == 'Taille' || v == 'Cuisson');
+                              modRequired = v == 'Taille' ||
+                                  v == 'Cuisson' ||
+                                  v.startsWith('Étape 1') ||
+                                  v.startsWith('Étape 2') ||
+                                  v.startsWith('Étape 3');
                             });
                           },
                         ),
                       ),
                     ],
                   ),
+                  if (isCombo) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: modLinkedItemId,
+                            isDense: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Lier un article du menu (Stock & Poste)',
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: '',
+                                child: Text('— Saisie libre —'),
+                              ),
+                              ...store.menuItems
+                                  .where((x) => x.id != existing?.id && !x.isCombo)
+                                  .map(
+                                    (x) => DropdownMenuItem(
+                                      value: x.id,
+                                      child: Text(
+                                        '${x.nameFr} (${x.kitchenStation})',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setD(() {
+                                modLinkedItemId = v;
+                                if (v.isNotEmpty) {
+                                  final picked = store.menuItems
+                                      .where((x) => x.id == v)
+                                      .firstOrNull;
+                                  if (picked != null) {
+                                    modNameCtrl.text = picked.nameFr;
+                                    modStation = picked.kitchenStation;
+                                  }
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: modStation,
+                            isDense: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Imprimante',
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                  value: '', child: Text('Par défaut')),
+                              ...stationItems,
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setD(() => modStation = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -623,8 +871,10 @@ class _MenuStockViewState extends State<MenuStockView> {
                         child: TextField(
                           key: const Key('dish_mod_name_input'),
                           controller: modNameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Option (ex: +Mozzarella)',
+                          decoration: InputDecoration(
+                            labelText: isCombo
+                                ? 'Choix (ex: Shawarma Viande, Coca)'
+                                : 'Option (ex: +Mozzarella)',
                             isDense: true,
                           ),
                         ),
@@ -645,7 +895,7 @@ class _MenuStockViewState extends State<MenuStockView> {
                       const SizedBox(width: 6),
                       IconButton.filledTonal(
                         key: const Key('dish_mod_add_btn'),
-                        tooltip: 'Ajouter le supplément',
+                        tooltip: 'Ajouter',
                         icon: const Icon(Icons.add_rounded),
                         onPressed: () {
                           final optName = modNameCtrl.text.trim();
@@ -655,13 +905,15 @@ class _MenuStockViewState extends State<MenuStockView> {
                           final isMulti = modGroupLabel == 'Suppléments' ||
                               modGroupLabel == 'Sauces';
                           final groupId =
-                              'grp-${modGroupLabel.toLowerCase().replaceAll(' ', '-')}';
+                              'grp-${modGroupLabel.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
                           final newOpt = ModifierOption(
                             id: 'opt-${DateTime.now().millisecondsSinceEpoch % 100000}',
                             nameFr: optName,
                             nameAr: optName,
                             nameEn: optName,
                             extraPriceMru: extra < 0 ? 0 : extra,
+                            linkedMenuItemId: modLinkedItemId,
+                            kitchenStation: modStation,
                           );
                           setD(() {
                             final gIdx =
@@ -692,6 +944,8 @@ class _MenuStockViewState extends State<MenuStockView> {
                             }
                             modNameCtrl.clear();
                             modPriceCtrl.text = '0';
+                            modLinkedItemId = '';
+                            modStation = '';
                           });
                         },
                       ),
@@ -766,6 +1020,12 @@ class _MenuStockViewState extends State<MenuStockView> {
                   setD(() => err = 'Veuillez saisir un nom et un prix valide.');
                   return;
                 }
+                final tkPrice = double.tryParse(takeawayPriceCtrl.text.trim());
+                final dlPrice = double.tryParse(deliveryPriceCtrl.text.trim());
+                final vpPrice = double.tryParse(vipPriceCtrl.text.trim());
+                final portVal = portionsCtrl.text.trim().isEmpty
+                    ? null
+                    : int.tryParse(portionsCtrl.text.trim());
                 final res = await store.saveMenuItem(
                   existingId: existing?.id,
                   nameFr: frCtrl.text.trim(),
@@ -774,13 +1034,22 @@ class _MenuStockViewState extends State<MenuStockView> {
                   priceMru: price,
                   kitchenStation: station,
                   iconEmoji: iconCtrl.text.trim().isEmpty
-                      ? '🍽'
+                      ? (isCombo ? '🍱' : '🍽')
                       : iconCtrl.text.trim(),
                   imageUrl: imageCtrl.text.trim(),
                   isTop: isTop,
                   available: available,
                   manualPrice: manualPrice,
                   modifiers: modGroups,
+                  isCombo: isCombo,
+                  remainingPortions: portVal,
+                  clearRemainingPortions: portionsCtrl.text.trim().isEmpty,
+                  takeawayPriceMru: tkPrice,
+                  clearTakeawayPrice: takeawayPriceCtrl.text.trim().isEmpty,
+                  deliveryPriceMru: dlPrice,
+                  clearDeliveryPrice: deliveryPriceCtrl.text.trim().isEmpty,
+                  vipPriceMru: vpPrice,
+                  clearVipPrice: vipPriceCtrl.text.trim().isEmpty,
                 );
                 if (res != null) {
                   setD(() => err = res);
@@ -797,6 +1066,10 @@ class _MenuStockViewState extends State<MenuStockView> {
     frCtrl.dispose();
     arCtrl.dispose();
     priceCtrl.dispose();
+    takeawayPriceCtrl.dispose();
+    deliveryPriceCtrl.dispose();
+    vipPriceCtrl.dispose();
+    portionsCtrl.dispose();
     iconCtrl.dispose();
     imageCtrl.dispose();
     modNameCtrl.dispose();
@@ -1149,6 +1422,13 @@ class _MenuStockViewState extends State<MenuStockView> {
                     icon: const Icon(Icons.delete_forever_rounded, size: 17),
                     label: const Text('Purge Totale / Options'),
                   ),
+                  if (_subTab == 0)
+                    OutlinedButton.icon(
+                      key: const Key('add_combo_btn'),
+                      onPressed: () => _openDishDialog(initialCombo: true),
+                      icon: const Icon(Icons.layers_rounded, size: 17),
+                      label: const Text('Nouvelle Formule / Combo'),
+                    ),
                   ElevatedButton.icon(
                     key: Key(_subTab == 0
                         ? 'add_dish_btn'
@@ -1291,16 +1571,64 @@ class _MenuStockViewState extends State<MenuStockView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${m.nameFr}  ·  ${m.nameAr}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14,
-                        color: p.textPrimary,
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${m.nameFr}  ·  ${m.nameAr}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        if (m.isCombo)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: p.accent.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '🍱 COMBO (${m.modifiers.length} étapes)',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: p.accent,
+                              ),
+                            ),
+                          ),
+                        if (m.remainingPortions != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: (m.remainingPortions! <= 3
+                                      ? p.danger
+                                      : p.warning)
+                                  .withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              m.remainingPortions! <= 0
+                                  ? '🚫 86 ÉPUISÉ'
+                                  : '🔢 ${m.remainingPortions} rest.',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: m.remainingPortions! <= 3
+                                    ? p.danger
+                                    : p.warning,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     Text(
-                      '${m.kitchenStation} · SKU: ${m.sku}',
+                      '${m.kitchenStation} · SKU: ${m.sku}${m.hasChannelPricing ? ' · Multi-Prix' : ''}',
                       style: TextStyle(fontSize: 11.5, color: p.textMuted),
                     ),
                   ],
@@ -1314,9 +1642,19 @@ class _MenuStockViewState extends State<MenuStockView> {
                   color: p.primary,
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 6),
+              IconButton(
+                key: Key('portion86_dish_${m.id}'),
+                tooltip: 'Mode 86 · Compteur de portions',
+                onPressed: () => _openPortionCounterDialog(m),
+                icon: Icon(
+                  Icons.pin_outlined,
+                  color: m.remainingPortions != null ? p.warning : p.textMuted,
+                  size: 19,
+                ),
+              ),
               Switch(
-                value: m.available,
+                value: m.available && !m.isOutOfStock,
                 onChanged: (v) =>
                     store.toggleItemAvailability(m.id, available: v),
               ),

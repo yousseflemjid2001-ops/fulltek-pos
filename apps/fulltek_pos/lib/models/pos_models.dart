@@ -495,6 +495,8 @@ class ModifierOption {
   final String nameEn;
   final double extraPriceMru;
   final String bomKey;
+  final String linkedMenuItemId;
+  final String kitchenStation;
 
   const ModifierOption({
     required this.id,
@@ -503,6 +505,8 @@ class ModifierOption {
     required this.nameEn,
     this.extraPriceMru = 0,
     this.bomKey = '',
+    this.linkedMenuItemId = '',
+    this.kitchenStation = '',
   });
 
   String label(String lang) =>
@@ -519,6 +523,10 @@ class ModifierOption {
           ((json['extraPriceMru'] ?? json['extra_price_mru'] ?? 0) as num)
               .toDouble(),
       bomKey: '${json['bomKey'] ?? json['bom_key'] ?? ''}',
+      linkedMenuItemId:
+          '${json['linkedMenuItemId'] ?? json['linked_menu_item_id'] ?? ''}',
+      kitchenStation:
+          '${json['kitchenStation'] ?? json['kitchen_station'] ?? ''}',
     );
   }
 
@@ -529,6 +537,8 @@ class ModifierOption {
         'nameEn': nameEn,
         'extraPriceMru': extraPriceMru,
         'bomKey': bomKey,
+        if (linkedMenuItemId.isNotEmpty) 'linkedMenuItemId': linkedMenuItemId,
+        if (kitchenStation.isNotEmpty) 'kitchenStation': kitchenStation,
       };
 }
 
@@ -594,6 +604,8 @@ class SelectedModifier {
   final String nameEn;
   final double extraPriceMru;
   final String bomKey;
+  final String linkedMenuItemId;
+  final String kitchenStation;
 
   const SelectedModifier({
     required this.groupId,
@@ -606,6 +618,8 @@ class SelectedModifier {
     this.nameEn = '',
     this.extraPriceMru = 0,
     this.bomKey = '',
+    this.linkedMenuItemId = '',
+    this.kitchenStation = '',
   });
 
   factory SelectedModifier.fromOption({
@@ -623,6 +637,8 @@ class SelectedModifier {
       nameEn: option.nameEn,
       extraPriceMru: option.extraPriceMru,
       bomKey: option.bomKey,
+      linkedMenuItemId: option.linkedMenuItemId,
+      kitchenStation: option.kitchenStation,
     );
   }
 
@@ -647,6 +663,10 @@ class SelectedModifier {
           ((json['extraPriceMru'] ?? json['extra_price_mru'] ?? 0) as num)
               .toDouble(),
       bomKey: '${json['bomKey'] ?? json['bom_key'] ?? ''}',
+      linkedMenuItemId:
+          '${json['linkedMenuItemId'] ?? json['linked_menu_item_id'] ?? ''}',
+      kitchenStation:
+          '${json['kitchenStation'] ?? json['kitchen_station'] ?? ''}',
     );
   }
 
@@ -661,6 +681,8 @@ class SelectedModifier {
         'nameEn': nameEn,
         'extraPriceMru': extraPriceMru,
         'bomKey': bomKey,
+        if (linkedMenuItemId.isNotEmpty) 'linkedMenuItemId': linkedMenuItemId,
+        if (kitchenStation.isNotEmpty) 'kitchenStation': kitchenStation,
       };
 
   @override
@@ -669,11 +691,14 @@ class SelectedModifier {
         other.groupId == groupId &&
         other.optionId == optionId &&
         other.extraPriceMru == extraPriceMru &&
-        other.bomKey == bomKey;
+        other.bomKey == bomKey &&
+        other.linkedMenuItemId == linkedMenuItemId &&
+        other.kitchenStation == kitchenStation;
   }
 
   @override
-  int get hashCode => Object.hash(groupId, optionId, extraPriceMru, bomKey);
+  int get hashCode => Object.hash(
+      groupId, optionId, extraPriceMru, bomKey, linkedMenuItemId, kitchenStation);
 }
 
 class MenuCategory {
@@ -716,6 +741,12 @@ class MenuItem {
   final bool manualPrice;
   final bool isTop;
   final List<ModifierGroup> modifiers;
+  final bool isCombo;
+  final int? remainingPortions; // Mode 86 portion counter (null = unlimited)
+  final double? takeawayPriceMru;
+  final double? deliveryPriceMru;
+  final double? vipPriceMru;
+  final String activeSchedule; // '' = all day, or '07:00-11:30', '12:00-15:30', '18:00-01:00'
 
   const MenuItem({
     required this.id,
@@ -732,10 +763,38 @@ class MenuItem {
     this.manualPrice = false,
     this.isTop = false,
     this.modifiers = const [],
+    this.isCombo = false,
+    this.remainingPortions,
+    this.takeawayPriceMru,
+    this.deliveryPriceMru,
+    this.vipPriceMru,
+    this.activeSchedule = '',
   });
 
-  bool get isOutOfStock => !available;
+  bool get isOutOfStock =>
+      !available || (remainingPortions != null && remainingPortions! <= 0);
   bool get hasModifiers => modifiers.isNotEmpty;
+  bool get hasChannelPricing =>
+      takeawayPriceMru != null ||
+      deliveryPriceMru != null ||
+      vipPriceMru != null;
+
+  double priceForChannel(ServiceMode mode, {bool isVip = false}) {
+    if (isVip && vipPriceMru != null && vipPriceMru! > 0) {
+      return vipPriceMru!;
+    }
+    if (mode == ServiceMode.delivery &&
+        deliveryPriceMru != null &&
+        deliveryPriceMru! > 0) {
+      return deliveryPriceMru!;
+    }
+    if (mode == ServiceMode.takeaway &&
+        takeawayPriceMru != null &&
+        takeawayPriceMru! > 0) {
+      return takeawayPriceMru!;
+    }
+    return priceMru;
+  }
 
   String label(String lang) =>
       lang == 'ar' ? nameAr : (lang == 'en' ? nameEn : nameFr);
@@ -755,9 +814,23 @@ class MenuItem {
     bool? manualPrice,
     bool? isTop,
     List<ModifierGroup>? modifiers,
+    bool? isCombo,
+    int? remainingPortions,
+    bool clearRemainingPortions = false,
+    double? takeawayPriceMru,
+    bool clearTakeawayPrice = false,
+    double? deliveryPriceMru,
+    bool clearDeliveryPrice = false,
+    double? vipPriceMru,
+    bool clearVipPrice = false,
+    String? activeSchedule,
   }) {
-    final nextAvailable =
-        isOutOfStock != null ? !isOutOfStock : (available ?? this.available);
+    final nextPortions = clearRemainingPortions
+        ? null
+        : (remainingPortions ?? this.remainingPortions);
+    final nextAvailable = isOutOfStock != null
+        ? !isOutOfStock
+        : (available ?? this.available);
     return MenuItem(
       id: id,
       categoryId: categoryId ?? this.categoryId,
@@ -773,6 +846,16 @@ class MenuItem {
       manualPrice: manualPrice ?? this.manualPrice,
       isTop: isTop ?? this.isTop,
       modifiers: modifiers ?? this.modifiers,
+      isCombo: isCombo ?? this.isCombo,
+      remainingPortions: nextPortions,
+      takeawayPriceMru: clearTakeawayPrice
+          ? null
+          : (takeawayPriceMru ?? this.takeawayPriceMru),
+      deliveryPriceMru: clearDeliveryPrice
+          ? null
+          : (deliveryPriceMru ?? this.deliveryPriceMru),
+      vipPriceMru: clearVipPrice ? null : (vipPriceMru ?? this.vipPriceMru),
+      activeSchedule: activeSchedule ?? this.activeSchedule,
     );
   }
 }

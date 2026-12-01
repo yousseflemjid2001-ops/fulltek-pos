@@ -359,7 +359,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
     final res = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => ModifiersDialog(item: item, lang: widget.store.lang),
+      builder: (_) => ModifiersDialog(
+        item: item,
+        lang: widget.store.lang,
+        basePriceOverrideMru:
+            customPrice ?? item.priceForChannel(widget.store.serviceMode),
+      ),
     );
     if (res != null && mounted) {
       widget.store.addItemToActiveOrder(
@@ -3926,13 +3931,66 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.end,
                                         children: [
-                                          if (item.hasModifiers && !oos) ...[
+                                          if (item.isCombo && !oos) ...[
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 5,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: p.accent
+                                                    .withValues(alpha: 0.16),
+                                                borderRadius:
+                                                    BorderRadius.circular(5),
+                                              ),
+                                              child: Text(
+                                                'COMBO',
+                                                style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: p.accent,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                          ] else if (item.hasModifiers &&
+                                              !oos) ...[
                                             Icon(Icons.tune_rounded,
-                                                size: 17, color: p.accent),
-                                            const Spacer(),
+                                                size: 16, color: p.accent),
+                                            const SizedBox(width: 4),
                                           ],
+                                          if (item.remainingPortions != null &&
+                                              !oos) ...[
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 5,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: (item.remainingPortions! <=
+                                                            3
+                                                        ? p.danger
+                                                        : p.warning)
+                                                    .withValues(alpha: 0.16),
+                                                borderRadius:
+                                                    BorderRadius.circular(5),
+                                              ),
+                                              child: Text(
+                                                '${item.remainingPortions} rest.',
+                                                style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: item.remainingPortions! <=
+                                                          3
+                                                      ? p.danger
+                                                      : p.warning,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          const Spacer(),
                                           Text(
-                                            '${item.priceMru.toStringAsFixed(0)} ${i18n.t('mru')}',
+                                            '${item.priceForChannel(store.serviceMode).toStringAsFixed(0)} ${i18n.t('mru')}',
                                             textAlign: TextAlign.right,
                                             style: TextStyle(
                                               fontSize: 15.5,

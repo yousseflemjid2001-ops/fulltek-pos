@@ -2714,14 +2714,26 @@ class PosStore extends ChangeNotifier {
           (m) => m?.id == item.id,
           orElse: () => item,
         )!;
-    if (!live.available) return false;
-    final effectiveItem = customPriceMru != null
-        ? live.copyWith(priceMru: customPriceMru)
-        : live;
+    if (live.isOutOfStock) return false;
 
     final order = activeOrder ?? startCounterOrder();
     final effectiveTakeaway =
         isTakeaway ?? (_serviceMode == ServiceMode.takeaway);
+    final effectiveMode = effectiveTakeaway
+        ? ServiceMode.takeaway
+        : order.serviceMode;
+    final isVipTable = order.tableId != null &&
+        tables.any((t) =>
+            t.id == order.tableId &&
+            (t.zoneId.toLowerCase().contains('vip') ||
+                t.zoneId.toLowerCase().contains('khaima') ||
+                t.code.toLowerCase().contains('vip') ||
+                t.code.toLowerCase().contains('kh')));
+    final channelPrice = live.priceForChannel(effectiveMode, isVip: isVipTable);
+    final resolvedPrice = customPriceMru ?? channelPrice;
+    final effectiveItem = resolvedPrice != live.priceMru
+        ? live.copyWith(priceMru: resolvedPrice)
+        : live;
     final items = List<OrderItem>.from(order.items);
     final modKey = _modifiersKey(selectedModifiers);
     final existingIdx = (customPriceMru != null || live.manualPrice)
@@ -4013,6 +4025,27 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  /// Sets or clears the Mode 86 portion counter for a menu item.
+  /// Passing `null` restores unlimited availability; `0` marks the item sold out (86).
+  void setMenuItemPortionCounter(String itemId, int? portions) {
+    final idx = menuItems.indexWhere((m) => m.id == itemId);
+    if (idx == -1) return;
+    final cur = menuItems[idx];
+    if (portions == null) {
+      menuItems[idx] = cur.copyWith(
+        clearRemainingPortions: true,
+        available: true,
+      );
+    } else {
+      final safe = portions < 0 ? 0 : portions;
+      menuItems[idx] = cur.copyWith(
+        remainingPortions: safe,
+        available: safe > 0,
+      );
+    }
+    notifyListeners();
+  }
+
   /// Creates or updates a menu dish locally and on Cloud API (/api/pos/products).
   Future<String?> saveMenuItem({
     String? existingId,
@@ -4028,6 +4061,16 @@ class PosStore extends ChangeNotifier {
     bool isTop = false,
     bool available = true,
     List<ModifierGroup>? modifiers,
+    bool? isCombo,
+    int? remainingPortions,
+    bool clearRemainingPortions = false,
+    double? takeawayPriceMru,
+    bool clearTakeawayPrice = false,
+    double? deliveryPriceMru,
+    bool clearDeliveryPrice = false,
+    double? vipPriceMru,
+    bool clearVipPrice = false,
+    String? activeSchedule,
   }) async {
     final trimmedFr = nameFr.trim();
     if (trimmedFr.isEmpty) return 'Nom du plat requis.';
@@ -4057,6 +4100,16 @@ class PosStore extends ChangeNotifier {
         isTop: isTop,
         available: available,
         modifiers: modifiers ?? old.modifiers,
+        isCombo: isCombo ?? old.isCombo,
+        remainingPortions: remainingPortions,
+        clearRemainingPortions: clearRemainingPortions,
+        takeawayPriceMru: takeawayPriceMru,
+        clearTakeawayPrice: clearTakeawayPrice,
+        deliveryPriceMru: deliveryPriceMru,
+        clearDeliveryPrice: clearDeliveryPrice,
+        vipPriceMru: vipPriceMru,
+        clearVipPrice: clearVipPrice,
+        activeSchedule: activeSchedule ?? old.activeSchedule,
       );
       notifyListeners();
 
@@ -4110,6 +4163,12 @@ class PosStore extends ChangeNotifier {
       isTop: isTop,
       available: available,
       modifiers: modifiers ?? const [],
+      isCombo: isCombo ?? false,
+      remainingPortions: clearRemainingPortions ? null : remainingPortions,
+      takeawayPriceMru: clearTakeawayPrice ? null : takeawayPriceMru,
+      deliveryPriceMru: clearDeliveryPrice ? null : deliveryPriceMru,
+      vipPriceMru: clearVipPrice ? null : vipPriceMru,
+      activeSchedule: activeSchedule ?? '',
     );
 
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
@@ -4161,6 +4220,12 @@ class PosStore extends ChangeNotifier {
               isTop: finalItem.isTop,
               available: finalItem.available,
               modifiers: finalItem.modifiers,
+              isCombo: finalItem.isCombo,
+              remainingPortions: finalItem.remainingPortions,
+              takeawayPriceMru: finalItem.takeawayPriceMru,
+              deliveryPriceMru: finalItem.deliveryPriceMru,
+              vipPriceMru: finalItem.vipPriceMru,
+              activeSchedule: finalItem.activeSchedule,
             );
           }
         } else if (res.statusCode == 401) {
@@ -5283,16 +5348,68 @@ class PosStore extends ChangeNotifier {
     }
 
     final grouped = <String, List<OrderItem>>{};
+    bool isStationEnabled(String stKey) {
+      final cfg = stationPrinters[stKey];
+      return cfg != null &&
+          cfg['enabled'] == true &&
+          '${cfg['target'] ?? ''}'.trim().isNotEmpty;
+    }
+
+    String resolveModifierStation(SelectedModifier mod, String fallbackStation) {
+      final direct = mod.kitchenStation.trim().toUpperCase();
+      if (direct.isNotEmpty) return direct;
+      if (mod.linkedMenuItemId.isNotEmpty) {
+        final linked = menuItems.cast<MenuItem?>().firstWhere(
+              (m) => m?.id == mod.linkedMenuItemId,
+              orElse: () => null,
+            );
+        if (linked != null && linked.kitchenStation.trim().isNotEmpty) {
+          return linked.kitchenStation.trim().toUpperCase();
+        }
+      }
+      return fallbackStation;
+    }
+
     for (final line in items) {
       final rawStation = line.item.kitchenStation.trim().toUpperCase();
-      final stationKey = rawStation.isEmpty ? 'KITCHEN' : rawStation;
+      final baseStation = rawStation.isEmpty ? 'KITCHEN' : rawStation;
+
+      // Multi-station Combo splitting: if a Combo (or item with routed modifiers)
+      // contains components belonging to different prep stations (e.g. Grill + Bar),
+      // route each component strictly to its own station printer!
+      final componentStations = <String, List<SelectedModifier>>{};
+      if (line.item.isCombo && line.selectedModifiers.isNotEmpty) {
+        for (final mod in line.selectedModifiers) {
+          final st = resolveModifierStation(mod, baseStation);
+          componentStations.putIfAbsent(st, () => <SelectedModifier>[]).add(mod);
+        }
+      }
+
+      if (componentStations.length > 1) {
+        for (final stEntry in componentStations.entries) {
+          if (!isStationEnabled(stEntry.key)) continue;
+          final subName =
+              '[${line.item.nameFr}] ${stEntry.value.map((m) => m.nameFr).join(' + ')}';
+          grouped.putIfAbsent(stEntry.key, () => <OrderItem>[]).add(
+                OrderItem(
+                  lineId: '${line.lineId}-${stEntry.key}',
+                  item: line.item.copyWith(
+                    nameFr: subName,
+                    kitchenStation: stEntry.key,
+                  ),
+                  quantity: line.quantity,
+                  kitchenNote: line.kitchenNote,
+                  isTakeaway: line.isTakeaway,
+                ),
+              );
+        }
+        continue;
+      }
+
       // STRICT per-station routing: an item ONLY prints on its own assigned prep printer,
       // and ONLY if that exact printer is enabled and configured. Never divert BAR/PIZZA onto KITCHEN!
-      final cfg = stationPrinters[stationKey];
-      final isEnabled =
-          cfg != null && cfg['enabled'] == true && '${cfg['target'] ?? ''}'.trim().isNotEmpty;
-      if (!isEnabled) continue;
-      grouped.putIfAbsent(stationKey, () => <OrderItem>[]).add(line);
+      if (!isStationEnabled(baseStation)) continue;
+      grouped.putIfAbsent(baseStation, () => <OrderItem>[]).add(line);
     }
 
     int printedCount = 0;
@@ -5733,21 +5850,64 @@ TOTAL TEST :                     250 MRU
 
   double _deductBomForOrderLine(OrderItem line, ServiceMode mode) {
     double cost = 0.0;
-    final matching = _matchingBomLinesForItem(line, mode);
-    for (final b in matching) {
-      final ingIdx = ingredients.indexWhere(
-        (i) =>
-            i.id == b.ingredientId ||
-            (b.ingredientSku.isNotEmpty && i.sku == b.ingredientSku),
+    void applyBom(List<RecipeBomLine> bomLines, int qty) {
+      for (final b in bomLines) {
+        final ingIdx = ingredients.indexWhere(
+          (i) =>
+              i.id == b.ingredientId ||
+              (b.ingredientSku.isNotEmpty && i.sku == b.ingredientSku),
+        );
+        if (ingIdx == -1) continue;
+        final ing = ingredients[ingIdx];
+        final used = b.qtyPerUnit * qty;
+        final nextStock = (ing.currentStock - used).clamp(0.0, double.infinity);
+        ingredients[ingIdx] = ing.copyWith(currentStock: nextStock);
+        cost += used * ing.pmpCostMru;
+      }
+    }
+
+    applyBom(_matchingBomLinesForItem(line, mode), line.quantity);
+
+    // Multi-component Combo stock deduction: deduct each linked component's recipe/BOM too!
+    for (final mod in line.selectedModifiers) {
+      if (mod.linkedMenuItemId.isEmpty) continue;
+      final linked = menuItems.cast<MenuItem?>().firstWhere(
+            (m) => m?.id == mod.linkedMenuItemId,
+            orElse: () => null,
+          );
+      if (linked == null) continue;
+      final subLine = OrderItem(
+        lineId: '${line.lineId}-${linked.id}',
+        item: linked,
+        quantity: line.quantity,
+        isTakeaway: line.isTakeaway,
       );
-      if (ingIdx == -1) continue;
-      final ing = ingredients[ingIdx];
-      final used = b.qtyPerUnit * line.quantity;
-      final nextStock = (ing.currentStock - used).clamp(0.0, double.infinity);
-      ingredients[ingIdx] = ing.copyWith(currentStock: nextStock);
-      cost += used * ing.pmpCostMru;
+      applyBom(_matchingBomLinesForItem(subLine, mode), line.quantity);
     }
     return cost;
+  }
+
+  void _decrementMode86PortionsForOrder(PosOrder order) {
+    void dec(String itemId, int qty) {
+      final idx = menuItems.indexWhere((m) => m.id == itemId);
+      if (idx == -1) return;
+      final cur = menuItems[idx];
+      if (cur.remainingPortions == null) return;
+      final next = (cur.remainingPortions! - qty).clamp(0, 999999);
+      menuItems[idx] = cur.copyWith(
+        remainingPortions: next,
+        available: next > 0 ? cur.available : false,
+      );
+    }
+
+    for (final line in order.items) {
+      dec(line.item.id, line.quantity);
+      for (final mod in line.selectedModifiers) {
+        if (mod.linkedMenuItemId.isNotEmpty) {
+          dec(mod.linkedMenuItemId, line.quantity);
+        }
+      }
+    }
   }
 
   /// Return / Remake / Comp with mandatory reason & RBAC check
@@ -6146,11 +6306,12 @@ TOTAL TEST :                     250 MRU
       }
     }
 
-    // Deduct BOM ingredients & track food cost
+    // Deduct BOM ingredients & track food cost + Mode 86 portion counters
     double orderFoodCost = 0.0;
     for (final line in closed.items) {
       orderFoodCost += _deductBomForOrderLine(line, closed.serviceMode);
     }
+    _decrementMode86PortionsForOrder(closed);
     _orderFoodCostById[closed.id] = orderFoodCost;
 
     _completedOrders.insert(0, closed);
@@ -7449,6 +7610,103 @@ TOTAL TEST :                     250 MRU
         kitchenStation: 'BAR',
         icon: '🍰',
         imageUrl: 'assets/images/menu/tiramisu.jpg',
+      ),
+      const MenuItem(
+        id: 'M19',
+        categoryId: 'grillades',
+        sku: 'CMB-001',
+        nameFr: 'Menu Shawarma Royal',
+        nameAr: 'وجبة شاورما ملكية',
+        nameEn: 'Royal Shawarma Combo',
+        priceMru: 260,
+        takeawayPriceMru: 250,
+        deliveryPriceMru: 290,
+        vipPriceMru: 290,
+        kitchenStation: 'KITCHEN',
+        icon: '🍱',
+        isTop: true,
+        isCombo: true,
+        modifiers: [
+          ModifierGroup(
+            id: 'cmb-plat',
+            nameFr: 'Étape 1 · Plat Principal',
+            nameAr: 'الخطوة 1 · الطبق الرئيسي',
+            nameEn: 'Step 1 · Main Dish',
+            required: true,
+            multiSelect: false,
+            options: [
+              ModifierOption(
+                id: 'opt-shaw-poulet',
+                nameFr: 'Shawarma Poulet (Inclus)',
+                nameAr: 'شاورما دجاج',
+                nameEn: 'Chicken Shawarma',
+                extraPriceMru: 0,
+                kitchenStation: 'KITCHEN',
+              ),
+              ModifierOption(
+                id: 'opt-shaw-viande',
+                nameFr: 'Shawarma Viande',
+                nameAr: 'شاورما لحم',
+                nameEn: 'Beef Shawarma',
+                extraPriceMru: 40,
+                kitchenStation: 'GRILL',
+              ),
+            ],
+          ),
+          ModifierGroup(
+            id: 'cmb-side',
+            nameFr: 'Étape 2 · Accompagnement',
+            nameAr: 'الخطوة 2 · المرافقات',
+            nameEn: 'Step 2 · Side',
+            required: true,
+            multiSelect: false,
+            options: [
+              ModifierOption(
+                id: 'opt-frites',
+                nameFr: 'Frites Classiques (Inclus)',
+                nameAr: 'بطاطس مقلية',
+                nameEn: 'Classic Fries',
+                extraPriceMru: 0,
+                kitchenStation: 'KITCHEN',
+              ),
+              ModifierOption(
+                id: 'opt-frites-cheddar',
+                nameFr: 'Frites Cheddar',
+                nameAr: 'بطاطس بالجبن',
+                nameEn: 'Cheddar Fries',
+                extraPriceMru: 30,
+                kitchenStation: 'KITCHEN',
+              ),
+            ],
+          ),
+          ModifierGroup(
+            id: 'cmb-drink',
+            nameFr: 'Étape 3 · Boisson',
+            nameAr: 'الخطوة 3 · المشروب',
+            nameEn: 'Step 3 · Drink',
+            required: true,
+            multiSelect: false,
+            options: [
+              ModifierOption(
+                id: 'opt-eau',
+                nameFr: 'Eau Minérale / Coca (Inclus)',
+                nameAr: 'ماء / كوكا',
+                nameEn: 'Water / Cola',
+                extraPriceMru: 0,
+                linkedMenuItemId: 'M16',
+                kitchenStation: 'BAR',
+              ),
+              ModifierOption(
+                id: 'opt-bissap',
+                nameFr: 'Jus Bissap Maison',
+                nameAr: 'عصير بيساب',
+                nameEn: 'Homemade Bissap',
+                extraPriceMru: 20,
+                kitchenStation: 'BAR',
+              ),
+            ],
+          ),
+        ],
       ),
     ];
 

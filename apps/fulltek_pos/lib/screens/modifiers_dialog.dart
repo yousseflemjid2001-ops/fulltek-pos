@@ -5,7 +5,13 @@ import '../theme/fulltek_themes.dart';
 class ModifiersDialog extends StatefulWidget {
   final MenuItem item;
   final String lang;
-  const ModifiersDialog({super.key, required this.item, required this.lang});
+  final double? basePriceOverrideMru;
+  const ModifiersDialog({
+    super.key,
+    required this.item,
+    required this.lang,
+    this.basePriceOverrideMru,
+  });
 
   @override
   State<ModifiersDialog> createState() => _ModifiersDialogState();
@@ -56,7 +62,8 @@ class _ModifiersDialogState extends State<ModifiersDialog> {
   @override
   Widget build(BuildContext context) {
     final p = FullTekThemes.paletteOf(context);
-    final total = widget.item.priceMru + _extraTotal;
+    final basePrice = widget.basePriceOverrideMru ?? widget.item.priceMru;
+    final total = basePrice + _extraTotal;
 
     return Dialog(
       backgroundColor: p.surface,
@@ -65,7 +72,7 @@ class _ModifiersDialogState extends State<ModifiersDialog> {
         side: BorderSide(color: p.border),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500),
+        constraints: const BoxConstraints(maxWidth: 540),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -74,24 +81,51 @@ class _ModifiersDialogState extends State<ModifiersDialog> {
             children: [
               Row(
                 children: [
-                  Text(widget.item.icon, style: const TextStyle(fontSize: 24)),
+                  Text(widget.item.icon, style: const TextStyle(fontSize: 26)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          widget.item.label(widget.lang),
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w900,
-                            color: p.textPrimary,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                widget.item.label(widget.lang),
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (widget.item.isCombo) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: p.accent.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                      color: p.accent.withValues(alpha: 0.5)),
+                                ),
+                                child: Text(
+                                  'FORMULE COMBO',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    color: p.accent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         Text(
-                          '${widget.item.priceMru.toStringAsFixed(0)} MRU',
+                          'Base ${basePrice.toStringAsFixed(0)} MRU${_extraTotal > 0 ? ' + ${_extraTotal.toStringAsFixed(0)} MRU suppléments' : ''}',
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w700,
                             color: p.primary,
                           ),
@@ -108,7 +142,9 @@ class _ModifiersDialogState extends State<ModifiersDialog> {
               const SizedBox(height: 12),
               Divider(color: p.border),
               const SizedBox(height: 8),
-              ...widget.item.modifiers.map((g) {
+              ...widget.item.modifiers.asMap().entries.map((entry) {
+                final stepIdx = entry.key;
+                final g = entry.value;
                 final chosen = _selected[g.id] ?? {};
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 14),
@@ -117,6 +153,26 @@ class _ModifiersDialogState extends State<ModifiersDialog> {
                     children: [
                       Row(
                         children: [
+                          if (widget.item.isCombo) ...[
+                            Container(
+                              width: 20,
+                              height: 20,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: p.primary,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '${stepIdx + 1}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                          ],
                           Text(
                             g.label(widget.lang),
                             style: TextStyle(
@@ -153,10 +209,14 @@ class _ModifiersDialogState extends State<ModifiersDialog> {
                           final extra = opt.extraPriceMru > 0
                               ? ' (+${opt.extraPriceMru.toStringAsFixed(0)} MRU)'
                               : '';
+                          final stTag = (widget.item.isCombo &&
+                                  opt.kitchenStation.isNotEmpty)
+                              ? ' · ${opt.kitchenStation}'
+                              : '';
                           return FilterChip(
                             key: Key('mod_opt_${g.id}_${opt.id}'),
                             selected: sel,
-                            label: Text('${opt.label(widget.lang)}$extra'),
+                            label: Text('${opt.label(widget.lang)}$extra$stTag'),
                             onSelected: (val) {
                               setState(() {
                                 final next = Set<String>.from(chosen);
