@@ -5588,36 +5588,78 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           ),
           const SizedBox(height: 8),
 
-          // Action row: Cuisine | Addition | Diviser | Retour/Offert
+          // Action row: 4 Distinct Color-Coded POS Buttons (Cuisine | Note | Diviser | Retour/Offert)
           Row(
             children: [
               Expanded(
-                child: OutlinedButton(
+                flex: 12,
+                child: FilledButton(
                   key: const Key('send_kitchen_btn'),
                   onPressed: hasUnsent ? _sendToKitchen : null,
-                  style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 9, horizontal: 4)),
-                  child: Text(i18n.t('send_kitchen'),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11)),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFEA580C),
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor:
+                        const Color(0xFFEA580C).withValues(alpha: 0.22),
+                    disabledForegroundColor: p.textMuted,
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 10, horizontal: 5),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text('👨‍🍳', style: TextStyle(fontSize: 13)),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          i18n.t('send_kitchen'),
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.2,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 5),
               Expanded(
+                flex: 9,
                 child: OutlinedButton(
                   key: const Key('print_addition_btn'),
                   onPressed: items.isNotEmpty ? _printAddition : null,
                   style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 9, horizontal: 4)),
-                  child: const Text('🧾 Note',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11)),
+                    backgroundColor:
+                        const Color(0xFF0284C7).withValues(alpha: 0.14),
+                    foregroundColor:
+                        Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF38BDF8)
+                            : const Color(0xFF0369A1),
+                    side: BorderSide(
+                      color: items.isNotEmpty
+                          ? const Color(0xFF0284C7)
+                          : p.border,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 10, horizontal: 4),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: const Text(
+                    '🧾 Note',
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
               const SizedBox(width: 5),
               Expanded(
+                flex: 9,
                 child: OutlinedButton(
                   key: const Key('split_bill_btn'),
                   onPressed: items.length >= 2
@@ -5627,15 +5669,33 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           )
                       : null,
                   style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 9, horizontal: 4)),
-                  child: Text(i18n.t('split_bill'),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11)),
+                    backgroundColor:
+                        const Color(0xFF7C3AED).withValues(alpha: 0.14),
+                    foregroundColor:
+                        Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFFA78BFA)
+                            : const Color(0xFF6D28D9),
+                    side: BorderSide(
+                      color: items.length >= 2
+                          ? const Color(0xFF7C3AED)
+                          : p.border,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 10, horizontal: 4),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text(
+                    '✂️ ${i18n.t('split_bill')}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
               const SizedBox(width: 5),
               Expanded(
+                flex: 10,
                 child: OutlinedButton(
                   key: const Key('remake_comp_btn'),
                   onPressed: items.isNotEmpty
@@ -5645,11 +5705,28 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           )
                       : null,
                   style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 9, horizontal: 4)),
-                  child: Text(i18n.t('remake_comp'),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11)),
+                    backgroundColor:
+                        const Color(0xFFE11D48).withValues(alpha: 0.14),
+                    foregroundColor:
+                        Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFFFB7185)
+                            : const Color(0xFFBE123C),
+                    side: BorderSide(
+                      color: items.isNotEmpty
+                          ? const Color(0xFFE11D48)
+                          : p.border,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 10, horizontal: 4),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text(
+                    '🎁 ${i18n.t('remake_comp')}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
             ],
