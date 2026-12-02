@@ -1205,6 +1205,12 @@ function runMigrations(database) {
   ensureColumn(database, 'tenants', 'delivery_zones_json', "TEXT DEFAULT '[]'");
   ensureColumn(database, 'tenants', 'free_delivery_above_mru', 'INTEGER DEFAULT 1500');
 
+  ensureColumn(database, 'customer_credits_karni', 'account_ref', "TEXT DEFAULT ''");
+  ensureColumn(database, 'customer_credits_karni', 'card_code', "TEXT DEFAULT ''");
+  ensureColumn(database, 'customer_credits_karni', 'account_type', "TEXT DEFAULT 'POSTPAID'");
+  ensureColumn(database, 'customer_credits_karni', 'prepaid_balance_mru', 'REAL DEFAULT 0');
+  ensureColumn(database, 'customer_credits_karni', 'payment_term_days', 'INTEGER DEFAULT 30');
+
   ensureColumn(database, 'users', 'branch_id', 'INTEGER REFERENCES branches(id) ON DELETE SET NULL');
   ensureColumn(database, 'users', 'role_id', 'INTEGER REFERENCES roles(id) ON DELETE SET NULL');
   ensureColumn(database, 'users', 'email', "TEXT DEFAULT ''");

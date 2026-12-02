@@ -31,6 +31,17 @@ class RestoSupplier {
                 0,
         notes: '${j['notes'] ?? ''}',
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'phone': phone,
+        'category': category,
+        'nif': nif,
+        'address': address,
+        'balanceDueMru': balanceDueMru,
+        'notes': notes,
+      };
 }
 
 class RestoPurchaseLine {

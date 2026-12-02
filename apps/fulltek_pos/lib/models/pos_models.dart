@@ -1662,6 +1662,48 @@ class KarniCustomer {
       lastActivity: lastActivity ?? this.lastActivity,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'accountRef': accountRef,
+        'name': name,
+        'phone': phone,
+        'cardCode': cardCode,
+        'accountType': accountType,
+        'prepaidBalanceMru': prepaidBalanceMru,
+        'paymentTermDays': paymentTermDays,
+        'creditLimitMru': creditLimitMru,
+        'balanceDueMru': balanceDueMru,
+        'lastActivity': lastActivity.toIso8601String(),
+      };
+
+  factory KarniCustomer.fromJson(Map<String, dynamic> j) => KarniCustomer(
+        id: '${j['id'] ?? 'karni-${DateTime.now().millisecondsSinceEpoch}'}',
+        accountRef: '${j['accountRef'] ?? j['account_ref'] ?? ''}',
+        name: '${j['name'] ?? j['customer_name'] ?? ''}',
+        phone: '${j['phone'] ?? j['phone_whatsapp'] ?? ''}',
+        cardCode: '${j['cardCode'] ?? j['card_code'] ?? ''}',
+        accountType: '${j['accountType'] ?? j['account_type'] ?? 'POSTPAID'}',
+        prepaidBalanceMru:
+            ((j['prepaidBalanceMru'] ?? j['prepaid_balance_mru']) as num?)
+                    ?.toDouble() ??
+                0.0,
+        paymentTermDays:
+            ((j['paymentTermDays'] ?? j['payment_term_days']) as num?)
+                    ?.toInt() ??
+                30,
+        creditLimitMru:
+            ((j['creditLimitMru'] ?? j['credit_limit_mru']) as num?)
+                    ?.toDouble() ??
+                50000.0,
+        balanceDueMru:
+            ((j['balanceDueMru'] ?? j['current_debt_mru']) as num?)
+                    ?.toDouble() ??
+                0.0,
+        lastActivity: DateTime.tryParse(
+                '${j['lastActivity'] ?? j['updated_at'] ?? j['created_at'] ?? ''}') ??
+            DateTime.now(),
+      );
 }
 
 class ThirdPartySettlement {

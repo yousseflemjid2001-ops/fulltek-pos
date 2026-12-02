@@ -220,6 +220,8 @@ class PosStore extends ChangeNotifier {
       _restoreFromStorage();
       _restorePrinterConfigDedicated();
       _restoreThirdPartySettlements();
+      _restoreKarniCustomers();
+      _restoreRestoSuppliers();
       Future.microtask(restorePrinterConfigFromBridge);
       if (kOfflineOnlyMode && !accountLoggedIn) {
         _seedMauritanianRestaurantData();
@@ -1853,6 +1855,8 @@ class PosStore extends ChangeNotifier {
       if (!enabledThemeCodes.contains(themeSpec.code)) {
         _themeId = FullTekThemes.fromCode(enabledThemeCodes.first);
       }
+      _restoreKarniCustomers();
+      _restoreRestoSuppliers();
       await fetchCloudCatalog();
       notifyListeners();
       return null;
@@ -2092,7 +2096,7 @@ class PosStore extends ChangeNotifier {
         recipesBom = List<RecipeBomLine>.from(parsed.recipesBom);
       }
       if (parsed.karniCustomers.isNotEmpty) {
-        karniCustomers = List<KarniCustomer>.from(parsed.karniCustomers);
+        _mergeCloudKarniCustomers(parsed.karniCustomers);
       }
       _mergeCloudOrdersAndRemakes(data);
 
@@ -4899,10 +4903,18 @@ class PosStore extends ChangeNotifier {
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
-        restoSuppliers = ((data['suppliers'] as List?) ?? const [])
+        final cloudSuppliers = ((data['suppliers'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoSupplier.fromJson(m.cast<String, dynamic>()))
             .toList();
+        _mergeCloudSuppliers(cloudSuppliers);
+        final cloudKarni = ((data['karniCustomers'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => KarniCustomer.fromJson(m.cast<String, dynamic>()))
+            .toList();
+        if (cloudKarni.isNotEmpty) {
+          _mergeCloudKarniCustomers(cloudKarni);
+        }
         restoPurchases = ((data['purchases'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoPurchase.fromJson(m.cast<String, dynamic>()))
@@ -4979,6 +4991,7 @@ class PosStore extends ChangeNotifier {
         notes: notes.trim(),
       ),
     );
+    _saveRestoSuppliers();
     notifyListeners();
     return null;
   }
@@ -4999,6 +5012,7 @@ class PosStore extends ChangeNotifier {
       }
     }
     restoSuppliers.removeWhere((s) => s.id == id);
+    _saveRestoSuppliers();
     notifyListeners();
     return null;
   }
@@ -5967,6 +5981,8 @@ class PosStore extends ChangeNotifier {
       cardCode: cardCode.trim(),
       lastActivity: DateTime.now(),
     );
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(karniCustomers[idx]);
     notifyListeners();
   }
 
@@ -5998,6 +6014,8 @@ class PosStore extends ChangeNotifier {
       lastActivity: now,
     );
     karniCustomers.insert(0, created);
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(created);
     notifyListeners();
     return created;
   }
@@ -6012,6 +6030,8 @@ class PosStore extends ChangeNotifier {
       prepaidBalanceMru: cur.prepaidBalanceMru + depositMru,
       lastActivity: DateTime.now(),
     );
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(karniCustomers[idx]);
     logAuditEvent(
       action: 'RECHARGE_PREPAYE',
       ticketNumber: cur.cardCode.isNotEmpty ? cur.cardCode : cur.id,
@@ -6033,8 +6053,123 @@ class PosStore extends ChangeNotifier {
       prepaidBalanceMru: (cur.prepaidBalanceMru - amountMru).clamp(0.0, 1e12),
       lastActivity: DateTime.now(),
     );
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(karniCustomers[idx]);
     notifyListeners();
     return null;
+  }
+
+  // --- Persistance Locale & Sync Cloud des Comptes Clients (411) & Fournisseurs (401) ---
+
+  static const _karniCustomersStorageKey = 'fulltek_karni_customers_v1';
+  static const _restoSuppliersStorageKey = 'fulltek_resto_suppliers_v1';
+
+  String get _scopedKarniKey => tenantCode.trim().isNotEmpty
+      ? '${_karniCustomersStorageKey}_${tenantCode.trim()}'
+      : _karniCustomersStorageKey;
+
+  String get _scopedSuppliersKey => tenantCode.trim().isNotEmpty
+      ? '${_restoSuppliersStorageKey}_${tenantCode.trim()}'
+      : _restoSuppliersStorageKey;
+
+  void _saveKarniCustomers() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _scopedKarniKey,
+        jsonEncode(karniCustomers.map((c) => c.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void _restoreKarniCustomers() {
+    try {
+      final raw = localStorageRead(_scopedKarniKey) ??
+          localStorageRead(_karniCustomersStorageKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      karniCustomers = list
+          .whereType<Map>()
+          .map((e) => KarniCustomer.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } catch (_) {}
+  }
+
+  void _saveRestoSuppliers() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _scopedSuppliersKey,
+        jsonEncode(restoSuppliers.map((s) => s.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void _restoreRestoSuppliers() {
+    try {
+      final raw = localStorageRead(_scopedSuppliersKey) ??
+          localStorageRead(_restoSuppliersStorageKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      restoSuppliers = list
+          .whereType<Map>()
+          .map((e) => RestoSupplier.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } catch (_) {}
+  }
+
+  Future<void> _syncKarniCustomerToCloud(KarniCustomer c) async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return;
+    }
+    try {
+      await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/backoffice/karni-customers',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $cloudJwtToken',
+        },
+        body: jsonEncode(c.toJson()),
+      );
+    } catch (_) {}
+  }
+
+  void _mergeCloudKarniCustomers(List<KarniCustomer> cloudList) {
+    final merged = List<KarniCustomer>.from(cloudList);
+    for (final local in karniCustomers) {
+      final matchIdx = merged.indexWhere((c) =>
+          (local.accountRef.isNotEmpty &&
+              c.accountRef.trim().toLowerCase() ==
+                  local.accountRef.trim().toLowerCase()) ||
+          (c.name.trim().toLowerCase() == local.name.trim().toLowerCase() &&
+              c.phone.trim() == local.phone.trim()));
+      if (matchIdx == -1) {
+        merged.insert(0, local);
+        Future.microtask(() => _syncKarniCustomerToCloud(local));
+      } else if (local.lastActivity.isAfter(merged[matchIdx].lastActivity)) {
+        merged[matchIdx] = local;
+        Future.microtask(() => _syncKarniCustomerToCloud(local));
+      }
+    }
+    karniCustomers = merged;
+    _saveKarniCustomers();
+  }
+
+  void _mergeCloudSuppliers(List<RestoSupplier> cloudList) {
+    final merged = List<RestoSupplier>.from(cloudList);
+    for (final local in restoSuppliers) {
+      final exists = merged.any((s) =>
+          s.id == local.id ||
+          s.name.trim().toLowerCase() == local.name.trim().toLowerCase());
+      if (!exists) {
+        merged.add(local);
+      }
+    }
+    restoSuppliers = merged;
+    _saveRestoSuppliers();
   }
 
   // --- Règlements Tiers (Clients 411 & Fournisseurs 401) · Caisse & Back-Office ---
@@ -6126,6 +6261,8 @@ class PosStore extends ChangeNotifier {
     );
     thirdPartySettlements.insert(0, rec);
     _saveThirdPartySettlements();
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(karniCustomers[idx]);
     logAuditEvent(
       action: 'REGLEMENT_CLIENT_411',
       ticketNumber: rec.id,
@@ -6270,6 +6407,8 @@ class PosStore extends ChangeNotifier {
     );
     thirdPartySettlements.insert(0, rec);
     _saveThirdPartySettlements();
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(karniCustomers[idx]);
     logAuditEvent(
       action: 'REAJUSTEMENT_CLIENT_411',
       ticketNumber: rec.id,
@@ -7379,6 +7518,8 @@ TOTAL TEST :                     250 MRU
             balanceDueMru: c.balanceDueMru + p.amountMru,
             lastActivity: DateTime.now(),
           );
+          _saveKarniCustomers();
+          _syncKarniCustomerToCloud(karniCustomers[cIdx]);
         }
       }
     }
@@ -7725,6 +7866,8 @@ TOTAL TEST :                     250 MRU
       balanceDueMru: nextBal,
       lastActivity: DateTime.now(),
     );
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(karniCustomers[idx]);
     _enqueueSync(
       entityType: 'karni',
       summary: 'Règlement Karni ${c.name} · -${amountMru.toStringAsFixed(0)} MRU',
@@ -10540,11 +10683,13 @@ TOTAL TEST :                     250 MRU
     }
     if (purgeClients) {
       karniCustomers.clear();
+      _saveKarniCustomers();
       reservations.clear();
       privilegeCards.clear();
     }
     if (purgeSuppliers) {
       restoSuppliers.clear();
+      _saveRestoSuppliers();
     }
     if (purgeCatalog) {
       menuItems.clear();

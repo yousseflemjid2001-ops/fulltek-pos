@@ -2794,15 +2794,83 @@ function createApp(options = {}) {
           .map((r) => ({ ...r, items: parseJson(r.items_json, []) }));
         const orders = loadHistoricalOrdersForTenant(database, tenantId, 2000);
         const remakes = loadHistoricalRemakesForTenant(database, tenantId, 500);
+        const karniCustomers = database
+          .prepare("SELECT * FROM customer_credits_karni WHERE tenant_id = ? AND status != 'archived' ORDER BY id DESC")
+          .all(tenantId);
         return sendJson(res, 200, {
           ok: true,
           suppliers,
           purchases,
           expenses,
           invoices,
+          karniCustomers,
           orders,
           remakes,
         });
+      }
+
+      if (req.method === 'POST' && p === '/api/pos/backoffice/karni-customers') {
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const name = String(b.name || b.customer_name || '').trim();
+        if (!name) return sendJson(res, 400, { error: 'Nom du client requis' });
+        const phone = String(b.phone || b.phone_whatsapp || '').trim();
+        const accountRef = String(b.accountRef || b.account_ref || '').trim();
+        const cardCode = String(b.cardCode || b.card_code || '').trim();
+        const accountType = String(b.accountType || b.account_type || 'POSTPAID').toUpperCase() === 'PREPAID' ? 'PREPAID' : 'POSTPAID';
+        const prepaidBalanceMru = Number(b.prepaidBalanceMru ?? b.prepaid_balance_mru ?? 0) || 0;
+        const paymentTermDays = Math.max(0, Math.round(Number(b.paymentTermDays ?? b.payment_term_days ?? 30) || 30));
+        const creditLimitMru = Math.max(0, Math.round(Number(b.creditLimitMru ?? b.credit_limit_mru ?? 50000) || 0));
+        const balanceDueMru = Math.max(0, Math.round(Number(b.balanceDueMru ?? b.current_debt_mru ?? 0) || 0));
+        const tenantId = currentTenant.id;
+
+        let existing = null;
+        const numericId = Number(b.cloudId || b.id);
+        if (Number.isInteger(numericId) && numericId > 0) {
+          existing = database
+            .prepare('SELECT * FROM customer_credits_karni WHERE tenant_id = ? AND id = ? LIMIT 1')
+            .get(tenantId, numericId);
+        }
+        if (!existing && accountRef) {
+          existing = database
+            .prepare("SELECT * FROM customer_credits_karni WHERE tenant_id = ? AND account_ref = ? AND status != 'archived' LIMIT 1")
+            .get(tenantId, accountRef);
+        }
+        if (!existing) {
+          existing = database
+            .prepare("SELECT * FROM customer_credits_karni WHERE tenant_id = ? AND LOWER(customer_name) = LOWER(?) AND phone_whatsapp = ? AND status != 'archived' LIMIT 1")
+            .get(tenantId, name, phone);
+        }
+
+        let row;
+        if (existing) {
+          database.prepare(`
+            UPDATE customer_credits_karni
+            SET customer_name = ?, phone_whatsapp = ?, account_ref = ?, card_code = ?,
+                account_type = ?, prepaid_balance_mru = ?, payment_term_days = ?,
+                credit_limit_mru = ?, current_debt_mru = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND tenant_id = ?
+          `).run(
+            name, phone, accountRef || existing.account_ref || '', cardCode,
+            accountType, prepaidBalanceMru, paymentTermDays,
+            creditLimitMru, balanceDueMru, existing.id, tenantId,
+          );
+          row = database.prepare('SELECT * FROM customer_credits_karni WHERE id = ?').get(existing.id);
+        } else {
+          const ins = database.prepare(`
+            INSERT INTO customer_credits_karni (
+              tenant_id, customer_name, phone_whatsapp, account_ref, card_code,
+              account_type, prepaid_balance_mru, payment_term_days,
+              credit_limit_mru, current_debt_mru, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+          `).run(
+            tenantId, name, phone, accountRef, cardCode,
+            accountType, prepaidBalanceMru, paymentTermDays,
+            creditLimitMru, balanceDueMru,
+          );
+          row = database.prepare('SELECT * FROM customer_credits_karni WHERE id = ?').get(ins.lastInsertRowid);
+        }
+        return sendJson(res, 200, { ok: true, customer: row });
       }
 
       if (req.method === 'POST' && p === '/api/pos/backoffice/purge') {
