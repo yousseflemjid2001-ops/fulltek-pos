@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Full·Tek — Écran Client (Double Affichage)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #07111F;
+    --surface: #0F1D32;
+    --border: rgba(148, 163, 184, 0.22);
+    --emerald: #10B981;
+    --amber: #F59E0B;
+    --text: #F8FAFC;
+    --muted: #94A3B8;
+  }
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+    background: radial-gradient(circle at top right, #112A46 0%, #07111F 65%);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 26px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(7, 17, 31, 0.72);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .badge-logo {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #10B981, #059669);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    font-size: 20px;
+    color: #fff;
+    box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
+  }
+  .resto-name {
+    font-size: 24px;
+    font-weight: 900;
+    letter-spacing: -0.3px;
+  }
+  .resto-sub {
+    font-size: 13px;
+    color: #6EE7B7;
+    font-weight: 600;
+  }
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .live-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    color: #6EE7B7;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .btn-fs {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .btn-fs:hover { background: rgba(255, 255, 255, 0.16); }
+
+  .stage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 32px;
+    overflow: hidden;
+  }
+
+  /* IDLE MODE */
+  .idle-box {
+    text-align: center;
+    max-width: 720px;
+  }
+  .idle-box h1 {
+    font-size: 46px;
+    font-weight: 900;
+    margin-bottom: 12px;
+  }
+  .idle-box .ar {
+    font-size: 40px;
+    font-weight: 800;
+    color: #34D399;
+    margin-bottom: 22px;
+  }
+  .idle-box p {
+    font-size: 18px;
+    color: var(--muted);
+  }
+
+  /* CART MODE */
+  .cart-layout {
+    width: 100%;
+    height: 100%;
+    max-width: 1120px;
+    display: grid;
+    grid-template-columns: 1.45fr 1fr;
+    gap: 24px;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 22px 26px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-title {
+    font-size: 17px;
+    font-weight: 800;
+    color: #6EE7B7;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-bottom: 14px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .items-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .item-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    font-size: 20px;
+    font-weight: 700;
+  }
+  .item-qty {
+    color: #34D399;
+    margin-right: 10px;
+    font-weight: 900;
+  }
+  .item-price {
+    color: #F8FAFC;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .total-card {
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    background: linear-gradient(160deg, #0D293E 0%, #07382D 100%);
+    border: 2px solid rgba(16, 185, 129, 0.55);
+  }
+  .total-lbl {
+    font-size: 20px;
+    color: #A7F3D0;
+    font-weight: 800;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+  }
+  .total-val {
+    font-size: 64px;
+    font-weight: 900;
+    color: #FFFFFF;
+    line-height: 1.05;
+    margin-bottom: 14px;
+  }
+  .total-ar {
+    font-size: 26px;
+    color: #6EE7B7;
+    font-weight: 800;
+  }
+
+  /* WALLET QR PAYMENT MODE */
+  .wallet-layout {
+    width: 100%;
+    max-width: 1060px;
+    height: 100%;
+    max-height: 680px;
+    background: var(--surface);
+    border: 2.5px solid var(--emerald);
+    border-radius: 26px;
+    display: grid;
+    grid-template-columns: 1fr 1.05fr;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+  .wallet-left {
+    padding: 32px 34px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 18px;
+    background: linear-gradient(160deg, #0B1F3A 0%, #06382C 100%);
+  }
+  .wallet-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    align-self: flex-start;
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.2);
+    border: 1.5px solid #34D399;
+    color: #ECFDF5;
+    font-size: 20px;
+    font-weight: 900;
+  }
+  .wallet-amount-lbl {
+    font-size: 17px;
+    color: #94A3B8;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .wallet-amount {
+    font-size: 68px;
+    font-weight: 900;
+    color: #34D399;
+    line-height: 1;
+  }
+  .account-box {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1.5px solid rgba(255, 255, 255, 0.2);
+    border-radius: 16px;
+    padding: 16px 20px;
+  }
+  .account-lbl {
+    font-size: 13px;
+    color: #CBD5E1;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+    margin-bottom: 4px;
+  }
+  .account-num {
+    font-size: 36px;
+    font-weight: 900;
+    color: #FFFFFF;
+    letter-spacing: 1.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .account-holder {
+    font-size: 15px;
+    color: #6EE7B7;
+    font-weight: 700;
+    margin-top: 4px;
+  }
+  .wallet-hint {
+    font-size: 15px;
+    color: #CBD5E1;
+    line-height: 1.5;
+  }
+  .wallet-right {
+    background: #FFFFFF;
+    color: #0F172A;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+  }
+  .qr-frame {
+    width: 340px;
+    height: 340px;
+    max-width: 100%;
+    max-height: 62vh;
+    border-radius: 20px;
+    border: 4px solid #0F172A;
+    padding: 14px;
+    background: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .qr-frame img, .qr-frame svg {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .qr-caption {
+    font-size: 17px;
+    font-weight: 900;
+    color: #0F172A;
+    text-align: center;
+  }
+  .qr-caption-ar {
+    font-size: 19px;
+    font-weight: 800;
+    color: #059669;
+    text-align: center;
+  }
+
+  /* PAID MODE */
+  .paid-box {
+    text-align: center;
+    padding: 44px 56px;
+    border-radius: 26px;
+    background: linear-gradient(145deg, #064E3B 0%, #065F46 100%);
+    border: 2px solid #34D399;
+    box-shadow: 0 20px 50px rgba(16, 185, 129, 0.35);
+    max-width: 760px;
+  }
+  .paid-icon { font-size: 72px; margin-bottom: 12px; }
+  .paid-title { font-size: 40px; font-weight: 900; margin-bottom: 8px; }
+  .paid-ar { font-size: 36px; font-weight: 800; color: #A7F3D0; margin-bottom: 18px; }
+  .paid-change {
+    margin-top: 12px;
+    padding: 14px 24px;
+    border-radius: 14px;
+    background: rgba(0, 0, 0, 0.25);
+    font-size: 28px;
+    font-weight: 900;
+    color: #FDE68A;
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div class="badge-logo">FT</div>
+      <div>
+        <div class="resto-name" id="restoName">Full·Tek Resto POS</div>
+        <div class="resto-sub" id="restoSub">Écran Client · شاشة الزبون</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="live-dot">● Synchronisé en direct</div>
+      <button class="btn-fs" onclick="toggleFs()">⛶ Plein Écran</button>
+    </div>
+  </div>
+
+  <div class="stage" id="stage"></div>
+
+<script>
+  const STORAGE_KEY = 'fulltek_cfd_live_state_v1';
+  let idleTimer = null;
+
+  function toggleFs() {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtMru(v) {
+    const n = Number(v || 0);
+    return Math.round(n).toLocaleString('fr-FR') + ' MRU';
+  }
+
+  function renderState(data) {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+    const stage = document.getElementById('stage');
+    if (!data || typeof data !== 'object') {
+      data = { mode: 'idle', restaurantName: 'Full·Tek Resto POS' };
+    }
+    if (data.restaurantName) {
+      document.getElementById('restoName').textContent = data.restaurantName;
+    }
+
+    if (data.mode === 'wallet_qr') {
+      const hasImg = data.qrImageDataUrl && data.qrImageDataUrl.startsWith('data:image');
+      const hasSvg = data.fallbackQrSvg && data.fallbackQrSvg.includes('<svg');
+      const qrVisual = hasImg
+        ? `<img src="${data.qrImageDataUrl}" alt="QR Code ${esc(data.walletLabel)}" />`
+        : (hasSvg
+            ? data.fallbackQrSvg
+            : `<div style="text-align:center;padding:20px;color:#475569;font-weight:800;font-size:18px;">Aucun QR configuré<br/><span style="font-size:13px;font-weight:600;">Importez votre image QR dans<br/>Paramétrage → Poste Caisse &amp; Écran</span></div>`);
+
+      const accNum = (data.accountNumber || '').trim();
+      const accHolder = (data.accountHolder || data.restaurantName || '').trim();
+
+      stage.innerHTML = `
+        <div class="wallet-layout">
+          <div class="wallet-left">
+            <div class="wallet-pill">📱 ${esc(data.walletLabel || data.walletCode || 'Wallet')}</div>
+            <div>
+              <div class="wallet-amount-lbl">Montant à régler · المبلغ المطلوب</div>
+              <div class="wallet-amount">${fmtMru(data.amountMru)}</div>
+            </div>
+            ${accNum ? `
+              <div class="account-box">
+                <div class="account-lbl">Numéro de compte / Code Marchand · رقم الحساب</div>
+                <div class="account-num">${esc(accNum)}</div>
+                ${accHolder ? `<div class="account-holder">${esc(accHolder)}</div>` : ''}
+              </div>
+            ` : ''}
+            <div class="wallet-hint">
+              Scannez le QR Code avec votre application <strong>${esc(data.walletLabel || '')}</strong>${accNum ? ' ou saisissez le numéro ci-dessus.' : '.'}<br/>
+              <span style="color:#6EE7B7;font-weight:700;">امسح رمز الاستجابة السريعة أو أدخل رقم الحساب للدفع</span>
+            </div>
+          </div>
+          <div class="wallet-right">
+            <div class="qr-frame">${qrVisual}</div>
+            <div class="qr-caption">Paiement ${esc(data.walletLabel || '')}</div>
+            <div class="qr-caption-ar">${hasImg ? 'QR Officiel Marchand · رمز التاجر الرسمي' : (accNum ? 'QR Numéro de Compte' : 'En attente de configuration QR')}</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (data.mode === 'paid') {
+      const ch = Number(data.changeDueMru || 0);
+      stage.innerHTML = `
+        <div class="paid-box">
+          <div class="paid-icon">✅</div>
+          <div class="paid-title">Merci de votre visite !</div>
+          <div class="paid-ar">شكراً لزيارتكم</div>
+          <div style="font-size:22px;color:#ECFDF5;font-weight:700;">Total réglé : ${fmtMru(data.totalMru)}</div>
+          ${ch > 0 ? `<div class="paid-change">💰 Monnaie à rendre : ${fmtMru(ch)}</div>` : ''}
+        </div>
+      `;
+      idleTimer = setTimeout(() => renderState({ mode: 'idle', restaurantName: data.restaurantName }), 6500);
+      return;
+    }
+
+    const items = Array.isArray(data.items) ? data.items : [];
+    if (data.mode === 'cart' && items.length > 0) {
+      const rows = items.map(it => `
+        <div class="item-row">
+          <div><span class="item-qty">${esc(it.qty)}x</span>${esc(it.name)}</div>
+          <div class="item-price">${fmtMru(it.total)}</div>
+        </div>
+      `).join('');
+      stage.innerHTML = `
+        <div class="cart-layout">
+          <div class="panel">
+            <div class="panel-title"><span>Votre commande · طلبكم</span><span>${items.length} article(s)</span></div>
+            <div class="items-list">${rows}</div>
+          </div>
+          <div class="panel total-card">
+            <div class="total-lbl">TOTAL À PAYER</div>
+            <div class="total-val">${fmtMru(data.totalMru)}</div>
+            <div class="total-ar">المجموع المطلوب</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    stage.innerHTML = `
+      <div class="idle-box">
+        <h1>Bienvenue !</h1>
+        <div class="ar">أهلاً وسهلاً بكم</div>
+        <p>${esc(data.restaurantName || 'Full·Tek Resto POS')} · Votre commande et votre QR de paiement s'afficheront ici automatiquement.</p>
+      </div>
+    `;
+  }
+
+  // Listen via BroadcastChannel (0ms latency)
+  try {
+    const ch = new BroadcastChannel('fulltek_cfd_v1');
+    ch.onmessage = (ev) => renderState(ev.data);
+  } catch (_) {}
+
+  // Fallback via localStorage event
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === STORAGE_KEY && ev.newValue) {
+      try { renderState(JSON.parse(ev.newValue)); } catch (_) {}
+    }
+  });
+
+  // Initial load from last saved state
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    renderState(saved ? JSON.parse(saved) : { mode: 'idle' });
+  } catch (_) {
+    renderState({ mode: 'idle' });
+  }
+</script>
+</body>
+</html>

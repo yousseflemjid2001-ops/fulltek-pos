@@ -525,10 +525,24 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
     return ChoiceChip(
       key: key,
       selected: active,
-      onSelected: (_) => setState(() {
-        _method = m;
-        _selectedWalletLabel = walletLabel;
-      }),
+      onSelected: (_) {
+        setState(() {
+          _method = m;
+          _selectedWalletLabel = walletLabel;
+        });
+        if (m != PaymentMethod.cash && m != PaymentMethod.karni) {
+          final curOrder = widget.store.activeOrder;
+          final amt = double.tryParse(_amountCtrl.text.trim()) ??
+              (curOrder?.netTotal ?? 0.0);
+          widget.store.broadcastCustomerDisplayWalletQr(
+            walletCode: (walletLabel ?? m.name).toUpperCase(),
+            walletLabel: walletLabel ?? label,
+            amountMru: amt > 0 ? amt : (curOrder?.netTotal ?? 0.0),
+          );
+        } else {
+          widget.store.broadcastCustomerDisplayCart();
+        }
+      },
       avatar: Icon(icon, size: 16, color: active ? p.bg : p.primary),
       label: Text(label,
           style: TextStyle(

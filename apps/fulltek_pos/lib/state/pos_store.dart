@@ -4,10 +4,12 @@ import '../l10n/pos_i18n.dart';
 import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
 import '../services/catalog_mapper.dart';
+import '../services/customer_display_bridge.dart';
 import '../services/http_bridge.dart';
 import '../services/local_storage.dart';
 import '../services/receipt_formatter.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/qr_code_widget.dart';
 
 typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
   String method,
@@ -95,6 +97,9 @@ class PosStore extends ChangeNotifier {
   bool showReduceFullscreenButton = true;
   String ticketLanguageMode = 'BILINGUAL'; // FR | AR | BILINGUAL
   bool receiptTicketOff = false; // Admin-only eco-paper mode: skips CAISSE customer receipt (prep slips still print)
+  /// Per-wallet merchant QR image (base64 data URL) & account number for 2nd-screen Customer Display (CFD).
+  /// Key = uppercase wallet code (BANKILY, MASRIVI, SEDAD, BIMBANK, CLICK, or custom wallet name).
+  Map<String, Map<String, String>> walletMerchantQr = {};
   bool printBridgeConnected = false;
   String? printBridgeVersion;
   List<Map<String, dynamic>> discoveredUsbPrinters = [];
@@ -298,6 +303,7 @@ class PosStore extends ChangeNotifier {
       'showReduceFullscreenButton': showReduceFullscreenButton,
       'ticketLanguageMode': ticketLanguageMode,
       'receiptTicketOff': receiptTicketOff,
+      'walletMerchantQr': walletMerchantQr,
       'stationPrinters': stationPrinters,
     });
   }
@@ -346,6 +352,20 @@ class PosStore extends ChangeNotifier {
       if (map['receiptTicketOff'] is bool) {
         receiptTicketOff = map['receiptTicketOff'] as bool;
         changed = true;
+      }
+      final rawWalletsQr = map['walletMerchantQr'] as Map?;
+      if (rawWalletsQr != null) {
+        for (final entry in rawWalletsQr.entries) {
+          final wk = '${entry.key}'.trim().toUpperCase();
+          if (wk.isNotEmpty && entry.value is Map) {
+            final vm = <String, String>{};
+            (entry.value as Map).forEach((k, v) {
+              vm['$k'] = '${v ?? ''}';
+            });
+            walletMerchantQr[wk] = vm;
+            changed = true;
+          }
+        }
       }
     }
     final rawPrinters = map['stationPrinters'] as Map?;
@@ -5717,6 +5737,99 @@ class PosStore extends ChangeNotifier {
     _savePrinterConfigDedicated();
     notifyListeners();
     return null;
+  }
+
+  /// Updates merchant QR image & account number for a Mauritanian wallet (Bankily, Masrivi, Sedad, etc.)
+  /// and persists it both to localStorage and to the Windows PC disk via Print Bridge.
+  void updateWalletMerchantQr(
+    String walletCode, {
+    String? accountNumber,
+    String? accountHolder,
+    String? qrImageDataUrl,
+    bool clearQrImage = false,
+  }) {
+    final key = walletCode.trim().toUpperCase();
+    if (key.isEmpty) return;
+    final cur = Map<String, String>.from(walletMerchantQr[key] ?? const {});
+    if (accountNumber != null) cur['accountNumber'] = accountNumber.trim();
+    if (accountHolder != null) cur['accountHolder'] = accountHolder.trim();
+    if (clearQrImage) {
+      cur.remove('qrImageDataUrl');
+    } else if (qrImageDataUrl != null) {
+      cur['qrImageDataUrl'] = qrImageDataUrl;
+    }
+    walletMerchantQr[key] = cur;
+    _savePrinterConfigDedicated();
+    notifyListeners();
+  }
+
+  void openCustomerDisplay() {
+    openCustomerDisplayWindow();
+    broadcastCustomerDisplayCart();
+  }
+
+  void broadcastCustomerDisplayCart() {
+    final order = activeOrder;
+    if (order == null || order.items.isEmpty) {
+      publishCustomerDisplayState({
+        'mode': 'idle',
+        'restaurantName': tenantName,
+      });
+      return;
+    }
+    publishCustomerDisplayState({
+      'mode': 'cart',
+      'restaurantName': tenantName,
+      'totalMru': order.netTotal,
+      'items': order.items
+          .map((l) => {
+                'qty': l.quantity,
+                'name': l.item.nameFr,
+                'total': l.lineTotal,
+              })
+          .toList(),
+    });
+  }
+
+  void broadcastCustomerDisplayWalletQr({
+    required String walletCode,
+    required String walletLabel,
+    required double amountMru,
+  }) {
+    final key = walletCode.trim().toUpperCase();
+    final cfg = walletMerchantQr[key] ?? const <String, String>{};
+    final img = (cfg['qrImageDataUrl'] ?? '').trim();
+    final accNum = (cfg['accountNumber'] ?? '').trim();
+    final accHolder = (cfg['accountHolder'] ?? '').trim();
+    String fallbackSvg = '';
+    if (img.isEmpty && accNum.isNotEmpty) {
+      try {
+        fallbackSvg = QrCodeEncoder.encode(accNum).toSvg(pixelSize: 320);
+      } catch (_) {}
+    }
+    publishCustomerDisplayState({
+      'mode': 'wallet_qr',
+      'restaurantName': tenantName,
+      'walletCode': key,
+      'walletLabel': walletLabel,
+      'amountMru': amountMru,
+      'accountNumber': accNum,
+      'accountHolder': accHolder.isNotEmpty ? accHolder : tenantName,
+      'qrImageDataUrl': img,
+      'fallbackQrSvg': fallbackSvg,
+    });
+  }
+
+  void broadcastCustomerDisplayPaid({
+    required double totalMru,
+    double changeDueMru = 0,
+  }) {
+    publishCustomerDisplayState({
+      'mode': 'paid',
+      'restaurantName': tenantName,
+      'totalMru': totalMru,
+      'changeDueMru': changeDueMru,
+    });
   }
 
   /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.

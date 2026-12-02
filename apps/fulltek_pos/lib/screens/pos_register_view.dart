@@ -383,6 +383,10 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   Future<void> _handlePostCheckoutReceipt(PosOrder closed) async {
     final store = widget.store;
     final baseReceipt = buildReceiptForClosedOrder(closed, store: store);
+    store.broadcastCustomerDisplayPaid(
+      totalMru: closed.netTotal,
+      changeDueMru: closed.changeDue,
+    );
     final kitchenSlip = store.lastCheckoutKitchenTicketText;
     final changeBanner = closed.changeDue > 0
         ? '💰 MONNAIE À RENDRE : ${closed.changeDue.toStringAsFixed(0)} MRU'
@@ -5957,6 +5961,22 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _openOrderCommentDialog();
+                },
+              ),
+              _quickFuncTile(
+                key: const Key('quick_customer_display_btn'),
+                icon: Icons.desktop_windows_rounded,
+                label: 'Écran Client\n(2e Écran QR)',
+                color: const Color(0xFF06B6D4),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  store.openCustomerDisplay();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                          '🖥️ Écran Client ouvert ! Glissez la fenêtre sur votre 2e écran puis cliquez sur Plein Écran.'),
+                    ),
+                  );
                 },
               ),
               _quickFuncTile(

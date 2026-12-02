@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/export_helper.dart';
+import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
@@ -473,6 +474,194 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                 label: const Text(
                                     'Télécharger Version Hors-Ligne (.exe)'),
                               ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: p.primary.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '🖥️ Écran Client (2e Écran) & QR Codes Wallets',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 15,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Dès que le caissier sélectionne Bankily, Masrivi, Sedad… le QR officiel + numéro de compte s’affichent instantanément côté client.',
+                                        style: TextStyle(
+                                            fontSize: 12, color: p.textMuted),
+                                      ),
+                                    ],
+                                  ),
+                                  FilledButton.icon(
+                                    key: const Key('open_customer_display_btn'),
+                                    onPressed: () {
+                                      store.openCustomerDisplay();
+                                      _toast(
+                                          '🖥️ Écran Client ouvert ! Glissez la fenêtre sur votre 2e écran puis cliquez sur Plein Écran.');
+                                    },
+                                    icon: const Icon(
+                                        Icons.desktop_windows_rounded,
+                                        size: 17),
+                                    label: const Text(
+                                        'Ouvrir Écran Client (2e Écran)'),
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 20),
+                              ...store.activeWallets.map((walletName) {
+                                final wk = walletName.trim().toUpperCase();
+                                final cfg = store.walletMerchantQr[wk] ??
+                                    const <String, String>{};
+                                final accNum = cfg['accountNumber'] ?? '';
+                                final qrImg = cfg['qrImageDataUrl'] ?? '';
+                                final hasQr = qrImg.startsWith('data:image');
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: p.surfaceAlt,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: hasQr || accNum.isNotEmpty
+                                          ? p.success.withValues(alpha: 0.45)
+                                          : p.border,
+                                    ),
+                                  ),
+                                  child: Wrap(
+                                    spacing: 10,
+                                    runSpacing: 8,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      SizedBox(
+                                        width: 145,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              walletName,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 13.5,
+                                                color: p.textPrimary,
+                                              ),
+                                            ),
+                                            Text(
+                                              hasQr
+                                                  ? '✅ Image QR importée'
+                                                  : (accNum.isNotEmpty
+                                                      ? '🔢 QR auto sur numéro'
+                                                      : 'Non configuré'),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: hasQr
+                                                    ? p.success
+                                                    : p.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 220,
+                                        child: TextFormField(
+                                          key: ValueKey('wallet_acc_$wk'),
+                                          initialValue: accNum,
+                                          decoration: const InputDecoration(
+                                            labelText:
+                                                'N° compte / Code marchand',
+                                            hintText: 'Ex: 36 32 22 25',
+                                            isDense: true,
+                                          ),
+                                          onChanged: (v) =>
+                                              store.updateWalletMerchantQr(
+                                            wk,
+                                            accountNumber: v,
+                                          ),
+                                        ),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: () async {
+                                          final picked =
+                                              await pickLogoImageDataUrl(
+                                            maxBytes: 1200000,
+                                          );
+                                          if (picked == null) return;
+                                          if (picked == '__TOO_LARGE__') {
+                                            _toast(
+                                              'Image trop lourde (max 1,2 Mo).',
+                                              isError: true,
+                                            );
+                                            return;
+                                          }
+                                          store.updateWalletMerchantQr(
+                                            wk,
+                                            qrImageDataUrl: picked,
+                                          );
+                                          _toast(
+                                              '✅ QR officiel $walletName enregistré !');
+                                        },
+                                        icon: const Icon(Icons.qr_code_2_rounded,
+                                            size: 16),
+                                        label: Text(hasQr
+                                            ? 'Changer QR'
+                                            : 'Importer Image QR'),
+                                      ),
+                                      if (hasQr)
+                                        IconButton(
+                                          tooltip: 'Supprimer image QR',
+                                          onPressed: () =>
+                                              store.updateWalletMerchantQr(
+                                            wk,
+                                            clearQrImage: true,
+                                          ),
+                                          icon: Icon(Icons.delete_outline,
+                                              size: 18, color: p.danger),
+                                        ),
+                                      TextButton.icon(
+                                        onPressed: () {
+                                          store.broadcastCustomerDisplayWalletQr(
+                                            walletCode: wk,
+                                            walletLabel: walletName,
+                                            amountMru: 500,
+                                          );
+                                          _toast(
+                                              '👁️ Aperçu $walletName (500 MRU) envoyé sur l’Écran Client !');
+                                        },
+                                        icon: const Icon(
+                                            Icons.visibility_rounded,
+                                            size: 16),
+                                        label: const Text('Tester'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
                             ],
                           ),
                         ),
