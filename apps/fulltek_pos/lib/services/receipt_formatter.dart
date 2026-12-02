@@ -234,7 +234,9 @@ class ReceiptFormatter {
         PaymentMethod.bimbank => 'Bimbank',
         PaymentMethod.click => 'Click',
         PaymentMethod.otherWallet => p.displayLabel,
-        PaymentMethod.karni => 'Credit Karni',
+        PaymentMethod.karni => isArOnly
+            ? 'كَرْنَ'
+            : (isFrOnly ? 'Credit Karni' : 'Credit Karni / كَرْنَ'),
       };
       buf.writeln(_padRow(label, formatMru(p.amountMru)));
       if (p.reference != null && p.reference!.isNotEmpty) {
