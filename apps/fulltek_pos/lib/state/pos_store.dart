@@ -6194,6 +6194,130 @@ class PosStore extends ChangeNotifier {
     return (record: rec, error: null);
   }
 
+  /// Compte comptable standard 401xxx pour un fournisseur enregistré.
+  String supplierAccountRef(RestoSupplier s) =>
+      '401${s.id.toString().padLeft(3, '0')}';
+
+  bool _matchesSupplierSettlement(ThirdPartySettlement t, RestoSupplier s) {
+    if (t.tierType != 'SUPPLIER_401') return false;
+    final ref = supplierAccountRef(s);
+    if (t.tierRef.trim().toLowerCase() == ref.toLowerCase()) return true;
+    return t.tierName.trim().toLowerCase() == s.name.trim().toLowerCase();
+  }
+
+  /// Solde réel dû à un fournisseur (401) : Réceptions achats - Règlements Caisse/Back-Office ± Réajustements.
+  double effectiveSupplierBalanceDueMru(RestoSupplier s) {
+    final matchingPurchases = restoPurchases.where((p) =>
+        p.supplierId == s.id ||
+        p.supplierName.trim().toLowerCase() == s.name.trim().toLowerCase());
+    double baseDue;
+    if (matchingPurchases.isNotEmpty) {
+      baseDue = matchingPurchases.fold<double>(
+        0.0,
+        (sum, p) => sum + (p.totalTtcMru - p.paidMru),
+      );
+    } else {
+      baseDue = s.balanceDueMru;
+    }
+    for (final t in thirdPartySettlements) {
+      if (!_matchesSupplierSettlement(t, s)) continue;
+      if (t.source.toUpperCase() == 'ADJUSTMENT') {
+        baseDue += t.amountMru;
+      } else {
+        baseDue -= t.amountMru;
+      }
+    }
+    return baseDue;
+  }
+
+  /// Réajustement manuel traçable d'un compte Client (411) : Solde d'ouverture, Avoir, Correction.
+  /// - Client Post-Payé (كَرْنَ) : delta > 0 augmente la dette, delta < 0 réduit la dette (avoir/remise).
+  /// - Client Prépayé : delta > 0 crédite la carte, delta < 0 débite la carte.
+  ThirdPartySettlement? adjustClientAccountBalance({
+    required String customerId,
+    required double deltaMru,
+    required String reason,
+  }) {
+    if (deltaMru == 0 || reason.trim().isEmpty) return null;
+    final idx = karniCustomers.indexWhere((c) => c.id == customerId);
+    if (idx == -1) return null;
+    final cur = karniCustomers[idx];
+    final now = DateTime.now();
+
+    if (cur.isPrepaid) {
+      karniCustomers[idx] = cur.copyWith(
+        prepaidBalanceMru: (cur.prepaidBalanceMru + deltaMru).clamp(0.0, 1e12),
+        lastActivity: now,
+      );
+    } else {
+      karniCustomers[idx] = cur.copyWith(
+        balanceDueMru: (cur.balanceDueMru + deltaMru).clamp(0.0, 1e12),
+        lastActivity: now,
+      );
+    }
+
+    final rec = ThirdPartySettlement(
+      id: 'ADJ-C-${now.millisecondsSinceEpoch % 100000}',
+      tierType: 'CLIENT_411',
+      tierRef: cur.accountRef.isNotEmpty ? cur.accountRef : '411',
+      tierName: cur.name,
+      amountMru: deltaMru,
+      paymentMethod: 'Réajustement',
+      source: 'ADJUSTMENT',
+      staffName: _currentStaff?.name ?? 'Gérant',
+      note: reason.trim(),
+      createdAt: now,
+    );
+    thirdPartySettlements.insert(0, rec);
+    _saveThirdPartySettlements();
+    logAuditEvent(
+      action: 'REAJUSTEMENT_CLIENT_411',
+      ticketNumber: rec.id,
+      comment:
+          '[${rec.tierRef}] ${cur.name} · ${deltaMru >= 0 ? '+' : ''}${deltaMru.toStringAsFixed(0)} MRU · ${reason.trim()}',
+    );
+    notifyListeners();
+    return rec;
+  }
+
+  /// Réajustement manuel traçable d'un compte Fournisseur (401) : Solde d'ouverture, Avoir fournisseur, Correction.
+  /// delta > 0 augmente le dû fournisseur ; delta < 0 diminue le dû fournisseur (avoir / remise).
+  ThirdPartySettlement? adjustSupplierAccountBalance({
+    required int supplierId,
+    required double deltaMru,
+    required String reason,
+  }) {
+    if (deltaMru == 0 || reason.trim().isEmpty) return null;
+    final idx = restoSuppliers.indexWhere((s) => s.id == supplierId);
+    if (idx == -1) return null;
+    final s = restoSuppliers[idx];
+    final now = DateTime.now();
+    final ref = supplierAccountRef(s);
+
+    final rec = ThirdPartySettlement(
+      id: 'ADJ-F-${now.millisecondsSinceEpoch % 100000}',
+      tierType: 'SUPPLIER_401',
+      tierRef: ref,
+      tierName: s.name,
+      amountMru: deltaMru,
+      paymentMethod: 'Réajustement',
+      source: 'ADJUSTMENT',
+      staffName: _currentStaff?.name ?? 'Gérant',
+      note: reason.trim(),
+      createdAt: now,
+    );
+    thirdPartySettlements.insert(0, rec);
+    _saveThirdPartySettlements();
+    logAuditEvent(
+      action: 'REAJUSTEMENT_FOURNISSEUR_401',
+      ticketNumber: rec.id,
+      comment:
+          '[$ref] ${s.name} · ${deltaMru >= 0 ? '+' : ''}${deltaMru.toStringAsFixed(0)} MRU · ${reason.trim()}',
+    );
+    notifyListeners();
+    return rec;
+  }
+
   /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.
   Future<bool> minimizeWindowViaBridge() async {
     try {

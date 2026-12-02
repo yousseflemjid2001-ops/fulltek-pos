@@ -15,6 +15,7 @@ import 'printers_settings_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
 import 'team_profiles_view.dart';
+import 'tiers_accounts_view.dart';
 import 'unified_crm_view.dart';
 
 /// Full-Tek Resto Back-Office ERP Complet :
@@ -151,6 +152,13 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             icon: Icons.local_shipping_rounded,
             permission: PosPermission.boSuppliersPurchases,
             view: _buildSuppliersAndPurchases(store, p),
+          ),
+          (
+            id: 'tiers_accounts',
+            label: 'Comptes Tiers (411 / 401)',
+            icon: Icons.account_box_rounded,
+            permission: PosPermission.boAccounting,
+            view: TiersAccountsView(store: store),
           ),
           (
             id: 'b2b_invoices',

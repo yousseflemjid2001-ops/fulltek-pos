@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/receipt_formatter.dart';
@@ -6065,6 +6066,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
       text:
           '401${(store.thirdPartySettlements.where((s) => s.tierType == 'SUPPLIER_401').length + 1).toString().padLeft(3, '0')}',
     );
+    int? selectedSupplierId;
+    if (store.restoSuppliers.isNotEmpty) {
+      final firstSup = store.restoSuppliers.first;
+      selectedSupplierId = firstSup.id;
+      supNameCtrl.text = firstSup.name;
+      supRefCtrl.text = store.supplierAccountRef(firstSup);
+    }
+    bool fetchedSuppliers = false;
     final supAmtCtrl = TextEditingController();
     final supNoteCtrl = TextEditingController();
     final pinCtrl = TextEditingController();
@@ -6079,9 +6088,36 @@ class _PosRegisterViewState extends State<PosRegisterView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
+          if (!fetchedSuppliers && store.restoSuppliers.isEmpty) {
+            fetchedSuppliers = true;
+            store.fetchBackOfficeData().then((_) {
+              if (!ctx.mounted) return;
+              if (store.restoSuppliers.isNotEmpty &&
+                  selectedSupplierId == null &&
+                  supNameCtrl.text.trim().isEmpty) {
+                final firstSup = store.restoSuppliers.first;
+                setD(() {
+                  selectedSupplierId = firstSup.id;
+                  supNameCtrl.text = firstSup.name;
+                  supRefCtrl.text = store.supplierAccountRef(firstSup);
+                });
+              } else {
+                setD(() {});
+              }
+            });
+          }
           final selClient = store.karniCustomers
               .cast<KarniCustomer?>()
               .firstWhere((c) => c?.id == selectedClientId, orElse: () => null);
+          final selSupplier = selectedSupplierId == null
+              ? null
+              : store.restoSuppliers
+                  .cast<RestoSupplier?>()
+                  .firstWhere((s) => s?.id == selectedSupplierId,
+                      orElse: () => null);
+          final selSupDue = selSupplier != null
+              ? store.effectiveSupplierBalanceDueMru(selSupplier)
+              : 0.0;
           return AlertDialog(
             backgroundColor: p.surface,
             title: const Text('💸 Règlements Tiers Caisse (411 / 401)'),
@@ -6201,6 +6237,50 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         ),
                       ],
                     ] else ...[
+                      if (store.restoSuppliers.isNotEmpty) ...[
+                        DropdownButtonFormField<int?>(
+                          initialValue: selectedSupplierId,
+                          decoration: const InputDecoration(
+                            labelText: 'Sélectionner un Fournisseur enregistré (401)',
+                            isDense: true,
+                          ),
+                          items: [
+                            ...store.restoSuppliers.map((s) {
+                              final due = store.effectiveSupplierBalanceDueMru(s);
+                              final dueTxt = due > 0
+                                  ? 'Dû: ${due.toStringAsFixed(0)} MRU'
+                                  : (due < 0
+                                      ? 'Avance: ${(-due).toStringAsFixed(0)} MRU'
+                                      : 'Soldé');
+                              return DropdownMenuItem<int?>(
+                                value: s.id,
+                                child: Text(
+                                  '${store.supplierAccountRef(s)} · ${s.name} ($dueTxt)',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }),
+                            const DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text('✏️ Autre fournisseur / saisie libre'),
+                            ),
+                          ],
+                          onChanged: (v) => setD(() {
+                            selectedSupplierId = v;
+                            if (v != null) {
+                              final sup = store.restoSuppliers
+                                  .firstWhere((s) => s.id == v);
+                              supRefCtrl.text = store.supplierAccountRef(sup);
+                              supNameCtrl.text = sup.name;
+                            } else {
+                              supRefCtrl.text =
+                                  '401${(store.restoSuppliers.length + store.thirdPartySettlements.where((s) => s.tierType == 'SUPPLIER_401').length + 1).toString().padLeft(3, '0')}';
+                              supNameCtrl.clear();
+                            }
+                          }),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       Row(
                         children: [
                           SizedBox(
@@ -6227,14 +6307,28 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      TextField(
-                        controller: supAmtCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Montant payé (MRU) *',
-                          suffixText: 'MRU',
-                          isDense: true,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: supAmtCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Montant payé (MRU) *',
+                                suffixText: 'MRU',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          if (selSupplier != null && selSupDue > 0) ...[
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: () => setD(() => supAmtCtrl.text =
+                                  selSupDue.toStringAsFixed(0)),
+                              child: const Text('Solder tout'),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 10),
                       Wrap(
