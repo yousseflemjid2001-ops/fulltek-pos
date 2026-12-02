@@ -263,13 +263,16 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     buf.writeln(
         'Compte 411;Client;Telephone;Mode;Plafond/Prepaye;Solde Du (MRU);Solde Prepaye (MRU);Derniere Activite');
     for (final c in list) {
+      final signedBal = c.isPrepaid
+          ? c.prepaidBalanceMru
+          : (c.balanceDueMru > 0 ? -c.balanceDueMru : 0.0);
       buf.writeln([
         _csvEsc(c.accountRef.isNotEmpty ? c.accountRef : '411'),
         _csvEsc(c.name),
         _csvEsc(c.phone),
         _csvEsc(c.isPrepaid ? 'PREPAYE' : 'POST-PAYE (KARNI)'),
         c.creditLimitMru.toStringAsFixed(0),
-        c.balanceDueMru.toStringAsFixed(0),
+        signedBal.toStringAsFixed(0),
         c.prepaidBalanceMru.toStringAsFixed(0),
         _csvEsc(_fmtDate(c.lastActivity)),
       ].join(';'));
@@ -311,13 +314,18 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final totalDue = list.fold<double>(0, (s, c) => s + c.balanceDueMru);
     final totalPre = list.fold<double>(0, (s, c) => s + c.prepaidBalanceMru);
     final rows = list.map((c) {
+      final soldeHtml = c.isPrepaid
+          ? '<span style="color:#0f766e">+${c.prepaidBalanceMru.toStringAsFixed(0)} MRU (Avoir)</span>'
+          : (c.balanceDueMru > 0
+              ? '<span style="color:#dc2626">-${c.balanceDueMru.toStringAsFixed(0)} MRU</span>'
+              : '<span style="color:#16a34a">0 MRU</span>');
       return '''
       <tr>
         <td><b>${c.accountRef.isNotEmpty ? c.accountRef : '411'}</b></td>
         <td>${c.name}<br/><small>${c.phone}</small></td>
         <td>${c.isPrepaid ? 'PRÉPAYÉ' : 'POST-PAYÉ (كَرْنَ)'}</td>
         <td style="text-align:right">${c.creditLimitMru.toStringAsFixed(0)} MRU</td>
-        <td style="text-align:right;font-weight:700">${c.isPrepaid ? '+${c.prepaidBalanceMru.toStringAsFixed(0)} MRU (Avoir)' : '${c.balanceDueMru.toStringAsFixed(0)} MRU'}</td>
+        <td style="text-align:right;font-weight:700">$soldeHtml</td>
       </tr>''';
     }).join();
 
@@ -325,7 +333,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
       <div style="font-family:Arial,sans-serif;color:#111;padding:12px;">
         <h2 style="margin:0;">${store.tenantName} — État des Comptes Clients (411)</h2>
         <p style="margin:4px 0 12px;color:#555;">Édité le ${_fmtDate(DateTime.now())} · ${list.length} comptes</p>
-        <p><b>Total Créances Clients (Dû) :</b> ${totalDue.toStringAsFixed(0)} MRU &nbsp;|&nbsp; <b>Total Dépôts Prépayés :</b> ${totalPre.toStringAsFixed(0)} MRU</p>
+        <p><b>Total Créances Clients (Dû) :</b> <span style="color:#dc2626">${totalDue > 0 ? '-${totalDue.toStringAsFixed(0)}' : '0'} MRU</span> &nbsp;|&nbsp; <b>Total Dépôts Prépayés :</b> <span style="color:#0f766e">+${totalPre.toStringAsFixed(0)} MRU</span></p>
         <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:12px;">
           <thead style="background:#f1f5f9;">
             <tr><th>Compte</th><th>Client</th><th>Mode</th><th style="text-align:right">Plafond</th><th style="text-align:right">Solde Actuel</th></tr>
@@ -382,7 +390,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     buf.writeln('Date;N Piece;Type;Libelle;Mode;Debit (MRU);Credit (MRU);Solde Progressif (MRU)');
     double running = 0;
     for (final l in lines) {
-      running += isSupplier ? (l.credit - l.debit) : (l.debit - l.credit);
+      running += l.credit - l.debit;
       buf.writeln([
         _csvEsc(_fmtDate(l.date)),
         _csvEsc(l.docRef),
@@ -411,7 +419,8 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
   }) {
     double running = 0;
     final rows = lines.map((l) {
-      running += isSupplier ? (l.credit - l.debit) : (l.debit - l.credit);
+      running += l.credit - l.debit;
+      final runColor = running < 0 ? '#dc2626' : (running > 0 && !isSupplier ? '#0f766e' : '#111');
       return '''
       <tr>
         <td>${_fmtDate(l.date)}</td>
@@ -421,17 +430,18 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
         <td>${l.method}</td>
         <td style="text-align:right">${l.debit > 0 ? l.debit.toStringAsFixed(0) : '-'}</td>
         <td style="text-align:right">${l.credit > 0 ? l.credit.toStringAsFixed(0) : '-'}</td>
-        <td style="text-align:right;font-weight:700">${running.toStringAsFixed(0)}</td>
+        <td style="text-align:right;font-weight:700;color:$runColor">${running > 0 && !isSupplier ? '+' : ''}${running.toStringAsFixed(0)}</td>
       </tr>''';
     }).join();
 
+    final balColor = currentBalanceMru < 0 ? '#dc2626' : (currentBalanceMru > 0 && !isSupplier ? '#0f766e' : '#111');
     final html = '''
       <div style="font-family:Arial,sans-serif;color:#111;padding:12px;">
         <h2 style="margin:0;">${store.tenantName} — Relevé de Compte Tiers</h2>
         <p style="margin:4px 0;"><b>Compte :</b> $tierRef — $tierName</p>
         <p style="margin:2px 0 12px;color:#555;">$tierSubtitle · Édité le ${_fmtDate(DateTime.now())}</p>
         <div style="background:#f8fafc;border:1px solid #cbd5e1;padding:10px;margin-bottom:12px;border-radius:6px;">
-          <b>Solde Actuel du Compte :</b> ${currentBalanceMru.toStringAsFixed(0)} MRU
+          <b>Solde Actuel du Compte :</b> <span style="font-weight:900;color:$balColor">${currentBalanceMru > 0 && !isSupplier ? '+' : ''}${currentBalanceMru.toStringAsFixed(0)} MRU</span>
           &nbsp;|&nbsp; <b>Nombre d'écritures :</b> ${lines.length}
         </div>
         <table border="1" cellspacing="0" cellpadding="5" style="width:100%;border-collapse:collapse;font-size:11px;">
@@ -1104,10 +1114,12 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
             final isPre = c.isPrepaid;
             final balTxt = isPre
                 ? '+${_fmtMoney(c.prepaidBalanceMru)}'
-                : _fmtMoney(c.balanceDueMru);
+                : (c.balanceDueMru > 0
+                    ? '-${_fmtMoney(c.balanceDueMru)}'
+                    : _fmtMoney(0));
             final balColor = isPre
                 ? Colors.teal
-                : (c.balanceDueMru > 0 ? Colors.amber.shade700 : Colors.green);
+                : (c.balanceDueMru > 0 ? Colors.redAccent : Colors.green);
             return DataRow(
               cells: [
                 DataCell(Text(
@@ -1290,7 +1302,9 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final invoices = _invoicesForClient(store, c);
     final totalDebit = ledger.fold<double>(0.0, (s, l) => s + l.debit);
     final totalCredit = ledger.fold<double>(0.0, (s, l) => s + l.credit);
-    final curBal = c.isPrepaid ? c.prepaidBalanceMru : c.balanceDueMru;
+    final curBal = c.isPrepaid
+        ? c.prepaidBalanceMru
+        : (c.balanceDueMru > 0 ? -c.balanceDueMru : 0.0);
     final ref = c.accountRef.isNotEmpty ? c.accountRef : '411';
 
     return Padding(
@@ -1664,7 +1678,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     double running = 0;
     final rows = <DataRow>[];
     for (final l in lines) {
-      running += isSupplier ? (l.credit - l.debit) : (l.debit - l.credit);
+      running += l.credit - l.debit;
       rows.add(DataRow(cells: [
         DataCell(Text(_fmtDate(l.date), style: const TextStyle(fontSize: 12))),
         DataCell(Text(l.docRef,
@@ -1703,11 +1717,15 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           style: const TextStyle(fontSize: 12),
         )),
         DataCell(Text(
-          _fmtMoney(running),
+          '${running > 0 && !isSupplier ? '+' : ''}${_fmtMoney(running)}',
           style: TextStyle(
               fontWeight: FontWeight.w900,
               fontSize: 12,
-              color: running > 0 ? Colors.amber.shade700 : Colors.green),
+              color: running < 0
+                  ? Colors.redAccent
+                  : (running > 0 && isSupplier
+                      ? Colors.amber.shade700
+                      : Colors.green)),
         )),
       ]));
     }
