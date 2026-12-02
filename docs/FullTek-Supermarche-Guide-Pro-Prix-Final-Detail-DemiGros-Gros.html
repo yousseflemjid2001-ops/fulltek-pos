@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Full·Tek Supermarché &amp; Négoce — Guide Pro : Prix Final, Vente Détail, Demi-Gros &amp; Gros</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+
+  :root {
+    --navy: #0B192C;
+    --navy-mid: #162B49;
+    --emerald: #059669;
+    --emerald-soft: #ECFDF5;
+    --blue: #2563EB;
+    --blue-soft: #EFF6FF;
+    --amber: #D97706;
+    --amber-soft: #FFFBEB;
+    --violet: #7C3AED;
+    --violet-soft: #F5F3FF;
+    --red: #DC2626;
+    --red-soft: #FEF2F2;
+    --slate-900: #0F172A;
+    --slate-700: #334155;
+    --slate-600: #475569;
+    --slate-500: #64748B;
+    --slate-200: #E2E8F0;
+    --slate-100: #F1F5F9;
+    --slate-50: #F8FAFC;
+    --white: #FFFFFF;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: var(--slate-900);
+    background: #CBD5E1;
+    line-height: 1.4;
+    font-size: 9.2pt;
+  }
+
+  .page {
+    width: 210mm;
+    height: 297mm;
+    background: var(--white);
+    margin: 0 auto 10mm auto;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+  }
+
+  @media print {
+    body { background: var(--white); }
+    .page { margin: 0; }
+  }
+
+  /* ==================== COVER ==================== */
+  .cover {
+    background: linear-gradient(155deg, #07111F 0%, #0E2342 52%, #07322A 100%);
+    color: var(--white);
+    padding: 17mm 15mm 13mm 15mm;
+    justify-content: space-between;
+  }
+
+  .cover-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(255,255,255,0.16);
+    padding-bottom: 5mm;
+  }
+
+  .brand-lockup { display: flex; align-items: center; gap: 10px; }
+  .brand-icon {
+    width: 40px; height: 40px; border-radius: 10px;
+    background: linear-gradient(135deg, #10B981, #2563EB);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 900; font-size: 16pt; color: #fff;
+  }
+  .brand-name { font-size: 15pt; font-weight: 900; }
+  .brand-sub { font-size: 7.4pt; text-transform: uppercase; letter-spacing: 1.5px; color: #6EE7B7; font-weight: 700; }
+  .cover-tag {
+    background: rgba(37, 99, 235, 0.22);
+    border: 1px solid rgba(147, 197, 253, 0.45);
+    color: #DBEAFE;
+    padding: 5px 12px; border-radius: 999px;
+    font-size: 7.8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;
+  }
+
+  .eyebrow {
+    color: #34D399; font-size: 8.5pt; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 1.8px; margin-bottom: 4mm;
+  }
+
+  .cover h1 {
+    font-size: 28.5pt; font-weight: 900; line-height: 1.1;
+    letter-spacing: -0.7px; margin-bottom: 5mm;
+  }
+  .cover h1 span { color: #34D399; }
+  .cover-lead {
+    font-size: 10.8pt; color: #CBD5E1; line-height: 1.48;
+    max-width: 170mm; margin-bottom: 6mm;
+  }
+
+  .pill-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 6mm; }
+  .pill {
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18);
+    color: #F8FAFC; padding: 5px 11px; border-radius: 8px;
+    font-size: 8.1pt; font-weight: 600;
+  }
+
+  .cover-diagram {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 14px;
+    padding: 5.5mm;
+    margin-bottom: 5mm;
+  }
+
+  .cover-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3.8mm; margin-bottom: 5mm; }
+  .cover-kpi {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(52, 211, 153, 0.3);
+    border-radius: 10px; padding: 3.8mm 3.4mm;
+  }
+  .cover-kpi .val { font-size: 14.5pt; font-weight: 900; color: #34D399; margin-bottom: 2px; }
+  .cover-kpi .lbl { font-size: 7.5pt; color: #CBD5E1; font-weight: 600; }
+
+  .cover-footer {
+    display: flex; justify-content: space-between; align-items: center;
+    border-top: 1px solid rgba(255,255,255,0.15);
+    padding-top: 3.8mm; font-size: 7.8pt; color: #94A3B8;
+  }
+
+  /* ==================== INNER CHROME ==================== */
+  .page-header {
+    padding: 8mm 13mm 4mm 13mm;
+    border-bottom: 1.5px solid var(--slate-200);
+    display: flex; justify-content: space-between; align-items: flex-end;
+    background: var(--slate-50);
+  }
+  .page-header .sec-num {
+    font-size: 7.4pt; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 1.3px; color: var(--emerald); margin-bottom: 2px;
+  }
+  .page-header h2 {
+    font-size: 14.8pt; font-weight: 900; color: var(--navy);
+    letter-spacing: -0.3px; line-height: 1.15;
+  }
+  .page-header .brand-mini { text-align: right; font-size: 7.3pt; color: var(--slate-500); font-weight: 700; }
+  .page-header .brand-mini strong { color: var(--navy); font-size: 8.3pt; display: block; }
+
+  .page-body {
+    padding: 5.5mm 13mm 5mm 13mm;
+    flex: 1;
+    display: flex; flex-direction: column; gap: 4.2mm;
+  }
+
+  .page-footer {
+    padding: 3.2mm 13mm;
+    border-top: 1px solid var(--slate-200);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 7.4pt; color: var(--slate-500); background: var(--slate-50);
+  }
+  .page-footer .pg { font-weight: 800; color: var(--navy); }
+
+  /* ==================== BLOCKS ==================== */
+  .intro-box {
+    background: linear-gradient(90deg, #F0FDF4 0%, #FFFFFF 100%);
+    border-left: 4px solid var(--emerald);
+    border-top: 1px solid #BBF7D0; border-right: 1px solid #E2E8F0; border-bottom: 1px solid #E2E8F0;
+    border-radius: 8px; padding: 3.4mm 4.5mm; font-size: 8.8pt; color: var(--slate-700);
+  }
+  .intro-box strong { color: var(--navy); }
+
+  .amber-box {
+    background: var(--amber-soft); border-left: 4px solid var(--amber);
+    border-radius: 8px; padding: 3.4mm 4.5mm; font-size: 8.6pt; color: #78350F;
+  }
+
+  .red-box {
+    background: var(--red-soft); border-left: 4px solid var(--red);
+    border-radius: 8px; padding: 3.4mm 4.5mm; font-size: 8.6pt; color: #7F1D1D;
+  }
+
+  .formula-bar {
+    background: linear-gradient(135deg, #0B192C 0%, #163252 100%);
+    color: var(--white); border-radius: 9px; padding: 3.4mm 4.5mm; text-align: center;
+  }
+  .formula-bar .fl { font-size: 7.2pt; text-transform: uppercase; letter-spacing: 1.2px; color: #6EE7B7; font-weight: 800; margin-bottom: 1.2mm; }
+  .formula-bar .fe { font-size: 9.4pt; font-weight: 800; }
+  .formula-bar .fs { font-size: 7.6pt; color: #CBD5E1; margin-top: 1.2mm; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.6mm; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3.2mm; }
+
+  .card {
+    border: 1px solid var(--slate-200); border-radius: 10px;
+    padding: 3.8mm; background: var(--white);
+  }
+  .card-soft {
+    background: var(--slate-50); border: 1px solid var(--slate-200);
+    border-radius: 10px; padding: 3.8mm;
+  }
+  .card-dark {
+    background: var(--navy); color: var(--white);
+    border-radius: 10px; padding: 4mm;
+  }
+  .card-title {
+    font-size: 9.7pt; font-weight: 800; color: var(--navy);
+    margin-bottom: 2mm; display: flex; align-items: center; gap: 6px;
+  }
+  .card-dark .card-title { color: #34D399; }
+
+  .badge {
+    display: inline-block; font-size: 6.9pt; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 0.4px;
+    padding: 2px 7px; border-radius: 999px;
+  }
+  .b-green { background: #D1FAE5; color: #065F46; }
+  .b-blue { background: #DBEAFE; color: #1E40AF; }
+  .b-amber { background: #FEF3C7; color: #92400E; }
+  .b-violet { background: #EDE9FE; color: #5B21B6; }
+  .b-red { background: #FEE2E2; color: #991B1B; }
+
+  ul.clean { list-style: none; display: flex; flex-direction: column; gap: 1.6mm; }
+  ul.clean li { position: relative; padding-left: 13px; font-size: 8.4pt; color: var(--slate-700); }
+  ul.clean li::before { content: "▸"; position: absolute; left: 0; color: var(--emerald); font-weight: 900; }
+  .card-dark ul.clean li { color: #E2E8F0; }
+
+  /* ==================== TABLES ==================== */
+  table.t {
+    width: 100%; border-collapse: collapse; font-size: 8pt;
+    border: 1px solid var(--slate-200); border-radius: 8px; overflow: hidden;
+  }
+  table.t thead tr { background: var(--navy); color: var(--white); }
+  table.t th {
+    padding: 2.3mm 2.5mm; text-align: left; font-weight: 800;
+    font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.3px;
+  }
+  table.t td {
+    padding: 2mm 2.5mm; border-bottom: 1px solid var(--slate-200); vertical-align: top;
+  }
+  table.t tbody tr:nth-child(even) { background: var(--slate-50); }
+  table.t th.num, table.t td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.t tr.hl td { background: #ECFDF5 !important; font-weight: 800; color: #064E3B; }
+  table.t tr.warn td { background: #FEF2F2 !important; font-weight: 800; color: #991B1B; }
+
+  .sec-h {
+    font-size: 9pt; font-weight: 900; color: var(--navy);
+    text-transform: uppercase; letter-spacing: 0.5px;
+    border-left: 3.5px solid var(--blue); padding-left: 7px;
+  }
+
+  .tier-card {
+    border-radius: 11px; padding: 3.8mm; border: 1.5px solid var(--slate-200);
+    background: var(--white); display: flex; flex-direction: column; gap: 2mm;
+  }
+  .tier-card.detail { border-top: 4px solid var(--emerald); }
+  .tier-card.semi { border-top: 4px solid var(--blue); }
+  .tier-card.gros { border-top: 4px solid var(--amber); }
+
+  .contact-banner {
+    background: linear-gradient(135deg, #0B192C 0%, #064E3B 100%);
+    color: var(--white); border-radius: 12px; padding: 5mm 5.5mm;
+    display: flex; justify-content: space-between; align-items: center; gap: 5mm;
+  }
+</style>
+</head>
+<body>
+
+<!-- ====================================================================== -->
+<!-- PAGE 1 : COUVERTURE                                                    -->
+<!-- ====================================================================== -->
+<section class="page cover">
+  <div>
+    <div class="cover-top">
+      <div class="brand-lockup">
+        <div class="brand-icon">FT</div>
+        <div>
+          <div class="brand-name">Full·Tek Supermarché &amp; Négoce</div>
+          <div class="brand-sub">Tarification Intelligente · Détail · Demi-Gros · Gros · Mauritanie</div>
+        </div>
+      </div>
+      <div class="cover-tag">Guide Client Pro · 2026</div>
+    </div>
+
+    <div style="margin-top:8mm;">
+      <div class="eyebrow">Ingénierie Tarifaire · Supermarchés · Cash &amp; Carry · Grossistes</div>
+      <h1>Maîtrisez votre <span>Prix Final</span> et vos grilles <span>Détail, Demi-Gros &amp; Gros</span>.</h1>
+      <p class="cover-lead">
+        Guide complet pour les propriétaires de supermarchés, supérettes et centrales d'achat en Mauritanie : du <strong>Coût de Revient Rendu (Import &amp; Colisage)</strong> jusqu'au <strong>Prix Final TTC</strong>, avec gestion automatique des <strong>3 niveaux de vente (Détail, Demi-Gros, Gros)</strong>, multi-codes-barres et protection anti-perte.
+      </p>
+
+      <div class="pill-row">
+        <div class="pill">🧮 Calcul Automatique du Prix Final TTC</div>
+        <div class="pill">🛒 Vente au Détail (Unité / Rayon)</div>
+        <div class="pill">📦 Vente en Demi-Gros (Pack / Seuil Qté)</div>
+        <div class="pill">🚛 Vente en Gros (Carton / Palette / B2B)</div>
+        <div class="pill">🔒 Prix Plancher Anti-Vente à Perte</div>
+        <div class="pill">🏷️ Multi-Codes-Barres EAN-13 &amp; Balances</div>
+      </div>
+    </div>
+
+    <!-- HERO FLOW DIAGRAM SVG -->
+    <div class="cover-diagram">
+      <svg viewBox="0 0 680 148" width="100%" height="140" xmlns="http://www.w3.org/2000/svg">
+        <!-- Step 1 -->
+        <rect x="6" y="14" width="146" height="120" rx="10" fill="#10253F" stroke="#60A5FA" stroke-width="1.5"/>
+        <text x="79" y="34" fill="#93C5FD" font-size="8.5" font-weight="800" text-anchor="middle">1. COÛT RENDU</text>
+        <text x="79" y="56" fill="#FFFFFF" font-size="9.5" font-weight="800" text-anchor="middle">Achat + Approche</text>
+        <text x="79" y="73" fill="#CBD5E1" font-size="7.5" text-anchor="middle">Devises · Fret · Douane</text>
+        <text x="79" y="88" fill="#CBD5E1" font-size="7.5" text-anchor="middle">PMP vs Dernier Achat</text>
+        <rect x="20" y="100" width="118" height="22" rx="5" fill="#1E3A8A"/>
+        <text x="79" y="114" fill="#DBEAFE" font-size="8" font-weight="800" text-anchor="middle">Base Coût Exacte MRU</text>
+
+        <line x1="154" y1="74" x2="184" y2="74" stroke="#34D399" stroke-width="2.2"/>
+        <polygon points="182,69 191,74 182,79" fill="#34D399"/>
+
+        <!-- Step 2 -->
+        <rect x="191" y="14" width="146" height="120" rx="10" fill="#0B3B31" stroke="#34D399" stroke-width="1.6"/>
+        <text x="264" y="34" fill="#6EE7B7" font-size="8.5" font-weight="800" text-anchor="middle">2. CALCUL PRIX FINAL</text>
+        <text x="264" y="56" fill="#FFFFFF" font-size="9.5" font-weight="800" text-anchor="middle">Marge + TVA + Arrondi</text>
+        <text x="264" y="73" fill="#D1FAE5" font-size="7.5" text-anchor="middle">Marge % · Marque %</text>
+        <text x="264" y="88" fill="#D1FAE5" font-size="7.5" text-anchor="middle">TVA 16% / 0% · Arr. 5 MRU</text>
+        <rect x="205" y="100" width="118" height="22" rx="5" fill="#065F46"/>
+        <text x="264" y="114" fill="#ECFDF5" font-size="8" font-weight="800" text-anchor="middle">Prix TTC + 🔒 Plancher</text>
+
+        <line x1="339" y1="74" x2="369" y2="74" stroke="#34D399" stroke-width="2.2"/>
+        <polygon points="367,69 376,74 367,79" fill="#34D399"/>
+
+        <!-- Step 3: 3 Tiers -->
+        <rect x="376" y="8" width="298" height="132" rx="10" fill="#10253F" stroke="#FBBF24" stroke-width="1.6"/>
+        <text x="525" y="26" fill="#FDE68A" font-size="8.5" font-weight="800" text-anchor="middle">3. APPLICATION AUTOMATIQUE EN CAISSE (3 TARIFS)</text>
+
+        <rect x="388" y="34" width="274" height="28" rx="6" fill="#065F46"/>
+        <text x="400" y="52" fill="#ECFDF5" font-size="8.6" font-weight="800">🛒 DÉTAIL (Unité)</text>
+        <text x="650" y="52" fill="#A7F3D0" font-size="8" font-weight="700" text-anchor="end">Client Particulier · Marge +25–40%</text>
+
+        <rect x="388" y="68" width="274" height="28" rx="6" fill="#1E3A8A"/>
+        <text x="400" y="86" fill="#EFF6FF" font-size="8.6" font-weight="800">📦 DEMI-GROS (Pack / Lot)</text>
+        <text x="650" y="86" fill="#BFDBFE" font-size="8" font-weight="700" text-anchor="end">Qté ≥ 6 ou 12 · Marge +12–20%</text>
+
+        <rect x="388" y="102" width="274" height="28" rx="6" fill="#92400E"/>
+        <text x="400" y="120" fill="#FFFBEB" font-size="8.6" font-weight="800">🚛 GROS (Carton / Palette)</text>
+        <text x="650" y="120" fill="#FDE68A" font-size="8" font-weight="700" text-anchor="end">Boutiquier / B2B · Marge +5–10%</text>
+      </svg>
+    </div>
+  </div>
+
+  <div>
+    <div class="cover-kpis">
+      <div class="cover-kpi"><div class="val">3 Niveaux</div><div class="lbl">Détail, Demi-Gros &amp; Gros gérés sur 1 seule fiche</div></div>
+      <div class="cover-kpi"><div class="val">0 Erreur</div><div class="lbl">Bascule de tarif automatique en caisse au scan</div></div>
+      <div class="cover-kpi"><div class="val">100% Net</div><div class="lbl">Marge réelle calculée sur coût rendu (PMP / DPA)</div></div>
+      <div class="cover-kpi"><div class="val">🔒 Plancher</div><div class="lbl">Blocage automatique de toute vente à perte</div></div>
+    </div>
+    <div class="cover-footer">
+      <div><strong>Full·Tek Solutions Mauritanie</strong> · Tevragh-Zeina, Nouakchott · https://app.full-tek.com</div>
+      <div>Document Client · Supermarchés, Supérettes &amp; Grossistes</div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 2 : FORMATION DU PRIX FINAL (DU COÛT D'ACHAT AU PRIX TTC)         -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">01 · Ingénierie du Prix Final</div>
+      <h2>Comment Construire un Prix Final Rentable (Sans Jamais Vendre à Perte)</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Supermarché</strong>Calcul du Prix Final</div>
+  </div>
+
+  <div class="page-body">
+    <div class="intro-box">
+      Dans un supermarché, fixer ses prix « au feeling » ou en recopiant le voisin détruit la trésorerie. Le <strong>Prix Final TTC</strong> doit être calculé méthodiquement en <strong>4 étapes</strong> : Coût Rendu exact → Arbitrage PMP/DPA → Marge &amp; TVA → Arrondi commercial MRU.
+    </div>
+
+    <div class="sec-h">Étape 1 — Déterminer le Vrai Coût de Revient Rendu (Base de Calcul)</div>
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="badge b-blue">Achat Local</span> Fournisseur Mauritanie</div>
+        <ul class="clean">
+          <li><strong>Prix Facture Net</strong> (après remise fournisseur et gratuits / 10+1).</li>
+          <li><strong>+ Transport &amp; Manutention</strong> dépôt (ramené à l'unité).</li>
+          <li><strong>÷ Colisage réel</strong> (ex. Carton 24 pcs → coût exact de 1 pièce).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="badge b-amber">Import Conteneur</span> Multi-Devises → MRU</div>
+        <ul class="clean">
+          <li><strong>Facture USD / EUR / CNY / MAD / AED</strong> × Taux de change effectif.</li>
+          <li><strong>+ Frais d'Approche</strong> : Fret maritime, Douane, Port PANPA, Transit, Camion, Frais bancaires (souvent +22% à +38%).</li>
+          <li><strong>÷ Unités nettes reçues</strong> (après déduction casse/perte transport).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="amber-box">
+      <strong>Règle d'Or Anti-Inflation (PMP vs Dernier Prix d'Achat) :</strong> Si votre stock ancien est au <strong>PMP de 200 MRU</strong> mais que le nouvel arrivage coûte <strong>225 MRU (Dernier Achat)</strong>, Full·Tek vous permet de baser automatiquement votre Prix Final sur le <strong>plus élevé des deux (`MAX(PMP, DPA)`)</strong> afin de pouvoir racheter le conteneur suivant sans perte !
+    </div>
+
+    <div class="sec-h">Étape 2 — Les 4 Formules Mathématiques du Prix Final</div>
+    <table class="t">
+      <thead>
+        <tr>
+          <th style="width:23%;">Méthode de Calcul</th>
+          <th style="width:32%;">Formule Exacte</th>
+          <th style="width:45%;">Exemple Concret (Coût Rendu = 100 MRU · TVA = 16%)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. Taux de Marge %</strong><br/><span class="badge b-blue">Sur Coût d'Achat</span></td>
+          <td><code>Prix HT = Coût × (1 + Marge%)</code></td>
+          <td>Marge souhaitée <strong>+30%</strong> → HT = 130 MRU → TTC = 130 × 1,16 = <strong>150,8 MRU</strong> → Arrondi : <strong>150 ou 155 MRU</strong>.</td>
+        </tr>
+        <tr>
+          <td><strong>2. Taux de Marque %</strong><br/><span class="badge b-green">Standard Grande Distrib.</span></td>
+          <td><code>Prix HT = Coût ÷ (1 − Marque%)</code></td>
+          <td>Vous voulez <strong>25% de marge sur le CA HT</strong> → HT = 100 ÷ 0,75 = 133,3 MRU → TTC = <strong>154,7 MRU</strong> → Arrondi : <strong>155 MRU</strong>.</td>
+        </tr>
+        <tr>
+          <td><strong>3. Coefficient Multiplicateur</strong><br/><span class="badge b-violet">Rapide Rayon</span></td>
+          <td><code>Prix TTC = Coût × Coefficient</code></td>
+          <td>Coefficient rayon <strong>×1,45</strong> → Prix Final TTC = 100 × 1,45 = <strong>145 MRU TTC</strong> (inclut marge + TVA).</td>
+        </tr>
+        <tr>
+          <td><strong>4. Gain Net Fixe (MRU)</strong><br/><span class="badge b-amber">Produits d'Appel</span></td>
+          <td><code>Prix HT = Coût + Gain MRU</code></td>
+          <td>Sur le sucre/riz/huile, vous fixez <strong>+15 MRU net</strong> par unité → HT = 115 MRU → TTC = <strong>135 MRU</strong> (ou <strong>115 MRU</strong> si exonéré TVA 0%).</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="grid-2">
+      <div class="card-soft">
+        <div class="card-title"><span class="badge b-green">TVA Mauritanie</span> Gestion Multi-Taux</div>
+        <p style="font-size:8.3pt;color:var(--slate-700);">
+          Full·Tek gère séparément les articles soumis à la <strong>TVA standard (16%)</strong> et les <strong>produits exonérés (0% : produits de première nécessité)</strong>. Le calcul HT ↔ TTC est automatique à chaque ticket et dans le journal comptable.
+        </p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title"><span class="badge b-blue">Arrondi MRU</span> Monnaie Fluide en Caisse</div>
+        <p style="font-size:8.3pt;color:var(--slate-700);">
+          L'arrondi automatique à <strong>5 MRU</strong> ou <strong>10 MRU</strong> supérieur (ex. <code>154,7 → 155 MRU</code> ou <code>160 MRU</code>) élimine les problèmes de petite monnaie aux heures de pointe tout en préservant votre marge cible.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Supermarché &amp; Négoce · Formation du Prix Final TTC</div>
+    <div class="pg">Page 2 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 3 : LES 3 CANAUX DE VENTE (DÉTAIL / DEMI-GROS / GROS)             -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">02 · Stratégie Multi-Tarifs Supermarché</div>
+      <h2>Vente au Détail, Demi-Gros &amp; Gros : Règles, Marges &amp; Déclencheurs</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Supermarché</strong>3 Niveaux Tarifaires</div>
+  </div>
+
+  <div class="page-body">
+    <div class="intro-box">
+      En Mauritanie, la majorité des supermarchés rentables pratiquent un modèle hybride <strong>Supermarché + Cash &amp; Carry</strong> : ils servent à la fois les familles à l'unité (<strong>Détail</strong>), les achats groupés/fardeaux (<strong>Demi-Gros</strong>) et les boutiquiers/restaurants au carton (<strong>Gros</strong>).
+    </div>
+
+    <div class="grid-3">
+      <div class="tier-card detail">
+        <span class="badge b-green">Niveau 1 · Comptoir &amp; Rayon</span>
+        <h3 style="font-size:11pt;font-weight:900;color:var(--navy);">🛒 Vente au Détail</h3>
+        <p style="font-size:8.1pt;color:var(--slate-600);">Client particulier achetant à la pièce, au paquet ou au kilo en libre-service.</p>
+        <ul class="clean">
+          <li><strong>Quantité :</strong> 1 à 5 unités (à la pièce).</li>
+          <li><strong>Marge typique :</strong> <strong>+20% à +40%</strong> selon rayon (alimentaire, hygiène, bazar).</li>
+          <li><strong>Code-barres :</strong> EAN-13 unitaire.</li>
+          <li><strong>Encaissement :</strong> Espèces, Bankily, Masrivi, Sedad, Bimbank, Click.</li>
+        </ul>
+      </div>
+
+      <div class="tier-card semi">
+        <span class="badge b-blue">Niveau 2 · Pack / Lot / Famille</span>
+        <h3 style="font-size:11pt;font-weight:900;color:var(--navy);">📦 Vente en Demi-Gros</h3>
+        <p style="font-size:8.1pt;color:var(--slate-600);">Familles nombreuses, petits commerçants, cafés ou achats par fardeau/pack.</p>
+        <ul class="clean">
+          <li><strong>Déclencheur :</strong> Seuil quantité (ex. <strong>Qté ≥ 6 ou ≥ 12</strong>) OU scan du code-barres Pack.</li>
+          <li><strong>Marge typique :</strong> <strong>+10% à +18%</strong> (compromis volume/marge).</li>
+          <li><strong>Bascule caisse :</strong> <strong>100% automatique</strong> sans intervention du caissier !</li>
+          <li><strong>Avantage :</strong> Augmente le panier moyen de +35%.</li>
+        </ul>
+      </div>
+
+      <div class="tier-card gros">
+        <span class="badge b-amber">Niveau 3 · Carton / Palette / B2B</span>
+        <h3 style="font-size:11pt;font-weight:900;color:var(--navy);">🚛 Vente en Gros</h3>
+        <p style="font-size:8.1pt;color:var(--slate-600);">Épiceries, hôtels, restaurants, administrations et revendeurs régionaux.</p>
+        <ul class="clean">
+          <li><strong>Déclencheur :</strong> Client catégorisé <em>« Grossiste »</em> OU achat par carton complet (ex. <strong>≥ 24 / ≥ 50 pcs</strong>).</li>
+          <li><strong>Marge typique :</strong> <strong>+4% à +10%</strong> (rotation rapide de trésorerie).</li>
+          <li><strong>Documents :</strong> Facture A4 pro (NIF/RC/TVA), Bon de Livraison, suivi créances Karni B2B.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="sec-h">Matrice de Positionnement des Marges par Rayon de Supermarché</div>
+    <table class="t">
+      <thead>
+        <tr>
+          <th style="width:26%;">Famille / Rayon Supermarché</th>
+          <th class="num" style="width:14%;">Marge Détail</th>
+          <th class="num" style="width:15%;">Marge Demi-Gros</th>
+          <th class="num" style="width:13%;">Marge Gros</th>
+          <th style="width:32%;">Stratégie Commerciale Recommandée</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Produits de Base (Riz, Sucre, Huile, Farine)</strong></td>
+          <td class="num">8% – 14%</td>
+          <td class="num">5% – 8%</td>
+          <td class="num">2,5% – 5%</td>
+          <td>Produits d'appel : prix très compétitifs pour générer du trafic quotidien.</td>
+        </tr>
+        <tr>
+          <td><strong>Boissons, Eaux, Jus &amp; Produits Laitiers</strong></td>
+          <td class="num">18% – 28%</td>
+          <td class="num">10% – 15%</td>
+          <td class="num">5% – 8%</td>
+          <td>Forte rotation par packs de 6/12 et cartons de 24 ; gestion DLC critique.</td>
+        </tr>
+        <tr>
+          <td><strong>Épicerie Fine, Biscuits, Chocolats, Cafés</strong></td>
+          <td class="num">25% – 38%</td>
+          <td class="num">15% – 22%</td>
+          <td class="num">8% – 12%</td>
+          <td>Cœur de rentabilité du supermarché ; idéale pour les offres lots.</td>
+        </tr>
+        <tr>
+          <td><strong>Hygiène, Cosmétique &amp; Détergents</strong></td>
+          <td class="num">28% – 45%</td>
+          <td class="num">16% – 24%</td>
+          <td class="num">9% – 14%</td>
+          <td>Excellente marge nette ; pas de perte par péremption rapide.</td>
+        </tr>
+        <tr>
+          <td><strong>Fruits, Légumes, Boucherie &amp; Frais (Vrac)</strong></td>
+          <td class="num">25% – 40%</td>
+          <td class="num">15% – 22%</td>
+          <td class="num">10% – 15%</td>
+          <td>Intégrer 5% à 8% de démarque/perte poids dans le prix final.</td>
+        </tr>
+        <tr>
+          <td><strong>Bazar, Ménage &amp; Accessoires</strong></td>
+          <td class="num">35% – 60%</td>
+          <td class="num">20% – 30%</td>
+          <td class="num">12% – 18%</td>
+          <td>Forte contribution à la marge globale sur faible volume.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="red-box">
+      <strong>🔒 Protection Prix Plancher Minimum :</strong> Sur chaque fiche article, Full·Tek calcule un <strong>Prix Plancher</strong> (ex. Coût Rendu + 5% de frais fixes). Aucun vendeur ni caissier ne peut descendre sous ce seuil — même en combinant une remise client et un tarif gros — sans validation par <strong>code PIN du Gérant</strong>.
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Supermarché &amp; Négoce · Politique Détail, Demi-Gros &amp; Gros</div>
+    <div class="pg">Page 3 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 4 : COLISAGE MULTI-NIVEAUX & MULTI-CODES-BARRES EAN-13            -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">03 · Colisage, Multi-Codes-Barres &amp; Balances</div>
+      <h2>Un Seul Stock, 3 Conditionnements : Unité, Pack &amp; Carton</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Supermarché</strong>Zéro Doublon Stock</div>
+  </div>
+
+  <div class="page-body">
+    <div class="intro-box">
+      <strong>L'erreur classique des petits logiciels :</strong> créer 3 articles séparés (<em>Coca Unité</em>, <em>Coca Pack 6</em>, <em>Coca Carton 24</em>), ce qui casse totalement l'inventaire ! Avec <strong>Full·Tek</strong>, vous créez <strong>1 seule Fiche Article</strong> reliée à <strong>3 codes-barres</strong> qui déstockent automatiquement le même stock réel.
+    </div>
+
+    <!-- SVG MULTI-BARCODE PACKAGING FLOW -->
+    <div class="card" style="background:#F8FAFC;padding:4mm;">
+      <div style="font-size:8.2pt;font-weight:800;color:var(--navy);margin-bottom:2.5mm;text-transform:uppercase;">
+        Exemple : 1 Fiche Article « Canette Boisson 33cl » = 3 Codes-Barres &amp; 3 Prix reliés au Même Stock
+      </div>
+      <svg viewBox="0 0 680 155" width="100%" height="145" xmlns="http://www.w3.org/2000/svg">
+        <!-- Left: Central Stock -->
+        <rect x="6" y="22" width="170" height="110" rx="10" fill="#0B192C" stroke="#10B981" stroke-width="1.8"/>
+        <text x="91" y="45" fill="#6EE7B7" font-size="8.5" font-weight="800" text-anchor="middle">STOCK CENTRAL UNIQUE</text>
+        <text x="91" y="70" fill="#FFFFFF" font-size="13" font-weight="900" text-anchor="middle">2 400 pièces</text>
+        <text x="91" y="88" fill="#CBD5E1" font-size="8" text-anchor="middle">(soit 100 cartons de 24)</text>
+        <rect x="20" y="99" width="142" height="22" rx="5" fill="#065F46"/>
+        <text x="91" y="113" fill="#ECFDF5" font-size="7.8" font-weight="800" text-anchor="middle">Coût Rendu : 25,0 MRU / pcs</text>
+
+        <!-- Arrows -->
+        <line x1="176" y1="45" x2="232" y2="30" stroke="#059669" stroke-width="2"/>
+        <line x1="176" y1="77" x2="232" y2="77" stroke="#2563EB" stroke-width="2"/>
+        <line x1="176" y1="109" x2="232" y2="124" stroke="#D97706" stroke-width="2"/>
+
+        <!-- Row 1: Unit -->
+        <rect x="234" y="8" width="440" height="39" rx="8" fill="#ECFDF5" stroke="#10B981" stroke-width="1.4"/>
+        <text x="248" y="24" fill="#065F46" font-size="8.8" font-weight="900">🛒 DÉTAIL · 1 Pièce</text>
+        <text x="248" y="38" fill="#334155" font-size="7.5">Code-barres EAN : 5449000000996 · Déstocke −1 pcs</text>
+        <rect x="546" y="15" width="118" height="25" rx="6" fill="#059669"/>
+        <text x="605" y="31" fill="#FFFFFF" font-size="9" font-weight="900" text-anchor="middle">35 MRU (+40%)</text>
+
+        <!-- Row 2: Pack -->
+        <rect x="234" y="57" width="440" height="39" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.4"/>
+        <text x="248" y="73" fill="#1E40AF" font-size="8.8" font-weight="900">📦 DEMI-GROS · Pack de 6</text>
+        <text x="248" y="87" fill="#334155" font-size="7.5">Code-barres Pack : 5449000006004 · Déstocke −6 pcs (30 MRU/u)</text>
+        <rect x="546" y="64" width="118" height="25" rx="6" fill="#2563EB"/>
+        <text x="605" y="80" fill="#FFFFFF" font-size="9" font-weight="900" text-anchor="middle">180 MRU (+20%)</text>
+
+        <!-- Row 3: Carton -->
+        <rect x="234" y="106" width="440" height="39" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.4"/>
+        <text x="248" y="122" fill="#92400E" font-size="8.8" font-weight="900">🚛 GROS · Carton de 24</text>
+        <text x="248" y="136" fill="#334155" font-size="7.5">Code-barres Carton : 5449000024008 · Déstocke −24 pcs (27,5 MRU/u)</text>
+        <rect x="546" y="113" width="118" height="25" rx="6" fill="#D97706"/>
+        <text x="605" y="129" fill="#FFFFFF" font-size="9" font-weight="900" text-anchor="middle">660 MRU (+10%)</text>
+      </svg>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="badge b-blue">Caisse Auto</span> Bascule Intelligente par Seuil de Quantité</div>
+        <p style="font-size:8.3pt;color:var(--slate-700);margin-bottom:2mm;">
+          Même si le client passe <strong>6 canettes individuelles</strong> (en scannant le code-barres unitaire 6 fois ou en tapant <code>6 ×</code>), Full·Tek applique <strong>automatiquement le tarif Demi-Gros</strong> :
+        </p>
+        <ul class="clean">
+          <li>De <strong>1 à 5 pcs</strong> → facturé <strong>35 MRU / pcs</strong> (Détail).</li>
+          <li>De <strong>6 à 23 pcs</strong> → bascule auto à <strong>30 MRU / pcs</strong> (Demi-Gros).</li>
+          <li>À partir de <strong>24 pcs</strong> → bascule auto à <strong>27,5 MRU / pcs</strong> (Gros).</li>
+          <li><strong>Dégroupage automatique :</strong> si vous ouvrez un carton en rayon, le stock passe instantanément de <code>1 carton</code> à <code>24 pièces</code> sans perte.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="badge b-violet">Vrac &amp; Frais</span> Balances Étiqueteuses (EAN Poids Variable)</div>
+        <p style="font-size:8.3pt;color:var(--slate-700);margin-bottom:2mm;">
+          Indispensable pour les rayons <strong>Boucherie, Charcuterie, Fromagerie, Fruits &amp; Légumes, Dattes &amp; Épices en vrac</strong> :
+        </p>
+        <ul class="clean">
+          <li><strong>Décodage natif EAN-13 préfixe `20` à `29` :</strong> le ticket imprimé par la balance (Digi, Mettler, Bizerba, Rongta) contient le code article + le <strong>poids exact</strong> (ou le <strong>prix exact</strong>).</li>
+          <li><strong>Scan instantané en caisse :</strong> un seul bip lit l'article, déduit le poids exact en grammes du stock (ex. <code>0,645 kg</code>) et affiche le prix exact au MRU près.</li>
+          <li><strong>Double tarif Vrac :</strong> ex. <em>Riz au kg (Détail 55 MRU/kg)</em> vs <em>Sac 25 kg entier (Gros 1 175 MRU soit 47 MRU/kg)</em>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card-dark">
+      <div class="card-title">🏷️ Impression Automatique des Étiquettes Gondole &amp; Codes-Barres Maison</div>
+      <p style="font-size:8.3pt;color:#E2E8F0;">
+        Dès qu'un prix change sur la Fiche Article (après nouvel arrivage ou promotion), Full·Tek génère en 1 clic les <strong>étiquettes de rayon (Gondole)</strong> affichant le <strong>Prix Unitaire Détail</strong>, le <strong>Prix Lot/Demi-Gros</strong> et le <strong>Code-Barres EAN</strong> pour les articles sans code fournisseur (vrac, produits locaux).
+      </p>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Supermarché &amp; Négoce · Colisage Multi-Niveaux &amp; Codes-Barres EAN</div>
+    <div class="pg">Page 4 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 5 : ÉTUDES DE CAS CHIFFRÉES (4 ARTICLES SUPERMARCHÉ MAURITANIE)   -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">04 · Simulations Réelles en MRU</div>
+      <h2>4 Exemples Chiffrés Complets : Du Coût Rendu aux 3 Prix de Vente</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Supermarché</strong>Cas Pratiques MRU</div>
+  </div>
+
+  <div class="page-body">
+    <div class="intro-box">
+      Voici <strong>4 produits phares d'un supermarché à Nouakchott</strong> montrant comment Full·Tek calcule automatiquement le <strong>Prix Final Détail</strong>, le <strong>Prix Demi-Gros</strong>, le <strong>Prix Gros</strong>, le <strong>Prix Plancher</strong> et la <strong>marge nette en MRU</strong> sur chaque niveau.
+    </div>
+
+    <div class="sec-h">Tableau Comparatif Complet — 4 Articles Réels (Tarifs TTC Arrondis MRU)</div>
+    <table class="t">
+      <thead>
+        <tr>
+          <th style="width:20%;">Article &amp; Colisage</th>
+          <th class="num" style="width:12%;">Coût Rendu</th>
+          <th class="num" style="width:15%;">🛒 Détail (1 u)</th>
+          <th class="num" style="width:18%;">📦 Demi-Gros (Seuil)</th>
+          <th class="num" style="width:18%;">🚛 Gros (Carton/Sac)</th>
+          <th class="num" style="width:17%;">🔒 Plancher Min</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1. Canette 33cl</strong><br/><span style="color:#64748B;font-size:7.3pt;">Carton = 24 pcs · Pack = 6</span></td>
+          <td class="num"><strong>25 MRU</strong><br/><span style="font-size:7pt;color:#64748B;">600 / carton</span></td>
+          <td class="num"><strong>35 MRU</strong><br/><span style="color:#059669;font-size:7pt;">+10 MRU (+40%)</span></td>
+          <td class="num"><strong>30 MRU / u</strong><br/><span style="color:#2563EB;font-size:7pt;">Pack 6 = 180 (+20%)</span></td>
+          <td class="num"><strong>27,5 MRU / u</strong><br/><span style="color:#D97706;font-size:7pt;">Ctn 24 = 660 (+10%)</span></td>
+          <td class="num"><strong style="color:#DC2626;">26,5 MRU</strong><br/><span style="font-size:7pt;color:#991B1B;">Ctn min : 636</span></td>
+        </tr>
+        <tr>
+          <td><strong>2. Huile Végétale 5L</strong><br/><span style="color:#64748B;font-size:7.3pt;">Carton = 4 bidons (20L)</span></td>
+          <td class="num"><strong>360 MRU</strong><br/><span style="font-size:7pt;color:#64748B;">1 440 / carton</span></td>
+          <td class="num"><strong>410 MRU</strong><br/><span style="color:#059669;font-size:7pt;">+50 MRU (+13,9%)</span></td>
+          <td class="num"><strong>390 MRU / bid.</strong><br/><span style="color:#2563EB;font-size:7pt;">Ctn 4 = 1 560 (+8,3%)</span></td>
+          <td class="num"><strong>378 MRU / bid.</strong><br/><span style="color:#D97706;font-size:7pt;">≥5 Ctn = 1 512 (+5%)</span></td>
+          <td class="num"><strong style="color:#DC2626;">370 MRU</strong><br/><span style="font-size:7pt;color:#991B1B;">Ctn min : 1 480</span></td>
+        </tr>
+        <tr>
+          <td><strong>3. Riz Basmati (kg)</strong><br/><span style="color:#64748B;font-size:7.3pt;">Sac = 25 kg · Tonne = 40 sacs</span></td>
+          <td class="num"><strong>44 MRU/kg</strong><br/><span style="font-size:7pt;color:#64748B;">1 100 / sac 25kg</span></td>
+          <td class="num"><strong>55 MRU/kg</strong><br/><span style="color:#059669;font-size:7pt;">+11 MRU (+25%)</span></td>
+          <td class="num"><strong>48 MRU/kg</strong><br/><span style="color:#2563EB;font-size:7pt;">1 Sac = 1 200 (+9,1%)</span></td>
+          <td class="num"><strong>46 MRU/kg</strong><br/><span style="color:#D97706;font-size:7pt;">≥10 Sacs = 1 150 (+4,5%)</span></td>
+          <td class="num"><strong style="color:#DC2626;">45,5 MRU</strong><br/><span style="font-size:7pt;color:#991B1B;">Sac min : 1 138</span></td>
+        </tr>
+        <tr>
+          <td><strong>4. Lait Poudre 900g</strong><br/><span style="color:#64748B;font-size:7.3pt;">Carton = 12 boîtes</span></td>
+          <td class="num"><strong>280 MRU</strong><br/><span style="font-size:7pt;color:#64748B;">3 360 / carton</span></td>
+          <td class="num"><strong>350 MRU</strong><br/><span style="color:#059669;font-size:7pt;">+70 MRU (+25%)</span></td>
+          <td class="num"><strong>320 MRU / u</strong><br/><span style="color:#2563EB;font-size:7pt;">≥6 u = 1 920 (+14,3%)</span></td>
+          <td class="num"><strong>300 MRU / u</strong><br/><span style="color:#D97706;font-size:7pt;">Ctn 12 = 3 600 (+7,1%)</span></td>
+          <td class="num"><strong style="color:#DC2626;">294 MRU</strong><br/><span style="font-size:7pt;color:#991B1B;">Ctn min : 3 528</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-h">Simulation Mensuelle de Rentabilité — Mix Détail + Demi-Gros + Gros</div>
+    <p style="font-size:8.3pt;color:var(--slate-600);">
+      Exemple d'un supermarché réalisant <strong>12 000 000 MRU de CA mensuel</strong> en combinant les 3 canaux sur une même surface :
+    </p>
+    <table class="t">
+      <thead>
+        <tr>
+          <th>Canal de Vente</th>
+          <th class="num">Part du CA</th>
+          <th class="num">Chiffre d'Affaires Mensuel</th>
+          <th class="num">Marge Moyenne</th>
+          <th class="num">Marge Brute Générée</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>🛒 Vente au Détail (Rayons &amp; Caisses)</strong></td>
+          <td class="num">55 %</td>
+          <td class="num">6 600 000 MRU</td>
+          <td class="num">24,0 %</td>
+          <td class="num"><strong>1 584 000 MRU</strong></td>
+        </tr>
+        <tr>
+          <td><strong>📦 Vente en Demi-Gros (Packs / Familles)</strong></td>
+          <td class="num">25 %</td>
+          <td class="num">3 000 000 MRU</td>
+          <td class="num">13,5 %</td>
+          <td class="num"><strong>405 000 MRU</strong></td>
+        </tr>
+        <tr>
+          <td><strong>🚛 Vente en Gros (Cartons / Boutiquiers B2B)</strong></td>
+          <td class="num">20 %</td>
+          <td class="num">2 400 000 MRU</td>
+          <td class="num">6,5 %</td>
+          <td class="num"><strong>156 000 MRU</strong></td>
+        </tr>
+        <tr class="hl">
+          <td>TOTAL CONSOLIDÉ SUPERMARCHÉ</td>
+          <td class="num">100 %</td>
+          <td class="num">12 000 000 MRU</td>
+          <td class="num">17,9 %</td>
+          <td class="num">2 145 000 MRU</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="formula-bar">
+      <div class="fl">Pourquoi le Mix 3 Niveaux est Imbattable en Trésorerie</div>
+      <div class="fe">Le Gros finance vos achats conteneurs (volume + prix usine) · Le Détail &amp; Demi-Gros génèrent 93% de votre bénéfice net !</div>
+      <div class="fs">Full·Tek suit automatiquement la marge exacte par canal, par rayon et par caissier en temps réel.</div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Supermarché &amp; Négoce · Études de Cas Chiffrées en MRU</div>
+    <div class="pg">Page 5 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 6 : GESTION CLIENTS B2B, PROMOTIONS & CONTRÔLE ANTI-FRAUDE        -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">05 · Règles Commerciales, Promotions &amp; Contrôle Caisse</div>
+      <h2>Tarifs par Catégorie Client, Promotions &amp; Protection Anti-Fraude</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Supermarché</strong>Contrôle Commercial</div>
+  </div>
+
+  <div class="page-body">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="badge b-blue">Profils Clients</span> Attribution Automatique du Tarif</div>
+        <p style="font-size:8.3pt;color:var(--slate-600);margin-bottom:2mm;">
+          Chaque client enregistré dans votre CRM Full·Tek possède un <strong>profil tarifaire</strong> appliqué automatiquement dès son identification en caisse :
+        </p>
+        <ul class="clean">
+          <li><strong>Client Standard (Passage) :</strong> Tarif Détail + bascule auto Demi-Gros si seuil quantité atteint.</li>
+          <li><strong>Client VIP / Carte Privilège :</strong> Remise fidélité dédiée (ex. −5%) ou cumul de points sur chaque passage.</li>
+          <li><strong>Client Boutiquier / Demi-Grossiste :</strong> Accès direct au tarif Demi-Gros dès la 1ère unité.</li>
+          <li><strong>Client Grossiste / Hôtel / Restaurant (B2B) :</strong> Tarif Gros + Facturation mensuelle A4 + Plafond crédit Karni B2B contrôlé.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="badge b-amber">Promotions</span> Campagnes &amp; Offres Commerciales</div>
+        <p style="font-size:8.3pt;color:var(--slate-600);margin-bottom:2mm;">
+          Programmez vos promotions à l'avance (Ramadan, Aïd, Rentrée, Fin de mois) avec <strong>date de début et fin automatique</strong> :
+        </p>
+        <ul class="clean">
+          <li><strong>Prix Barré Temporaire :</strong> ex. Huile 5L à 385 MRU du 1er au 10 du mois, puis retour auto à 410 MRU.</li>
+          <li><strong>Offres Lots / Gratuités :</strong> <em>« 2 achetés + 1 offert »</em> ou <em>« 10 cartons + 1 gratuit »</em> (gros).</li>
+          <li><strong>Déstockage DLC Courte :</strong> alerte automatique 15 jours avant péremption → remise rapide −20% pour éviter la perte sèche.</li>
+          <li><strong>Zéro cumul abusif :</strong> règle configurable empêchant de cumuler une promo déjà active avec une remise VIP.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card-dark">
+      <div class="card-title">🛡️ Dispositif Anti-Fraude Spécial Supermarché &amp; Vente en Gros</div>
+      <div class="grid-3" style="margin-top:2mm;">
+        <div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:3mm;">
+          <div style="color:#34D399;font-weight:800;font-size:8.6pt;margin-bottom:1.2mm;">1. Verrouillage des Prix en Caisse</div>
+          <p style="font-size:7.9pt;color:#CBD5E1;">Le caissier ne peut jamais modifier un prix unitaire ni forcer un tarif Gros pour un ami. Toute dérogation exige le <strong>PIN Gérant</strong> et s'inscrit dans le journal d'audit.</p>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:3mm;">
+          <div style="color:#FBBF24;font-weight:800;font-size:8.6pt;margin-bottom:1.2mm;">2. Journal des Annulations &amp; Retours</div>
+          <p style="font-size:7.9pt;color:#CBD5E1;">Toute ligne supprimée après scan, tout retour client ou ouverture tiroir sans vente est tracé avec heure, caissier, montant et motif obligatoire.</p>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:3mm;">
+          <div style="color:#60A5FA;font-weight:800;font-size:8.6pt;margin-bottom:1.2mm;">3. Clôture Z Aveugle Multi-Caisses</div>
+          <p style="font-size:7.9pt;color:#CBD5E1;">Chaque caissier compte ses espèces et reçus Bankily/Masrivi/Sedad sans voir le théorique. Le Z consolidé affiche l'écart exact par caissier.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-soft">
+      <div class="card-title">📱 Paiements Locaux Mauritanie &amp; Double Écran Client avec QR Code</div>
+      <div class="grid-2" style="margin-top:1mm;">
+        <p style="font-size:8.2pt;color:var(--slate-700);">
+          <strong>Encaissements natifs :</strong> Espèces MRU, paiement mixte, <strong>Bankily, Masrivi, Sedad, Bimbank, Click, BAMIS Digital</strong>, Chèques et Crédit Client (Karni B2B avec reçu signé).
+        </p>
+        <p style="font-size:8.2pt;color:var(--slate-700);">
+          <strong>Double Écran Client (CFD) :</strong> le client voit chaque article scanné en direct, et dès que le caissier choisit Bankily/Sedad/Masrivi, le <strong>QR Code officiel + N° marchand</strong> s'affichent instantanément côté client !
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Supermarché &amp; Négoce · Profils Clients, Promotions &amp; Anti-Fraude</div>
+    <div class="pg">Page 6 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 7 : MAQUETTE ÉCRAN FICHE ARTICLE & CAISSE MULTI-TARIFS            -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">06 · Ergonomie Logicielle Full·Tek</div>
+      <h2>Aperçu de la Fiche Article Multi-Tarifs &amp; Pilotage Dirigeant</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Supermarché</strong>Interface Live</div>
+  </div>
+
+  <div class="page-body">
+    <!-- MOCKUP FICHE ARTICLE -->
+    <div class="card" style="border:2px solid var(--navy);background:#F8FAFC;padding:4mm;">
+      <div style="display:flex;justify-content:space-between;align-items:center;background:var(--navy);color:#fff;padding:2.8mm 4mm;border-radius:7px;margin-bottom:3.5mm;">
+        <div>
+          <div style="font-size:10pt;font-weight:900;">📦 FICHE ARTICLE SUPERMARCHÉ · HUILE VÉGÉTALE 5L (SKU-1084)</div>
+          <div style="font-size:7.6pt;color:#94A3B8;">Rayon : Épicerie / Huiles · TVA : 0% (Exonéré) · Colisage : 1 Carton = 4 Bidons · Stock : 148 bidons (37 cartons)</div>
+        </div>
+        <span class="badge b-green" style="font-size:7.6pt;padding:3px 9px;">Base : MAX(PMP, DPA)</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="border-top:3.5px solid var(--blue);padding:3.2mm;">
+          <div class="card-title" style="font-size:9pt;color:#1E40AF;">🧮 1. Coût d'Achat Rendu (Import / Local)</div>
+          <table class="t" style="font-size:7.7pt;">
+            <tbody>
+              <tr><td>Dernier Achat Rendu (DPA)</td><td class="num"><strong>360,0 MRU / bid.</strong></td></tr>
+              <tr><td>Prix Moyen Pondéré (PMP)</td><td class="num">352,5 MRU / bid.</td></tr>
+              <tr><td>Base retenue (Anti-Inflation)</td><td class="num"><strong style="color:#1E40AF;">360,0 MRU</strong></td></tr>
+              <tr><td>Coût par Carton (4 bid.)</td><td class="num"><strong>1 440 MRU</strong></td></tr>
+              <tr><td>Code-Barres Unité / Carton</td><td class="num"><code>6111...01</code> / <code>...04</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card" style="border-top:3.5px solid var(--emerald);padding:3.2mm;">
+          <div class="card-title" style="font-size:9pt;color:#065F46;">💰 2. Grille Prix Final (Détail / Demi-Gros / Gros)</div>
+          <table class="t" style="font-size:7.7pt;">
+            <tbody>
+              <tr class="hl"><td>🛒 Prix Détail (1–3 bid.)</td><td class="num"><strong>410 MRU</strong> (+13,9%)</td></tr>
+              <tr><td>📦 Prix Demi-Gros (≥ 4 / 1 Ctn)</td><td class="num"><strong style="color:#1E40AF;">390 MRU</strong> (+8,3%)</td></tr>
+              <tr><td>🚛 Prix Gros (≥ 20 / 5 Ctn)</td><td class="num"><strong style="color:#B45309;">378 MRU</strong> (+5,0%)</td></tr>
+              <tr class="warn"><td>🔒 Prix Plancher Minimum</td><td class="num"><strong>370 MRU</strong> (+2,8%)</td></tr>
+              <tr><td>Arrondi Commercial</td><td class="num">Multiple de 5 MRU</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec-h">Contrôle Multi-Dépôts, Inventaires &amp; Alertes Automatiques</div>
+    <div class="grid-3">
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9pt;">🏭 Multi-Dépôts &amp; Transferts</div>
+        <p style="font-size:8pt;color:var(--slate-700);">Séparez votre <strong>Entrepôt Central (Gros)</strong> de votre <strong>Magasin / Rayons (Détail)</strong> et de vos succursales. Bons de transfert tracés en 1 clic.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9pt;">📉 Alertes Rupture &amp; IA Réassort</div>
+        <p style="font-size:8pt;color:var(--slate-700);">L'Assistant IA calcule vos ventes moyennes (7j / 30j) et génère automatiquement vos <strong>Bons de Commande Fournisseurs</strong> avant rupture.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9pt;">📊 Tableau de Bord Mobile</div>
+        <p style="font-size:8pt;color:var(--slate-700);">Suivez depuis votre téléphone le CA Détail vs Demi-Gros vs Gros, la valeur du stock au PMP, les marges nettes et la trésorerie par wallet.</p>
+      </div>
+    </div>
+
+    <div class="intro-box">
+      <strong>100% Hors-Ligne (Offline-First) &amp; Bilingue Français / Arabe (العربية) :</strong> Même si Internet coupe, vos caisses continuent de scanner, d'appliquer les tarifs Détail/Demi-Gros/Gros et d'imprimer les tickets 80mm bilingues sans aucun ralentissement.
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Supermarché &amp; Négoce · Interface Fiche Article &amp; Pilotage</div>
+    <div class="pg">Page 7 / 8</div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- PAGE 8 : PACKS, DÉPLOIEMENT & CONTACT                                  -->
+<!-- ====================================================================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">07 · Mise en Place &amp; Accompagnement Clé en Main</div>
+      <h2>Déployez Full·Tek dans votre Supermarché en 48 Heures</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek Supermarché</strong>Offre Commerciale</div>
+  </div>
+
+  <div class="page-body">
+    <div class="grid-3">
+      <div class="card" style="border-top:4px solid var(--blue);display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <span class="badge b-blue">Supérette &amp; Mini-Market</span>
+          <h3 style="font-size:11pt;font-weight:900;color:var(--navy);margin:2mm 0 1.5mm 0;">Pack Détail Pro</h3>
+          <ul class="clean">
+            <li>Caisse tactile ultra-rapide + Douchette EAN</li>
+            <li>Aide calcul Prix Final &amp; Marges TTC</li>
+            <li>Wallets Mauritanie (Bankily, Masrivi, Sedad…)</li>
+            <li>Gestion stock, DLC &amp; alertes rupture</li>
+            <li>Clôture Z aveugle &amp; Mode Hors-Ligne</li>
+            <li>Tickets 80mm Bilingues FR/AR</li>
+          </ul>
+        </div>
+        <div style="margin-top:3.5mm;padding:2.2mm;text-align:center;border-radius:7px;background:var(--slate-100);font-weight:800;font-size:8pt;color:var(--navy);">Sur Devis · Prêt en 24h</div>
+      </div>
+
+      <div class="card" style="border:2px solid var(--emerald);background:linear-gradient(180deg,#ECFDF5 0%,#fff 35%);display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <span class="badge b-green">★ Recommandé Supermarché</span>
+          <h3 style="font-size:11pt;font-weight:900;color:var(--navy);margin:2mm 0 1.5mm 0;">Pack Hybride 3 Tarifs</h3>
+          <ul class="clean">
+            <li><strong>Tout le Pack Détail Pro inclus</strong></li>
+            <li><strong>Grille 3 Niveaux :</strong> Détail / Demi-Gros / Gros</li>
+            <li><strong>Multi-Codes-Barres</strong> (Unité / Pack / Carton)</li>
+            <li>Bascule automatique par seuil de quantité</li>
+            <li>Balances poids variable (EAN 20–29)</li>
+            <li>Aide Import Multi-Devises &amp; Prix Plancher</li>
+            <li>Double Écran Client + QR Wallets Live</li>
+          </ul>
+        </div>
+        <div style="margin-top:3.5mm;padding:2.2mm;text-align:center;border-radius:7px;background:var(--emerald);font-weight:800;font-size:8pt;color:#fff;">Démo Gratuite sur Site</div>
+      </div>
+
+      <div class="card" style="border-top:4px solid var(--amber);display:flex;flex-direction:column;justify-content:space-between;">
+        <div>
+          <span class="badge b-amber">Grossistes &amp; Multi-Sites</span>
+          <h3 style="font-size:11pt;font-weight:900;color:var(--navy);margin:2mm 0 1.5mm 0;">Pack Centrale &amp; Réseau</h3>
+          <ul class="clean">
+            <li><strong>Tout le Pack Hybride 3 Tarifs inclus</strong></li>
+            <li><strong>Multi-Dépôts</strong> (Entrepôt Gros + Magasins)</li>
+            <li>Facturation B2B A4, Devis, BL &amp; Avoirs</li>
+            <li>Suivi créances &amp; plafonds Karni B2B</li>
+            <li>Comptabilité TVA, Grand Livre &amp; Exports</li>
+            <li>Supervision Dirigeant Multi-Magasins</li>
+            <li>Support prioritaire &amp; matériel clé en main</li>
+          </ul>
+        </div>
+        <div style="margin-top:3.5mm;padding:2.2mm;text-align:center;border-radius:7px;background:var(--slate-100);font-weight:800;font-size:8pt;color:var(--navy);">Étude Sur Mesure</div>
+      </div>
+    </div>
+
+    <div class="sec-h">Déploiement Clé en Main en 4 Étapes</div>
+    <div class="grid-4">
+      <div class="card-soft" style="padding:3mm;">
+        <div style="font-weight:900;color:var(--emerald);font-size:9pt;margin-bottom:1mm;">1. Import Catalogue</div>
+        <p style="font-size:7.7pt;color:var(--slate-600);">Import rapide Excel/CSV de vos articles, codes-barres, coûts d'achat et stocks initiaux.</p>
+      </div>
+      <div class="card-soft" style="padding:3mm;">
+        <div style="font-weight:900;color:var(--emerald);font-size:9pt;margin-bottom:1mm;">2. Paramétrage Tarifs</div>
+        <p style="font-size:7.7pt;color:var(--slate-600);">Configuration des marges Détail, Demi-Gros, Gros, seuils quantité et Prix Plancher.</p>
+      </div>
+      <div class="card-soft" style="padding:3mm;">
+        <div style="font-weight:900;color:var(--emerald);font-size:9pt;margin-bottom:1mm;">3. Matériel &amp; Balances</div>
+        <p style="font-size:7.7pt;color:var(--slate-600);">Installation caisses tactiles, douchettes, imprimantes 80mm, tiroirs et balances EAN.</p>
+      </div>
+      <div class="card-soft" style="padding:3mm;">
+        <div style="font-weight:900;color:var(--emerald);font-size:9pt;margin-bottom:1mm;">4. Formation &amp; SAV</div>
+        <p style="font-size:7.7pt;color:var(--slate-600);">Formation pratique caissiers, magasiniers et gérants (FR/AR) + support local réactif.</p>
+      </div>
+    </div>
+
+    <div class="intro-box">
+      <strong>Retour sur Investissement Immédiat :</strong> En supprimant les erreurs de prix entre Détail/Gros, les ventes sous le coût de revient et les écarts de stock liés aux doublons d'articles, un supermarché sécurise <strong>+2% à +4% de marge nette supplémentaire</strong> dès le premier mois.
+    </div>
+
+    <div class="contact-banner">
+      <div>
+        <div style="font-size:7.4pt;font-weight:800;text-transform:uppercase;letter-spacing:1.3px;color:#6EE7B7;margin-bottom:1.2mm;">
+          Passez à la Tarification Intelligente
+        </div>
+        <div style="font-size:13pt;font-weight:900;margin-bottom:1.8mm;">
+          Demandez une Démonstration Gratuite en Direct
+        </div>
+        <div style="font-size:8.3pt;color:#CBD5E1;">
+          Testez en 15 minutes le calcul du Prix Final, la bascule automatique Détail → Demi-Gros → Gros et le Double Écran QR Wallets avec vos propres articles.
+        </div>
+      </div>
+      <div style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.22);border-radius:10px;padding:3.8mm 4.8mm;min-width:62mm;font-size:8.2pt;line-height:1.65;">
+        <div style="font-weight:900;color:#34D399;font-size:9pt;margin-bottom:1mm;">Full·Tek Solutions</div>
+        <div>📍 Tevragh-Zeina, Nouakchott, Mauritanie</div>
+        <div>🌐 <strong>https://app.full-tek.com</strong></div>
+        <div>✉️ contact@full-tek.com</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek Supermarché &amp; Négoce · Guide Client Prix Final, Détail, Demi-Gros &amp; Gros</div>
+    <div class="pg">Page 8 / 8</div>
+  </div>
+</section>
+
+</body>
+</html>
