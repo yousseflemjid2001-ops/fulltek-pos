@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Full·Tek ERP Pro — Gestion Comptes Clients (411), Fournisseurs (401) &amp; Règlements</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+
+  :root {
+    --navy: #0B192C;
+    --emerald: #059669;
+    --blue: #2563EB;
+    --amber: #D97706;
+    --violet: #7C3AED;
+    --red: #DC2626;
+    --slate-900: #0F172A;
+    --slate-700: #334155;
+    --slate-600: #475569;
+    --slate-500: #64748B;
+    --slate-200: #E2E8F0;
+    --slate-100: #F1F5F9;
+    --slate-50: #F8FAFC;
+    --white: #FFFFFF;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  @page { size: A4 portrait; margin: 0; }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: var(--slate-900);
+    background: #CBD5E1;
+    line-height: 1.4;
+    font-size: 9.1pt;
+  }
+
+  .page {
+    width: 210mm;
+    height: 297mm;
+    background: var(--white);
+    margin: 0 auto 10mm auto;
+    position: relative;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+  }
+
+  @media print {
+    body { background: var(--white); }
+    .page { margin: 0; }
+  }
+
+  /* COVER */
+  .cover {
+    background: linear-gradient(155deg, #07111F 0%, #102443 52%, #07332C 100%);
+    color: var(--white);
+    padding: 17mm 15mm 13mm 15mm;
+    justify-content: space-between;
+  }
+  .cover-top {
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid rgba(255,255,255,0.16); padding-bottom: 5mm;
+  }
+  .brand-lockup { display: flex; align-items: center; gap: 10px; }
+  .brand-icon {
+    width: 40px; height: 40px; border-radius: 10px;
+    background: linear-gradient(135deg, #10B981, #2563EB);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 900; font-size: 16pt; color: #fff;
+  }
+  .brand-name { font-size: 15pt; font-weight: 900; }
+  .brand-sub { font-size: 7.4pt; text-transform: uppercase; letter-spacing: 1.5px; color: #6EE7B7; font-weight: 700; }
+  .cover-tag {
+    background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(110, 231, 183, 0.45);
+    color: #A7F3D0; padding: 5px 12px; border-radius: 999px;
+    font-size: 7.8pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;
+  }
+  .eyebrow {
+    color: #34D399; font-size: 8.4pt; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 1.7px; margin-bottom: 4mm;
+  }
+  .cover h1 {
+    font-size: 27pt; font-weight: 900; line-height: 1.12;
+    letter-spacing: -0.6px; margin-bottom: 5mm;
+  }
+  .cover h1 span { color: #34D399; }
+  .cover-lead { font-size: 10.6pt; color: #CBD5E1; line-height: 1.5; max-width: 170mm; margin-bottom: 6mm; }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 6mm; }
+  .pill {
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18);
+    color: #F8FAFC; padding: 5px 11px; border-radius: 8px; font-size: 8pt; font-weight: 600;
+  }
+  .cover-diagram {
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 14px; padding: 5mm; margin-bottom: 5mm;
+  }
+  .cover-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3.6mm; margin-bottom: 5mm; }
+  .cover-kpi {
+    background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(52, 211, 153, 0.3);
+    border-radius: 10px; padding: 3.6mm 3.2mm;
+  }
+  .cover-kpi .val { font-size: 14pt; font-weight: 900; color: #34D399; margin-bottom: 2px; }
+  .cover-kpi .lbl { font-size: 7.4pt; color: #CBD5E1; font-weight: 600; }
+  .cover-footer {
+    display: flex; justify-content: space-between; align-items: center;
+    border-top: 1px solid rgba(255,255,255,0.15); padding-top: 3.6mm; font-size: 7.8pt; color: #94A3B8;
+  }
+
+  /* INNER CHROME */
+  .page-header {
+    padding: 8mm 13mm 4mm 13mm;
+    border-bottom: 1.5px solid var(--slate-200);
+    display: flex; justify-content: space-between; align-items: flex-end;
+    background: var(--slate-50);
+  }
+  .page-header .sec-num {
+    font-size: 7.4pt; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 1.3px; color: var(--emerald); margin-bottom: 2px;
+  }
+  .page-header h2 { font-size: 14.4pt; font-weight: 900; color: var(--navy); line-height: 1.15; }
+  .page-header .brand-mini { text-align: right; font-size: 7.3pt; color: var(--slate-500); font-weight: 700; }
+  .page-header .brand-mini strong { color: var(--navy); font-size: 8.3pt; display: block; }
+  .page-body { padding: 5.5mm 13mm 5mm 13mm; flex: 1; display: flex; flex-direction: column; gap: 4.2mm; }
+  .page-footer {
+    padding: 3.2mm 13mm; border-top: 1px solid var(--slate-200);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 7.4pt; color: var(--slate-500); background: var(--slate-50);
+  }
+  .page-footer .pg { font-weight: 800; color: var(--navy); }
+
+  /* COMPONENTS */
+  .intro-box {
+    background: linear-gradient(90deg, #F0FDF4 0%, #FFFFFF 100%);
+    border-left: 4px solid var(--emerald); border-top: 1px solid #BBF7D0;
+    border-right: 1px solid #E2E8F0; border-bottom: 1px solid #E2E8F0;
+    border-radius: 8px; padding: 3.3mm 4.4mm; font-size: 8.7pt; color: var(--slate-700);
+  }
+  .intro-box strong { color: var(--navy); }
+  .amber-box {
+    background: #FFFBEB; border-left: 4px solid var(--amber);
+    border-radius: 8px; padding: 3.3mm 4.4mm; font-size: 8.5pt; color: #78350F;
+  }
+  .red-box {
+    background: #FEF2F2; border-left: 4px solid var(--red);
+    border-radius: 8px; padding: 3.3mm 4.4mm; font-size: 8.5pt; color: #7F1D1D;
+  }
+  .formula-bar {
+    background: linear-gradient(135deg, #0B192C 0%, #153456 100%);
+    color: var(--white); border-radius: 9px; padding: 3.4mm 4.4mm; text-align: center;
+  }
+  .formula-bar .fl { font-size: 7.2pt; text-transform: uppercase; letter-spacing: 1.2px; color: #6EE7B7; font-weight: 800; margin-bottom: 1.2mm; }
+  .formula-bar .fe { font-size: 9.2pt; font-weight: 800; }
+  .formula-bar .fs { font-size: 7.6pt; color: #CBD5E1; margin-top: 1.2mm; }
+
+  .sec-h {
+    font-size: 8.9pt; font-weight: 900; color: var(--navy);
+    text-transform: uppercase; letter-spacing: 0.5px;
+    border-left: 3.5px solid var(--blue); padding-left: 7px;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5mm; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3.2mm; }
+
+  .card { border: 1px solid var(--slate-200); border-radius: 10px; padding: 3.8mm; background: var(--white); }
+  .card-soft { background: var(--slate-50); border: 1px solid var(--slate-200); border-radius: 10px; padding: 3.8mm; }
+  .card-dark { background: var(--navy); color: var(--white); border-radius: 10px; padding: 4mm; }
+  .card-title { font-size: 9.6pt; font-weight: 800; color: var(--navy); margin-bottom: 1.8mm; display: flex; align-items: center; gap: 6px; }
+  .card-dark .card-title { color: #34D399; }
+
+  .badge { display: inline-block; font-size: 6.9pt; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; padding: 2px 7px; border-radius: 999px; }
+  .b-green { background: #D1FAE5; color: #065F46; }
+  .b-blue { background: #DBEAFE; color: #1E40AF; }
+  .b-amber { background: #FEF3C7; color: #92400E; }
+  .b-red { background: #FEE2E2; color: #991B1B; }
+
+  ul.clean { list-style: none; display: flex; flex-direction: column; gap: 1.5mm; }
+  ul.clean li { position: relative; padding-left: 13px; font-size: 8.3pt; color: var(--slate-700); }
+  ul.clean li::before { content: "▸"; position: absolute; left: 0; color: var(--emerald); font-weight: 900; }
+  .card-dark ul.clean li { color: #E2E8F0; }
+
+  table.t {
+    width: 100%; border-collapse: collapse; font-size: 7.9pt;
+    border: 1px solid var(--slate-200); border-radius: 8px; overflow: hidden;
+  }
+  table.t thead tr { background: var(--navy); color: var(--white); }
+  table.t th { padding: 2.2mm 2.4mm; text-align: left; font-weight: 800; font-size: 7.4pt; text-transform: uppercase; }
+  table.t td { padding: 1.9mm 2.4mm; border-bottom: 1px solid var(--slate-200); vertical-align: top; }
+  table.t tbody tr:nth-child(even) { background: var(--slate-50); }
+  table.t th.num, table.t td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.t tr.hl td { background: #ECFDF5 !important; font-weight: 800; color: #064E3B; }
+  table.t tr.warn td { background: #FEF2F2 !important; font-weight: 800; color: #991B1B; }
+
+  .contact-banner {
+    background: linear-gradient(135deg, #0B192C 0%, #064E3B 100%);
+    color: var(--white); border-radius: 12px; padding: 5mm 5.5mm;
+    display: flex; justify-content: space-between; align-items: center; gap: 5mm;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 : COVER ==================== -->
+<section class="page cover">
+  <div>
+    <div class="cover-top">
+      <div class="brand-lockup">
+        <div class="brand-icon">FT</div>
+        <div>
+          <div class="brand-name">Full·Tek ERP Pro</div>
+          <div class="brand-sub">Gestion Tiers · Clients 411 · Fournisseurs 401 · Trésorerie</div>
+        </div>
+      </div>
+      <div class="cover-tag">Référentiel Comptable &amp; Caisse · 2026</div>
+    </div>
+
+    <div style="margin-top:8mm;">
+      <div class="eyebrow">Plan Comptable Classe 4 · Restaurants · Supermarchés · Négoce</div>
+      <h1>Gestion des <span>Comptes Clients (411)</span>, <span>Fournisseurs (401)</span> &amp; Règlements Caisse / Back-Office.</h1>
+      <p class="cover-lead">
+        Méthodologie professionnelle inspirée des standards <strong>OHADA / Plan Comptable Mauritanien</strong> : gestion des <strong>Cartes Prépayées</strong> et <strong>Comptes Post-Payés (كَرْنَ)</strong>, suivi des dettes fournisseurs, règlements en caisse sans fausser la <strong>Clôture Z</strong>, lettrage des factures et <strong>Balance Âgée</strong>.
+      </p>
+
+      <div class="pill-row">
+        <div class="pill">👤 Comptes Clients 411xxx</div>
+        <div class="pill">🏭 Comptes Fournisseurs 401xxx</div>
+        <div class="pill">💳 Cartes Prépayées (Dépôt + Blocage)</div>
+        <div class="pill">📑 Comptes Post-Payés كَرْنَ (30j/60j)</div>
+        <div class="pill">🧾 Impact Exact sur Clôture Z</div>
+        <div class="pill">📊 Grand Livre &amp; Balance Âgée</div>
+      </div>
+    </div>
+
+    <div class="cover-diagram">
+      <svg viewBox="0 0 680 142" width="100%" height="135" xmlns="http://www.w3.org/2000/svg">
+        <!-- Clients 411 -->
+        <rect x="6" y="10" width="205" height="122" rx="10" fill="#0B3B31" stroke="#34D399" stroke-width="1.6"/>
+        <text x="108" y="30" fill="#6EE7B7" font-size="8.6" font-weight="900" text-anchor="middle">COMPTES CLIENTS (411xxx)</text>
+        <rect x="18" y="40" width="181" height="24" rx="5" fill="#065F46"/>
+        <text x="108" y="55" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">💳 Prépayé (4191 · Dépôt d'avance)</text>
+        <rect x="18" y="70" width="181" height="24" rx="5" fill="#065F46"/>
+        <text x="108" y="85" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">📑 Post-Payé كَرْنَ (Crédit 30/60j)</text>
+        <text x="108" y="114" fill="#A7F3D0" font-size="7.5" font-weight="700" text-anchor="middle">Débit (+) Factures · Crédit (−) Règlements</text>
+
+        <!-- Center: Caisse & BO -->
+        <rect x="236" y="10" width="208" height="122" rx="10" fill="#10253F" stroke="#FBBF24" stroke-width="1.6"/>
+        <text x="340" y="30" fill="#FDE68A" font-size="8.6" font-weight="900" text-anchor="middle">RÈGLEMENTS &amp; TRÉSORERIE</text>
+        <rect x="248" y="40" width="184" height="36" rx="5" fill="#1E3A5F"/>
+        <text x="340" y="55" fill="#FFFFFF" font-size="8.2" font-weight="800" text-anchor="middle">🖥️ Depuis CAISSE (Tiroir)</text>
+        <text x="340" y="69" fill="#93C5FD" font-size="7.2" text-anchor="middle">Lignes dédiées X/Z · Reçu 80mm</text>
+        <rect x="248" y="84" width="184" height="36" rx="5" fill="#1E3A5F"/>
+        <text x="340" y="99" fill="#FFFFFF" font-size="8.2" font-weight="800" text-anchor="middle">📊 Depuis BACK-OFFICE</text>
+        <text x="340" y="113" fill="#6EE7B7" font-size="7.2" text-anchor="middle">Banque · Coffre · Chèque · Lettrage</text>
+
+        <!-- Fournisseurs 401 -->
+        <rect x="469" y="10" width="205" height="122" rx="10" fill="#1E293B" stroke="#60A5FA" stroke-width="1.6"/>
+        <text x="571" y="30" fill="#93C5FD" font-size="8.6" font-weight="900" text-anchor="middle">FOURNISSEURS (401xxx)</text>
+        <rect x="481" y="40" width="181" height="24" rx="5" fill="#1E3A8A"/>
+        <text x="571" y="55" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">📦 Achats Locaux &amp; Import</text>
+        <rect x="481" y="70" width="181" height="24" rx="5" fill="#1E3A8A"/>
+        <text x="571" y="85" fill="#FFFFFF" font-size="8" font-weight="700" text-anchor="middle">💸 Paiement Livreur / Virement</text>
+        <text x="571" y="114" fill="#BFDBFE" font-size="7.5" font-weight="700" text-anchor="middle">Crédit (+) Achats · Débit (−) Paiements</text>
+
+        <line x1="211" y1="71" x2="236" y2="71" stroke="#34D399" stroke-width="2.2"/>
+        <line x1="444" y1="71" x2="469" y2="71" stroke="#60A5FA" stroke-width="2.2"/>
+      </svg>
+    </div>
+  </div>
+
+  <div>
+    <div class="cover-kpis">
+      <div class="cover-kpi"><div class="val">411 / 401</div><div class="lbl">Plan Comptable Classe 4 standardisé</div></div>
+      <div class="cover-kpi"><div class="val">0 MRU</div><div class="lbl">Faux écart en Clôture Z grâce aux lignes dédiées</div></div>
+      <div class="cover-kpi"><div class="val">2 Modes</div><div class="lbl">Cartes Prépayées &amp; Post-Payées كَرْنَ</div></div>
+      <div class="cover-kpi"><div class="val">100%</div><div class="lbl">Traçabilité Grand Livre &amp; Balance Âgée</div></div>
+    </div>
+    <div class="cover-footer">
+      <div><strong>Full·Tek Solutions Mauritanie</strong> · Tevragh-Zeina, Nouakchott · https://app.full-tek.com</div>
+      <div>Document d'Architecture ERP · Comptes Tiers &amp; Règlements</div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 2 : PLAN COMPTABLE CLASSE 4 ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">01 · Norme Comptable des Tiers</div>
+      <h2>Plan Comptable Classe 4 : Architecture Clients (`411`) &amp; Fournisseurs (`401`)</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek ERP Pro</strong>Plan Comptable</div>
+  </div>
+
+  <div class="page-body">
+    <div class="intro-box">
+      Dans tout ERP professionnel conforme au <strong>Plan Comptable Mauritanien / OHADA / PCG</strong>, chaque client et chaque fournisseur dispose d'une <strong>référence comptable unique</strong> permettant une recherche instantanée, un suivi exact Débit/Crédit et un export direct vers votre expert-comptable.
+    </div>
+
+    <div class="sec-h">Codification Officielle des Comptes de Tiers dans Full·Tek</div>
+    <table class="t">
+      <thead>
+        <tr>
+          <th style="width:18%;">Compte Racine</th>
+          <th style="width:20%;">Référence Auto</th>
+          <th style="width:24%;">Catégorie de Tiers</th>
+          <th style="width:38%;">Règle Débit / Crédit &amp; Interprétation du Solde</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>411</strong></td>
+          <td><code>411001</code>, <code>411002</code>…</td>
+          <td><strong>Clients Post-Payés (كَرْنَ)</strong></td>
+          <td><strong>Débit (+)</strong> = Factures / Tickets à crédit · <strong>Crédit (−)</strong> = Règlements reçus. Solde débiteur = somme que le client nous doit.</td>
+        </tr>
+        <tr>
+          <td><strong>4191</strong></td>
+          <td><code>411xxx</code> (Prépayé)</td>
+          <td><strong>Clients Prépayés (Avances)</strong></td>
+          <td><strong>Crédit (+)</strong> = Dépôts / Recharges d'avance · <strong>Débit (−)</strong> = Consommations en caisse. Solde disponible bloqué à 0 MRU.</td>
+        </tr>
+        <tr>
+          <td><strong>401</strong></td>
+          <td><code>401001</code>, <code>401002</code>…</td>
+          <td><strong>Fournisseurs Marchandises</strong></td>
+          <td><strong>Crédit (+)</strong> = Factures d'achats / Réceptions · <strong>Débit (−)</strong> = Paiements effectués. Solde créditeur = somme due au fournisseur.</td>
+        </tr>
+        <tr>
+          <td><strong>4091</strong></td>
+          <td><code>401xxx</code> (Avance)</td>
+          <td><strong>Avances Fournisseurs</strong></td>
+          <td>Acomptes versés sur commande ou conteneur import avant réception finale de la marchandise.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="red-box">
+      <strong>⚠️ L'Erreur Grave des Logiciels Basiques (Double Comptage du CA) :</strong> Si un client achète un repas de <strong>1 000 MRU à crédit le Lundi</strong> et vient <strong>payer ses 1 000 MRU en espèces le Jeudi</strong>, la vente appartient comptablement au <strong>Lundi</strong> ! Le Jeudi, il s'agit uniquement d'un <strong>encaissement de créance (trésorerie)</strong>, jamais d'une nouvelle vente — sinon votre chiffre d'affaires est gonflé artificiellement de +100% !
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="badge b-green">Recherche 4-en-1</span> Identification Instantanée</div>
+        <ul class="clean">
+          <li><strong>Par Référence Comptable :</strong> tapez <code>411005</code> ou <code>401012</code>.</li>
+          <li><strong>Par Scan Carte / Badge :</strong> douchette code-barres ou carte magnétique client.</li>
+          <li><strong>Par Téléphone :</strong> les 8 chiffres Mauritanie (ex. <code>36322225</code>).</li>
+          <li><strong>Par Nom / Raison Sociale :</strong> recherche instantanée FR/AR.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="badge b-blue">Articles &amp; Stock</span> Même Rigueur de Référencement</div>
+        <ul class="clean">
+          <li><strong>Référence Interne (`REF` / `SKU`) :</strong> obligatoire sur chaque plat et chaque marchandise.</li>
+          <li><strong>Code-Barres (`EAN-13`) :</strong> code fournisseur ou code interne généré.</li>
+          <li><strong>Désignation FR / AR :</strong> recherche multicritères (Réf + Code-Barres + Nom) partout dans le logiciel.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro · Plan Comptable Tiers 411 &amp; 401</div>
+    <div class="pg">Page 2 / 6</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 3 : COMPTES CLIENTS 411 ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">02 · Comptes Clients (411xxx)</div>
+      <h2>Cartes Prépayées vs Comptes Post-Payés (كَرْنَ) &amp; Transfert Client</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek ERP Pro</strong>Clients 411</div>
+  </div>
+
+  <div class="page-body">
+    <div class="grid-2">
+      <div class="card" style="border-top:4px solid var(--emerald);">
+        <div class="card-title">💳 1. Compte / Carte Prépayée (Dépôt d'Avance)</div>
+        <p style="font-size:8.1pt;color:var(--slate-600);margin-bottom:2mm;">
+          Idéal pour les abonnés réguliers, étudiants, employés d'entreprises voisines ou familles.
+        </p>
+        <ul class="clean">
+          <li><strong>Dépôt initial :</strong> le client verse un montant d'avance (ex. <strong>5 000 MRU</strong>) crédité sur sa carte.</li>
+          <li><strong>Débit automatique :</strong> à chaque passage, il scanne sa carte code-barres → le montant est déduit immédiatement.</li>
+          <li><strong>Contrôle strict du solde :</strong> dès que le solde est insuffisant, la caisse <strong>bloque la transaction</strong> et affiche <em>« Solde prépayé insuffisant — Veuillez recharger »</em>.</li>
+          <li><strong>Recharge 1-clic :</strong> bouton <code>+ Recharger</code> directement en caisse ou en Back-Office (avec reçu 80mm).</li>
+        </ul>
+      </div>
+
+      <div class="card" style="border-top:4px solid var(--blue);">
+        <div class="card-title">📑 2. Compte Post-Payé (Crédit / كَرْنَ)</div>
+        <p style="font-size:8.1pt;color:var(--slate-600);margin-bottom:2mm;">
+          Accordé par la direction aux clients de confiance, sociétés, hôtels et administrations.
+        </p>
+        <ul class="clean">
+          <li><strong>Plafond Crédit Autorisé :</strong> ex. <strong>50 000 MRU</strong> max (alerte automatique si dépassement).</li>
+          <li><strong>Délai d'Échéance Paramétrable :</strong> <strong>15 jours, 30 jours, 60 jours, 90 jours</strong> ou fin de mois.</li>
+          <li><strong>Transfert Client 1-clic en Caisse :</strong> le caissier prépare la commande, clique sur <strong><code>👤 Compte</code></strong>, scanne la carte client → la dette s'ajoute au compte <code>411xxx</code>.</li>
+          <li><strong>Règlements Flexibles :</strong> acompte partiel, règlement d'une facture précise ou solde intégral fin de mois.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="sec-h">Parcours Opérationnel d'un Règlement Client (Caisse vs Back-Office)</div>
+    <table class="t">
+      <thead>
+        <tr>
+          <th style="width:24%;">Opération</th>
+          <th style="width:38%;">Exécution en CAISSE (Comptoir)</th>
+          <th style="width:38%;">Exécution en BACK-OFFICE (Direction)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Vente sur Compte Client</strong></td>
+          <td>Bouton <strong><code>👤 Compte</code></strong> → Scan carte ou sélection client → Débit Prépayé ou Crédit Post-Payé + Ticket 80mm.</td>
+          <td>Création de <strong>Facture B2B A4</strong> (traiteur, gros, entreprise) imputée automatiquement sur le compte <code>411xxx</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Règlement Partiel (Acompte)</strong></td>
+          <td>Client verse ex. 10 000 MRU en Espèces/Bankily → Reçu 80mm (*Ancien solde / Versé / Reste dû*).</td>
+          <td>Saisie règlement avec choix du compte (Banque, Coffre, Chèque) + imputation FIFO sur les factures les plus anciennes.</td>
+        </tr>
+        <tr>
+          <td><strong>Règlement Total / Fin de Mois</strong></td>
+          <td>Bouton <strong>« Solder tout le compte »</strong> → Solde passe à 0 MRU + Reçu de solde de tout compte.</td>
+          <td><strong>Lettrage complet</strong> des factures réglées + impression du <strong>Relevé de Compte PDF A4</strong> acquitté.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="intro-box">
+      <strong>Évitez les doublons de clients :</strong> Les clients ponctuels de livraison restent dans l'historique Livraison, tandis que les comptes officiels (Prépayés &amp; Post-Payés `كَرْنَ`) sont créés proprement avec leur référence **`411xxx`** via **`+ Nouveau Client`** dans **Clients (CRM) &amp; Karni** ou directement en caisse.
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro · Gestion des Comptes Clients 411 (Prépayé &amp; Post-Payé)</div>
+    <div class="pg">Page 3 / 6</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 4 : FOURNISSEURS 401 & IMPACT Z ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">03 · Comptes Fournisseurs (401xxx) &amp; Clôture Z</div>
+      <h2>Règlements Fournisseurs &amp; Impact Exact sur le Tiroir-Caisse (Rapport X / Z)</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek ERP Pro</strong>Fournisseurs 401</div>
+  </div>
+
+  <div class="page-body">
+    <div class="sec-h">Cycle Complet d'un Compte Fournisseur (`401xxx`)</div>
+    <div class="grid-3">
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9pt;">1. Réception &amp; Facture Achat</div>
+        <p style="font-size:8pt;color:var(--slate-700);">À la validation d'un achat (local ou import), le stock augmente, le PMP se recalcule, et le montant net est <strong>crédité sur le compte `401xxx`</strong> du fournisseur.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9pt;">2. Paiement Caisse (Livreur)</div>
+        <p style="font-size:8pt;color:var(--slate-700);">Un livreur se fait payer en espèces au comptoir : validé par <strong>PIN Gérant</strong>, déduit du tiroir-caisse, <strong>Bon de Sortie 80mm signé</strong> + débit auto `401xxx`.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9pt;">3. Paiement Back-Office</div>
+        <p style="font-size:8pt;color:var(--slate-700);">Paiement par <strong>Banque (Virement / Chèque)</strong>, <strong>Coffre Direction</strong> ou <strong>Bankily Pro</strong> sans toucher au tiroir des caissiers + lettrage des factures réglées.</p>
+      </div>
+    </div>
+
+    <div class="formula-bar">
+      <div class="fl">Équation Exacte des Espèces Théoriques en Clôture Z Aveugle (Zéro Faux Écart !)</div>
+      <div class="fe">Espèces Théoriques Tiroir = Fond de Caisse + Ventes Espèces + Encaissements Clients Caisse (411) − Décaissements Fournisseurs Caisse (401)</div>
+      <div class="fs">Les paiements réalisés depuis la Banque ou le Coffre Direction en Back-Office n'affectent JAMAIS le tiroir du caissier.</div>
+    </div>
+
+    <div class="sec-h">Exemple Concret d'un Ticket Clôture Z Aveugle Intégrant les Règlements Tiers</div>
+    <div class="grid-2" style="align-items:stretch;">
+      <div class="card" style="background:#0F172A;color:#F8FAFC;font-family:Consolas,monospace;font-size:7.8pt;line-height:1.52;">
+        <div style="text-align:center;color:#34D399;font-weight:800;margin-bottom:2mm;">=== CLOTURE Z AVEUGLE · FULL-TEK ===</div>
+        <div>Ventes Especes (CA Jour) :     120 000 MRU</div>
+        <div>Ventes Bankily / Wallets :      85 000 MRU</div>
+        <div>Ventes Credit Karni (411):      15 000 MRU</div>
+        <div style="border-top:1px dashed #475569;margin:1.5mm 0;padding-top:1.5mm;color:#FDE68A;font-weight:800;">TOTAL CA VENTES JOUR     :     220 000 MRU</div>
+        <div style="border-top:1px dashed #475569;margin:1.5mm 0;padding-top:1.5mm;color:#6EE7B7;">+ Encaiss. Clients (411) :     +25 000 MRU</div>
+        <div style="color:#FCA5A5;">- Paiem. Fournis. (401)  :     -18 000 MRU</div>
+        <div style="border-top:1px dashed #475569;margin:1.5mm 0;padding-top:1.5mm;font-weight:800;">ESPECES THEORIQUES TIROIR:     127 000 MRU</div>
+        <div>ESPECES COMPTEES CAISSIER:     127 000 MRU</div>
+        <div style="color:#34D399;font-weight:900;">ECART DE CAISSE          :           0 MRU</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="badge b-green">Clarté Absolue</span> Lecture de cet Exemple</div>
+        <ul class="clean">
+          <li>Le <strong>CA Ventes du jour</strong> reste exactement <strong>220 000 MRU</strong> (ni gonflé par les 25 000 MRU de dettes clients encaissées, ni diminué par les 18 000 MRU payés au fournisseur de pain !).</li>
+          <li>Le <strong>tiroir-caisse</strong> doit contenir : <code>120 000 + 25 000 − 18 000</code> = <strong>127 000 MRU</strong>.</li>
+          <li>Le caissier compte 127 000 MRU → <strong>Écart = 0 MRU</strong> !</li>
+          <li>En parallèle, le compte client <code>411</code> baisse de 25 000 MRU et le compte fournisseur <code>401</code> baisse de 18 000 MRU automatiquement.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro · Fournisseurs 401 &amp; Équilibre de Clôture Z</div>
+    <div class="pg">Page 4 / 6</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 5 : GRAND LIVRE & BALANCE ÂGÉE ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">04 · Reporting Comptable Back-Office</div>
+      <h2>Grand Livre Tiers, Lettrage Multi-Factures &amp; Balance Âgée</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek ERP Pro</strong>Suivi Créances &amp; Dettes</div>
+  </div>
+
+  <div class="page-body">
+    <div class="sec-h">1. Exemple de Relevé de Compte / Grand Livre Client (`411004 · Société Sahel BTP`)</div>
+    <table class="t">
+      <thead>
+        <tr>
+          <th style="width:12%;">Date</th>
+          <th style="width:14%;">N° Pièce</th>
+          <th style="width:34%;">Libellé de l'Opération</th>
+          <th class="num" style="width:13%;">Débit (+)</th>
+          <th class="num" style="width:13%;">Crédit (−)</th>
+          <th class="num" style="width:14%;">Solde Progressif</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>02/11/2026</td><td>#FT-1012</td><td>Repas équipe chantier (Transfert Compte)</td><td class="num">12 500</td><td class="num">—</td><td class="num">12 500 MRU</td></tr>
+        <tr><td>08/11/2026</td><td>#FT-1088</td><td>Commande déjeuner direction (Crédit 30j)</td><td class="num">18 000</td><td class="num">—</td><td class="num">30 500 MRU</td></tr>
+        <tr><td>15/11/2026</td><td>REG-041</td><td>Acompte Bankily (Réf BK-99214) — Caisse</td><td class="num">—</td><td class="num">15 000</td><td class="num">15 500 MRU</td></tr>
+        <tr><td>22/11/2026</td><td>#FT-1190</td><td>Plateaux réunion (Carte 🪪 CL-004)</td><td class="num">9 500</td><td class="num">—</td><td class="num">25 000 MRU</td></tr>
+        <tr class="hl">
+          <td colspan="3">SOLDE RESTANT DÛ AU 30/11/2026 (Échéance 30 jours)</td>
+          <td class="num">40 000</td>
+          <td class="num">15 000</td>
+          <td class="num">25 000 MRU</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="sec-h">2. Balance Âgée des Créances Clients (`411`) &amp; Dettes Fournisseurs (`401`)</div>
+    <p style="font-size:8.2pt;color:var(--slate-600);">
+      La <strong>Balance Âgée</strong> classe automatiquement chaque solde selon son ancienneté pour relancer immédiatement les impayés avant qu'ils ne deviennent irrécouvrables :
+    </p>
+    <table class="t">
+      <thead>
+        <tr>
+          <th style="width:24%;">Tiers (Réf + Nom)</th>
+          <th class="num" style="width:13%;">Non Échu</th>
+          <th class="num" style="width:13%;">Retard 1–30j</th>
+          <th class="num" style="width:13%;">Retard 31–60j</th>
+          <th class="num" style="width:13%;">Retard &gt; 60j</th>
+          <th class="num" style="width:14%;">Total Dû</th>
+          <th style="width:10%;">Statut</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>411004</strong> · Sahel BTP</td><td class="num">25 000</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num"><strong>25 000</strong></td><td><span class="badge b-green">OK</span></td></tr>
+        <tr><td><strong>411009</strong> · Clinique El Amal</td><td class="num">10 000</td><td class="num">18 500</td><td class="num">0</td><td class="num">0</td><td class="num"><strong>28 500</strong></td><td><span class="badge b-amber">Relance</span></td></tr>
+        <tr class="warn"><td><strong>411015</strong> · Transit Nord</td><td class="num">0</td><td class="num">0</td><td class="num">14 000</td><td class="num">22 000</td><td class="num"><strong>36 000</strong></td><td><span class="badge b-red">Bloqué</span></td></tr>
+      </tbody>
+    </table>
+
+    <div class="grid-2">
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9pt;">🔗 Lettrage Automatique &amp; Manuel</div>
+        <p style="font-size:8pt;color:var(--slate-700);">Chaque règlement est associé à une ou plusieurs factures (ex. lettre <code>A</code> sur Facture #1012 + Acompte REG-041). Les factures soldées passent automatiquement en statut <strong>PAYÉE</strong>.</p>
+      </div>
+      <div class="card-soft">
+        <div class="card-title" style="font-size:9pt;">📤 Export Relevé PDF &amp; Relance WhatsApp</div>
+        <p style="font-size:8pt;color:var(--slate-700);">Envoyez en 1 clic le relevé mensuel PDF A4 à votre client (avec NIF, RC, détail des tickets et solde net à payer) ou exportez tout en Excel pour votre comptable.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro · Grand Livre Tiers, Lettrage &amp; Balance Âgée</div>
+    <div class="pg">Page 5 / 6</div>
+  </div>
+</section>
+
+<!-- ==================== PAGE 6 : SÉCURITÉ, DROITS & CONTACT ==================== -->
+<section class="page">
+  <div class="page-header">
+    <div>
+      <div class="sec-num">05 · Gouvernance, Permissions &amp; Déploiement</div>
+      <h2>Séparation des Droits (Caissier vs Gérant vs Comptable)</h2>
+    </div>
+    <div class="brand-mini"><strong>Full·Tek ERP Pro</strong>Sécurité &amp; Contrôle</div>
+  </div>
+
+  <div class="page-body">
+    <div class="sec-h">Matrice de Sécurité Recommandée pour les Comptes Tiers</div>
+    <table class="t">
+      <thead>
+        <tr>
+          <th style="width:36%;">Action Sensible</th>
+          <th style="width:20%;">Caissier</th>
+          <th style="width:22%;">Gérant / Manager</th>
+          <th style="width:22%;">Direction / Comptable</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Transférer une vente sur Compte Client (dans plafond)</td><td><span class="badge b-green">Autorisé</span></td><td><span class="badge b-green">Autorisé</span></td><td><span class="badge b-green">Autorisé</span></td></tr>
+        <tr><td>Dépasser le Plafond Crédit d'un Client (`411`)</td><td><span class="badge b-red">Bloqué</span></td><td><span class="badge b-amber">PIN Gérant</span></td><td><span class="badge b-green">Autorisé</span></td></tr>
+        <tr><td>Encaisser un règlement Client (`كَرْنَ` / Recharge Prépayé)</td><td><span class="badge b-green">Autorisé + Reçu</span></td><td><span class="badge b-green">Autorisé</span></td><td><span class="badge b-green">Autorisé</span></td></tr>
+        <tr><td>Payer un Fournisseur (`401`) depuis le tiroir-caisse</td><td><span class="badge b-red">Bloqué</span></td><td><span class="badge b-amber">Plafonné / PIN</span></td><td><span class="badge b-green">Autorisé</span></td></tr>
+        <tr><td>Modifier un Plafond Crédit ou Délai d'échéance</td><td><span class="badge b-red">Bloqué</span></td><td><span class="badge b-red">Bloqué</span></td><td><span class="badge b-green">Direction seule</span></td></tr>
+        <tr><td>Supprimer ou annuler un règlement validé</td><td><span class="badge b-red">Bloqué</span></td><td><span class="badge b-red">Bloqué</span></td><td><span class="badge b-amber">Avoir tracé Audit</span></td></tr>
+      </tbody>
+    </table>
+
+    <div class="card-dark">
+      <div class="card-title">🖥️ Philosophie Full·Tek : Caisse Tactile + Back-Office Bureautique</div>
+      <div class="grid-2" style="margin-top:1.5mm;">
+        <div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:3mm;">
+          <div style="color:#34D399;font-weight:800;font-size:8.6pt;margin-bottom:1mm;">Front-Office (Caisse POS)</div>
+          <p style="font-size:8pt;color:#CBD5E1;">Ultra-rapide au doigt : <code>👤 Compte</code> + scan carte code-barres en 2 secondes, blocage solde prépayé insuffisant et reçus 80mm automatiques.</p>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:8px;padding:3mm;">
+          <div style="color:#60A5FA;font-weight:800;font-size:8.6pt;margin-bottom:1mm;">Back-Office (ERP Bureautique)</div>
+          <p style="font-size:8pt;color:#CBD5E1;">Ergonomie de gestion classique (clavier/souris) : tableaux denses Grand Livre `411/401`, lettrage multi-factures, Balance Âgée et exports comptables Excel/PDF.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="amber-box">
+      <strong>Journal d'Audit Inaltérable :</strong> Chaque création de compte `411/401`, recharge prépayée, encaissement client ou sortie caisse fournisseur est horodatée avec l'identité exacte de l'opérateur connecté — zéro zone d'ombre lors du contrôle mensuel.
+    </div>
+
+    <div class="contact-banner" style="margin-top:auto;">
+      <div>
+        <div style="font-size:7.4pt;font-weight:800;text-transform:uppercase;letter-spacing:1.3px;color:#6EE7B7;margin-bottom:1.2mm;">
+          Full·Tek Suite — Restauration · Supermarchés · Négoce
+        </div>
+        <div style="font-size:13pt;font-weight:900;margin-bottom:1.6mm;">
+          Une Gestion Financière &amp; Tiers de Niveau ERP
+        </div>
+        <div style="font-size:8.2pt;color:#CBD5E1;">
+          Déploiement clé en main en Mauritanie · Mode 100% Hors-Ligne &amp; Synchronisation Cloud sécurisée.
+        </div>
+      </div>
+      <div style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.22);border-radius:10px;padding:3.8mm 4.8mm;min-width:62mm;font-size:8.2pt;line-height:1.65;">
+        <div style="font-weight:900;color:#34D399;font-size:9pt;margin-bottom:1mm;">Full·Tek Solutions</div>
+        <div>📍 Tevragh-Zeina, Nouakchott, Mauritanie</div>
+        <div>🌐 <strong>https://app.full-tek.com</strong></div>
+        <div>✉️ contact@full-tek.com</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <div>Full·Tek ERP Pro · Guide Comptes Clients (411), Fournisseurs (401) &amp; Règlements</div>
+    <div class="pg">Page 6 / 6</div>
+  </div>
+</section>
+
+</body>
+</html>
