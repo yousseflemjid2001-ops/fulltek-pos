@@ -445,10 +445,23 @@ class PosStore extends ChangeNotifier {
     }
   }
 
+  bool _cfdShowingWalletQr = false;
+  String _lastCfdCartSignature = '';
+
   @override
   void notifyListeners() {
     if (_enablePersistence) {
       _saveToStorage();
+      if (!_cfdShowingWalletQr) {
+        final ord = activeOrder;
+        final sig = ord == null
+            ? 'empty'
+            : '${ord.id}:${ord.netTotal.toStringAsFixed(2)}:${ord.items.map((l) => '${l.lineId}=${l.quantity}@${l.lineTotal.toStringAsFixed(0)}').join(',')}';
+        if (sig != _lastCfdCartSignature) {
+          _lastCfdCartSignature = sig;
+          broadcastCustomerDisplayCart();
+        }
+      }
     }
     super.notifyListeners();
   }
@@ -5769,6 +5782,7 @@ class PosStore extends ChangeNotifier {
   }
 
   void broadcastCustomerDisplayCart() {
+    _cfdShowingWalletQr = false;
     final order = activeOrder;
     if (order == null || order.items.isEmpty) {
       publishCustomerDisplayState({
@@ -5796,6 +5810,7 @@ class PosStore extends ChangeNotifier {
     required String walletLabel,
     required double amountMru,
   }) {
+    _cfdShowingWalletQr = true;
     final key = walletCode.trim().toUpperCase();
     final cfg = walletMerchantQr[key] ?? const <String, String>{};
     final img = (cfg['qrImageDataUrl'] ?? '').trim();
@@ -5824,6 +5839,8 @@ class PosStore extends ChangeNotifier {
     required double totalMru,
     double changeDueMru = 0,
   }) {
+    _cfdShowingWalletQr = false;
+    _lastCfdCartSignature = 'empty';
     publishCustomerDisplayState({
       'mode': 'paid',
       'restaurantName': tenantName,
