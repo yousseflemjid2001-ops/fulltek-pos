@@ -6145,8 +6145,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                             itemBuilder: (_, i) {
                               final c = filtered[i];
                               final sel = c.id == selectedId;
+                              final isPrepaid = c.isPrepaid;
+                              final insufficientPrepaid = isPrepaid &&
+                                  (c.prepaidBalanceMru + 0.01 < order.netTotal);
                               final nextBal = c.balanceDueMru + order.netTotal;
-                              final overLimit = c.creditLimitMru > 0 &&
+                              final overLimit = !isPrepaid &&
+                                  c.creditLimitMru > 0 &&
                                   nextBal > c.creditLimitMru;
                               return Card(
                                 color: sel
@@ -6156,17 +6160,23 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                 child: ListTile(
                                   dense: true,
                                   selected: sel,
-                                  onTap: () => setD(() => selectedId = c.id),
+                                  onTap: () => setD(() {
+                                    selectedId = c.id;
+                                    err = insufficientPrepaid
+                                        ? '⚠️ Solde prépayé insuffisant (${c.prepaidBalanceMru.toStringAsFixed(0)} MRU disponibles). Rechargez la carte !'
+                                        : null;
+                                  }),
                                   leading: CircleAvatar(
-                                    backgroundColor:
-                                        p.primary.withValues(alpha: 0.18),
-                                    child: Text(
-                                      c.name.isNotEmpty
-                                          ? c.name[0].toUpperCase()
-                                          : '?',
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          color: p.primary),
+                                    backgroundColor: (isPrepaid
+                                            ? p.success
+                                            : p.primary)
+                                        .withValues(alpha: 0.18),
+                                    child: Icon(
+                                      isPrepaid
+                                          ? Icons.credit_card_rounded
+                                          : Icons.menu_book_rounded,
+                                      size: 18,
+                                      color: isPrepaid ? p.success : p.primary,
                                     ),
                                   ),
                                   title: Text(
@@ -6175,18 +6185,82 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                         fontWeight: FontWeight.w800),
                                   ),
                                   subtitle: Text(
-                                    'Tél: ${c.phone.isEmpty ? '—' : c.phone} · Solde actuel: ${c.balanceDueMru.toStringAsFixed(0)} / ${c.creditLimitMru.toStringAsFixed(0)} MRU',
+                                    isPrepaid
+                                        ? '💳 PRÉPAYÉ · Solde : ${c.prepaidBalanceMru.toStringAsFixed(0)} MRU${insufficientPrepaid ? ' (INSUFFISANT !)' : ''}'
+                                        : '📑 POST-PAYÉ (${c.paymentTermDays}j) · Encours : ${c.balanceDueMru.toStringAsFixed(0)} / ${c.creditLimitMru.toStringAsFixed(0)} MRU',
                                     style: TextStyle(
                                       fontSize: 11.5,
-                                      color: overLimit
+                                      fontWeight: insufficientPrepaid
+                                          ? FontWeight.w800
+                                          : FontWeight.w500,
+                                      color: (insufficientPrepaid || overLimit)
                                           ? Colors.redAccent
-                                          : p.textMuted,
+                                          : (isPrepaid
+                                              ? p.success
+                                              : p.textMuted),
                                     ),
                                   ),
-                                  trailing: sel
-                                      ? Icon(Icons.check_circle_rounded,
-                                          color: p.primary)
-                                      : null,
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (isPrepaid)
+                                        TextButton(
+                                          onPressed: () async {
+                                            final depC = TextEditingController(
+                                                text: '5000');
+                                            final okDep =
+                                                await showDialog<bool>(
+                                              context: ctx,
+                                              builder: (dCtx) => AlertDialog(
+                                                title: Text(
+                                                    'Recharger ${c.name}'),
+                                                content: TextField(
+                                                  controller: depC,
+                                                  keyboardType:
+                                                      TextInputType.number,
+                                                  decoration:
+                                                      const InputDecoration(
+                                                    labelText:
+                                                        'Montant dépôt (MRU)',
+                                                    suffixText: 'MRU',
+                                                  ),
+                                                ),
+                                                actions: [
+                                                  TextButton(
+                                                      onPressed: () =>
+                                                          Navigator.of(dCtx)
+                                                              .pop(false),
+                                                      child: const Text(
+                                                          'Annuler')),
+                                                  FilledButton(
+                                                      onPressed: () =>
+                                                          Navigator.of(dCtx)
+                                                              .pop(true),
+                                                      child: const Text(
+                                                          'Recharger')),
+                                                ],
+                                              ),
+                                            );
+                                            if (okDep == true) {
+                                              final amt = double.tryParse(
+                                                      depC.text.trim()) ??
+                                                  0;
+                                              if (amt > 0) {
+                                                store.rechargePrepaidCustomer(
+                                                    c.id, amt);
+                                                setD(() => err = null);
+                                              }
+                                            }
+                                            depC.dispose();
+                                          },
+                                          child: const Text('+ Recharger',
+                                              style: TextStyle(fontSize: 11)),
+                                        ),
+                                      if (sel)
+                                        Icon(Icons.check_circle_rounded,
+                                            color: p.primary),
+                                    ],
+                                  ),
                                 ),
                               );
                             },
@@ -6204,55 +6278,112 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   final phoneC = TextEditingController();
                   final cardC = TextEditingController(text: scanCtrl.text.trim());
                   final limitC = TextEditingController(text: '50000');
+                  final depositC = TextEditingController(text: '5000');
+                  String newType = 'POSTPAID';
+                  int termDays = 30;
                   final ok = await showDialog<bool>(
                     context: ctx,
-                    builder: (dCtx) => AlertDialog(
-                      title: const Text('Nouveau Compte Client (Crédit)'),
-                      content: SizedBox(
-                        width: 360,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextField(
-                              controller: nameC,
-                              decoration: const InputDecoration(
-                                  labelText: 'Nom complet / Société *'),
+                    builder: (dCtx) => StatefulBuilder(
+                      builder: (dCtx, setSub) => AlertDialog(
+                        title: const Text('Nouveau Compte / Carte Client'),
+                        content: SizedBox(
+                          width: 390,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    ChoiceChip(
+                                      label: const Text('💳 Prépayé (Dépôt)'),
+                                      selected: newType == 'PREPAID',
+                                      onSelected: (_) =>
+                                          setSub(() => newType = 'PREPAID'),
+                                    ),
+                                    ChoiceChip(
+                                      label: const Text('📑 Post-Payé (كَرْنَ)'),
+                                      selected: newType == 'POSTPAID',
+                                      onSelected: (_) =>
+                                          setSub(() => newType = 'POSTPAID'),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: nameC,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Nom complet / Société *'),
+                                ),
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: phoneC,
+                                  keyboardType: TextInputType.phone,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Téléphone'),
+                                ),
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: cardC,
+                                  decoration: const InputDecoration(
+                                    labelText:
+                                        'Code Carte / Badge (Code-barres)',
+                                    prefixIcon:
+                                        Icon(Icons.qr_code_scanner_rounded),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                if (newType == 'PREPAID')
+                                  TextField(
+                                    controller: depositC,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Dépôt initial sur la carte (MRU)',
+                                      suffixText: 'MRU',
+                                    ),
+                                  )
+                                else ...[
+                                  TextField(
+                                    controller: limitC,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Plafond Crédit (MRU)',
+                                      suffixText: 'MRU',
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      const Text('Échéance :',
+                                          style: TextStyle(fontSize: 12)),
+                                      ...[15, 30, 60, 90].map((d) => ChoiceChip(
+                                            label: Text('$d j',
+                                                style: const TextStyle(
+                                                    fontSize: 11.5)),
+                                            selected: termDays == d,
+                                            onSelected: (_) =>
+                                                setSub(() => termDays = d),
+                                          )),
+                                    ],
+                                  ),
+                                ],
+                              ],
                             ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: phoneC,
-                              keyboardType: TextInputType.phone,
-                              decoration:
-                                  const InputDecoration(labelText: 'Téléphone'),
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: cardC,
-                              decoration: const InputDecoration(
-                                labelText: 'Code Carte / Badge (Code-barres)',
-                                prefixIcon: Icon(Icons.qr_code_scanner_rounded),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              controller: limitC,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Plafond Crédit (MRU)',
-                                suffixText: 'MRU',
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.of(dCtx).pop(false),
+                              child: const Text('Annuler')),
+                          FilledButton(
+                              onPressed: () => Navigator.of(dCtx).pop(true),
+                              child: const Text('Créer')),
+                        ],
                       ),
-                      actions: [
-                        TextButton(
-                            onPressed: () => Navigator.of(dCtx).pop(false),
-                            child: const Text('Annuler')),
-                        FilledButton(
-                            onPressed: () => Navigator.of(dCtx).pop(true),
-                            child: const Text('Créer')),
-                      ],
                     ),
                   );
                   if (ok == true && nameC.text.trim().isNotEmpty) {
@@ -6260,18 +6391,25 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       name: nameC.text.trim(),
                       phone: phoneC.text.trim(),
                       cardCode: cardC.text.trim(),
+                      accountType: newType,
+                      prepaidBalanceMru: newType == 'PREPAID'
+                          ? (double.tryParse(depositC.text.trim()) ?? 0)
+                          : 0,
+                      paymentTermDays: termDays,
                       creditLimitMru:
                           double.tryParse(limitC.text.trim()) ?? 50000,
                     );
                     setD(() {
                       selectedId = created.id;
                       scanCtrl.clear();
+                      err = null;
                     });
                   }
                   nameC.dispose();
                   phoneC.dispose();
                   cardC.dispose();
                   limitC.dispose();
+                  depositC.dispose();
                 },
               ),
               TextButton(
@@ -6282,10 +6420,20 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 key: const Key('confirm_customer_transfer_btn'),
                 icon: const Icon(Icons.check_rounded, size: 18),
                 onPressed: currentSel != null
-                    ? () => Navigator.of(ctx).pop(currentSel)
+                    ? () {
+                        if (currentSel.isPrepaid &&
+                            currentSel.prepaidBalanceMru + 0.01 <
+                                order.netTotal) {
+                          setD(() => err =
+                              '⚠️ Solde prépayé insuffisant (${currentSel.prepaidBalanceMru.toStringAsFixed(0)} MRU disponibles · ${order.netTotal.toStringAsFixed(0)} MRU requis). Rechargez la carte !');
+                          return;
+                        }
+                        Navigator.of(ctx).pop(currentSel);
+                      }
                     : null,
-                label: Text(
-                    'Transférer (${order.netTotal.toStringAsFixed(0)} MRU)'),
+                label: Text(currentSel?.isPrepaid == true
+                    ? 'Débiter Carte (${order.netTotal.toStringAsFixed(0)} MRU)'
+                    : 'Transférer Crédit (${order.netTotal.toStringAsFixed(0)} MRU)'),
               ),
             ],
           );
@@ -6294,6 +6442,44 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     );
     scanCtrl.dispose();
     if (chosen == null) return;
+
+    if (chosen.isPrepaid) {
+      final prepaidErr = store.debitPrepaidCustomer(chosen.id, order.netTotal);
+      if (prepaidErr != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: Colors.red.shade700,
+              content: Text(prepaidErr),
+            ),
+          );
+        }
+        return;
+      }
+      final closed = store.completeCheckout([
+        PaymentEntry(
+          method: PaymentMethod.cash,
+          amountMru: order.netTotal,
+          reference: 'PREPAYE:${chosen.name}',
+        ),
+      ]);
+      if (closed != null) {
+        await _handlePostCheckoutReceipt(closed);
+        if (mounted) {
+          final updated = store.karniCustomers
+              .cast<KarniCustomer?>()
+              .firstWhere((c) => c?.id == chosen.id, orElse: () => null);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: Colors.green.shade700,
+              content: Text(
+                  '💳 Débité sur carte prépayée ${chosen.name} (${closed.netTotal.toStringAsFixed(0)} MRU) · Nouveau solde : ${(updated?.prepaidBalanceMru ?? 0).toStringAsFixed(0)} MRU.'),
+            ),
+          );
+        }
+      }
+      return;
+    }
 
     final closed = store.completeCheckout([
       PaymentEntry(
@@ -6308,7 +6494,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-                '✅ Commande transférée sur le compte de ${chosen.name} (${closed.netTotal.toStringAsFixed(0)} MRU).'),
+                '✅ Commande transférée sur compte post-payé ${chosen.name} (${closed.netTotal.toStringAsFixed(0)} MRU · Échéance ${chosen.paymentTermDays}j).'),
           ),
         );
       }

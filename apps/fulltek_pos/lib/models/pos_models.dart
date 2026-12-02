@@ -1614,6 +1614,9 @@ class KarniCustomer {
   final String name;
   final String phone;
   final String cardCode;
+  final String accountType; // 'POSTPAID' (Crédit / Karni) | 'PREPAID' (Carte Prépayée)
+  final double prepaidBalanceMru;
+  final int paymentTermDays; // Délai d'échéance paramétrable (ex: 30, 60 jours)
   final double creditLimitMru;
   final double balanceDueMru;
   final DateTime lastActivity;
@@ -1623,15 +1626,23 @@ class KarniCustomer {
     required this.name,
     required this.phone,
     this.cardCode = '',
+    this.accountType = 'POSTPAID',
+    this.prepaidBalanceMru = 0.0,
+    this.paymentTermDays = 30,
     required this.creditLimitMru,
     required this.balanceDueMru,
     required this.lastActivity,
   });
 
+  bool get isPrepaid => accountType.toUpperCase() == 'PREPAID';
+
   KarniCustomer copyWith({
     double? balanceDueMru,
     DateTime? lastActivity,
     String? cardCode,
+    String? accountType,
+    double? prepaidBalanceMru,
+    int? paymentTermDays,
     double? creditLimitMru,
   }) {
     return KarniCustomer(
@@ -1639,6 +1650,9 @@ class KarniCustomer {
       name: name,
       phone: phone,
       cardCode: cardCode ?? this.cardCode,
+      accountType: accountType ?? this.accountType,
+      prepaidBalanceMru: prepaidBalanceMru ?? this.prepaidBalanceMru,
+      paymentTermDays: paymentTermDays ?? this.paymentTermDays,
       creditLimitMru: creditLimitMru ?? this.creditLimitMru,
       balanceDueMru: balanceDueMru ?? this.balanceDueMru,
       lastActivity: lastActivity ?? this.lastActivity,

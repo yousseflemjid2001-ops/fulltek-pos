@@ -5957,6 +5957,9 @@ class PosStore extends ChangeNotifier {
     required String name,
     String phone = '',
     String cardCode = '',
+    String accountType = 'POSTPAID',
+    double prepaidBalanceMru = 0,
+    int paymentTermDays = 30,
     double creditLimitMru = 50000,
   }) {
     final now = DateTime.now();
@@ -5965,6 +5968,9 @@ class PosStore extends ChangeNotifier {
       name: name.trim(),
       phone: phone.trim(),
       cardCode: cardCode.trim(),
+      accountType: accountType.toUpperCase() == 'PREPAID' ? 'PREPAID' : 'POSTPAID',
+      prepaidBalanceMru: prepaidBalanceMru.clamp(0.0, 1e12),
+      paymentTermDays: paymentTermDays.clamp(0, 365),
       creditLimitMru: creditLimitMru,
       balanceDueMru: 0,
       lastActivity: now,
@@ -5972,6 +5978,41 @@ class PosStore extends ChangeNotifier {
     karniCustomers.insert(0, created);
     notifyListeners();
     return created;
+  }
+
+  void rechargePrepaidCustomer(String customerId, double depositMru) {
+    if (depositMru <= 0) return;
+    final idx = karniCustomers.indexWhere((c) => c.id == customerId);
+    if (idx == -1) return;
+    final cur = karniCustomers[idx];
+    karniCustomers[idx] = cur.copyWith(
+      accountType: 'PREPAID',
+      prepaidBalanceMru: cur.prepaidBalanceMru + depositMru,
+      lastActivity: DateTime.now(),
+    );
+    logAuditEvent(
+      action: 'RECHARGE_PREPAYE',
+      ticketNumber: cur.cardCode.isNotEmpty ? cur.cardCode : cur.id,
+      comment:
+          'Recharge carte prépayée ${cur.name} : +${depositMru.toStringAsFixed(0)} MRU (Nouveau solde : ${karniCustomers[idx].prepaidBalanceMru.toStringAsFixed(0)} MRU)',
+    );
+    notifyListeners();
+  }
+
+  /// Débite une carte prépayée ; renvoie un message d'erreur clair si le solde est insuffisant.
+  String? debitPrepaidCustomer(String customerId, double amountMru) {
+    final idx = karniCustomers.indexWhere((c) => c.id == customerId);
+    if (idx == -1) return 'Compte client introuvable.';
+    final cur = karniCustomers[idx];
+    if (cur.prepaidBalanceMru + 0.01 < amountMru) {
+      return '⚠️ Solde prépayé insuffisant pour ${cur.name} (Disponible : ${cur.prepaidBalanceMru.toStringAsFixed(0)} MRU · Requis : ${amountMru.toStringAsFixed(0)} MRU). Veuillez recharger la carte.';
+    }
+    karniCustomers[idx] = cur.copyWith(
+      prepaidBalanceMru: (cur.prepaidBalanceMru - amountMru).clamp(0.0, 1e12),
+      lastActivity: DateTime.now(),
+    );
+    notifyListeners();
+    return null;
   }
 
   /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.
