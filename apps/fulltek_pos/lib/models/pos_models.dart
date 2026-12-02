@@ -1611,6 +1611,7 @@ class PrivilegeCardCustomer {
 
 class KarniCustomer {
   final String id;
+  final String accountRef; // Compte comptable Client (Plan Comptable : 411001, 411002...)
   final String name;
   final String phone;
   final String cardCode;
@@ -1623,6 +1624,7 @@ class KarniCustomer {
 
   const KarniCustomer({
     required this.id,
+    this.accountRef = '',
     required this.name,
     required this.phone,
     this.cardCode = '',
@@ -1637,6 +1639,7 @@ class KarniCustomer {
   bool get isPrepaid => accountType.toUpperCase() == 'PREPAID';
 
   KarniCustomer copyWith({
+    String? accountRef,
     double? balanceDueMru,
     DateTime? lastActivity,
     String? cardCode,
@@ -1647,6 +1650,7 @@ class KarniCustomer {
   }) {
     return KarniCustomer(
       id: id,
+      accountRef: accountRef ?? this.accountRef,
       name: name,
       phone: phone,
       cardCode: cardCode ?? this.cardCode,

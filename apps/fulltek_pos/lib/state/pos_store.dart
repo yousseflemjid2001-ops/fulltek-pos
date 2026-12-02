@@ -5920,11 +5920,26 @@ class PosStore extends ChangeNotifier {
 
   // --- Comptes Clients (Débit/Crédit) & Scan Carte Code-Barres / Magnétique ---
 
+  /// Prochaine référence comptable Client selon le Plan Comptable (Classe 4 : 411001, 411002…).
+  String get nextCustomerAccountRef {
+    int maxSeq = 0;
+    for (final c in karniCustomers) {
+      final m = RegExp(r'^411(\d+)$').firstMatch(c.accountRef.trim());
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n > maxSeq) maxSeq = n;
+      }
+    }
+    final next = (maxSeq > 0 ? maxSeq : karniCustomers.length) + 1;
+    return '411${next.toString().padLeft(3, '0')}';
+  }
+
   KarniCustomer? findCustomerByCardOrQuery(String raw) {
     final q = raw.trim().toLowerCase();
     if (q.isEmpty) return null;
     for (final c in karniCustomers) {
-      if (c.cardCode.isNotEmpty && c.cardCode.trim().toLowerCase() == q) {
+      if ((c.cardCode.isNotEmpty && c.cardCode.trim().toLowerCase() == q) ||
+          (c.accountRef.isNotEmpty && c.accountRef.trim().toLowerCase() == q)) {
         return c;
       }
     }
@@ -5936,7 +5951,8 @@ class PosStore extends ChangeNotifier {
     for (final c in karniCustomers) {
       if (c.name.toLowerCase().contains(q) ||
           c.phone.toLowerCase().contains(q) ||
-          c.cardCode.toLowerCase().contains(q)) {
+          c.cardCode.toLowerCase().contains(q) ||
+          c.accountRef.toLowerCase().contains(q)) {
         return c;
       }
     }
@@ -5957,14 +5973,19 @@ class PosStore extends ChangeNotifier {
     required String name,
     String phone = '',
     String cardCode = '',
+    String accountRef = '',
     String accountType = 'POSTPAID',
     double prepaidBalanceMru = 0,
     int paymentTermDays = 30,
     double creditLimitMru = 50000,
   }) {
     final now = DateTime.now();
+    final ref = accountRef.trim().isNotEmpty
+        ? accountRef.trim()
+        : nextCustomerAccountRef;
     final created = KarniCustomer(
       id: 'karni-${now.millisecondsSinceEpoch}',
+      accountRef: ref,
       name: name.trim(),
       phone: phone.trim(),
       cardCode: cardCode.trim(),

@@ -384,8 +384,10 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
         final matchName = c.name.toLowerCase().contains(q);
         final matchPhone = c.phone.toLowerCase().contains(q);
         final matchVip = (c.vipCard?.cardCode.toLowerCase() ?? '').contains(q);
+        final matchRef = (c.karni?.accountRef.toLowerCase() ?? '').contains(q);
+        final matchCard = (c.karni?.cardCode.toLowerCase() ?? '').contains(q);
         final matchAddr = c.deliveryAddresses.any((a) => a.toLowerCase().contains(q));
-        if (!matchName && !matchPhone && !matchVip && !matchAddr) return false;
+        if (!matchName && !matchPhone && !matchVip && !matchRef && !matchCard && !matchAddr) return false;
       }
       return true;
     }).toList();
@@ -417,9 +419,19 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                   ChoiceChip(
                     selected: _subTab == 1,
                     onSelected: (_) => setState(() => _subTab = 1),
-                    label: Text('Carnet Karni Crédit (${store.karniCustomers.length})'),
+                    label: Text('Carnet Karni / كَرْنَ (${store.karniCustomers.length})'),
                   ),
                 ],
+              ),
+              FilledButton.icon(
+                key: const Key('crm_new_client_btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: p.primary,
+                  foregroundColor: p.onPrimary,
+                ),
+                onPressed: () => _openNewClientDialog(store, p),
+                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                label: const Text('+ Nouveau Client (411xxx · Prépayé / Post-Payé)'),
               ),
             ],
           ),
@@ -614,6 +626,195 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
           ),
       ],
     );
+  }
+
+  Future<void> _openNewClientDialog(PosStore store, PosPalette p) async {
+    final refCtrl = TextEditingController(text: store.nextCustomerAccountRef);
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final cardCtrl = TextEditingController();
+    final limitCtrl = TextEditingController(text: '50000');
+    final depositCtrl = TextEditingController(text: '5000');
+    String accType = 'POSTPAID';
+    int termDays = 30;
+    String? err;
+
+    final created = await showDialog<KarniCustomer>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          title: const Text('Nouveau Client (Compte 411xxx)'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (err != null) ...[
+                    Text(err!,
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 12)),
+                    const SizedBox(height: 8),
+                  ],
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('💳 Prépayé (Dépôt d\'avance)'),
+                        selected: accType == 'PREPAID',
+                        onSelected: (_) => setD(() => accType = 'PREPAID'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('📑 Post-Payé (Crédit / كَرْنَ)'),
+                        selected: accType == 'POSTPAID',
+                        onSelected: (_) => setD(() => accType = 'POSTPAID'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 135,
+                        child: TextField(
+                          controller: refCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Réf. Compte (411)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: nameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Nom complet / Société *',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: phoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Téléphone',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: cardCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Code Carte / Badge',
+                            prefixIcon:
+                                Icon(Icons.qr_code_scanner_rounded, size: 17),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (accType == 'PREPAID')
+                    TextField(
+                      controller: depositCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Dépôt initial sur le compte (MRU)',
+                        suffixText: 'MRU',
+                        isDense: true,
+                      ),
+                    )
+                  else ...[
+                    TextField(
+                      controller: limitCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Plafond Crédit autorisé (MRU)',
+                        suffixText: 'MRU',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text('Délai d\'échéance :',
+                            style: TextStyle(fontSize: 12)),
+                        ...[15, 30, 60, 90].map((d) => ChoiceChip(
+                              label: Text('$d jours',
+                                  style: const TextStyle(fontSize: 11.5)),
+                              selected: termDays == d,
+                              onSelected: (_) => setD(() => termDays = d),
+                            )),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check_rounded, size: 18),
+              onPressed: () {
+                if (nameCtrl.text.trim().isEmpty) {
+                  setD(() => err = 'Veuillez saisir le nom du client.');
+                  return;
+                }
+                final c = store.addQuickKarniCustomer(
+                  name: nameCtrl.text.trim(),
+                  phone: phoneCtrl.text.trim(),
+                  cardCode: cardCtrl.text.trim(),
+                  accountRef: refCtrl.text.trim(),
+                  accountType: accType,
+                  prepaidBalanceMru: accType == 'PREPAID'
+                      ? (double.tryParse(depositCtrl.text.trim()) ?? 0)
+                      : 0,
+                  paymentTermDays: termDays,
+                  creditLimitMru:
+                      double.tryParse(limitCtrl.text.trim()) ?? 50000,
+                );
+                Navigator.of(ctx).pop(c);
+              },
+              label: const Text('Créer le Client'),
+            ),
+          ],
+        ),
+      ),
+    );
+    refCtrl.dispose();
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    cardCtrl.dispose();
+    limitCtrl.dispose();
+    depositCtrl.dispose();
+    if (created != null && mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              '✅ Client ${created.accountRef} · ${created.name} créé (${created.isPrepaid ? 'Prépayé ${created.prepaidBalanceMru.toStringAsFixed(0)} MRU' : 'Post-Payé ${created.paymentTermDays}j'}).'),
+        ),
+      );
+    }
   }
 
   Widget _miniBadge(String text, Color color) {
