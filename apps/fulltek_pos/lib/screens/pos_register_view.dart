@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
+import '../services/receipt_formatter.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
@@ -5974,6 +5975,16 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 },
               ),
               _quickFuncTile(
+                key: const Key('quick_thirdparty_settlements_btn'),
+                icon: Icons.payments_rounded,
+                label: 'Règlements Tiers\n(411 Client / 401 Fourn.)',
+                color: const Color(0xFF10B981),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _openThirdPartySettlementDialog();
+                },
+              ),
+              _quickFuncTile(
                 key: const Key('quick_customer_display_btn'),
                 icon: Icons.desktop_windows_rounded,
                 label: 'Écran Client\n(2e Écran QR)',
@@ -6033,6 +6044,363 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         ],
       ),
     );
+  }
+
+  /// 💸 Règlements Tiers depuis la Caisse :
+  /// - Onglet 1 : Encaisser un Client (411 / كَرْنَ / Recharge Carte Prépayée) → Reçu 80mm + ligne dédiée X/Z
+  /// - Onglet 2 : Payer un Fournisseur (401 · Sortie Caisse Livreur + PIN Gérant) → Bon de Sortie 80mm signé + ligne X/Z
+  Future<void> _openThirdPartySettlementDialog() async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    int tab = 0; // 0 = Client 411, 1 = Fournisseur 401
+
+    String? selectedClientId =
+        store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
+    final clientAmtCtrl = TextEditingController();
+    final clientNoteCtrl = TextEditingController();
+    String clientMethod = 'Espèces';
+
+    final supNameCtrl = TextEditingController();
+    final supRefCtrl = TextEditingController(
+      text:
+          '401${(store.thirdPartySettlements.where((s) => s.tierType == 'SUPPLIER_401').length + 1).toString().padLeft(3, '0')}',
+    );
+    final supAmtCtrl = TextEditingController();
+    final supNoteCtrl = TextEditingController();
+    final pinCtrl = TextEditingController();
+    String supMethod = 'Espèces';
+    String? err;
+
+    final isManager = store.currentStaff?.role == PosRole.owner ||
+        store.currentStaff?.role == PosRole.adminSite ||
+        store.currentStaff?.role == PosRole.manager;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final selClient = store.karniCustomers
+              .cast<KarniCustomer?>()
+              .firstWhere((c) => c?.id == selectedClientId, orElse: () => null);
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: const Text('💸 Règlements Tiers Caisse (411 / 401)'),
+            content: SizedBox(
+              width: 500,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('👤 Encaisser Client (411)'),
+                          selected: tab == 0,
+                          onSelected: (_) => setD(() {
+                            tab = 0;
+                            err = null;
+                          }),
+                        ),
+                        ChoiceChip(
+                          label: const Text('🏭 Payer Fournisseur (401)'),
+                          selected: tab == 1,
+                          onSelected: (_) => setD(() {
+                            tab = 1;
+                            err = null;
+                          }),
+                        ),
+                      ],
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(err!,
+                          style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700)),
+                    ],
+                    const SizedBox(height: 12),
+                    if (tab == 0) ...[
+                      if (store.karniCustomers.isEmpty)
+                        Text(
+                          'Aucun compte client (411) créé. Créez-en un via "👤 Compte" ou "Clients (CRM)".',
+                          style: TextStyle(color: p.textMuted),
+                        )
+                      else ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedClientId,
+                          decoration: const InputDecoration(
+                            labelText: 'Client (411 / كَرْنَ / Prépayé)',
+                            isDense: true,
+                          ),
+                          items: store.karniCustomers.map((c) {
+                            final tag = c.isPrepaid
+                                ? 'Prépayé: ${c.prepaidBalanceMru.toStringAsFixed(0)} MRU'
+                                : 'Dû: ${c.balanceDueMru.toStringAsFixed(0)} MRU';
+                            return DropdownMenuItem(
+                              value: c.id,
+                              child: Text(
+                                '${c.accountRef.isNotEmpty ? '${c.accountRef} · ' : ''}${c.name} ($tag)',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (v) => setD(() => selectedClientId = v),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: clientAmtCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: InputDecoration(
+                                  labelText: selClient?.isPrepaid == true
+                                      ? 'Montant Recharge (MRU)'
+                                      : 'Montant Règlement (MRU)',
+                                  suffixText: 'MRU',
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            if (selClient != null &&
+                                !selClient.isPrepaid &&
+                                selClient.balanceDueMru > 0) ...[
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                onPressed: () => setD(() => clientAmtCtrl.text =
+                                    selClient.balanceDueMru.toStringAsFixed(0)),
+                                child: const Text('Solder tout'),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: ['Espèces', 'Bankily', 'Masrivi', 'Sedad']
+                              .map((m) => ChoiceChip(
+                                    label: Text(m,
+                                        style: const TextStyle(fontSize: 12)),
+                                    selected: clientMethod == m,
+                                    onSelected: (_) =>
+                                        setD(() => clientMethod = m),
+                                  ))
+                              .toList(),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: clientNoteCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Référence / Note (optionnel)',
+                            isDense: true,
+                          ),
+                        ),
+                      ],
+                    ] else ...[
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 120,
+                            child: TextField(
+                              controller: supRefCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Compte 401',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: supNameCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Nom Fournisseur / Livreur *',
+                                hintText: 'Ex: Boulangerie, Boissons, Viande…',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: supAmtCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Montant payé (MRU) *',
+                          suffixText: 'MRU',
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 6,
+                        children: ['Espèces', 'Bankily', 'Masrivi']
+                            .map((m) => ChoiceChip(
+                                  label: Text(m,
+                                      style: const TextStyle(fontSize: 12)),
+                                  selected: supMethod == m,
+                                  onSelected: (_) => setD(() => supMethod = m),
+                                ))
+                            .toList(),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: supNoteCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'N° Facture / BL / Motif',
+                          isDense: true,
+                        ),
+                      ),
+                      if (!isManager) ...[
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: pinCtrl,
+                          obscureText: true,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: '🔒 PIN Gérant requis (Sortie Caisse)',
+                            isDense: true,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.print_rounded, size: 17),
+                onPressed: () async {
+                  if (tab == 0) {
+                    if (selClient == null) return;
+                    final amt = double.tryParse(clientAmtCtrl.text.trim()) ?? 0;
+                    if (amt <= 0) {
+                      setD(() => err = 'Saisissez un montant supérieur à 0.');
+                      return;
+                    }
+                    final oldBal = selClient.isPrepaid
+                        ? selClient.prepaidBalanceMru
+                        : selClient.balanceDueMru;
+                    final rec = store.recordClientSettlement(
+                      customerId: selClient.id,
+                      amountMru: amt,
+                      paymentMethod: clientMethod,
+                      source: 'CAISSE',
+                      isPrepaidRecharge: selClient.isPrepaid,
+                      note: clientNoteCtrl.text.trim(),
+                    );
+                    if (rec == null) return;
+                    final updated = store.karniCustomers
+                        .firstWhere((c) => c.id == selClient.id);
+                    final newBal = updated.isPrepaid
+                        ? updated.prepaidBalanceMru
+                        : updated.balanceDueMru;
+                    final receiptTxt = [
+                      '====================================',
+                      '    RECU REGLEMENT CLIENT (411)',
+                      '          ${store.tenantName}',
+                      '------------------------------------',
+                      'Piece: ${rec.id}',
+                      'Compte: ${rec.tierRef} - ${rec.tierName}',
+                      'Caissier: ${rec.staffName}',
+                      'Mode: ${rec.paymentMethod}',
+                      '------------------------------------',
+                      'Ancien solde:           ${ReceiptFormatter.formatMru(oldBal)}',
+                      'Montant verse:          ${ReceiptFormatter.formatMru(amt)}',
+                      'TOTAL TTC:              ${ReceiptFormatter.formatMru(newBal)}',
+                      '------------------------------------',
+                      'Merci ! (Hors CA Ventes du jour)',
+                      '====================================',
+                    ].join('\n');
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    await store.sendDirectPrintJob(
+                      stationKey: 'CAISSE',
+                      text: receiptTxt,
+                    );
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                              '✅ Règlement ${rec.tierName} (+${amt.toStringAsFixed(0)} MRU · $clientMethod) enregistré & reçu envoyé.'),
+                        ),
+                      );
+                    }
+                  } else {
+                    final amt = double.tryParse(supAmtCtrl.text.trim()) ?? 0;
+                    final res = store.recordSupplierPayment(
+                      supplierName: supNameCtrl.text.trim(),
+                      supplierRef: supRefCtrl.text.trim(),
+                      amountMru: amt,
+                      paymentMethod: supMethod,
+                      source: 'CAISSE',
+                      note: supNoteCtrl.text.trim(),
+                      managerPin: pinCtrl.text.trim(),
+                    );
+                    if (res.error != null) {
+                      setD(() => err = res.error);
+                      return;
+                    }
+                    final rec = res.record!;
+                    final voucherTxt = [
+                      '====================================',
+                      '  BON DE SORTIE FOURNISSEUR (401)',
+                      '          ${store.tenantName}',
+                      '------------------------------------',
+                      'Piece: ${rec.id}',
+                      'Fournisseur: ${rec.tierRef} - ${rec.tierName}',
+                      'Caissier: ${rec.staffName}',
+                      'Mode: ${rec.paymentMethod}',
+                      if (rec.note.isNotEmpty) 'Motif/BL: ${rec.note}',
+                      '------------------------------------',
+                      'TOTAL TTC:              ${ReceiptFormatter.formatMru(amt)}',
+                      '------------------------------------',
+                      'Signature Livreur / Fournisseur :',
+                      '',
+                      '______________________________',
+                      '====================================',
+                    ].join('\n');
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    await store.sendDirectPrintJob(
+                      stationKey: 'CAISSE',
+                      text: voucherTxt,
+                    );
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                              '✅ Sortie fournisseur ${rec.tierName} (-${amt.toStringAsFixed(0)} MRU · $supMethod) enregistrée & bon envoyé.'),
+                        ),
+                      );
+                    }
+                  }
+                },
+                label: Text(tab == 0
+                    ? 'Valider & Reçu 80mm'
+                    : 'Valider & Bon Sortie 80mm'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    clientAmtCtrl.dispose();
+    clientNoteCtrl.dispose();
+    supNameCtrl.dispose();
+    supRefCtrl.dispose();
+    supAmtCtrl.dispose();
+    supNoteCtrl.dispose();
+    pinCtrl.dispose();
   }
 
   /// 👤 Transfert Client à Crédit (Compte Débit/Crédit + Scan Carte Code-Barres / Magnétique)

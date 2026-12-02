@@ -673,6 +673,8 @@ class ReceiptFormatter {
     List<CashierXzRow> byCashier = const [],
     DateTime? firstSaleAt,
     DateTime? lastSaleAt,
+    double clientCashInMru = 0,
+    double supplierCashOutMru = 0,
   }) {
     final now = DateTime.now();
     final dateStr =
@@ -714,6 +716,12 @@ class ReceiptFormatter {
     }
     buf.writeln(_line());
     buf.writeln(_padRow('Especes (Cash):', formatMru(cashMru)));
+    if (clientCashInMru > 0) {
+      buf.writeln(_padRow('+ Encaiss. Clients 411:', '+${formatMru(clientCashInMru)}'));
+    }
+    if (supplierCashOutMru > 0) {
+      buf.writeln(_padRow('- Paiem. Fournis. 401:', '-${formatMru(supplierCashOutMru)}'));
+    }
     if (walletCashbackMru > 0) {
       buf.writeln(_padRow(
           '  dont rendu s/Wallets:', '-${formatMru(walletCashbackMru)}'));
@@ -875,6 +883,8 @@ class ReceiptFormatter {
     List<CashierXzRow> byCashier = const [],
     DateTime? firstSaleAt,
     DateTime? lastSaleAt,
+    double clientCashInMru = 0,
+    double supplierCashOutMru = 0,
   }) {
     final buf = StringBuffer();
     final zDt = z.closedAt;
@@ -901,6 +911,12 @@ class ReceiptFormatter {
     }
     buf.writeln(_line());
     buf.writeln(_padRow('Especes comptees:', formatMru(z.countedCashMru)));
+    if (clientCashInMru > 0) {
+      buf.writeln(_padRow('+ Encaiss. Clients 411:', '+${formatMru(clientCashInMru)}'));
+    }
+    if (supplierCashOutMru > 0) {
+      buf.writeln(_padRow('- Paiem. Fournis. 401:', '-${formatMru(supplierCashOutMru)}'));
+    }
     buf.writeln(_padRow('Especes theoriques:', formatMru(z.expectedCashMru)));
     final sign = z.cashVarianceMru >= 0 ? '+' : '';
     buf.writeln(

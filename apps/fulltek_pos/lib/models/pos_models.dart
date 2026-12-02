@@ -1664,6 +1664,63 @@ class KarniCustomer {
   }
 }
 
+class ThirdPartySettlement {
+  final String id;
+  final String tierType; // 'CLIENT_411' | 'SUPPLIER_401'
+  final String tierRef; // ex: '411001' | '401001'
+  final String tierName;
+  final double amountMru;
+  final String paymentMethod; // Espèces | Bankily | Masrivi | Sedad | Banque | Chèque
+  final String source; // 'CAISSE' | 'BACKOFFICE'
+  final String staffName;
+  final String note;
+  final DateTime createdAt;
+
+  const ThirdPartySettlement({
+    required this.id,
+    required this.tierType,
+    required this.tierRef,
+    required this.tierName,
+    required this.amountMru,
+    required this.paymentMethod,
+    required this.source,
+    required this.staffName,
+    this.note = '',
+    required this.createdAt,
+  });
+
+  bool get isCash => paymentMethod.toLowerCase().contains('esp');
+  bool get isFromCaisse => source.toUpperCase() == 'CAISSE';
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'tierType': tierType,
+        'tierRef': tierRef,
+        'tierName': tierName,
+        'amountMru': amountMru,
+        'paymentMethod': paymentMethod,
+        'source': source,
+        'staffName': staffName,
+        'note': note,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory ThirdPartySettlement.fromJson(Map<String, dynamic> j) =>
+      ThirdPartySettlement(
+        id: '${j['id'] ?? ''}',
+        tierType: '${j['tierType'] ?? 'CLIENT_411'}',
+        tierRef: '${j['tierRef'] ?? ''}',
+        tierName: '${j['tierName'] ?? ''}',
+        amountMru: (j['amountMru'] as num?)?.toDouble() ?? 0.0,
+        paymentMethod: '${j['paymentMethod'] ?? 'Espèces'}',
+        source: '${j['source'] ?? 'CAISSE'}',
+        staffName: '${j['staffName'] ?? 'Staff'}',
+        note: '${j['note'] ?? ''}',
+        createdAt:
+            DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
+      );
+}
+
 class ReturnRemakeCompRecord {
   final String id;
   final String type; // remake | return | comp

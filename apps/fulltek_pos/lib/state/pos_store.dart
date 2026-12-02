@@ -219,6 +219,7 @@ class PosStore extends ChangeNotifier {
       _resetTenantOperationalState();
       _restoreFromStorage();
       _restorePrinterConfigDedicated();
+      _restoreThirdPartySettlements();
       Future.microtask(restorePrinterConfigFromBridge);
       if (kOfflineOnlyMode && !accountLoggedIn) {
         _seedMauritanianRestaurantData();
@@ -6036,6 +6037,163 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  // --- Règlements Tiers (Clients 411 & Fournisseurs 401) · Caisse & Back-Office ---
+
+  static const _settlementsStorageKey = 'fulltek_thirdparty_settlements_v1';
+  final List<ThirdPartySettlement> thirdPartySettlements = [];
+
+  void _saveThirdPartySettlements() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _settlementsStorageKey,
+        jsonEncode(
+            thirdPartySettlements.take(400).map((e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void _restoreThirdPartySettlements() {
+    try {
+      final raw = localStorageRead(_settlementsStorageKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      thirdPartySettlements
+        ..clear()
+        ..addAll(list
+            .whereType<Map>()
+            .map((e) => ThirdPartySettlement.fromJson(
+                Map<String, dynamic>.from(e))));
+    } catch (_) {}
+  }
+
+  List<ThirdPartySettlement> get _unclosedThirdPartySettlements {
+    final cutoff = _lastZClosedAt;
+    return thirdPartySettlements
+        .where((s) => cutoff == null || s.createdAt.isAfter(cutoff))
+        .toList(growable: false);
+  }
+
+  /// Total des encaissements Clients (411 / Karni / Prépayé) reçus en ESPÈCES en Caisse depuis le dernier Z.
+  double get unclosedCaisseClientCashInMru => _unclosedThirdPartySettlements
+      .where((s) => s.tierType == 'CLIENT_411' && s.isFromCaisse && s.isCash)
+      .fold<double>(0.0, (sum, s) => sum + s.amountMru);
+
+  /// Total des décaissements Fournisseurs (401) payés en ESPÈCES depuis le tiroir-caisse depuis le dernier Z.
+  double get unclosedCaisseSupplierCashOutMru => _unclosedThirdPartySettlements
+      .where((s) => s.tierType == 'SUPPLIER_401' && s.isFromCaisse && s.isCash)
+      .fold<double>(0.0, (sum, s) => sum + s.amountMru);
+
+  ThirdPartySettlement? recordClientSettlement({
+    required String customerId,
+    required double amountMru,
+    required String paymentMethod,
+    String source = 'CAISSE',
+    bool isPrepaidRecharge = false,
+    String note = '',
+  }) {
+    if (amountMru <= 0) return null;
+    final idx = karniCustomers.indexWhere((c) => c.id == customerId);
+    if (idx == -1) return null;
+    final cur = karniCustomers[idx];
+    final now = DateTime.now();
+
+    if (isPrepaidRecharge || cur.isPrepaid) {
+      karniCustomers[idx] = cur.copyWith(
+        accountType: 'PREPAID',
+        prepaidBalanceMru: cur.prepaidBalanceMru + amountMru,
+        lastActivity: now,
+      );
+    } else {
+      karniCustomers[idx] = cur.copyWith(
+        balanceDueMru: (cur.balanceDueMru - amountMru).clamp(0.0, 1e12),
+        lastActivity: now,
+      );
+    }
+
+    final rec = ThirdPartySettlement(
+      id: 'REG-C-${now.millisecondsSinceEpoch % 100000}',
+      tierType: 'CLIENT_411',
+      tierRef: cur.accountRef.isNotEmpty ? cur.accountRef : '411',
+      tierName: cur.name,
+      amountMru: amountMru,
+      paymentMethod: paymentMethod,
+      source: source,
+      staffName: _currentStaff?.name ?? 'Caissier',
+      note: note.trim(),
+      createdAt: now,
+    );
+    thirdPartySettlements.insert(0, rec);
+    _saveThirdPartySettlements();
+    logAuditEvent(
+      action: 'REGLEMENT_CLIENT_411',
+      ticketNumber: rec.id,
+      comment:
+          '[${rec.tierRef}] ${cur.name} · +${amountMru.toStringAsFixed(0)} MRU ($paymentMethod · $source)',
+    );
+    notifyListeners();
+    return rec;
+  }
+
+  /// Enregistre un paiement Fournisseur (401). Depuis la Caisse, exige un compte Gérant/Owner OU un PIN Gérant valide.
+  ({ThirdPartySettlement? record, String? error}) recordSupplierPayment({
+    required String supplierName,
+    String supplierRef = '',
+    required double amountMru,
+    required String paymentMethod,
+    String source = 'CAISSE',
+    String note = '',
+    String? managerPin,
+  }) {
+    if (supplierName.trim().isEmpty) {
+      return (record: null, error: 'Veuillez indiquer le nom du fournisseur.');
+    }
+    if (amountMru <= 0) {
+      return (record: null, error: 'Montant invalide.');
+    }
+    final isFromCaisse = source.toUpperCase() == 'CAISSE';
+    final isManager = _currentStaff?.role == PosRole.owner ||
+        _currentStaff?.role == PosRole.adminSite ||
+        _currentStaff?.role == PosRole.manager;
+    if (isFromCaisse && !isManager) {
+      final approver = verifyManagerPin((managerPin ?? '').trim());
+      if (approver == null) {
+        return (
+          record: null,
+          error:
+              '🔒 Sortie caisse fournisseur protégée : saisissez un PIN Gérant valide.'
+        );
+      }
+    }
+    final now = DateTime.now();
+    final ref = supplierRef.trim().isNotEmpty
+        ? supplierRef.trim()
+        : '401${(thirdPartySettlements.where((s) => s.tierType == 'SUPPLIER_401').length + 1).toString().padLeft(3, '0')}';
+    final rec = ThirdPartySettlement(
+      id: 'REG-F-${now.millisecondsSinceEpoch % 100000}',
+      tierType: 'SUPPLIER_401',
+      tierRef: ref,
+      tierName: supplierName.trim(),
+      amountMru: amountMru,
+      paymentMethod: paymentMethod,
+      source: source,
+      staffName: _currentStaff?.name ?? 'Caissier',
+      note: note.trim(),
+      createdAt: now,
+    );
+    thirdPartySettlements.insert(0, rec);
+    _saveThirdPartySettlements();
+    logAuditEvent(
+      action: 'PAIEMENT_FOURNISSEUR_401',
+      ticketNumber: rec.id,
+      comment:
+          '[${rec.tierRef}] ${rec.tierName} · -${amountMru.toStringAsFixed(0)} MRU ($paymentMethod · $source)',
+    );
+    notifyListeners();
+    return (record: rec, error: null);
+  }
+
   /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.
   Future<bool> minimizeWindowViaBridge() async {
     try {
@@ -7914,7 +8072,10 @@ TOTAL TEST :                     250 MRU
       closedAt: zTime,
       cashierName: _currentStaff?.name ?? 'Caissier',
       countedCashMru: countedCashMru,
-      expectedCashMru: _expectedForMethod(PaymentMethod.cash),
+      expectedCashMru: (_expectedForMethod(PaymentMethod.cash) +
+              unclosedCaisseClientCashInMru -
+              unclosedCaisseSupplierCashOutMru)
+          .clamp(0.0, double.infinity),
       countedBankilyMru: countedBankilyMru,
       expectedBankilyMru: _expectedForMethod(PaymentMethod.bankily),
       countedMasriviMru: countedMasriviMru,
