@@ -808,10 +808,15 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
     depositCtrl.dispose();
     if (created != null && mounted) {
       setState(() {});
+      final cloudErr = await store.syncKarniCustomerNow(created);
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-              '✅ Client ${created.accountRef} · ${created.name} créé (${created.isPrepaid ? 'Prépayé ${created.prepaidBalanceMru.toStringAsFixed(0)} MRU' : 'Post-Payé ${created.paymentTermDays}j'}).'),
+            cloudErr == null
+                ? '✅ Client ${created.accountRef} · ${created.name} enregistré (Local + Cloud SQLite) · ${created.isPrepaid ? 'Prépayé ${created.prepaidBalanceMru.toStringAsFixed(0)} MRU' : 'Post-Payé ${created.paymentTermDays}j'}.'
+                : '⚠️ Client ${created.accountRef} · ${created.name} enregistré en local (Sync Cloud: $cloudErr).',
+          ),
         ),
       );
     }

@@ -304,25 +304,8 @@ class CatalogMapper {
     final karniCustomers =
         _asList(json['karniCustomers'] ?? json['karni_customers'])
             .whereType<Map>()
-            .map((raw) {
-              final k = raw.cast<String, dynamic>();
-              final lastStr =
-                  (k['lastActivity'] ?? k['last_activity']) as String?;
-              return KarniCustomer(
-                id: '${k['id'] ?? ''}',
-                name: '${k['name'] ?? k['customer_name'] ?? ''}',
-                phone: '${k['phone'] ?? k['phone_whatsapp'] ?? ''}',
-                creditLimitMru: _asDouble(
-                    k['creditLimitMru'] ?? k['credit_limit_mru'],
-                    fallback: 10000),
-                balanceDueMru:
-                    _asDouble(k['balanceDueMru'] ?? k['balance_due_mru']),
-                lastActivity: lastStr != null
-                    ? (DateTime.tryParse(lastStr) ?? DateTime.now())
-                    : DateTime.now(),
-              );
-            })
-            .where((k) => k.id.isNotEmpty)
+            .map((raw) => KarniCustomer.fromJson(raw.cast<String, dynamic>()))
+            .where((k) => k.id.isNotEmpty && k.name.isNotEmpty)
             .toList();
 
     final freeDeliveryRaw =

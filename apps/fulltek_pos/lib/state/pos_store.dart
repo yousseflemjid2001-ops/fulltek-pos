@@ -2095,9 +2095,7 @@ class PosStore extends ChangeNotifier {
       if (parsed.recipesBom.isNotEmpty) {
         recipesBom = List<RecipeBomLine>.from(parsed.recipesBom);
       }
-      if (parsed.karniCustomers.isNotEmpty) {
-        _mergeCloudKarniCustomers(parsed.karniCustomers);
-      }
+      _mergeCloudKarniCustomers(parsed.karniCustomers);
       _mergeCloudOrdersAndRemakes(data);
 
       cloudConnected = true;
@@ -4912,9 +4910,7 @@ class PosStore extends ChangeNotifier {
             .whereType<Map>()
             .map((m) => KarniCustomer.fromJson(m.cast<String, dynamic>()))
             .toList();
-        if (cloudKarni.isNotEmpty) {
-          _mergeCloudKarniCustomers(cloudKarni);
-        }
+        _mergeCloudKarniCustomers(cloudKarni);
         restoPurchases = ((data['purchases'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoPurchase.fromJson(m.cast<String, dynamic>()))
@@ -6120,12 +6116,15 @@ class PosStore extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _syncKarniCustomerToCloud(KarniCustomer c) async {
+  Future<String?> syncKarniCustomerNow(KarniCustomer c) =>
+      _syncKarniCustomerToCloud(c);
+
+  Future<String?> _syncKarniCustomerToCloud(KarniCustomer c) async {
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
-      return;
+      return 'Mode hors-ligne';
     }
     try {
-      await _httpRequest(
+      final res = await _httpRequest(
         'POST',
         '$apiBaseUrl/api/pos/backoffice/karni-customers',
         headers: {
@@ -6134,7 +6133,13 @@ class PosStore extends ChangeNotifier {
         },
         body: jsonEncode(c.toJson()),
       );
-    } catch (_) {}
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return null;
+      }
+      return 'HTTP ${res.statusCode}';
+    } catch (_) {
+      return 'Serveur injoignable';
+    }
   }
 
   void _mergeCloudKarniCustomers(List<KarniCustomer> cloudList) {

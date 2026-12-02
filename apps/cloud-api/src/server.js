@@ -1682,12 +1682,18 @@ function createApp(options = {}) {
           .all(tenantId)
           .map((k) => ({
             id: k.id,
+            accountRef: k.account_ref || '',
             name: k.customer_name,
             phone: k.phone_whatsapp || '',
+            cardCode: k.card_code || '',
+            accountType: k.account_type || 'POSTPAID',
+            prepaidBalanceMru: Number(k.prepaid_balance_mru ?? 0),
+            paymentTermDays: Number(k.payment_term_days ?? 30),
             companyName: k.company_name || '',
             isB2b: Boolean(k.is_b2b),
             creditLimitMru: Number(k.credit_limit_mru ?? 0),
             balanceDueMru: Number(k.current_debt_mru ?? 0),
+            lastActivity: k.updated_at || k.created_at || new Date().toISOString(),
             status: k.status || 'active',
           }));
 
