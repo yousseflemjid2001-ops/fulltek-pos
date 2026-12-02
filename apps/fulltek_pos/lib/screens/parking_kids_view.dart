@@ -319,6 +319,7 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
       '          ${store.tenantName}',
       sep,
       'Ticket: #${t.id}',
+      'Caissier: ${store.currentStaff?.name ?? 'Staff'}',
       if (t.plate.isNotEmpty) 'Matricule: ${t.plate}',
       'Entree: ${_fmtHm(t.entryAt)}  Sortie: ${_fmtHm(t.exitAt ?? DateTime.now())}',
       'Duree: ${_fmtDuration(t.elapsed())}',
@@ -343,6 +344,7 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
       '          ${store.tenantName}',
       sep,
       'Ticket: #${s.id}',
+      'Caissier: ${store.currentStaff?.name ?? 'Staff'}',
       'Attraction: ${s.attractionName}',
       'Enfant(s): ${s.childName} (x${s.childrenCount})',
       if (s.parentPhone.isNotEmpty) 'Tel Parent: ${s.parentPhone}',
@@ -465,6 +467,14 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
       t.paymentMethod = method;
     });
     _save();
+    widget.store.recordDirectServiceSale(
+      serviceTag: 'PARKING',
+      ticketId: t.id,
+      itemLabel:
+          'Parking ${t.vehicleType}${t.plate.isNotEmpty ? ' (${t.plate})' : ''}',
+      amountMru: finalAmt,
+      paymentMethodLabel: method,
+    );
     await _printTicket80mm('Reçu Sortie Parking #${t.id}', _buildParkingExitText(t));
   }
 
@@ -494,6 +504,14 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
       _childrenCount = 1;
     });
     _save();
+    widget.store.recordDirectServiceSale(
+      serviceTag: 'ATTRACTIONS',
+      ticketId: session.id,
+      itemLabel: '${session.attractionName} (${session.childName})',
+      amountMru: total,
+      paymentMethodLabel: session.paymentMethod,
+      quantity: session.childrenCount,
+    );
     await _printTicket80mm('Ticket Espace Enfants #$id', _buildKidsTicketText(session));
   }
 
@@ -1070,6 +1088,15 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
                                             s.paidMru += 100;
                                           });
                                           _save();
+                                          widget.store.recordDirectServiceSale(
+                                            serviceTag: 'ATTRACTIONS',
+                                            ticketId: '${s.id}-EXT',
+                                            itemLabel:
+                                                'Prolongation +30m (${s.childName})',
+                                            amountMru: 100,
+                                            paymentMethodLabel: s.paymentMethod,
+                                            quantity: s.childrenCount,
+                                          );
                                         },
                                         child: const Text('+30m'),
                                       ),

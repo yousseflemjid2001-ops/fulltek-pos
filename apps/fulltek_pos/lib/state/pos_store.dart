@@ -6958,6 +6958,98 @@ TOTAL TEST :                     250 MRU
     return closed;
   }
 
+  /// Enregistre une vente directe de service annexe (Poste Parking ou Espace Enfants / Attractions)
+  /// directement dans `_completedOrders` sous le nom du caissier connecté afin qu'elle remonte
+  /// automatiquement dans le Rapport X, la Clôture Z globale, le Détail par Caissier,
+  /// le Tableau de Bord et la Synchronisation Cloud.
+  PosOrder recordDirectServiceSale({
+    required String serviceTag, // 'PARKING' | 'ATTRACTIONS'
+    required String ticketId,
+    required String itemLabel,
+    required double amountMru,
+    required String paymentMethodLabel,
+    int quantity = 1,
+  }) {
+    final now = DateTime.now();
+    final cashier = _currentStaff?.name ?? 'Caissier';
+    final isFree =
+        amountMru <= 0.01 || paymentMethodLabel.toLowerCase().contains('offert');
+    final cleanLabel = paymentMethodLabel.trim();
+    final PaymentMethod pm = cleanLabel.toLowerCase().contains('bankily')
+        ? PaymentMethod.bankily
+        : cleanLabel.toLowerCase().contains('masrivi')
+            ? PaymentMethod.masrivi
+            : cleanLabel.toLowerCase().contains('sedad')
+                ? PaymentMethod.sedad
+                : cleanLabel.toLowerCase().contains('bimbank')
+                    ? PaymentMethod.bimbank
+                    : cleanLabel.toLowerCase().contains('click')
+                        ? PaymentMethod.click
+                        : PaymentMethod.cash;
+
+    final unitPrice = quantity > 0 ? (amountMru / quantity) : amountMru;
+    final catId = serviceTag == 'PARKING' ? 'cat-parking' : 'cat-attractions';
+    final syntheticItem = MenuItem(
+      id: 'srv-${serviceTag.toLowerCase()}-${now.millisecondsSinceEpoch}',
+      sku: ticketId,
+      categoryId: catId,
+      nameFr: itemLabel,
+      nameAr: serviceTag == 'PARKING' ? 'تذكرة موقف سيارات' : 'تذكرة ألعاب أطفال',
+      nameEn: itemLabel,
+      priceMru: isFree ? 0.0 : unitPrice,
+      kitchenStation: 'CAISSE',
+      icon: serviceTag == 'PARKING' ? '🅿️' : '🎡',
+    );
+    final line = OrderItem(
+      lineId: 'srv-line-${now.millisecondsSinceEpoch}',
+      item: syntheticItem,
+      quantity: quantity.clamp(1, 999),
+      isComp: isFree,
+      sentToKitchen: true,
+    );
+    final payments = isFree
+        ? const <PaymentEntry>[]
+        : <PaymentEntry>[
+            PaymentEntry(
+              method: pm,
+              amountMru: amountMru,
+              walletLabel: pm == PaymentMethod.cash ? null : cleanLabel,
+            ),
+          ];
+
+    final closed = PosOrder(
+      id: 'SRV-${now.millisecondsSinceEpoch}',
+      ticketNumber: ticketId,
+      serviceMode: ServiceMode.takeaway,
+      status: 'paid',
+      staffName: cashier,
+      serverName: cashier,
+      cashierName: cashier,
+      createdAt: now,
+      paidAt: now,
+      items: [line],
+      payments: payments,
+      isTraining: trainingMode,
+      orderComment: serviceTag == 'PARKING' ? 'Poste Parking' : 'Espace Enfants',
+    );
+
+    _completedOrders.insert(0, closed);
+    logAuditEvent(
+      action: 'VENTE',
+      ticketNumber: closed.ticketNumber,
+      comment:
+          '[$serviceTag] $itemLabel · ${closed.netTotal.toStringAsFixed(0)} MRU ($cleanLabel)',
+    );
+    _enqueueSync(
+      entityType: 'order',
+      summary:
+          '[$serviceTag] $ticketId · ${closed.netTotal.toStringAsFixed(0)} MRU',
+      payload: closed.toSyncJson(),
+    );
+    notifyListeners();
+    return closed;
+  }
+
   // --- Owner Live KPIs & Food Cost ---
 
   bool _isSameDay(DateTime a, DateTime b) {
