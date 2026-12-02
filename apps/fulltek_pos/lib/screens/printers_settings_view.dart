@@ -665,6 +665,127 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                             ],
                           ),
                         ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: p.accent.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '🎛️ Multi-Postes : Familles & Articles visibles sur ce Poste',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 15,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Masquez les familles ou plats inutiles sur CE poste (ex. Poste Bar, Poste Glaces, Poste Terrasse) sans rien supprimer du menu global.',
+                                        style: TextStyle(
+                                            fontSize: 12, color: p.textMuted),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            _openTerminalItemsFilterDialog(
+                                                store, p),
+                                        icon: const Icon(Icons.tune_rounded,
+                                            size: 16),
+                                        label: Text(
+                                            'Affiner par Article (${store.hiddenMenuItemIdsOnTerminal.length} masqué(s))'),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      TextButton(
+                                        onPressed: () {
+                                          store.resetTerminalCatalogFilter();
+                                          _toast(
+                                              '✅ Toutes les familles et tous les articles sont affichés sur ce poste.');
+                                        },
+                                        child: const Text('Tout afficher'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                width: 340,
+                                child: TextFormField(
+                                  key: const Key('pos_terminal_name_input'),
+                                  initialValue: store.posTerminalName,
+                                  decoration: const InputDecoration(
+                                    labelText:
+                                        'Nom de ce Poste Caisse (local au PC)',
+                                    hintText: 'Ex: Poste 2 · Bar / Café',
+                                    prefixIcon: Icon(
+                                        Icons.point_of_sale_rounded,
+                                        size: 18),
+                                    isDense: true,
+                                  ),
+                                  onChanged: store.setPosTerminalName,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Familles affichées sur ce poste (décochez pour masquer uniquement sur ce PC) :',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textMuted),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: store.categories.map((cat) {
+                                  final visible = !store
+                                      .hiddenCategoryIdsOnTerminal
+                                      .contains(cat.id);
+                                  return FilterChip(
+                                    key: Key('term_cat_${cat.id}'),
+                                    label: Text(
+                                      '${cat.icon} ${cat.label(store.lang)}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        decoration: visible
+                                            ? null
+                                            : TextDecoration.lineThrough,
+                                      ),
+                                    ),
+                                    selected: visible,
+                                    onSelected: (v) =>
+                                        store.toggleCategoryVisibleOnTerminal(
+                                      cat.id,
+                                      v,
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1332,6 +1453,87 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
             style: TextStyle(fontSize: 12, color: p.textMuted),
           ),
       ],
+    );
+  }
+
+  Future<void> _openTerminalItemsFilterDialog(
+      PosStore store, PosPalette p) async {
+    String q = '';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final items = store.menuItems.where((m) {
+            if (q.trim().isEmpty) return true;
+            return m.nameFr.toLowerCase().contains(q.toLowerCase()) ||
+                m.nameAr.toLowerCase().contains(q.toLowerCase());
+          }).toList();
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text('Articles visibles sur : ${store.posTerminalName}'),
+            content: SizedBox(
+              width: 480,
+              height: 440,
+              child: Column(
+                children: [
+                  TextField(
+                    decoration: const InputDecoration(
+                      labelText: 'Rechercher un article / plat…',
+                      prefixIcon: Icon(Icons.search_rounded),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setD(() => q = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: items.length,
+                      itemBuilder: (_, i) {
+                        final m = items[i];
+                        final visible =
+                            !store.hiddenMenuItemIdsOnTerminal.contains(m.id);
+                        return CheckboxListTile(
+                          dense: true,
+                          value: visible,
+                          title: Text(
+                            m.nameFr,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              decoration: visible
+                                  ? null
+                                  : TextDecoration.lineThrough,
+                            ),
+                          ),
+                          subtitle: Text(
+                              '${m.priceMru.toStringAsFixed(0)} MRU · ${m.kitchenStation}'),
+                          onChanged: (v) {
+                            store.toggleMenuItemVisibleOnTerminal(
+                                m.id, v ?? true);
+                            setD(() {});
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  store.resetTerminalCatalogFilter();
+                  setD(() {});
+                },
+                child: const Text('Tout réafficher'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

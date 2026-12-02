@@ -234,6 +234,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   List<MenuItem> get _filteredItems {
     final q = _query.trim().toLowerCase();
     return widget.store.menuItems.where((m) {
+      if (!widget.store.isMenuItemVisibleOnTerminal(m)) {
+        return false;
+      }
       if (_selectedCategoryId != 'all' && m.categoryId != _selectedCategoryId) {
         return false;
       }
@@ -3683,7 +3686,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             children: [
               railItem(
                   id: 'all', icon: '🍽', label: i18n.t('all_categories')),
-              ...store.categories.map((c) => railItem(
+              ...store.visibleCategoriesForTerminal.map((c) => railItem(
                     id: c.id,
                     icon: c.icon,
                     label: c.label(store.lang),
@@ -3767,7 +3770,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       label: Text(i18n.t('all_categories')),
                     ),
                   ),
-                  ...store.categories.asMap().entries.map((entry) {
+                  ...store.visibleCategoriesForTerminal.asMap().entries.map((entry) {
                     final cat = entry.value;
                     final col = catPalette[entry.key % catPalette.length];
                     final sel = _selectedCategoryId == cat.id;
@@ -5769,6 +5772,13 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 color: const Color(0xFF7C3AED),
                 onTap: canPay ? _openCheckout : null,
               ),
+              const SizedBox(width: 5),
+              _quickPayChip(
+                key: const Key('quick_pay_customer_transfer_btn'),
+                label: '👤 Compte',
+                color: const Color(0xFF0EA5E9),
+                onTap: canPay ? _openCustomerAccountTransferDialog : null,
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -6023,6 +6033,286 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         ],
       ),
     );
+  }
+
+  /// 👤 Transfert Client à Crédit (Compte Débit/Crédit + Scan Carte Code-Barres / Magnétique)
+  Future<void> _openCustomerAccountTransferDialog() async {
+    final store = widget.store;
+    final order = store.activeOrder;
+    if (order == null || order.items.isEmpty) return;
+    final p = FullTekThemes.paletteOf(context);
+    final scanCtrl = TextEditingController();
+    String? selectedId =
+        store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
+    String? err;
+
+    final chosen = await showDialog<KarniCustomer>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final q = scanCtrl.text.trim().toLowerCase();
+          final filtered = store.karniCustomers.where((c) {
+            if (q.isEmpty) return true;
+            return c.name.toLowerCase().contains(q) ||
+                c.phone.toLowerCase().contains(q) ||
+                c.cardCode.toLowerCase().contains(q);
+          }).toList();
+          final currentSel = store.karniCustomers
+              .cast<KarniCustomer?>()
+              .firstWhere((c) => c?.id == selectedId, orElse: () => null);
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.badge_rounded, color: p.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Transfert sur Compte Client (Crédit)',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w900),
+                      ),
+                      Text(
+                        'Montant à imputer : ${order.netTotal.toStringAsFixed(0)} MRU',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            color: p.primary,
+                            fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 500,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    key: const Key('customer_card_scan_input'),
+                    controller: scanCtrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Scanner Carte Code-Barres / Badge ou chercher Nom / Tél',
+                      prefixIcon: Icon(Icons.qr_code_scanner_rounded),
+                      isDense: true,
+                    ),
+                    onChanged: (v) {
+                      setD(() {
+                        err = null;
+                        final match = store.findCustomerByCardOrQuery(v);
+                        if (match != null) selectedId = match.id;
+                      });
+                    },
+                    onSubmitted: (v) {
+                      final match = store.findCustomerByCardOrQuery(v);
+                      if (match != null) {
+                        Navigator.of(ctx).pop(match);
+                      } else {
+                        setD(() => err = 'Aucun client trouvé pour « $v ».');
+                      }
+                    },
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 6),
+                    Text(err!,
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 12)),
+                  ],
+                  const SizedBox(height: 10),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 240),
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Text(
+                                'Aucun client compte trouvé. Cliquez sur "+ Nouveau Client".',
+                                style: TextStyle(color: p.textMuted),
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: filtered.length,
+                            itemBuilder: (_, i) {
+                              final c = filtered[i];
+                              final sel = c.id == selectedId;
+                              final nextBal = c.balanceDueMru + order.netTotal;
+                              final overLimit = c.creditLimitMru > 0 &&
+                                  nextBal > c.creditLimitMru;
+                              return Card(
+                                color: sel
+                                    ? p.primary.withValues(alpha: 0.14)
+                                    : p.surfaceAlt,
+                                margin: const EdgeInsets.only(bottom: 6),
+                                child: ListTile(
+                                  dense: true,
+                                  selected: sel,
+                                  onTap: () => setD(() => selectedId = c.id),
+                                  leading: CircleAvatar(
+                                    backgroundColor:
+                                        p.primary.withValues(alpha: 0.18),
+                                    child: Text(
+                                      c.name.isNotEmpty
+                                          ? c.name[0].toUpperCase()
+                                          : '?',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          color: p.primary),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    '${c.name}${c.cardCode.isNotEmpty ? ' · 🪪 ${c.cardCode}' : ''}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800),
+                                  ),
+                                  subtitle: Text(
+                                    'Tél: ${c.phone.isEmpty ? '—' : c.phone} · Solde actuel: ${c.balanceDueMru.toStringAsFixed(0)} / ${c.creditLimitMru.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: overLimit
+                                          ? Colors.redAccent
+                                          : p.textMuted,
+                                    ),
+                                  ),
+                                  trailing: sel
+                                      ? Icon(Icons.check_circle_rounded,
+                                          color: p.primary)
+                                      : null,
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              OutlinedButton.icon(
+                icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                label: const Text('+ Nouveau Client'),
+                onPressed: () async {
+                  final nameC = TextEditingController();
+                  final phoneC = TextEditingController();
+                  final cardC = TextEditingController(text: scanCtrl.text.trim());
+                  final limitC = TextEditingController(text: '50000');
+                  final ok = await showDialog<bool>(
+                    context: ctx,
+                    builder: (dCtx) => AlertDialog(
+                      title: const Text('Nouveau Compte Client (Crédit)'),
+                      content: SizedBox(
+                        width: 360,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextField(
+                              controller: nameC,
+                              decoration: const InputDecoration(
+                                  labelText: 'Nom complet / Société *'),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: phoneC,
+                              keyboardType: TextInputType.phone,
+                              decoration:
+                                  const InputDecoration(labelText: 'Téléphone'),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: cardC,
+                              decoration: const InputDecoration(
+                                labelText: 'Code Carte / Badge (Code-barres)',
+                                prefixIcon: Icon(Icons.qr_code_scanner_rounded),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: limitC,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Plafond Crédit (MRU)',
+                                suffixText: 'MRU',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.of(dCtx).pop(false),
+                            child: const Text('Annuler')),
+                        FilledButton(
+                            onPressed: () => Navigator.of(dCtx).pop(true),
+                            child: const Text('Créer')),
+                      ],
+                    ),
+                  );
+                  if (ok == true && nameC.text.trim().isNotEmpty) {
+                    final created = store.addQuickKarniCustomer(
+                      name: nameC.text.trim(),
+                      phone: phoneC.text.trim(),
+                      cardCode: cardC.text.trim(),
+                      creditLimitMru:
+                          double.tryParse(limitC.text.trim()) ?? 50000,
+                    );
+                    setD(() {
+                      selectedId = created.id;
+                      scanCtrl.clear();
+                    });
+                  }
+                  nameC.dispose();
+                  phoneC.dispose();
+                  cardC.dispose();
+                  limitC.dispose();
+                },
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              FilledButton.icon(
+                key: const Key('confirm_customer_transfer_btn'),
+                icon: const Icon(Icons.check_rounded, size: 18),
+                onPressed: currentSel != null
+                    ? () => Navigator.of(ctx).pop(currentSel)
+                    : null,
+                label: Text(
+                    'Transférer (${order.netTotal.toStringAsFixed(0)} MRU)'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    scanCtrl.dispose();
+    if (chosen == null) return;
+
+    final closed = store.completeCheckout([
+      PaymentEntry(
+        method: PaymentMethod.karni,
+        amountMru: order.netTotal,
+        karniCustomerId: chosen.id,
+      ),
+    ]);
+    if (closed != null) {
+      await _handlePostCheckoutReceipt(closed);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                '✅ Commande transférée sur le compte de ${chosen.name} (${closed.netTotal.toStringAsFixed(0)} MRU).'),
+          ),
+        );
+      }
+    }
   }
 
   Widget _quickFuncTile({

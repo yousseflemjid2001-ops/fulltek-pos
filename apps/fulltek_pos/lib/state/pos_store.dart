@@ -100,6 +100,10 @@ class PosStore extends ChangeNotifier {
   /// Per-wallet merchant QR image (base64 data URL) & account number for 2nd-screen Customer Display (CFD).
   /// Key = uppercase wallet code (BANKILY, MASRIVI, SEDAD, BIMBANK, CLICK, or custom wallet name).
   Map<String, Map<String, String>> walletMerchantQr = {};
+  /// Multi-Postes: terminal-specific display name & hidden families/articles (local to this PC, never deletes global catalog).
+  String posTerminalName = 'Poste 1 · Caisse Principale';
+  Set<String> hiddenCategoryIdsOnTerminal = {};
+  Set<String> hiddenMenuItemIdsOnTerminal = {};
   bool printBridgeConnected = false;
   String? printBridgeVersion;
   List<Map<String, dynamic>> discoveredUsbPrinters = [];
@@ -304,6 +308,9 @@ class PosStore extends ChangeNotifier {
       'ticketLanguageMode': ticketLanguageMode,
       'receiptTicketOff': receiptTicketOff,
       'walletMerchantQr': walletMerchantQr,
+      'posTerminalName': posTerminalName,
+      'hiddenCategoryIdsOnTerminal': hiddenCategoryIdsOnTerminal.toList(),
+      'hiddenMenuItemIdsOnTerminal': hiddenMenuItemIdsOnTerminal.toList(),
       'stationPrinters': stationPrinters,
     });
   }
@@ -366,6 +373,23 @@ class PosStore extends ChangeNotifier {
             changed = true;
           }
         }
+      }
+      if (map['posTerminalName'] is String &&
+          (map['posTerminalName'] as String).trim().isNotEmpty) {
+        posTerminalName = (map['posTerminalName'] as String).trim();
+        changed = true;
+      }
+      if (map['hiddenCategoryIdsOnTerminal'] is List) {
+        hiddenCategoryIdsOnTerminal = (map['hiddenCategoryIdsOnTerminal'] as List)
+            .map((e) => '$e')
+            .toSet();
+        changed = true;
+      }
+      if (map['hiddenMenuItemIdsOnTerminal'] is List) {
+        hiddenMenuItemIdsOnTerminal = (map['hiddenMenuItemIdsOnTerminal'] as List)
+            .map((e) => '$e')
+            .toSet();
+        changed = true;
       }
     }
     final rawPrinters = map['stationPrinters'] as Map?;
@@ -5847,6 +5871,107 @@ class PosStore extends ChangeNotifier {
       'totalMru': totalMru,
       'changeDueMru': changeDueMru,
     });
+  }
+
+  // --- Multi-Postes: per-terminal catalog visibility (local to each POS PC) ---
+
+  List<MenuCategory> get visibleCategoriesForTerminal => categories
+      .where((c) => !hiddenCategoryIdsOnTerminal.contains(c.id))
+      .toList(growable: false);
+
+  bool isMenuItemVisibleOnTerminal(MenuItem m) =>
+      !hiddenCategoryIdsOnTerminal.contains(m.categoryId) &&
+      !hiddenMenuItemIdsOnTerminal.contains(m.id);
+
+  void setPosTerminalName(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    posTerminalName = clean;
+    _savePrinterConfigDedicated();
+    notifyListeners();
+  }
+
+  void toggleCategoryVisibleOnTerminal(String catId, bool visible) {
+    if (visible) {
+      hiddenCategoryIdsOnTerminal.remove(catId);
+    } else {
+      hiddenCategoryIdsOnTerminal.add(catId);
+    }
+    _savePrinterConfigDedicated();
+    notifyListeners();
+  }
+
+  void toggleMenuItemVisibleOnTerminal(String itemId, bool visible) {
+    if (visible) {
+      hiddenMenuItemIdsOnTerminal.remove(itemId);
+    } else {
+      hiddenMenuItemIdsOnTerminal.add(itemId);
+    }
+    _savePrinterConfigDedicated();
+    notifyListeners();
+  }
+
+  void resetTerminalCatalogFilter() {
+    hiddenCategoryIdsOnTerminal.clear();
+    hiddenMenuItemIdsOnTerminal.clear();
+    _savePrinterConfigDedicated();
+    notifyListeners();
+  }
+
+  // --- Comptes Clients (Débit/Crédit) & Scan Carte Code-Barres / Magnétique ---
+
+  KarniCustomer? findCustomerByCardOrQuery(String raw) {
+    final q = raw.trim().toLowerCase();
+    if (q.isEmpty) return null;
+    for (final c in karniCustomers) {
+      if (c.cardCode.isNotEmpty && c.cardCode.trim().toLowerCase() == q) {
+        return c;
+      }
+    }
+    for (final c in karniCustomers) {
+      if (c.phone.replaceAll(' ', '').toLowerCase() == q.replaceAll(' ', '')) {
+        return c;
+      }
+    }
+    for (final c in karniCustomers) {
+      if (c.name.toLowerCase().contains(q) ||
+          c.phone.toLowerCase().contains(q) ||
+          c.cardCode.toLowerCase().contains(q)) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  void updateKarniCustomerCardCode(String customerId, String cardCode) {
+    final idx = karniCustomers.indexWhere((c) => c.id == customerId);
+    if (idx == -1) return;
+    karniCustomers[idx] = karniCustomers[idx].copyWith(
+      cardCode: cardCode.trim(),
+      lastActivity: DateTime.now(),
+    );
+    notifyListeners();
+  }
+
+  KarniCustomer addQuickKarniCustomer({
+    required String name,
+    String phone = '',
+    String cardCode = '',
+    double creditLimitMru = 50000,
+  }) {
+    final now = DateTime.now();
+    final created = KarniCustomer(
+      id: 'karni-${now.millisecondsSinceEpoch}',
+      name: name.trim(),
+      phone: phone.trim(),
+      cardCode: cardCode.trim(),
+      creditLimitMru: creditLimitMru,
+      balanceDueMru: 0,
+      lastActivity: now,
+    );
+    karniCustomers.insert(0, created);
+    notifyListeners();
+    return created;
   }
 
   /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.

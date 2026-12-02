@@ -1613,6 +1613,7 @@ class KarniCustomer {
   final String id;
   final String name;
   final String phone;
+  final String cardCode;
   final double creditLimitMru;
   final double balanceDueMru;
   final DateTime lastActivity;
@@ -1621,17 +1622,24 @@ class KarniCustomer {
     required this.id,
     required this.name,
     required this.phone,
+    this.cardCode = '',
     required this.creditLimitMru,
     required this.balanceDueMru,
     required this.lastActivity,
   });
 
-  KarniCustomer copyWith({double? balanceDueMru, DateTime? lastActivity}) {
+  KarniCustomer copyWith({
+    double? balanceDueMru,
+    DateTime? lastActivity,
+    String? cardCode,
+    double? creditLimitMru,
+  }) {
     return KarniCustomer(
       id: id,
       name: name,
       phone: phone,
-      creditLimitMru: creditLimitMru,
+      cardCode: cardCode ?? this.cardCode,
+      creditLimitMru: creditLimitMru ?? this.creditLimitMru,
       balanceDueMru: balanceDueMru ?? this.balanceDueMru,
       lastActivity: lastActivity ?? this.lastActivity,
     );
