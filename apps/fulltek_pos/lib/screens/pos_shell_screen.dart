@@ -17,6 +17,7 @@ import 'kds_view.dart';
 import 'kiosk_client_screen.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
+import 'parking_kids_view.dart';
 import 'printers_settings_view.dart';
 import 'pos_register_view.dart';
 import 'qr_menu_manager_view.dart';
@@ -1396,6 +1397,18 @@ class _PosShellScreenState extends State<PosShellScreen> {
           color: const Color(0xFF0EA5E9),
           badge: false,
           view: MenuStockView(store: store),
+        ),
+      if (!isKitchenOnly)
+        (
+          id: 'parking_kids',
+          navKey: const Key('nav_tab_parking_kids'),
+          icon: Icons.local_parking_outlined,
+          selectedIcon: Icons.local_parking_rounded,
+          label: 'Parking & Jeux',
+          subtitle: 'Tickets Parking (Entrée/Sortie) & Espace Enfants / Attractions',
+          color: const Color(0xFF06B6D4),
+          badge: false,
+          view: ParkingKidsView(store: store),
         ),
       if (!isKitchenOnly && store.canCurrent(PosPermission.viewStats))
         (
