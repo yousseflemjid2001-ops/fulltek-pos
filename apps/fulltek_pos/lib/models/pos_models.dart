@@ -1638,6 +1638,19 @@ class KarniCustomer {
 
   bool get isPrepaid => accountType.toUpperCase() == 'PREPAID';
 
+  /// Solde signé unifié du compte client :
+  /// > 0 : Avance / Avoir disponible (+10 000 MRU)
+  /// < 0 : Dette / Reste à payer par le client (-1 060 MRU)
+  /// == 0 : Compte soldé (0 MRU)
+  double get netSignedBalanceMru => prepaidBalanceMru - balanceDueMru;
+
+  String get formattedSignedBalance {
+    final net = netSignedBalanceMru;
+    if (net > 0.01) return '+${net.toStringAsFixed(0)} MRU';
+    if (net < -0.01) return '${net.toStringAsFixed(0)} MRU';
+    return '0 MRU';
+  }
+
   KarniCustomer copyWith({
     String? accountRef,
     double? balanceDueMru,
@@ -1795,6 +1808,9 @@ class CashClosingZ {
   final String cashierName;
   final double countedCashMru;
   final double expectedCashMru;
+  final double? salesCashMru;
+  final double clientCashInMru;
+  final double supplierCashOutMru;
   final double countedBankilyMru;
   final double expectedBankilyMru;
   final double countedMasriviMru;
@@ -1817,6 +1833,9 @@ class CashClosingZ {
     required this.cashierName,
     required this.countedCashMru,
     required this.expectedCashMru,
+    this.salesCashMru,
+    this.clientCashInMru = 0,
+    this.supplierCashOutMru = 0,
     required this.countedBankilyMru,
     required this.expectedBankilyMru,
     required this.countedMasriviMru,
@@ -1834,6 +1853,8 @@ class CashClosingZ {
     required this.remakesCount,
   });
 
+  double get effectiveSalesCashMru => salesCashMru ?? expectedCashMru;
+
   double get cashVarianceMru => countedCashMru - expectedCashMru;
 
   double get expectedOtherWalletsMru =>
@@ -1842,8 +1863,9 @@ class CashClosingZ {
   double get countedOtherWalletsMru =>
       otherWalletsCounted.values.fold(0.0, (s, v) => s + v);
 
+  /// Chiffre d'Affaires Ventes (hors règlements tiers 411/401 !)
   double get totalExpectedMru =>
-      expectedCashMru +
+      effectiveSalesCashMru +
       expectedBankilyMru +
       expectedMasriviMru +
       expectedSedadMru +

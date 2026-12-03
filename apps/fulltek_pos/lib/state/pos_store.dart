@@ -6239,18 +6239,15 @@ class PosStore extends ChangeNotifier {
     final cur = karniCustomers[idx];
     final now = DateTime.now();
 
-    if (isPrepaidRecharge || cur.isPrepaid) {
-      karniCustomers[idx] = cur.copyWith(
-        accountType: 'PREPAID',
-        prepaidBalanceMru: cur.prepaidBalanceMru + amountMru,
-        lastActivity: now,
-      );
-    } else {
-      karniCustomers[idx] = cur.copyWith(
-        balanceDueMru: (cur.balanceDueMru - amountMru).clamp(0.0, 1e12),
-        lastActivity: now,
-      );
-    }
+    // Compte client souple (+Avance / -Dette) :
+    // Tout encaissement augmente le solde signé net (rembourse d'abord la dette éventuelle,
+    // puis crédite automatiquement le surplus en avance/avoir disponible !).
+    final nextNet = cur.netSignedBalanceMru + amountMru;
+    karniCustomers[idx] = cur.copyWith(
+      prepaidBalanceMru: nextNet > 0 ? nextNet : 0.0,
+      balanceDueMru: nextNet < 0 ? -nextNet : 0.0,
+      lastActivity: now,
+    );
 
     final rec = ThirdPartySettlement(
       id: 'REG-C-${now.millisecondsSinceEpoch % 100000}',
@@ -6272,10 +6269,29 @@ class PosStore extends ChangeNotifier {
       action: 'REGLEMENT_CLIENT_411',
       ticketNumber: rec.id,
       comment:
-          '[${rec.tierRef}] ${cur.name} · +${amountMru.toStringAsFixed(0)} MRU ($paymentMethod · $source)',
+          '[${rec.tierRef}] ${cur.name} · +${amountMru.toStringAsFixed(0)} MRU ($paymentMethod · $source) · Nouveau solde: ${karniCustomers[idx].formattedSignedBalance}',
     );
     notifyListeners();
     return rec;
+  }
+
+  /// Vérifie si un achat à imputer sur le compte d'un client respecte son mode / plafond.
+  /// Renvoie null si autorisé, ou un message d'erreur clair sinon.
+  String? validateCustomerAccountCharge(KarniCustomer c, double amountMru) {
+    if (amountMru <= 0) return null;
+    final nextNet = c.netSignedBalanceMru - amountMru;
+    if (nextNet >= -0.01) {
+      // Couvert intégralement par l'avance / avoir disponible sur le compte !
+      return null;
+    }
+    final resultingDebt = -nextNet;
+    if (c.isPrepaid && c.creditLimitMru <= 0) {
+      return '⚠️ Solde prépayé insuffisant pour ${c.name} (Disponible : ${c.prepaidBalanceMru.toStringAsFixed(0)} MRU · Ticket : ${amountMru.toStringAsFixed(0)} MRU).';
+    }
+    if (c.creditLimitMru > 0 && resultingDebt > c.creditLimitMru + 0.01) {
+      return '⚠️ Plafond crédit dépassé pour ${c.name} (Nouvelle dette : -${resultingDebt.toStringAsFixed(0)} MRU · Plafond : ${c.creditLimitMru.toStringAsFixed(0)} MRU).';
+    }
+    return null;
   }
 
   /// Enregistre un paiement Fournisseur (401). Depuis la Caisse, exige un compte Gérant/Owner OU un PIN Gérant valide.
@@ -6387,13 +6403,19 @@ class PosStore extends ChangeNotifier {
     final now = DateTime.now();
 
     if (cur.isPrepaid) {
+      final nextNet = cur.netSignedBalanceMru + deltaMru;
       karniCustomers[idx] = cur.copyWith(
-        prepaidBalanceMru: (cur.prepaidBalanceMru + deltaMru).clamp(0.0, 1e12),
+        prepaidBalanceMru: nextNet > 0 ? nextNet : 0.0,
+        balanceDueMru: nextNet < 0 ? -nextNet : 0.0,
         lastActivity: now,
       );
     } else {
+      // Pour un compte Post-Payé : deltaMru > 0 augmente la dette (diminue netSignedBalanceMru),
+      // deltaMru < 0 réduit la dette / crée un avoir (+).
+      final nextNet = cur.netSignedBalanceMru - deltaMru;
       karniCustomers[idx] = cur.copyWith(
-        balanceDueMru: (cur.balanceDueMru + deltaMru).clamp(0.0, 1e12),
+        prepaidBalanceMru: nextNet > 0 ? nextNet : 0.0,
+        balanceDueMru: nextNet < 0 ? -nextNet : 0.0,
         lastActivity: now,
       );
     }
@@ -7512,15 +7534,17 @@ TOTAL TEST :                     250 MRU
       return closed;
     }
 
-    // Update Karni balance if Karni payment is used
+    // Update customer account (411) balance: consumes any positive advance first, then adds debt!
     for (final p in payments) {
       if (p.method == PaymentMethod.karni && p.karniCustomerId != null) {
         final cIdx =
             karniCustomers.indexWhere((c) => c.id == p.karniCustomerId);
         if (cIdx != -1) {
           final c = karniCustomers[cIdx];
+          final nextNet = c.netSignedBalanceMru - p.amountMru;
           karniCustomers[cIdx] = c.copyWith(
-            balanceDueMru: c.balanceDueMru + p.amountMru,
+            prepaidBalanceMru: nextNet > 0 ? nextNet : 0.0,
+            balanceDueMru: nextNet < 0 ? -nextNet : 0.0,
             lastActivity: DateTime.now(),
           );
           _saveKarniCustomers();
@@ -8189,8 +8213,21 @@ TOTAL TEST :                     250 MRU
     );
   }
 
+  final Map<String, List<ThirdPartySettlement>> _zSettlementsById = {};
+
   String formatClosingZ80mm(CashClosingZ z) {
     final bd = _zBreakdownsById[z.id];
+    final zSettl = _zSettlementsById[z.id] ?? const [];
+    final clientSettl = zSettl
+        .where((s) =>
+            s.tierType == 'CLIENT_411' &&
+            s.source.toUpperCase() != 'ADJUSTMENT')
+        .toList();
+    final supplierSettl = zSettl
+        .where((s) =>
+            s.tierType == 'SUPPLIER_401' &&
+            s.source.toUpperCase() != 'ADJUSTMENT')
+        .toList();
     return ReceiptFormatter.formatClosingZReport(
       z,
       compCount: bd?.compCount ?? 0,
@@ -8207,6 +8244,10 @@ TOTAL TEST :                     250 MRU
       byCashier: bd?.byCashier ?? const [],
       firstSaleAt: bd?.firstSaleAt,
       lastSaleAt: bd?.lastSaleAt,
+      clientCashInMru: z.clientCashInMru,
+      supplierCashOutMru: z.supplierCashOutMru,
+      clientSettlements: clientSettl,
+      supplierSettlements: supplierSettl,
     );
   }
 
@@ -8236,6 +8277,27 @@ TOTAL TEST :                     250 MRU
             return op == normTarget;
           }).length
         : waitingOrders.length;
+
+    final settlementsList = _unclosedThirdPartySettlements.where((s) {
+      if (s.source.toUpperCase() == 'ADJUSTMENT') return false;
+      if (filterByStaff) {
+        return s.staffName.trim().toLowerCase() == normTarget;
+      }
+      return true;
+    }).toList(growable: false);
+
+    final xClientSettl = settlementsList
+        .where((s) => s.tierType == 'CLIENT_411')
+        .toList(growable: false);
+    final xSupplierSettl = settlementsList
+        .where((s) => s.tierType == 'SUPPLIER_401')
+        .toList(growable: false);
+    final xClientCashIn = xClientSettl
+        .where((s) => s.isFromCaisse && s.isCash)
+        .fold<double>(0.0, (sum, s) => sum + s.amountMru);
+    final xSupplierCashOut = xSupplierSettl
+        .where((s) => s.isFromCaisse && s.isCash)
+        .fold<double>(0.0, (sum, s) => sum + s.amountMru);
 
     final breakdown = _computeXzBreakdown(orders, remakes: remakesList);
 
@@ -8268,6 +8330,10 @@ TOTAL TEST :                     250 MRU
       byCashier: filterByStaff ? const [] : breakdown.byCashier,
       firstSaleAt: breakdown.firstSaleAt,
       lastSaleAt: breakdown.lastSaleAt,
+      clientCashInMru: xClientCashIn,
+      supplierCashOutMru: xSupplierCashOut,
+      clientSettlements: xClientSettl,
+      supplierSettlements: xSupplierSettl,
     );
   }
 
@@ -8338,16 +8404,21 @@ TOTAL TEST :                     250 MRU
     Map<String, double> countedOtherWallets = const {},
   }) {
     final closedOrdersForZ = _unclosedRealOrders;
+    final closedSettlementsForZ =
+        List<ThirdPartySettlement>.from(_unclosedThirdPartySettlements);
+    final salesCash = _expectedForMethod(PaymentMethod.cash);
+    final cIn = unclosedCaisseClientCashInMru;
+    final sOut = unclosedCaisseSupplierCashOutMru;
     final zTime = DateTime.now();
     final z = CashClosingZ(
       id: 'Z-${zTime.millisecondsSinceEpoch % 100000}',
       closedAt: zTime,
       cashierName: _currentStaff?.name ?? 'Caissier',
       countedCashMru: countedCashMru,
-      expectedCashMru: (_expectedForMethod(PaymentMethod.cash) +
-              unclosedCaisseClientCashInMru -
-              unclosedCaisseSupplierCashOutMru)
-          .clamp(0.0, double.infinity),
+      expectedCashMru: (salesCash + cIn - sOut).clamp(0.0, double.infinity),
+      salesCashMru: salesCash,
+      clientCashInMru: cIn,
+      supplierCashOutMru: sOut,
       countedBankilyMru: countedBankilyMru,
       expectedBankilyMru: _expectedForMethod(PaymentMethod.bankily),
       countedMasriviMru: countedMasriviMru,
@@ -8369,6 +8440,7 @@ TOTAL TEST :                     250 MRU
       _closedOrderIdsInZ.add(o.id);
     }
     _lastZClosedAt = zTime;
+    _zSettlementsById[z.id] = closedSettlementsForZ;
     _zBreakdownsById[z.id] =
         _computeXzBreakdown(closedOrdersForZ, remakes: closedRemakesForZ);
     _closingsZ.insert(0, z);

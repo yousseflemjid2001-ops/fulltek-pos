@@ -675,13 +675,15 @@ class ReceiptFormatter {
     DateTime? lastSaleAt,
     double clientCashInMru = 0,
     double supplierCashOutMru = 0,
+    List<ThirdPartySettlement> clientSettlements = const [],
+    List<ThirdPartySettlement> supplierSettlements = const [],
   }) {
     final now = DateTime.now();
     final dateStr =
         '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year} '
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final otherSum = otherWallets.values.fold(0.0, (s, v) => s + v);
-    final total = cashMru +
+    final totalSales = cashMru +
         bankilyMru +
         masriviMru +
         sedadMru +
@@ -689,6 +691,8 @@ class ReceiptFormatter {
         clickMru +
         otherSum +
         karniMru;
+    final drawerCashExpected =
+        (cashMru + clientCashInMru - supplierCashOutMru).clamp(0.0, double.infinity);
     final buf = StringBuffer();
     buf.writeln(_line('='));
     buf.writeln(_center('*** RAPPORT X / قراءة X ***'));
@@ -715,17 +719,15 @@ class ReceiptFormatter {
           'Remakes cuisine:', '${remakesCount - compCount - returnCount}'));
     }
     buf.writeln(_line());
-    buf.writeln(_padRow('Especes (Cash):', formatMru(cashMru)));
-    if (clientCashInMru > 0) {
-      buf.writeln(_padRow('+ Encaiss. Clients 411:', '+${formatMru(clientCashInMru)}'));
-    }
-    if (supplierCashOutMru > 0) {
-      buf.writeln(_padRow('- Paiem. Fournis. 401:', '-${formatMru(supplierCashOutMru)}'));
-    }
+    buf.writeln(_padRow('Ventes Especes:', formatMru(cashMru)));
+    buf.writeln(_padRow('+ Regl. Clients 411:', '+${formatMru(clientCashInMru)}'));
+    buf.writeln(_padRow('- Paiem. Fourn. 401:', '-${formatMru(supplierCashOutMru)}'));
     if (walletCashbackMru > 0) {
       buf.writeln(_padRow(
           '  dont rendu s/Wallets:', '-${formatMru(walletCashbackMru)}'));
     }
+    buf.writeln(_padRow('TIROIR ESPECES THEOR.:', formatMru(drawerCashExpected)));
+    buf.writeln(_line());
     buf.writeln(_padRow('Bankily:', formatMru(bankilyMru)));
     buf.writeln(_padRow('Masrivi:', formatMru(masriviMru)));
     buf.writeln(_padRow('Sedad:', formatMru(sedadMru)));
@@ -734,10 +736,15 @@ class ReceiptFormatter {
     for (final e in otherWallets.entries) {
       buf.writeln(_padRow('${e.key}:', formatMru(e.value)));
     }
-    buf.writeln(_padRow('Karni emis:', formatMru(karniMru)));
+    buf.writeln(_padRow('Karni emis (Credit):', formatMru(karniMru)));
     buf.writeln(_line('='));
-    buf.writeln(_padRow('TOTAL ENCAISSE (X):', formatMru(total)));
+    buf.writeln(_padRow('TOTAL CA VENTES (X):', formatMru(totalSales)));
     buf.writeln(_line('='));
+    _appendThirdPartySettlementsSections(
+      buf,
+      clientSettlements: clientSettlements,
+      supplierSettlements: supplierSettlements,
+    );
     _appendCompDetailsSection(buf, compDetails);
     _appendByCashierSection(buf, byCashier);
     _appendBreakdownSections(
@@ -865,6 +872,52 @@ class ReceiptFormatter {
     }
   }
 
+  static void _appendThirdPartySettlementsSections(
+    StringBuffer buf, {
+    required List<ThirdPartySettlement> clientSettlements,
+    required List<ThirdPartySettlement> supplierSettlements,
+  }) {
+    buf.writeln(_center('--- REGLEMENTS CLIENTS (411) ---'));
+    if (clientSettlements.isEmpty) {
+      buf.writeln('  (Aucun reglement client)');
+    } else {
+      double sumC = 0;
+      for (final s in clientSettlements) {
+        sumC += s.amountMru;
+        final rawName = '${s.tierRef} ${s.tierName}'.trim();
+        final shortName =
+            rawName.length > 17 ? '${rawName.substring(0, 15)}..' : rawName;
+        final meth = s.paymentMethod.length > 5
+            ? s.paymentMethod.substring(0, 5)
+            : s.paymentMethod;
+        buf.writeln(
+            _padRow('$shortName ($meth)', '+${formatMru(s.amountMru)}'));
+      }
+      buf.writeln(_padRow('Total Encaisse 411:', '+${formatMru(sumC)}'));
+    }
+    buf.writeln(_line());
+
+    buf.writeln(_center('--- PAIEMENTS FOURNISSEURS (401) ---'));
+    if (supplierSettlements.isEmpty) {
+      buf.writeln('  (Aucun paiement fournisseur)');
+    } else {
+      double sumF = 0;
+      for (final s in supplierSettlements) {
+        sumF += s.amountMru;
+        final rawName = '${s.tierRef} ${s.tierName}'.trim();
+        final shortName =
+            rawName.length > 17 ? '${rawName.substring(0, 15)}..' : rawName;
+        final meth = s.paymentMethod.length > 5
+            ? s.paymentMethod.substring(0, 5)
+            : s.paymentMethod;
+        buf.writeln(
+            _padRow('$shortName ($meth)', '-${formatMru(s.amountMru)}'));
+      }
+      buf.writeln(_padRow('Total Decaisse 401:', '-${formatMru(sumF)}'));
+    }
+    buf.writeln(_line());
+  }
+
   static String formatClosingZReport(
     CashClosingZ z, {
     int compCount = 0,
@@ -883,9 +936,13 @@ class ReceiptFormatter {
     List<CashierXzRow> byCashier = const [],
     DateTime? firstSaleAt,
     DateTime? lastSaleAt,
-    double clientCashInMru = 0,
-    double supplierCashOutMru = 0,
+    double? clientCashInMru,
+    double? supplierCashOutMru,
+    List<ThirdPartySettlement> clientSettlements = const [],
+    List<ThirdPartySettlement> supplierSettlements = const [],
   }) {
+    final effClientCashIn = clientCashInMru ?? z.clientCashInMru;
+    final effSupplierCashOut = supplierCashOutMru ?? z.supplierCashOutMru;
     final buf = StringBuffer();
     final zDt = z.closedAt;
     final zDate =
@@ -910,14 +967,13 @@ class ReceiptFormatter {
           'Remakes cuisine:', '${z.remakesCount - compCount - returnCount}'));
     }
     buf.writeln(_line());
-    buf.writeln(_padRow('Especes comptees:', formatMru(z.countedCashMru)));
-    if (clientCashInMru > 0) {
-      buf.writeln(_padRow('+ Encaiss. Clients 411:', '+${formatMru(clientCashInMru)}'));
-    }
-    if (supplierCashOutMru > 0) {
-      buf.writeln(_padRow('- Paiem. Fournis. 401:', '-${formatMru(supplierCashOutMru)}'));
-    }
+    buf.writeln(_padRow('Ventes Especes:', formatMru(z.effectiveSalesCashMru)));
+    buf.writeln(
+        _padRow('+ Regl. Clients 411:', '+${formatMru(effClientCashIn)}'));
+    buf.writeln(
+        _padRow('- Paiem. Fourn. 401:', '-${formatMru(effSupplierCashOut)}'));
     buf.writeln(_padRow('Especes theoriques:', formatMru(z.expectedCashMru)));
+    buf.writeln(_padRow('Especes comptees:', formatMru(z.countedCashMru)));
     final sign = z.cashVarianceMru >= 0 ? '+' : '';
     buf.writeln(
         _padRow('ECART CAISSE:', '$sign${formatMru(z.cashVarianceMru)}'));
@@ -935,10 +991,15 @@ class ReceiptFormatter {
       final exp = z.otherWalletsExpected[k] ?? 0.0;
       buf.writeln(_padRow('$k:', formatMru(exp)));
     }
-    buf.writeln(_padRow('Karni emis:', formatMru(z.karniIssuedMru)));
+    buf.writeln(_padRow('Karni emis (Credit):', formatMru(z.karniIssuedMru)));
     buf.writeln(_line('='));
     buf.writeln(_padRow('TOTAL CA JOUR:', formatMru(z.totalExpectedMru)));
     buf.writeln(_line('='));
+    _appendThirdPartySettlementsSections(
+      buf,
+      clientSettlements: clientSettlements,
+      supplierSettlements: supplierSettlements,
+    );
     _appendByCashierSection(buf, byCashier);
     _appendCompDetailsSection(buf, compDetails);
     _appendBreakdownSections(

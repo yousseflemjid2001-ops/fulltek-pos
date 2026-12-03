@@ -6168,23 +6168,89 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         DropdownButtonFormField<String>(
                           initialValue: selectedClientId,
                           decoration: const InputDecoration(
-                            labelText: 'Client (411 / كَرْنَ / Prépayé)',
+                            labelText: 'Client (411 · Avance + / Dette -)',
                             isDense: true,
                           ),
                           items: store.karniCustomers.map((c) {
-                            final tag = c.isPrepaid
-                                ? 'Prépayé: ${c.prepaidBalanceMru.toStringAsFixed(0)} MRU'
-                                : 'Dû: ${c.balanceDueMru.toStringAsFixed(0)} MRU';
                             return DropdownMenuItem(
                               value: c.id,
                               child: Text(
-                                '${c.accountRef.isNotEmpty ? '${c.accountRef} · ' : ''}${c.name} ($tag)',
+                                '${c.accountRef.isNotEmpty ? '${c.accountRef} · ' : ''}${c.name} (Solde: ${c.formattedSignedBalance})',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             );
                           }).toList(),
                           onChanged: (v) => setD(() => selectedClientId = v),
                         ),
+                        if (selClient != null &&
+                            store.activeOrder != null &&
+                            store.activeOrder!.items.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: p.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: p.primary.withValues(alpha: 0.4)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  '🧾 Panier en cours : ${store.activeOrder!.netTotal.toStringAsFixed(0)} MRU · Solde actuel ${selClient.name} : ${selClient.formattedSignedBalance}',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                                const SizedBox(height: 6),
+                                FilledButton.tonalIcon(
+                                  icon: const Icon(Icons.drive_file_move_rounded,
+                                      size: 17),
+                                  label: Text(
+                                    'Transférer ce ticket (${store.activeOrder!.netTotal.toStringAsFixed(0)} MRU) sur le compte ${selClient.name}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12),
+                                  ),
+                                  onPressed: () async {
+                                    final ord = store.activeOrder!;
+                                    final checkErr =
+                                        store.validateCustomerAccountCharge(
+                                            selClient, ord.netTotal);
+                                    if (checkErr != null) {
+                                      setD(() => err = checkErr);
+                                      return;
+                                    }
+                                    if (ctx.mounted) Navigator.of(ctx).pop();
+                                    final closed = store.completeCheckout([
+                                      PaymentEntry(
+                                        method: PaymentMethod.karni,
+                                        amountMru: ord.netTotal,
+                                        karniCustomerId: selClient.id,
+                                      ),
+                                    ]);
+                                    if (closed != null) {
+                                      await _handlePostCheckoutReceipt(closed);
+                                      if (mounted) {
+                                        final updated = store.karniCustomers
+                                            .firstWhere(
+                                                (c) => c.id == selClient.id);
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                                '✅ Ticket ${closed.ticketNumber} (-${closed.netTotal.toStringAsFixed(0)} MRU) imputé sur ${updated.name} · Nouveau solde : ${updated.formattedSignedBalance}'),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 10),
                         Row(
                           children: [
@@ -6192,17 +6258,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                               child: TextField(
                                 controller: clientAmtCtrl,
                                 keyboardType: TextInputType.number,
-                                decoration: InputDecoration(
-                                  labelText: selClient?.isPrepaid == true
-                                      ? 'Montant Recharge (MRU)'
-                                      : 'Montant Règlement (MRU)',
+                                decoration: const InputDecoration(
+                                  labelText: 'Montant Encaissement / Avance (MRU)',
                                   suffixText: 'MRU',
                                   isDense: true,
                                 ),
                               ),
                             ),
                             if (selClient != null &&
-                                !selClient.isPrepaid &&
                                 selClient.balanceDueMru > 0) ...[
                               const SizedBox(width: 8),
                               OutlinedButton(
@@ -6382,9 +6445,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       setD(() => err = 'Saisissez un montant supérieur à 0.');
                       return;
                     }
-                    final oldBal = selClient.isPrepaid
-                        ? selClient.prepaidBalanceMru
-                        : selClient.balanceDueMru;
+                    final oldBalStr = selClient.formattedSignedBalance;
                     final rec = store.recordClientSettlement(
                       customerId: selClient.id,
                       amountMru: amt,
@@ -6396,9 +6457,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     if (rec == null) return;
                     final updated = store.karniCustomers
                         .firstWhere((c) => c.id == selClient.id);
-                    final newBal = updated.isPrepaid
-                        ? updated.prepaidBalanceMru
-                        : updated.balanceDueMru;
+                    final newBalStr = updated.formattedSignedBalance;
                     final receiptTxt = [
                       '====================================',
                       '    RECU REGLEMENT CLIENT (411)',
@@ -6408,12 +6467,13 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       'Compte: ${rec.tierRef} - ${rec.tierName}',
                       'Caissier: ${rec.staffName}',
                       'Mode: ${rec.paymentMethod}',
+                      if (rec.note.isNotEmpty) 'Note: ${rec.note}',
                       '------------------------------------',
-                      'Ancien solde:           ${ReceiptFormatter.formatMru(oldBal)}',
-                      'Montant verse:          ${ReceiptFormatter.formatMru(amt)}',
-                      'TOTAL TTC:              ${ReceiptFormatter.formatMru(newBal)}',
+                      'Ancien solde:           $oldBalStr',
+                      'Montant verse:          +${ReceiptFormatter.formatMru(amt)}',
+                      'NOUVEAU SOLDE:          $newBalStr',
                       '------------------------------------',
-                      'Merci ! (Hors CA Ventes du jour)',
+                      'Merci ! (Encaissement Compte Client)',
                       '====================================',
                     ].join('\n');
                     if (ctx.mounted) Navigator.of(ctx).pop();
@@ -6425,7 +6485,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                              '✅ Règlement ${rec.tierName} (+${amt.toStringAsFixed(0)} MRU · $clientMethod) enregistré & reçu envoyé.'),
+                              '✅ Règlement ${rec.tierName} (+${amt.toStringAsFixed(0)} MRU · $clientMethod) · Nouveau solde : $newBalStr'),
                         ),
                       );
                     }
@@ -6883,19 +6943,17 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 icon: const Icon(Icons.check_rounded, size: 18),
                 onPressed: currentSel != null
                     ? () {
-                        if (currentSel.isPrepaid &&
-                            currentSel.prepaidBalanceMru + 0.01 <
-                                order.netTotal) {
-                          setD(() => err =
-                              '⚠️ Solde prépayé insuffisant (${currentSel.prepaidBalanceMru.toStringAsFixed(0)} MRU disponibles · ${order.netTotal.toStringAsFixed(0)} MRU requis). Rechargez la carte !');
+                        final checkErr = store.validateCustomerAccountCharge(
+                            currentSel, order.netTotal);
+                        if (checkErr != null) {
+                          setD(() => err = checkErr);
                           return;
                         }
                         Navigator.of(ctx).pop(currentSel);
                       }
                     : null,
-                label: Text(currentSel?.isPrepaid == true
-                    ? 'Débiter Carte (${order.netTotal.toStringAsFixed(0)} MRU)'
-                    : 'Transférer Crédit (${order.netTotal.toStringAsFixed(0)} MRU)'),
+                label: Text(
+                    'Imputer sur Compte (${order.netTotal.toStringAsFixed(0)} MRU)'),
               ),
             ],
           );
@@ -6904,44 +6962,6 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     );
     scanCtrl.dispose();
     if (chosen == null) return;
-
-    if (chosen.isPrepaid) {
-      final prepaidErr = store.debitPrepaidCustomer(chosen.id, order.netTotal);
-      if (prepaidErr != null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: Colors.red.shade700,
-              content: Text(prepaidErr),
-            ),
-          );
-        }
-        return;
-      }
-      final closed = store.completeCheckout([
-        PaymentEntry(
-          method: PaymentMethod.cash,
-          amountMru: order.netTotal,
-          reference: 'PREPAYE:${chosen.name}',
-        ),
-      ]);
-      if (closed != null) {
-        await _handlePostCheckoutReceipt(closed);
-        if (mounted) {
-          final updated = store.karniCustomers
-              .cast<KarniCustomer?>()
-              .firstWhere((c) => c?.id == chosen.id, orElse: () => null);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: Colors.green.shade700,
-              content: Text(
-                  '💳 Débité sur carte prépayée ${chosen.name} (${closed.netTotal.toStringAsFixed(0)} MRU) · Nouveau solde : ${(updated?.prepaidBalanceMru ?? 0).toStringAsFixed(0)} MRU.'),
-            ),
-          );
-        }
-      }
-      return;
-    }
 
     final closed = store.completeCheckout([
       PaymentEntry(
@@ -6953,10 +6973,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     if (closed != null) {
       await _handlePostCheckoutReceipt(closed);
       if (mounted) {
+        final updated = store.karniCustomers
+            .cast<KarniCustomer?>()
+            .firstWhere((c) => c?.id == chosen.id, orElse: () => null);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
+            backgroundColor: Colors.green.shade700,
             content: Text(
-                '✅ Commande transférée sur compte post-payé ${chosen.name} (${closed.netTotal.toStringAsFixed(0)} MRU · Échéance ${chosen.paymentTermDays}j).'),
+                '✅ Ticket ${closed.ticketNumber} (-${closed.netTotal.toStringAsFixed(0)} MRU) imputé sur ${chosen.name} · Nouveau solde : ${updated?.formattedSignedBalance ?? '0 MRU'}'),
           ),
         );
       }

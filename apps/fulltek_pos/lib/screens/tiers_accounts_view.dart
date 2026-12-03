@@ -263,14 +263,12 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     buf.writeln(
         'Compte 411;Client;Telephone;Mode;Plafond/Prepaye;Solde Du (MRU);Solde Prepaye (MRU);Derniere Activite');
     for (final c in list) {
-      final signedBal = c.isPrepaid
-          ? c.prepaidBalanceMru
-          : (c.balanceDueMru > 0 ? -c.balanceDueMru : 0.0);
+      final signedBal = c.netSignedBalanceMru;
       buf.writeln([
         _csvEsc(c.accountRef.isNotEmpty ? c.accountRef : '411'),
         _csvEsc(c.name),
         _csvEsc(c.phone),
-        _csvEsc(c.isPrepaid ? 'PREPAYE' : 'POST-PAYE (KARNI)'),
+        _csvEsc(c.isPrepaid ? 'PREPAYE' : 'COMPTE (KARNI / AVANCE)'),
         c.creditLimitMru.toStringAsFixed(0),
         signedBal.toStringAsFixed(0),
         c.prepaidBalanceMru.toStringAsFixed(0),
@@ -314,16 +312,17 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final totalDue = list.fold<double>(0, (s, c) => s + c.balanceDueMru);
     final totalPre = list.fold<double>(0, (s, c) => s + c.prepaidBalanceMru);
     final rows = list.map((c) {
-      final soldeHtml = c.isPrepaid
-          ? '<span style="color:#0f766e">+${c.prepaidBalanceMru.toStringAsFixed(0)} MRU (Avoir)</span>'
-          : (c.balanceDueMru > 0
-              ? '<span style="color:#dc2626">-${c.balanceDueMru.toStringAsFixed(0)} MRU</span>'
+      final net = c.netSignedBalanceMru;
+      final soldeHtml = net > 0.01
+          ? '<span style="color:#0f766e">+${net.toStringAsFixed(0)} MRU (Avance)</span>'
+          : (net < -0.01
+              ? '<span style="color:#dc2626">${net.toStringAsFixed(0)} MRU</span>'
               : '<span style="color:#16a34a">0 MRU</span>');
       return '''
       <tr>
         <td><b>${c.accountRef.isNotEmpty ? c.accountRef : '411'}</b></td>
         <td>${c.name}<br/><small>${c.phone}</small></td>
-        <td>${c.isPrepaid ? 'PRÉPAYÉ' : 'POST-PAYÉ (كَرْنَ)'}</td>
+        <td>${c.isPrepaid ? 'PRÉPAYÉ' : 'COMPTE (كَرْنَ / Avance)'}</td>
         <td style="text-align:right">${c.creditLimitMru.toStringAsFixed(0)} MRU</td>
         <td style="text-align:right;font-weight:700">$soldeHtml</td>
       </tr>''';
@@ -910,8 +909,10 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final q = _search.trim().toLowerCase();
 
     final filteredClients = store.karniCustomers.where((c) {
-      if (_balanceFilter == 'DUE' && c.balanceDueMru <= 0) return false;
-      if (_balanceFilter == 'SETTLED' && c.balanceDueMru > 0) return false;
+      final net = c.netSignedBalanceMru;
+      if (_balanceFilter == 'DUE' && net >= -0.01) return false;
+      if (_balanceFilter == 'ADVANCE' && net <= 0.01) return false;
+      if (_balanceFilter == 'SETTLED' && net.abs() > 0.01) return false;
       if (q.isEmpty) return true;
       return c.name.toLowerCase().contains(q) ||
           c.phone.toLowerCase().contains(q) ||
@@ -921,8 +922,9 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
 
     final filteredSuppliers = store.restoSuppliers.where((s) {
       final due = store.effectiveSupplierBalanceDueMru(s);
-      if (_balanceFilter == 'DUE' && due <= 0) return false;
-      if (_balanceFilter == 'SETTLED' && due > 0) return false;
+      if (_balanceFilter == 'DUE' && due <= 0.01) return false;
+      if (_balanceFilter == 'ADVANCE' && due >= -0.01) return false;
+      if (_balanceFilter == 'SETTLED' && due.abs() > 0.01) return false;
       if (q.isEmpty) return true;
       return s.name.toLowerCase().contains(q) ||
           s.phone.toLowerCase().contains(q) ||
@@ -1031,7 +1033,8 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                   underline: const SizedBox.shrink(),
                   items: const [
                     DropdownMenuItem(value: 'ALL', child: Text('Tous les soldes')),
-                    DropdownMenuItem(value: 'DUE', child: Text('Avec solde dû > 0')),
+                    DropdownMenuItem(value: 'DUE', child: Text('Débiteurs (Dû)')),
+                    DropdownMenuItem(value: 'ADVANCE', child: Text('Avances / Créditeurs (+)')),
                     DropdownMenuItem(value: 'SETTLED', child: Text('Soldés (0 MRU)')),
                   ],
                   onChanged: (v) {
@@ -1112,14 +1115,11 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           ],
           rows: list.map((c) {
             final isPre = c.isPrepaid;
-            final balTxt = isPre
-                ? '+${_fmtMoney(c.prepaidBalanceMru)}'
-                : (c.balanceDueMru > 0
-                    ? '-${_fmtMoney(c.balanceDueMru)}'
-                    : _fmtMoney(0));
-            final balColor = isPre
+            final net = c.netSignedBalanceMru;
+            final balTxt = c.formattedSignedBalance;
+            final balColor = net > 0.01
                 ? Colors.teal
-                : (c.balanceDueMru > 0 ? Colors.redAccent : Colors.green);
+                : (net < -0.01 ? Colors.redAccent : Colors.green);
             return DataRow(
               cells: [
                 DataCell(Text(
@@ -1302,9 +1302,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final invoices = _invoicesForClient(store, c);
     final totalDebit = ledger.fold<double>(0.0, (s, l) => s + l.debit);
     final totalCredit = ledger.fold<double>(0.0, (s, l) => s + l.credit);
-    final curBal = c.isPrepaid
-        ? c.prepaidBalanceMru
-        : (c.balanceDueMru > 0 ? -c.balanceDueMru : 0.0);
+    final curBal = c.netSignedBalanceMru;
     final ref = c.accountRef.isNotEmpty ? c.accountRef : '411';
 
     return Padding(
@@ -1383,9 +1381,15 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
               const SizedBox(width: 10),
               _kpiCard(
                   p,
-                  c.isPrepaid ? 'Solde Prépayé Disponible' : 'Solde Dû Actuel',
-                  _fmtMoney(curBal),
-                  c.isPrepaid ? Colors.teal : Colors.amber.shade700,
+                  curBal > 0.01
+                      ? 'Solde Actuel (Avance Client +)'
+                      : (curBal < -0.01
+                          ? 'Solde Actuel (Reste Dû -)'
+                          : 'Compte Client Soldé'),
+                  c.formattedSignedBalance,
+                  curBal > 0.01
+                      ? Colors.teal
+                      : (curBal < -0.01 ? Colors.redAccent : Colors.green),
                   Icons.account_balance_wallet_outlined),
             ],
           ),
