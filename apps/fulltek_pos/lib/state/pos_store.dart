@@ -545,6 +545,8 @@ class PosStore extends ChangeNotifier {
       'tvaEnabled': tvaEnabled,
       'tvaRatePercent': tvaRatePercent,
       'lastZClosedAt': _lastZClosedAt?.toIso8601String(),
+      'closedOrderIdsInZ': _closedOrderIdsInZ.toList(),
+      'closedRemakeIdsInZ': _closedRemakeIdsInZ.toList(),
       'closingsZ': _closingsZ.map((z) => z.toSyncJson()).toList(),
       'remakeRecords': _remakeRecords
           .map((r) => {
@@ -877,6 +879,18 @@ class PosStore extends ChangeNotifier {
       }
       final zAt = map['lastZClosedAt'] as String?;
       if (zAt != null) _lastZClosedAt = DateTime.tryParse(zAt);
+      final savedClosedOrd = map['closedOrderIdsInZ'];
+      if (savedClosedOrd is List) {
+        _closedOrderIdsInZ
+          ..clear()
+          ..addAll(savedClosedOrd.map((e) => '$e'));
+      }
+      final savedClosedRem = map['closedRemakeIdsInZ'];
+      if (savedClosedRem is List) {
+        _closedRemakeIdsInZ
+          ..clear()
+          ..addAll(savedClosedRem.map((e) => '$e'));
+      }
       if (map['ticketCounter'] is int) {
         _ticketCounter = map['ticketCounter'] as int;
       }
@@ -1304,6 +1318,22 @@ class PosStore extends ChangeNotifier {
   }
 
   DateTime get currentBusinessDate => businessDateOf(DateTime.now());
+
+  /// Début exact de la journée commerciale en cours (ex: Aujourd'hui 05:00).
+  DateTime get currentBusinessDayStart {
+    final bd = currentBusinessDate;
+    return DateTime(bd.year, bd.month, bd.day, businessDayCutoffHour);
+  }
+
+  /// Borne inférieure stricte pour le Rapport X et la Clôture Z en cours :
+  /// exclut systématiquement les écritures des journées précédentes ET celles déjà clôturées par un Z aujourd'hui.
+  DateTime get _effectiveXzCutoff {
+    final dayStart = currentBusinessDayStart;
+    if (_lastZClosedAt != null && _lastZClosedAt!.toLocal().isAfter(dayStart)) {
+      return _lastZClosedAt!.toLocal();
+    }
+    return dayStart;
+  }
 
   bool isInBusinessPeriod(DateTime dt, DateTime fromDate, DateTime toDate) {
     final bDate = businessDateOf(dt);
@@ -6209,9 +6239,9 @@ class PosStore extends ChangeNotifier {
   }
 
   List<ThirdPartySettlement> get _unclosedThirdPartySettlements {
-    final cutoff = _lastZClosedAt;
+    final cutoff = _effectiveXzCutoff;
     return thirdPartySettlements
-        .where((s) => cutoff == null || s.createdAt.isAfter(cutoff))
+        .where((s) => s.createdAt.toLocal().isAfter(cutoff))
         .toList(growable: false);
   }
 
@@ -7913,22 +7943,25 @@ TOTAL TEST :                     250 MRU
   // --- Blind Z-Closing ---
 
   final Set<String> _closedOrderIdsInZ = {};
+  final Set<String> _closedRemakeIdsInZ = {};
 
   int get unclosedOrdersCount => _unclosedRealOrders.length;
 
   List<PosOrder> get _unclosedRealOrders {
+    final cutoff = _effectiveXzCutoff;
     return _completedOrders.where((o) {
       if (o.isTraining) return false;
       if (_closedOrderIdsInZ.contains(o.id)) return false;
-      if (_lastZClosedAt == null) return true;
-      return !(o.paidAt ?? o.createdAt).isBefore(_lastZClosedAt!);
+      final dt = (o.paidAt ?? o.createdAt).toLocal();
+      return !dt.isBefore(cutoff);
     }).toList(growable: false);
   }
 
   List<ReturnRemakeCompRecord> get _unclosedRemakes {
+    final cutoff = _effectiveXzCutoff;
     return _remakeRecords.where((r) {
-      if (_lastZClosedAt == null) return true;
-      return r.createdAt.isAfter(_lastZClosedAt!);
+      if (_closedRemakeIdsInZ.contains(r.id)) return false;
+      return r.createdAt.toLocal().isAfter(cutoff);
     }).toList(growable: false);
   }
 
@@ -8439,11 +8472,15 @@ TOTAL TEST :                     250 MRU
     for (final o in closedOrdersForZ) {
       _closedOrderIdsInZ.add(o.id);
     }
+    for (final r in closedRemakesForZ) {
+      _closedRemakeIdsInZ.add(r.id);
+    }
     _lastZClosedAt = zTime;
     _zSettlementsById[z.id] = closedSettlementsForZ;
     _zBreakdownsById[z.id] =
         _computeXzBreakdown(closedOrdersForZ, remakes: closedRemakesForZ);
     _closingsZ.insert(0, z);
+    _saveToStorage();
     _enqueueSync(
       entityType: 'closing_z',
       summary:
@@ -10826,10 +10863,17 @@ TOTAL TEST :                     250 MRU
         final itemName = '${m['itemName'] ?? m['item'] ?? 'Article'}';
         final qty = ((m['quantity'] ?? m['qty'] ?? 1) as num).toInt();
         final amt = ((m['amountMru'] ?? m['amount_mru'] ?? 0) as num).toDouble();
-        final createdAt =
-            (DateTime.tryParse('${m['createdAt'] ?? m['created_at'] ?? ''}') ??
-                    DateTime.now())
-                .toLocal();
+        final rawTs = '${m['createdAt'] ?? m['created_at'] ?? ''}'.trim();
+        DateTime createdAt;
+        if (RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$').hasMatch(rawTs)) {
+          createdAt = (DateTime.tryParse('${rawTs.replaceFirst(' ', 'T')}Z') ??
+                  DateTime.fromMillisecondsSinceEpoch(0))
+              .toLocal();
+        } else {
+          createdAt = (DateTime.tryParse(rawTs) ??
+                  DateTime.fromMillisecondsSinceEpoch(0))
+              .toLocal();
+        }
 
         final exists = _remakeRecords.any(
           (r) =>

@@ -600,6 +600,10 @@ void main() {
         store.fullAuditTimeline.map((e) => e.ticketNumber),
         containsAll(['FT-HIER-01', 'FT-SEM-02', 'FT-MOIS-03']),
       );
+      // Historical offerts from yesterday MUST NOT leak into today's X/Z reports!
+      final todayX = store.generateReportX80mm();
+      expect(todayX, isNot(contains('DETAIL OFFRES (OFFERTS)')));
+      expect(todayX, isNot(contains('Offert client fidèle')));
     });
 
     test(
