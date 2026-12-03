@@ -444,17 +444,24 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
   List<CatalogImportRowError> _storesTabRowErrors = const [];
 
   List<Map<String, dynamic>> get _months {
+    const names = [
+      'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin',
+      'Juil', 'Août', 'Sept', 'Oct', 'Nov', 'Déc',
+    ];
+    final now = DateTime.now();
     final activeMrr = _stores
         .where((s) => s.status != StoreStatus.locked && s.status != StoreStatus.expired)
         .fold<int>(0, (sum, s) => sum + s.mrr);
-    return [
-      {'m': 'Juin', 'v': 0},
-      {'m': 'Juil', 'v': 0},
-      {'m': 'Août', 'v': 0},
-      {'m': 'Sept', 'v': 0},
-      {'m': 'Oct', 'v': 0},
-      {'m': 'Nov', 'v': activeMrr},
-    ];
+    final list = <Map<String, dynamic>>[];
+    for (int offset = 5; offset >= 0; offset--) {
+      final dt = DateTime(now.year, now.month - offset, 1);
+      list.add({
+        'm': names[dt.month - 1],
+        'y': dt.year,
+        'v': offset == 0 ? activeMrr : 0,
+      });
+    }
+    return list;
   }
 
   @override
@@ -1407,13 +1414,44 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
     final expCnt = _stores
         .where((s) => s.status == StoreStatus.expired || s.status == StoreStatus.locked)
         .length;
-    final totalMrr = 465000 +
-        _stores
-            .where((s) => s.status != StoreStatus.expired && s.status != StoreStatus.locked)
-            .fold<int>(0, (sum, s) => sum + s.mrr);
+    final totalMrr = _stores
+        .where((s) => s.status != StoreStatus.expired && s.status != StoreStatus.locked)
+        .fold<int>(0, (sum, s) => sum + s.mrr);
     final urgentStores = _stores
         .where((s) => s.status == StoreStatus.warn || s.status == StoreStatus.expired)
         .toList();
+
+    // Real payment method split from actual payments or active stores
+    final payCounts = <String, int>{
+      'Bankily': 0,
+      'Masrivi': 0,
+      'Sedad': 0,
+      'Cash': 0,
+    };
+    if (_payments.isNotEmpty) {
+      for (final p in _payments) {
+        final key = payCounts.containsKey(p.method) ? p.method : 'Cash';
+        payCounts[key] = (payCounts[key] ?? 0) + p.amount;
+      }
+    } else {
+      for (final s in _stores) {
+        for (final m in s.payMethods) {
+          if (payCounts.containsKey(m)) {
+            payCounts[m] = (payCounts[m] ?? 0) + 1;
+          }
+        }
+      }
+    }
+    final payTotal = payCounts.values.fold<int>(0, (a, b) => a + b);
+    int pctOf(String k) =>
+        payTotal == 0 ? 0 : ((payCounts[k]! * 100) / payTotal).round();
+
+    void goToStores(String filter) {
+      setState(() {
+        _filter = filter;
+        _tabIndex = 1;
+      });
+    }
 
     final heroCard = GlassCard(
       borderColor: FTColors.ochre.withValues(alpha: 0.4),
@@ -1438,21 +1476,31 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
                   ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: FTColors.market.withValues(alpha: 0.22),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: FTColors.market.withValues(alpha: 0.5)),
-                ),
-                child: const Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text(
-                    '+18.4%',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: FTColors.greenOk,
+              InkWell(
+                borderRadius: BorderRadius.circular(99),
+                onTap: _syncFromApi,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: (_apiConnected ? FTColors.market : FTColors.warn)
+                        .withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                      color: (_apiConnected ? FTColors.market : FTColors.warn)
+                          .withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      _apiConnected
+                          ? '● Live API · ${_stores.length} client(s)'
+                          : '● Sync…',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: _apiConnected ? FTColors.greenOk : FTColors.warn,
+                      ),
                     ),
                   ),
                 ),
@@ -1496,13 +1544,17 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
           const SizedBox(height: 14),
           Row(
             children: [
-              _kpiBox(activeCnt.toString(), t('st_active'), FTColors.greenOk),
+              _kpiBox(activeCnt.toString(), t('st_active'), FTColors.greenOk,
+                  onTap: () => goToStores('active')),
               const SizedBox(width: 8),
-              _kpiBox(trialCnt.toString(), t('st_trial'), const Color(0xFF7DD3FC)),
+              _kpiBox(trialCnt.toString(), t('st_trial'), const Color(0xFF7DD3FC),
+                  onTap: () => goToStores('trial')),
               const SizedBox(width: 8),
-              _kpiBox(warnCnt.toString(), t('st_warn'), const Color(0xFFFCD34D)),
+              _kpiBox(warnCnt.toString(), t('st_warn'), const Color(0xFFFCD34D),
+                  onTap: () => goToStores('warn')),
               const SizedBox(width: 8),
-              _kpiBox(expCnt.toString(), t('st_exp'), const Color(0xFFFCA5A5)),
+              _kpiBox(expCnt.toString(), t('st_exp'), const Color(0xFFFCA5A5),
+                  onTap: () => goToStores('expired')),
             ],
           ),
         ],
@@ -1608,7 +1660,7 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
                   children: [
                     Flexible(
                       child: Text(
-                        '${_months[_selectedMonth]['m']} 2026',
+                        '${_months[_selectedMonth]['m']} ${_months[_selectedMonth]['y']}',
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                       ),
@@ -1658,111 +1710,169 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
         ),
         const SizedBox(height: 14),
 
-        // Payment Split Card
-        GlassCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      t('pay_split_h'),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        // Payment Split Card (100% live & clickable -> Licences)
+        InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => setState(() => _tabIndex = 2),
+          child: GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        t('pay_split_h'),
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'Bankily · Masrivi · Sedad',
-                    style: TextStyle(fontSize: 11.5, color: FTColors.muted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: SizedBox(
-                  height: 10,
-                  child: Row(
-                    children: [
-                      Expanded(flex: 52, child: Container(color: FTColors.ochre)),
-                      const SizedBox(width: 2),
-                      Expanded(flex: 28, child: Container(color: FTColors.pharma)),
-                      const SizedBox(width: 2),
-                      Expanded(flex: 12, child: Container(color: FTColors.market)),
-                      const SizedBox(width: 2),
-                      Expanded(flex: 8, child: Container(color: Colors.blueGrey)),
-                    ],
+                    const SizedBox(width: 8),
+                    Text(
+                      payTotal > 0 ? 'Voir Licences →' : 'Aucun paiement encore',
+                      style: const TextStyle(fontSize: 11.5, color: FTColors.ochre),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: SizedBox(
+                    height: 10,
+                    child: payTotal == 0
+                        ? Container(color: Colors.white.withValues(alpha: 0.08))
+                        : Row(
+                            children: [
+                              if (pctOf('Bankily') > 0)
+                                Expanded(flex: pctOf('Bankily'), child: Container(color: FTColors.ochre)),
+                              if (pctOf('Masrivi') > 0)
+                                Expanded(flex: pctOf('Masrivi'), child: Container(color: FTColors.pharma)),
+                              if (pctOf('Sedad') > 0)
+                                Expanded(flex: pctOf('Sedad'), child: Container(color: FTColors.market)),
+                              if (pctOf('Cash') > 0)
+                                Expanded(flex: pctOf('Cash'), child: Container(color: Colors.blueGrey)),
+                            ],
+                          ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _legendChip('Bankily', '52%', FTColors.ochre),
-                  _legendChip('Masrivi', '28%', FTColors.pharma),
-                  _legendChip('Sedad', '12%', FTColors.market),
-                  _legendChip(t('cash_lbl'), '8%', Colors.blueGrey),
-                ],
-              ),
-            ],
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _legendChip('Bankily', '${pctOf('Bankily')}%', FTColors.ochre),
+                    _legendChip('Masrivi', '${pctOf('Masrivi')}%', FTColors.pharma),
+                    _legendChip('Sedad', '${pctOf('Sedad')}%', FTColors.market),
+                    _legendChip(t('cash_lbl'), '${pctOf('Cash')}%', Colors.blueGrey),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 14),
 
-        // Urgent Expirations
-        Text(
-          '${t('urgent_h')} (${urgentStores.length})',
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 10),
-        ...urgentStores.map((s) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _buildStoreCard(s),
-            )),
+        if (_stores.isEmpty)
+          GlassCard(
+            borderColor: FTColors.ochre.withValues(alpha: 0.35),
+            child: Row(
+              children: [
+                const Icon(Icons.storefront_rounded, color: FTColors.ochre, size: 32),
+                const SizedBox(width: 14),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Nouveau serveur prêt !',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Créez votre premier établissement client pour activer le suivi en direct.',
+                        style: TextStyle(fontSize: 12.5, color: FTColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  onPressed: _openCreateStoreModal,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: FTColors.ochre,
+                    foregroundColor: const Color(0xFF101916),
+                  ),
+                  icon: const Icon(Icons.add_business_rounded, size: 18),
+                  label: const Text('Nouveau client', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          // Urgent Expirations
+          Text(
+            '${t('urgent_h')} (${urgentStores.length})',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 10),
+          if (urgentStores.isEmpty)
+            ..._stores.take(5).map((s) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _buildStoreCard(s),
+                ))
+          else
+            ...urgentStores.map((s) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _buildStoreCard(s),
+                )),
+        ],
       ],
     );
   }
 
-  Widget _kpiBox(String val, String label, Color color) {
+  Widget _kpiBox(String val, String label, Color color, {VoidCallback? onTap}) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.28),
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-        child: Column(
-          children: [
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: Text(
-                val,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: color,
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: Column(
+              children: [
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    val,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: color,
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: FTColors.muted,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: FTColors.muted,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1802,9 +1912,18 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
     final q = _searchQuery.trim().toLowerCase();
     final list = _stores.where((s) {
       final matchFilter = _filter == 'all' ||
-          (_filter == 'warn'
-              ? (s.status == StoreStatus.warn || s.status == StoreStatus.expired)
-              : s.module.name == _filter);
+          (_filter == 'active'
+              ? s.status == StoreStatus.active
+              : _filter == 'trial'
+                  ? s.status == StoreStatus.trial
+                  : _filter == 'expired'
+                      ? (s.status == StoreStatus.expired ||
+                          s.status == StoreStatus.locked)
+                      : _filter == 'warn'
+                          ? (s.status == StoreStatus.warn ||
+                              s.status == StoreStatus.expired ||
+                              (s.status == StoreStatus.active && s.daysLeft <= 5))
+                          : s.module.name == _filter);
       final matchQuery = q.isEmpty ||
           s.name.toLowerCase().contains(q) ||
           s.city.toLowerCase().contains(q) ||
