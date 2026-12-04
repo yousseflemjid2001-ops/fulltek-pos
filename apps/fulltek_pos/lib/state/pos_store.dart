@@ -280,6 +280,11 @@ class PosStore extends ChangeNotifier {
       _restorePayrollEmployees();
       _restorePayrollTransactions();
       _startCloudAutoSyncTimer();
+      if (cloudJwtToken != null &&
+          cloudJwtToken!.isNotEmpty &&
+          !accountOffline) {
+        Future.microtask(_fetchErpFinancialStateFromCloud);
+      }
       Future.microtask(restorePrinterConfigFromBridge);
       if (kOfflineOnlyMode && !accountLoggedIn) {
         _seedMauritanianRestaurantData();
@@ -6706,6 +6711,111 @@ class PosStore extends ChangeNotifier {
     });
   }
 
+  void _persistErpFinancialLocalOnly() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _settlementsStorageKey,
+        jsonEncode(
+            thirdPartySettlements.take(400).map((e) => e.toJson()).toList()),
+      );
+      localStorageWrite(
+        _scopedTreasuryKey,
+        jsonEncode(treasuryMovements.take(500).map((m) => m.toJson()).toList()),
+      );
+      localStorageWrite(
+        _scopedPayrollEmpKey,
+        jsonEncode(payrollEmployees.map((e) => e.toJson()).toList()),
+      );
+      localStorageWrite(
+        _scopedPayrollTxKey,
+        jsonEncode(
+            payrollTransactions.take(600).map((e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  bool _applyErpFinancialStateMap(Map data) {
+    bool updated = false;
+    // Merge settlements by id
+    final rawSettl = (data['thirdPartySettlements'] as List?) ?? const [];
+    final existingSIds = thirdPartySettlements.map((s) => s.id).toSet();
+    for (final raw in rawSettl) {
+      if (raw is! Map) continue;
+      final s = ThirdPartySettlement.fromJson(Map<String, dynamic>.from(raw));
+      if (existingSIds.add(s.id)) {
+        thirdPartySettlements.add(s);
+        updated = true;
+      }
+    }
+    if (updated) {
+      thirdPartySettlements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    }
+
+    // Merge treasury movements by id (prefer RESOLVED over OPEN_INVESTIGATION)
+    final rawMov = (data['treasuryMovements'] as List?) ?? const [];
+    for (final raw in rawMov) {
+      if (raw is! Map) continue;
+      final m = TreasuryMovement.fromJson(Map<String, dynamic>.from(raw));
+      final idx = treasuryMovements.indexWhere((x) => x.id == m.id);
+      if (idx == -1) {
+        treasuryMovements.add(m);
+        updated = true;
+      } else if (m.status == 'RESOLVED' &&
+          treasuryMovements[idx].status == 'OPEN_INVESTIGATION') {
+        treasuryMovements[idx] = m;
+        updated = true;
+      }
+    }
+    treasuryMovements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    // Merge payroll employees by id (add missing AND update existing when cloud has newer state)
+    final rawEmps = (data['payrollEmployees'] as List?) ?? const [];
+    for (final raw in rawEmps) {
+      if (raw is! Map) continue;
+      final emp = PayrollEmployee.fromJson(Map<String, dynamic>.from(raw));
+      final idx = payrollEmployees.indexWhere((e) => e.id == emp.id);
+      if (idx == -1) {
+        payrollEmployees.add(emp);
+        updated = true;
+      } else {
+        final cur = payrollEmployees[idx];
+        final changed = cur.name != emp.name ||
+            cur.baseSalaryMru != emp.baseSalaryMru ||
+            cur.monthlyBonusMru != emp.monthlyBonusMru ||
+            cur.monthlyDeductionMru != emp.monthlyDeductionMru ||
+            cur.currentMonthAdvancesMru != emp.currentMonthAdvancesMru ||
+            cur.activeLoanBalanceMru != emp.activeLoanBalanceMru ||
+            cur.monthlyLoanInstallmentMru != emp.monthlyLoanInstallmentMru ||
+            cur.parallelLoans.length != emp.parallelLoans.length ||
+            cur.lastPaidMonth != emp.lastPaidMonth;
+        if (changed) {
+          payrollEmployees[idx] = emp;
+          updated = true;
+        }
+      }
+    }
+
+    // Merge payroll transactions by id
+    final rawPt = (data['payrollTransactions'] as List?) ?? const [];
+    final existingPtIds = payrollTransactions.map((t) => t.id).toSet();
+    for (final raw in rawPt) {
+      if (raw is! Map) continue;
+      final pt = PayrollTransaction.fromJson(Map<String, dynamic>.from(raw));
+      if (existingPtIds.add(pt.id)) {
+        payrollTransactions.add(pt);
+        updated = true;
+      }
+    }
+    payrollTransactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    if (updated) {
+      _persistErpFinancialLocalOnly();
+      notifyListeners();
+    }
+    return updated;
+  }
+
   Future<bool> _syncErpFinancialStateToCloud() async {
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
       return false;
@@ -6730,6 +6840,12 @@ class PosStore extends ChangeNotifier {
         }),
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {
+        try {
+          final merged = jsonDecode(res.body);
+          if (merged is Map) {
+            _applyErpFinancialStateMap(merged);
+          }
+        } catch (_) {}
         _erpFinancialDirty = false;
         _saveToStorage();
         notifyListeners();
@@ -6757,65 +6873,7 @@ class PosStore extends ChangeNotifier {
       if (res.statusCode < 200 || res.statusCode >= 300) return;
       final data = jsonDecode(res.body);
       if (data is! Map) return;
-
-      bool updated = false;
-      // Merge settlements by id
-      final rawSettl = (data['thirdPartySettlements'] as List?) ?? const [];
-      final existingSIds = thirdPartySettlements.map((s) => s.id).toSet();
-      for (final raw in rawSettl) {
-        if (raw is! Map) continue;
-        final s = ThirdPartySettlement.fromJson(Map<String, dynamic>.from(raw));
-        if (existingSIds.add(s.id)) {
-          thirdPartySettlements.add(s);
-          updated = true;
-        }
-      }
-      if (updated) {
-        thirdPartySettlements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      }
-
-      // Merge treasury movements by id (prefer RESOLVED over OPEN_INVESTIGATION)
-      final rawMov = (data['treasuryMovements'] as List?) ?? const [];
-      for (final raw in rawMov) {
-        if (raw is! Map) continue;
-        final m = TreasuryMovement.fromJson(Map<String, dynamic>.from(raw));
-        final idx = treasuryMovements.indexWhere((x) => x.id == m.id);
-        if (idx == -1) {
-          treasuryMovements.add(m);
-          updated = true;
-        } else if (m.status == 'RESOLVED' &&
-            treasuryMovements[idx].status == 'OPEN_INVESTIGATION') {
-          treasuryMovements[idx] = m;
-          updated = true;
-        }
-      }
-      treasuryMovements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-
-      // Merge payroll employees by id
-      final rawEmps = (data['payrollEmployees'] as List?) ?? const [];
-      for (final raw in rawEmps) {
-        if (raw is! Map) continue;
-        final emp = PayrollEmployee.fromJson(Map<String, dynamic>.from(raw));
-        if (!payrollEmployees.any((e) => e.id == emp.id)) {
-          payrollEmployees.add(emp);
-          updated = true;
-        }
-      }
-
-      // Merge payroll transactions by id
-      final rawPt = (data['payrollTransactions'] as List?) ?? const [];
-      final existingPtIds = payrollTransactions.map((t) => t.id).toSet();
-      for (final raw in rawPt) {
-        if (raw is! Map) continue;
-        final pt = PayrollTransaction.fromJson(Map<String, dynamic>.from(raw));
-        if (existingPtIds.add(pt.id)) {
-          payrollTransactions.add(pt);
-          updated = true;
-        }
-      }
-      payrollTransactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-
-      if (updated) notifyListeners();
+      _applyErpFinancialStateMap(data);
     } catch (_) {}
   }
 

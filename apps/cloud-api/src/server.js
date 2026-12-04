@@ -3157,25 +3157,71 @@ function createApp(options = {}) {
         } catch (_) {
           cur = {};
         }
+
+        // Safe merge-by-ID helper: NEVER wipes existing Cloud records when another device pushes []
+        const mergeById = (existingArr, incomingArr, { preferResolved = false, maxItems = 500, sortByDate = true } = {}) => {
+          const map = new Map();
+          for (const item of Array.isArray(existingArr) ? existingArr : []) {
+            if (item && item.id != null && String(item.id).trim()) {
+              map.set(String(item.id), item);
+            }
+          }
+          for (const item of Array.isArray(incomingArr) ? incomingArr : []) {
+            if (!item || item.id == null || !String(item.id).trim()) continue;
+            const id = String(item.id);
+            const prev = map.get(id);
+            if (!prev) {
+              map.set(id, item);
+            } else if (preferResolved) {
+              if (prev.status === 'RESOLVED' && item.status !== 'RESOLVED') {
+                continue;
+              }
+              map.set(id, { ...prev, ...item });
+            } else {
+              map.set(id, { ...prev, ...item });
+            }
+          }
+          const out = Array.from(map.values());
+          if (sortByDate) {
+            out.sort((a, c) => (Date.parse(c.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+          }
+          return maxItems > 0 ? out.slice(0, maxItems) : out;
+        };
+
+        const deletedEmpIds = new Set(
+          Array.isArray(b.deletedPayrollEmployeeIds)
+            ? b.deletedPayrollEmployeeIds.map((x) => String(x))
+            : [],
+        );
+        const mergedEmployees = mergeById(cur.payrollEmployees, b.payrollEmployees, {
+          maxItems: 500,
+          sortByDate: false,
+        }).filter((e) => !deletedEmpIds.has(String(e.id)));
+
         const nextState = {
-          thirdPartySettlements: Array.isArray(b.thirdPartySettlements)
-            ? b.thirdPartySettlements.slice(0, 500)
-            : (Array.isArray(cur.thirdPartySettlements) ? cur.thirdPartySettlements : []),
-          treasuryMovements: Array.isArray(b.treasuryMovements)
-            ? b.treasuryMovements.slice(0, 500)
-            : (Array.isArray(cur.treasuryMovements) ? cur.treasuryMovements : []),
-          payrollEmployees: Array.isArray(b.payrollEmployees)
-            ? b.payrollEmployees
-            : (Array.isArray(cur.payrollEmployees) ? cur.payrollEmployees : []),
-          payrollTransactions: Array.isArray(b.payrollTransactions)
-            ? b.payrollTransactions.slice(0, 600)
-            : (Array.isArray(cur.payrollTransactions) ? cur.payrollTransactions : []),
+          thirdPartySettlements: mergeById(cur.thirdPartySettlements, b.thirdPartySettlements, {
+            maxItems: 500,
+            sortByDate: true,
+          }),
+          treasuryMovements: mergeById(cur.treasuryMovements, b.treasuryMovements, {
+            preferResolved: true,
+            maxItems: 500,
+            sortByDate: true,
+          }),
+          payrollEmployees: mergedEmployees,
+          payrollTransactions: mergeById(cur.payrollTransactions, b.payrollTransactions, {
+            maxItems: 600,
+            sortByDate: true,
+          }),
           updatedAt: new Date().toISOString(),
         };
         database
           .prepare('UPDATE tenants SET erp_financial_state_json = ? WHERE id = ?')
           .run(JSON.stringify(nextState), currentTenant.id);
-        return sendJson(res, 200, { ok: true, updatedAt: nextState.updatedAt });
+        return sendJson(res, 200, {
+          ok: true,
+          ...nextState,
+        });
       }
 
       if (req.method === 'POST' && p === '/api/pos/backoffice/purge') {
