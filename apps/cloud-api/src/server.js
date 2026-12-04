@@ -94,11 +94,16 @@ function mergeLiveTenantPush(tenantId, body) {
     if (t && t.id) tablesById.set(String(t.id), { ...(tablesById.get(String(t.id)) || {}), ...t });
   }
   const openOrderByTableId = new Map();
+  const openOrderByTableCode = new Map();
   for (const o of mergedOrders) {
     if (o.tableId) openOrderByTableId.set(String(o.tableId), o);
+    if (o.tableCode && String(o.tableCode).trim()) {
+      openOrderByTableCode.set(String(o.tableCode).trim().toLowerCase(), o);
+    }
   }
   for (const [tid, tbl] of tablesById.entries()) {
-    const activeOrd = openOrderByTableId.get(tid);
+    const codeKey = tbl.code ? String(tbl.code).trim().toLowerCase() : '';
+    const activeOrd = openOrderByTableId.get(tid) || (codeKey ? openOrderByTableCode.get(codeKey) : null);
     if (activeOrd) {
       tbl.status = 'occupied';
       tbl.activeOrderId = activeOrd.id;
@@ -111,7 +116,7 @@ function mergeLiveTenantPush(tenantId, body) {
   }
   const mergedTables = Array.from(tablesById.values());
 
-  const statusRank = { pending: 0, preparing: 1, ready: 2, served: 3 };
+  const statusRank = { pending: 0, preparing: 1, ready: 2, served: 3, cancelled: 4 };
   const kdsById = new Map();
   for (const k of Array.isArray(bucket.kdsTickets) ? bucket.kdsTickets : []) {
     if (k && k.id) kdsById.set(String(k.id), k);
@@ -124,7 +129,9 @@ function mergeLiveTenantPush(tenantId, body) {
       kdsById.set(id, k);
     }
   }
-  const mergedKds = Array.from(kdsById.values()).slice(-120);
+  const mergedKds = Array.from(kdsById.values())
+    .sort((a, b) => (Date.parse(b.sentAt || '') || 0) - (Date.parse(a.sentAt || '') || 0))
+    .slice(0, 120);
 
   bucket.rev = (bucket.rev || 0) + 1;
   bucket.updatedAt = new Date().toISOString();

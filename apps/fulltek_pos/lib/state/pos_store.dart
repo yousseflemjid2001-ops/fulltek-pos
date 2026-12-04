@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import '../l10n/pos_i18n.dart';
 import '../models/backoffice_models.dart';
@@ -117,10 +118,43 @@ class PosStore extends ChangeNotifier {
   int _lanRelayRev = -1;
   DateTime? lanRelayLastSyncAt;
   String? lanRelayLastError;
-  String lanDeviceId = 'DEV-${DateTime.now().millisecondsSinceEpoch % 100000}';
+  String lanDeviceId =
+      'DEV-${DateTime.now().millisecondsSinceEpoch % 100000}-${math.Random().nextInt(0xFFFF).toRadixString(16).padLeft(4, '0')}';
   final Set<String> _lanClosedOrderIds = {};
   Timer? _lanPollTimer;
+  Timer? _livePushDebounceTimer;
   bool _lanSyncInFlight = false;
+
+  String _nextUniqueOrderId() =>
+      'ORD-$lanDeviceId-${++_ticketCounter}-${DateTime.now().millisecondsSinceEpoch % 10000}';
+
+  String _nextUniqueKdsId({bool isVoid = false}) =>
+      '${isVoid ? 'KDS-VOID' : 'KDS'}-$lanDeviceId-${_kdsCounter++}-${DateTime.now().millisecondsSinceEpoch % 10000}';
+
+  void _scheduleLiveStatePush({
+    bool immediate = false,
+    List<String> newlyClosedOrderIds = const [],
+  }) {
+    if (immediate || newlyClosedOrderIds.isNotEmpty) {
+      _livePushDebounceTimer?.cancel();
+      if (lanRelayEnabled) {
+        Future.microtask(
+          () => pushLanRelayState(newlyClosedOrderIds: newlyClosedOrderIds),
+        );
+      }
+      Future.microtask(
+        () => pushCloudLiveState(newlyClosedOrderIds: newlyClosedOrderIds),
+      );
+      return;
+    }
+    _livePushDebounceTimer?.cancel();
+    _livePushDebounceTimer = Timer(const Duration(milliseconds: 600), () {
+      if (lanRelayEnabled) {
+        pushLanRelayState();
+      }
+      pushCloudLiveState();
+    });
+  }
 
   // 🔔 Notifications Super-Admin vers Propriétaire (Caisse & Back-Office)
   List<Map<String, dynamic>> ownerNotifications = [];
@@ -2808,7 +2842,7 @@ class PosStore extends ChangeNotifier {
 
   PosOrder startCounterOrder() {
     _cleanupEmptyTableDrafts();
-    final id = 'ORD-${++_ticketCounter}';
+    final id = _nextUniqueOrderId();
     final takeawayNo =
         _serviceMode == ServiceMode.takeaway ? (++_takeawayCounter) : null;
     final zone = _serviceMode == ServiceMode.delivery
@@ -2868,7 +2902,7 @@ class PosStore extends ChangeNotifier {
     }
 
     _serviceMode = ServiceMode.dineIn;
-    final id = 'ORD-${++_ticketCounter}';
+    final id = _nextUniqueOrderId();
     final effectiveArboun = arbounMru > 0 ? arbounMru : table.arbounMru;
     final staffLabel = (serverName != null && serverName.trim().isNotEmpty)
         ? serverName.trim()
@@ -2944,6 +2978,7 @@ class PosStore extends ChangeNotifier {
     );
     _activeOrderId = orderId;
     notifyListeners();
+    _scheduleLiveStatePush(immediate: true);
     return true;
   }
 
@@ -3066,6 +3101,7 @@ class PosStore extends ChangeNotifier {
     _openOrdersById[order.id] =
         _withRecomputedDelivery(order.copyWith(items: items));
     notifyListeners();
+    _scheduleLiveStatePush();
     return true;
   }
 
@@ -3131,6 +3167,7 @@ class PosStore extends ChangeNotifier {
     _openOrdersById[order.id] =
         _withRecomputedDelivery(order.copyWith(items: items));
     notifyListeners();
+    _scheduleLiveStatePush();
     return true;
   }
 
@@ -3511,7 +3548,7 @@ class PosStore extends ChangeNotifier {
     _kdsTickets.insert(
       0,
       KdsTicket(
-        id: 'KDS-VOID-${_kdsCounter++}',
+        id: _nextUniqueKdsId(isVoid: true),
         orderId: order.id,
         orderCode: '${order.ticketNumber} · ANNULATION',
         tableCode: order.tableCode,
@@ -3573,6 +3610,7 @@ class PosStore extends ChangeNotifier {
     }
 
     notifyListeners();
+    _scheduleLiveStatePush(immediate: true);
     return cancelTicketText;
   }
 
@@ -3611,6 +3649,7 @@ class PosStore extends ChangeNotifier {
         }
       }
       startCounterOrder();
+      _scheduleLiveStatePush(immediate: true, newlyClosedOrderIds: [order.id]);
       return '';
     }
 
@@ -3708,6 +3747,7 @@ class PosStore extends ChangeNotifier {
       }
     }
     startCounterOrder();
+    _scheduleLiveStatePush(immediate: true, newlyClosedOrderIds: [order.id]);
     return tickets.join('\n');
   }
 
@@ -3910,7 +3950,7 @@ class PosStore extends ChangeNotifier {
     _kdsTickets.insert(
       0,
       KdsTicket(
-        id: 'KDS-${_kdsCounter++}',
+        id: _nextUniqueKdsId(),
         orderId: order.id,
         orderCode: order.ticketNumber,
         tableCode: order.tableCode,
@@ -8416,7 +8456,7 @@ TOTAL TEST :                     250 MRU
 
     _openOrdersById[order.id] =
         _withRecomputedDelivery(order.copyWith(items: remaining));
-    final splitId = 'ORD-${++_ticketCounter}';
+    final splitId = _nextUniqueOrderId();
     final splitOrder = PosOrder(
       id: splitId,
       ticketNumber: 'FT-$_ticketCounter-S',
@@ -8431,6 +8471,7 @@ TOTAL TEST :                     250 MRU
     _openOrdersById[splitId] = splitOrder;
     _activeOrderId = splitId;
     notifyListeners();
+    _scheduleLiveStatePush(immediate: true);
     return splitOrder;
   }
 
@@ -8506,7 +8547,7 @@ TOTAL TEST :                     250 MRU
       _kdsTickets.insert(
         0,
         KdsTicket(
-          id: 'KDS-${_kdsCounter++}',
+          id: _nextUniqueKdsId(),
           orderId: closed.id,
           orderCode: closed.ticketNumber,
           tableCode: closed.tableCode,
@@ -12474,7 +12515,7 @@ TOTAL TEST :                     250 MRU
 
     final rawKds = data['kdsTickets'];
     if (rawKds is List) {
-      const rank = {'pending': 0, 'preparing': 1, 'ready': 2, 'served': 3};
+      const rank = {'pending': 0, 'preparing': 1, 'ready': 2, 'served': 3, 'cancelled': 4};
       for (final raw in rawKds) {
         if (raw is! Map) continue;
         final kt = _deserializeKdsFromLan(raw.cast<String, dynamic>());
@@ -12805,6 +12846,7 @@ TOTAL TEST :                     250 MRU
   @override
   void dispose() {
     _stopLanRelayPolling();
+    _livePushDebounceTimer?.cancel();
     _cloudAutoSyncTimer?.cancel();
     _cloudLivePollTimer?.cancel();
     super.dispose();
