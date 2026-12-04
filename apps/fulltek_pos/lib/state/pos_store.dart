@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../l10n/pos_i18n.dart';
@@ -106,6 +107,20 @@ class PosStore extends ChangeNotifier {
   Set<String> hiddenMenuItemIdsOnTerminal = {};
   bool printBridgeConnected = false;
   String? printBridgeVersion;
+
+  // LAN Relay (Multi-Caisses / Tablettes / KDS sans Internet sur le Wi-Fi local)
+  bool lanRelayEnabled = false;
+  String lanRelayUrl = 'http://127.0.0.1:19100';
+  bool lanRelayConnected = false;
+  List<String> lanRelayHostIps = [];
+  bool lanRelayPosWebAvailable = false;
+  int _lanRelayRev = -1;
+  DateTime? lanRelayLastSyncAt;
+  String? lanRelayLastError;
+  String lanDeviceId = 'DEV-${DateTime.now().millisecondsSinceEpoch % 100000}';
+  final Set<String> _lanClosedOrderIds = {};
+  Timer? _lanPollTimer;
+  bool _lanSyncInFlight = false;
   List<Map<String, dynamic>> discoveredUsbPrinters = [];
   List<Map<String, dynamic>> discoveredSerialPorts = [];
   List<Map<String, dynamic>> discoveredBluetoothPrinters = [];
@@ -608,6 +623,9 @@ class PosStore extends ChangeNotifier {
       'lastPurchasePriceByIngId': lastPurchasePriceByIngId,
       'printBridgeUrl': printBridgeUrl,
       'silentDirectPrintEnabled': silentDirectPrintEnabled,
+      'lanRelayEnabled': lanRelayEnabled,
+      'lanRelayUrl': lanRelayUrl,
+      'lanDeviceId': lanDeviceId,
       'stationPrinters': stationPrinters,
       'onlinePaymentProofsByKey': {
         for (final e in onlinePaymentProofsByKey.entries)
@@ -1106,6 +1124,20 @@ class PosStore extends ChangeNotifier {
       }
       if (map['silentDirectPrintEnabled'] is bool) {
         silentDirectPrintEnabled = map['silentDirectPrintEnabled'] as bool;
+      }
+      if (map['lanRelayUrl'] is String &&
+          (map['lanRelayUrl'] as String).trim().isNotEmpty) {
+        lanRelayUrl = (map['lanRelayUrl'] as String).trim();
+      }
+      if (map['lanDeviceId'] is String &&
+          (map['lanDeviceId'] as String).trim().isNotEmpty) {
+        lanDeviceId = (map['lanDeviceId'] as String).trim();
+      }
+      if (map['lanRelayEnabled'] is bool) {
+        lanRelayEnabled = map['lanRelayEnabled'] as bool;
+        if (lanRelayEnabled) {
+          _startLanRelayPolling();
+        }
       }
       final rawPrinters = map['stationPrinters'] as Map?;
       if (rawPrinters != null) {
@@ -3885,6 +3917,9 @@ class PosStore extends ChangeNotifier {
 
     notifyListeners();
     updateCloudQrOrderStatus(order.ticketNumber, 'KDS_PREP');
+    if (lanRelayEnabled) {
+      Future.microtask(() => pushLanRelayState());
+    }
     return ReceiptFormatter.formatKitchenTicket(order: order, newItems: unsent);
   }
 
@@ -3912,6 +3947,9 @@ class PosStore extends ChangeNotifier {
     );
     _kdsTickets[idx] = nextTicket;
     notifyListeners();
+    if (lanRelayEnabled) {
+      Future.microtask(() => pushLanRelayState());
+    }
 
     if (allReady) {
       final openOrd = _openOrdersById[ticket.orderId];
@@ -8213,6 +8251,14 @@ TOTAL TEST :                     250 MRU
       payload: syncPayload,
     );
 
+    // Notify LAN Relay (tablets/KDS) that this order/table is now paid & closed
+    _lanClosedOrderIds.add(closed.id);
+    if (lanRelayEnabled) {
+      Future.microtask(
+        () => pushLanRelayState(newlyClosedOrderIds: [closed.id]),
+      );
+    }
+
     // Start fresh counter order
     startCounterOrder();
     return closed;
@@ -11596,5 +11642,513 @@ TOTAL TEST :                     250 MRU
     }
     out.sort((a, b) => b.timestamp.compareTo(a.timestamp));
     return out;
+  }
+
+  // =========================================================================
+  // 📡 RELAIS LAN MULTI-CAISSES / TABLETTES / KDS (SANS INTERNET · WI-FI LOCAL)
+  // =========================================================================
+
+  String get _cleanLanRelayBase =>
+      lanRelayUrl.trim().replaceAll(RegExp(r'/+$'), '');
+
+  void _startLanRelayPolling() {
+    _lanPollTimer?.cancel();
+    if (!lanRelayEnabled || _cleanLanRelayBase.isEmpty) return;
+    _lanPollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (lanRelayEnabled) {
+        pullLanRelayState();
+      }
+    });
+  }
+
+  void _stopLanRelayPolling() {
+    _lanPollTimer?.cancel();
+    _lanPollTimer = null;
+  }
+
+  /// Active/désactive et configure l'URL du Relais LAN (PC Caisse Maître : `http://127.0.0.1:19100`,
+  /// Tablettes / Caisses secondaires / KDS : `http://192.168.x.x:19100`).
+  Future<bool> configureLanRelay({
+    required bool enabled,
+    required String url,
+  }) async {
+    lanRelayEnabled = enabled;
+    final clean = url.trim().replaceAll(RegExp(r'/+$'), '');
+    if (clean.isNotEmpty) {
+      lanRelayUrl = clean;
+    }
+    _lanRelayRev = -1;
+    lanRelayLastError = null;
+    if (lanRelayEnabled) {
+      _startLanRelayPolling();
+    } else {
+      _stopLanRelayPolling();
+      lanRelayConnected = false;
+    }
+    _saveToStorage();
+    notifyListeners();
+    if (lanRelayEnabled) {
+      return await testLanRelayConnection();
+    }
+    return true;
+  }
+
+  /// Teste la connexion au Relais LAN (`GET /health`), récupère les IP Wi-Fi locales
+  /// du PC Caisse Maître, puis effectue une synchronisation immédiate.
+  Future<bool> testLanRelayConnection() async {
+    final base = _cleanLanRelayBase;
+    if (base.isEmpty) {
+      lanRelayConnected = false;
+      lanRelayLastError = 'URL Relais LAN vide.';
+      notifyListeners();
+      return false;
+    }
+    try {
+      final resp = await _httpRequest('GET', '$base/health');
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        lanRelayConnected = data['ok'] == true;
+        final ips = data['lanIps'];
+        if (ips is List) {
+          lanRelayHostIps = ips.map((e) => '$e').where((s) => s.isNotEmpty).toList();
+        }
+        lanRelayPosWebAvailable = data['posWebAvailable'] == true;
+        lanRelayLastError = null;
+        notifyListeners();
+        if (lanRelayConnected && lanRelayEnabled) {
+          await syncLanRelayNow();
+        }
+        return lanRelayConnected;
+      }
+      lanRelayConnected = false;
+      lanRelayLastError = 'HTTP ${resp.statusCode}';
+      notifyListeners();
+      return false;
+    } catch (e) {
+      lanRelayConnected = false;
+      lanRelayLastError = 'Relais LAN injoignable ($base)';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> syncLanRelayNow() async {
+    if (!lanRelayEnabled) return false;
+    final okPush = await pushLanRelayState();
+    if (!okPush) return await pullLanRelayState();
+    return true;
+  }
+
+  Map<String, dynamic> _serializeOrderForLan(PosOrder o) => {
+        'id': o.id,
+        'ticketNumber': o.ticketNumber,
+        'tableId': o.tableId,
+        'tableCode': o.tableCode,
+        'staffName': o.staffName,
+        'serverName': o.serverName,
+        'cashierName': o.cashierName,
+        'status': o.status,
+        'serviceMode': o.serviceMode.name,
+        'createdAt': o.createdAt.toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
+        'discountPercent': o.discountPercent,
+        'discountAmountFixedMru': o.discountAmountFixedMru,
+        'arbounDepositMru': o.arbounDepositMru,
+        'deliveryFeeMru': o.deliveryFeeMru,
+        'customerName': o.customerName,
+        'customerPhone': o.customerPhone,
+        'deliveryAddress': o.deliveryAddress,
+        'orderComment': o.orderComment,
+        'isTraining': o.isTraining,
+        'takeawayNumber': o.takeawayNumber,
+        'items': o.items
+            .map((it) => {
+                  'lineId': it.lineId,
+                  'itemId': it.item.id,
+                  'sku': it.item.sku,
+                  'categoryId': it.item.categoryId,
+                  'nameFr': it.item.nameFr,
+                  'nameAr': it.item.nameAr,
+                  'nameEn': it.item.nameEn,
+                  'priceMru': it.item.priceMru,
+                  'kitchenStation': it.item.kitchenStation,
+                  'quantity': it.quantity,
+                  'kitchenNote': it.kitchenNote,
+                  'sentToKitchen': it.sentToKitchen,
+                  'isComp': it.isComp,
+                  'isTakeaway': it.isTakeaway,
+                  'lineDiscountMru': it.lineDiscountMru,
+                  'selectedModifiers':
+                      it.selectedModifiers.map((m) => m.toJson()).toList(),
+                })
+            .toList(),
+      };
+
+  PosOrder? _deserializeOrderFromLan(Map<String, dynamic> j) {
+    final id = (j['id'] ?? '').toString();
+    if (id.isEmpty) return null;
+    final rawItems = j['items'] is List ? j['items'] as List : const [];
+    final items = <OrderItem>[];
+    for (final raw in rawItems) {
+      if (raw is! Map) continue;
+      final m = raw.cast<String, dynamic>();
+      final itemId = (m['itemId'] ?? '').toString();
+      final catalogMatch = menuItems
+          .cast<MenuItem?>()
+          .firstWhere((mi) => mi?.id == itemId, orElse: () => null);
+      final menuItem = catalogMatch ??
+          MenuItem(
+            id: itemId.isNotEmpty ? itemId : 'lan-item',
+            sku: (m['sku'] ?? 'LAN').toString(),
+            categoryId: (m['categoryId'] ?? '').toString(),
+            nameFr: (m['nameFr'] ?? 'Article').toString(),
+            nameAr: (m['nameAr'] ?? m['nameFr'] ?? 'Article').toString(),
+            nameEn: (m['nameEn'] ?? m['nameFr'] ?? 'Article').toString(),
+            priceMru: ((m['priceMru'] ?? 0) as num).toDouble(),
+            kitchenStation: (m['kitchenStation'] ?? 'KITCHEN').toString(),
+          );
+      final mods = (m['selectedModifiers'] is List
+              ? m['selectedModifiers'] as List
+              : const [])
+          .whereType<Map>()
+          .map((mm) => SelectedModifier.fromJson(mm.cast<String, dynamic>()))
+          .toList();
+      items.add(
+        OrderItem(
+          lineId: (m['lineId'] ?? 'LN-LAN-${items.length + 1}').toString(),
+          item: menuItem,
+          quantity: ((m['quantity'] ?? 1) as num).toInt().clamp(1, 999),
+          kitchenNote: m['kitchenNote']?.toString(),
+          sentToKitchen: m['sentToKitchen'] == true,
+          isComp: m['isComp'] == true,
+          isTakeaway: m['isTakeaway'] == true,
+          lineDiscountMru: ((m['lineDiscountMru'] ?? 0) as num).toDouble(),
+          selectedModifiers: mods,
+        ),
+      );
+    }
+    final modeStr = (j['serviceMode'] ?? 'dineIn').toString();
+    final mode = ServiceMode.values.firstWhere(
+      (sm) => sm.name == modeStr,
+      orElse: () => ServiceMode.dineIn,
+    );
+    return PosOrder(
+      id: id,
+      ticketNumber: (j['ticketNumber'] ?? id).toString(),
+      tableId: j['tableId']?.toString(),
+      tableCode: j['tableCode']?.toString(),
+      staffName: (j['staffName'] ?? 'Serveur').toString(),
+      serverName: j['serverName']?.toString(),
+      cashierName: j['cashierName']?.toString(),
+      items: items,
+      discountPercent: ((j['discountPercent'] ?? 0) as num).toDouble(),
+      discountAmountFixedMru:
+          ((j['discountAmountFixedMru'] ?? 0) as num).toDouble(),
+      arbounDepositMru: ((j['arbounDepositMru'] ?? 0) as num).toDouble(),
+      deliveryFeeMru: ((j['deliveryFeeMru'] ?? 0) as num).toDouble(),
+      status: (j['status'] ?? 'open').toString(),
+      createdAt:
+          DateTime.tryParse((j['createdAt'] ?? '').toString()) ?? DateTime.now(),
+      serviceMode: mode,
+      customerName: j['customerName']?.toString(),
+      customerPhone: j['customerPhone']?.toString(),
+      deliveryAddress: j['deliveryAddress']?.toString(),
+      orderComment: j['orderComment']?.toString(),
+      isTraining: j['isTraining'] == true,
+      takeawayNumber:
+          j['takeawayNumber'] is num ? (j['takeawayNumber'] as num).toInt() : null,
+    );
+  }
+
+  Map<String, dynamic> _serializeKdsForLan(KdsTicket k) => {
+        'id': k.id,
+        'orderId': k.orderId,
+        'orderCode': k.orderCode,
+        'tableOrTargetLabel': k.tableOrTargetLabel,
+        'tableCode': k.tableCode,
+        'serviceMode': k.serviceMode.name,
+        'deliveryZoneName': k.deliveryZoneName,
+        'takeawayNumber': k.takeawayNumber,
+        'staffName': k.staffName,
+        'orderComment': k.orderComment,
+        'isTraining': k.isTraining,
+        'sentAt': k.sentAt.toIso8601String(),
+        'readyAt': k.readyAt?.toIso8601String(),
+        'status': k.status,
+        'items': k.items
+            .map((it) => {
+                  'lineId': it.lineId,
+                  'productId': it.productId,
+                  'sku': it.sku,
+                  'nameFr': it.nameFr,
+                  'nameAr': it.nameAr,
+                  'nameEn': it.nameEn,
+                  'quantity': it.quantity,
+                  'kitchenStation': it.kitchenStation,
+                  'kitchenNote': it.kitchenNote,
+                  'ready': it.ready,
+                  'selectedModifiers':
+                      it.selectedModifiers.map((m) => m.toJson()).toList(),
+                })
+            .toList(),
+      };
+
+  KdsTicket? _deserializeKdsFromLan(Map<String, dynamic> j) {
+    final id = (j['id'] ?? '').toString();
+    if (id.isEmpty) return null;
+    final rawItems = j['items'] is List ? j['items'] as List : const [];
+    final items = <KdsTicketItem>[];
+    for (final raw in rawItems) {
+      if (raw is! Map) continue;
+      final m = raw.cast<String, dynamic>();
+      final mods = (m['selectedModifiers'] is List
+              ? m['selectedModifiers'] as List
+              : const [])
+          .whereType<Map>()
+          .map((mm) => SelectedModifier.fromJson(mm.cast<String, dynamic>()))
+          .toList();
+      items.add(
+        KdsTicketItem(
+          lineId: (m['lineId'] ?? '').toString(),
+          productId: (m['productId'] ?? '').toString(),
+          sku: (m['sku'] ?? '').toString(),
+          nameFr: (m['nameFr'] ?? 'Article').toString(),
+          nameAr: (m['nameAr'] ?? m['nameFr'] ?? 'Article').toString(),
+          nameEn: (m['nameEn'] ?? m['nameFr'] ?? 'Article').toString(),
+          quantity: ((m['quantity'] ?? 1) as num).toInt().clamp(1, 999),
+          kitchenStation: (m['kitchenStation'] ?? 'KITCHEN').toString(),
+          kitchenNote: m['kitchenNote']?.toString(),
+          ready: m['ready'] == true,
+          selectedModifiers: mods,
+        ),
+      );
+    }
+    final modeStr = (j['serviceMode'] ?? 'dineIn').toString();
+    final mode = ServiceMode.values.firstWhere(
+      (sm) => sm.name == modeStr,
+      orElse: () => ServiceMode.dineIn,
+    );
+    return KdsTicket(
+      id: id,
+      orderId: (j['orderId'] ?? '').toString(),
+      orderCode: (j['orderCode'] ?? id).toString(),
+      tableOrTargetLabel: j['tableOrTargetLabel']?.toString(),
+      tableCode: j['tableCode']?.toString(),
+      serviceMode: mode,
+      deliveryZoneName: j['deliveryZoneName']?.toString(),
+      takeawayNumber:
+          j['takeawayNumber'] is num ? (j['takeawayNumber'] as num).toInt() : null,
+      staffName: (j['staffName'] ?? '').toString(),
+      orderComment: j['orderComment']?.toString(),
+      isTraining: j['isTraining'] == true,
+      sentAt: DateTime.tryParse((j['sentAt'] ?? '').toString()) ?? DateTime.now(),
+      readyAt: j['readyAt'] != null ? DateTime.tryParse('${j['readyAt']}') : null,
+      status: (j['status'] ?? 'preparing').toString(),
+      items: items,
+    );
+  }
+
+  void _applyRemoteLanState(Map<String, dynamic> data) {
+    bool changed = false;
+    final rev = data['rev'];
+    if (rev is num) _lanRelayRev = rev.toInt();
+
+    final closedRaw = data['closedOrderIds'];
+    if (closedRaw is List) {
+      for (final cid in closedRaw) {
+        final id = '$cid';
+        if (id.isEmpty) continue;
+        _lanClosedOrderIds.add(id);
+        if (_openOrdersById.remove(id) != null) {
+          changed = true;
+          if (_activeOrderId == id) _activeOrderId = null;
+        }
+      }
+    }
+
+    final rawOrders = data['openOrders'];
+    if (rawOrders is List) {
+      for (final raw in rawOrders) {
+        if (raw is! Map) continue;
+        final ord = _deserializeOrderFromLan(raw.cast<String, dynamic>());
+        if (ord == null || ord.items.isEmpty) continue;
+        if (_lanClosedOrderIds.contains(ord.id)) continue;
+        final existing = _openOrdersById[ord.id];
+        // Avoid overwriting a locally edited active draft that has MORE items
+        if (existing == null ||
+            ord.items.length > existing.items.length ||
+            ord.id != _activeOrderId) {
+          _openOrdersById[ord.id] = ord;
+          changed = true;
+        }
+      }
+    }
+
+    // Reconcile table statuses from merged _openOrdersById
+    final orderByTable = <String, PosOrder>{};
+    for (final o in _openOrdersById.values) {
+      if (o.tableId != null && o.items.isNotEmpty) {
+        orderByTable[o.tableId!] = o;
+      }
+    }
+    for (var i = 0; i < tables.length; i++) {
+      final t = tables[i];
+      final activeOrd = orderByTable[t.id];
+      if (activeOrd != null) {
+        if (t.status != TableStatus.occupied || t.activeOrderId != activeOrd.id) {
+          tables[i] = t.copyWith(
+            status: TableStatus.occupied,
+            activeOrderId: activeOrd.id,
+            occupiedSince: t.occupiedSince ?? activeOrd.createdAt,
+            serverName: activeOrd.serverName ?? activeOrd.staffName,
+          );
+          changed = true;
+        }
+      } else if (t.activeOrderId != null &&
+          _lanClosedOrderIds.contains(t.activeOrderId)) {
+        tables[i] = t.copyWith(
+          status: TableStatus.free,
+          clearOrder: true,
+          clearOccupied: true,
+          clearServer: true,
+        );
+        changed = true;
+      }
+    }
+
+    final rawKds = data['kdsTickets'];
+    if (rawKds is List) {
+      const rank = {'pending': 0, 'preparing': 1, 'ready': 2, 'served': 3};
+      for (final raw in rawKds) {
+        if (raw is! Map) continue;
+        final kt = _deserializeKdsFromLan(raw.cast<String, dynamic>());
+        if (kt == null) continue;
+        final idx = _kdsTickets.indexWhere((x) => x.id == kt.id);
+        if (idx == -1) {
+          _kdsTickets.insert(0, kt);
+          changed = true;
+        } else {
+          final curRank = rank[_kdsTickets[idx].status] ?? 1;
+          final newRank = rank[kt.status] ?? 1;
+          if (newRank > curRank ||
+              kt.items.where((i) => i.ready).length >
+                  _kdsTickets[idx].items.where((i) => i.ready).length) {
+            _kdsTickets[idx] = kt;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    lanRelayConnected = true;
+    lanRelayLastSyncAt = DateTime.now();
+    lanRelayLastError = null;
+    if (changed) notifyListeners();
+  }
+
+  /// Pousse les commandes ouvertes, tables et tickets KDS vers le Relais LAN local.
+  Future<bool> pushLanRelayState({
+    List<String> newlyClosedOrderIds = const [],
+  }) async {
+    if (!lanRelayEnabled || _cleanLanRelayBase.isEmpty) return false;
+    for (final cid in newlyClosedOrderIds) {
+      if (cid.isNotEmpty) _lanClosedOrderIds.add(cid);
+    }
+    try {
+      final openPayload = _openOrdersById.values
+          .where((o) => o.items.isNotEmpty && !_lanClosedOrderIds.contains(o.id))
+          .map(_serializeOrderForLan)
+          .toList();
+      final tablesPayload = tables
+          .map((t) => {
+                'id': t.id,
+                'code': t.code,
+                'status': t.status.name,
+                'activeOrderId': t.activeOrderId,
+                'serverName': t.serverName,
+              })
+          .toList();
+      final kdsPayload = _kdsTickets.take(80).map(_serializeKdsForLan).toList();
+      final resp = await _httpRequest(
+        'POST',
+        '$_cleanLanRelayBase/lan/push',
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'tenantCode': tenantCode,
+          'deviceId': lanDeviceId,
+          'deviceName': posTerminalName,
+          'openOrders': openPayload,
+          'tables': tablesPayload,
+          'kdsTickets': kdsPayload,
+          'closedOrderIds': _lanClosedOrderIds.toList(),
+        }),
+      );
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (data['ok'] == true) {
+          _applyRemoteLanState(data);
+          return true;
+        }
+      }
+      lanRelayConnected = false;
+      lanRelayLastError = 'Push LAN HTTP ${resp.statusCode}';
+      notifyListeners();
+      return false;
+    } catch (_) {
+      lanRelayConnected = false;
+      lanRelayLastError = 'Relais LAN hors ligne';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Récupère les nouvelles commandes / tables / KDS depuis le Relais LAN local.
+  Future<bool> pullLanRelayState() async {
+    if (!lanRelayEnabled || _cleanLanRelayBase.isEmpty || _lanSyncInFlight) {
+      return false;
+    }
+    _lanSyncInFlight = true;
+    try {
+      final resp = await _httpRequest(
+        'GET',
+        '$_cleanLanRelayBase/lan/state?tenant=${Uri.encodeComponent(tenantCode)}&since=$_lanRelayRev',
+      );
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (data['ok'] == true) {
+          if (data['unchanged'] == true) {
+            final wasDisconnected = !lanRelayConnected;
+            lanRelayConnected = true;
+            lanRelayLastSyncAt = DateTime.now();
+            lanRelayLastError = null;
+            if (wasDisconnected) notifyListeners();
+            return true;
+          }
+          _applyRemoteLanState(data);
+          return true;
+        }
+      }
+      if (lanRelayConnected) {
+        lanRelayConnected = false;
+        lanRelayLastError = 'Pull LAN HTTP ${resp.statusCode}';
+        notifyListeners();
+      }
+      return false;
+    } catch (_) {
+      if (lanRelayConnected) {
+        lanRelayConnected = false;
+        lanRelayLastError = 'Relais LAN hors ligne';
+        notifyListeners();
+      }
+      return false;
+    } finally {
+      _lanSyncInFlight = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopLanRelayPolling();
+    super.dispose();
   }
 }

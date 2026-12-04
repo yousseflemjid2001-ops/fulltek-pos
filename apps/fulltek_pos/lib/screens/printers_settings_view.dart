@@ -15,10 +15,12 @@ class PrintersSettingsView extends StatefulWidget {
 
 class _PrintersSettingsViewState extends State<PrintersSettingsView> {
   bool _checking = false;
+  bool _checkingLan = false;
   int _sectionTab = 0; // 0 = Imprimantes & Matériel, 1 = Poste Caisse & Écran
   String? _testingStation;
   final Map<String, TextEditingController> _targetCtrls = {};
   final Map<String, TextEditingController> _portCtrls = {};
+  late final TextEditingController _lanUrlCtrl;
 
   TextEditingController _targetCtrlFor(String k) {
     return _targetCtrls.putIfAbsent(k, () {
@@ -130,6 +132,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
   @override
   void initState() {
     super.initState();
+    _lanUrlCtrl = TextEditingController(text: widget.store.lanRelayUrl);
     for (final k in widget.store.stationPrinters.keys) {
       _targetCtrlFor(k);
       _portCtrlFor(k);
@@ -139,6 +142,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
 
   @override
   void dispose() {
+    _lanUrlCtrl.dispose();
     for (final c in _targetCtrls.values) {
       c.dispose();
     }
@@ -1000,6 +1004,227 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                         ),
                       ],
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              // 📡 Relais LAN Multi-Caisses / Tablettes / KDS (Wi-Fi local SANS Internet)
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: store.lanRelayEnabled
+                        ? (store.lanRelayConnected
+                            ? p.success.withValues(alpha: 0.7)
+                            : p.warning.withValues(alpha: 0.7))
+                        : p.border,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.wifi_tethering_rounded,
+                          color: store.lanRelayConnected
+                              ? p.success
+                              : (store.lanRelayEnabled
+                                  ? p.warning
+                                  : p.primary),
+                          size: 24,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '📡 Relais LAN Multi-Caisses / Tablettes / KDS (Sans Internet)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 14,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                'Synchronise automatiquement les tables, commandes ouvertes et bons cuisine (KDS) sur le Wi-Fi local du restaurant même si Internet est coupé.',
+                                style: TextStyle(
+                                    fontSize: 11.5, color: p.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: (store.lanRelayConnected
+                                    ? p.success
+                                    : (store.lanRelayEnabled
+                                        ? p.warning
+                                        : p.textMuted))
+                                .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            store.lanRelayConnected
+                                ? '🟢 Relais LAN Actif'
+                                : (store.lanRelayEnabled
+                                    ? '🟠 En attente du Relais'
+                                    : '⚪ Désactivé'),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: store.lanRelayConnected
+                                  ? p.success
+                                  : (store.lanRelayEnabled
+                                      ? p.warning
+                                      : p.textMuted),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Activer la synchronisation Réseau Local (Wi-Fi / LAN)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 13),
+                      ),
+                      subtitle: Text(
+                        'Sur le PC Caisse Maître : laissez http://127.0.0.1:19100 · Sur Tablettes / Caisses secondaires / KDS : saisissez l’IP Wi-Fi du PC Caisse (ex: http://192.168.1.50:19100).',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                      value: store.lanRelayEnabled,
+                      onChanged: (v) async {
+                        setState(() => _checkingLan = true);
+                        final ok = await store.configureLanRelay(
+                          enabled: v,
+                          url: _lanUrlCtrl.text.trim(),
+                        );
+                        if (mounted) {
+                          setState(() => _checkingLan = false);
+                          if (v) {
+                            _toast(
+                              ok
+                                  ? '✅ Relais LAN connecté ! Tables & KDS synchronisés en Wi-Fi local.'
+                                  : '⚠️ Relais LAN activé mais non détecté (${store.lanRelayLastError ?? 'vérifiez Print Bridge'}).',
+                              isError: !ok,
+                            );
+                          }
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _lanUrlCtrl,
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Adresse du Relais LAN (PC Caisse Maître)',
+                              hintText: 'http://192.168.1.50:19100',
+                              isDense: true,
+                              prefixIcon: Icon(Icons.lan_rounded, size: 18),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          onPressed: _checkingLan
+                              ? null
+                              : () async {
+                                  setState(() => _checkingLan = true);
+                                  final ok = await store.configureLanRelay(
+                                    enabled: true,
+                                    url: _lanUrlCtrl.text.trim(),
+                                  );
+                                  if (mounted) {
+                                    setState(() => _checkingLan = false);
+                                    _toast(
+                                      ok
+                                          ? '✅ Relais LAN connecté (${store.lanRelayUrl})'
+                                          : '❌ ${store.lanRelayLastError ?? 'Impossible de joindre le Relais LAN'}',
+                                      isError: !ok,
+                                    );
+                                  }
+                                },
+                          icon: _checkingLan
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2),
+                                )
+                              : const Icon(Icons.link_rounded, size: 17),
+                          label: const Text('Tester & Connecter'),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          onPressed: (!store.lanRelayEnabled || _checkingLan)
+                              ? null
+                              : () async {
+                                  final ok = await store.syncLanRelayNow();
+                                  if (mounted) {
+                                    _toast(
+                                      ok
+                                          ? '🔄 Synchronisation LAN effectuée !'
+                                          : '⚠️ Relais LAN injoignable.',
+                                      isError: !ok,
+                                    );
+                                  }
+                                },
+                          icon: const Icon(Icons.sync_rounded, size: 17),
+                          label: const Text('Synchro'),
+                        ),
+                      ],
+                    ),
+                    if (store.lanRelayHostIps.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: p.primary.withValues(alpha: 0.35)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '📱 Adresse Wi-Fi locale de ce PC Caisse (à saisir sur vos Tablettes & KDS) :',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            ...store.lanRelayHostIps.map(
+                              (ip) => SelectableText(
+                                store.lanRelayPosWebAvailable
+                                    ? '• Relais LAN : http://$ip:19100   |   POS Offline Tablette : http://$ip:19100/pos/'
+                                    : '• Relais LAN : http://$ip:19100',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.primary,
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
