@@ -2979,6 +2979,59 @@ function createApp(options = {}) {
         return sendJson(res, 200, { ok: true, customer: row });
       }
 
+      if (req.method === 'GET' && p === '/api/pos/backoffice/erp-state') {
+        const tenantRow = database
+          .prepare('SELECT erp_financial_state_json FROM tenants WHERE id = ? LIMIT 1')
+          .get(currentTenant.id);
+        let parsed = {};
+        try {
+          parsed = JSON.parse((tenantRow && tenantRow.erp_financial_state_json) || '{}') || {};
+        } catch (_) {
+          parsed = {};
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          thirdPartySettlements: Array.isArray(parsed.thirdPartySettlements) ? parsed.thirdPartySettlements : [],
+          treasuryMovements: Array.isArray(parsed.treasuryMovements) ? parsed.treasuryMovements : [],
+          payrollEmployees: Array.isArray(parsed.payrollEmployees) ? parsed.payrollEmployees : [],
+          payrollTransactions: Array.isArray(parsed.payrollTransactions) ? parsed.payrollTransactions : [],
+          updatedAt: parsed.updatedAt || null,
+        });
+      }
+
+      if (req.method === 'POST' && p === '/api/pos/backoffice/erp-state') {
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const tenantRow = database
+          .prepare('SELECT erp_financial_state_json FROM tenants WHERE id = ? LIMIT 1')
+          .get(currentTenant.id);
+        let cur = {};
+        try {
+          cur = JSON.parse((tenantRow && tenantRow.erp_financial_state_json) || '{}') || {};
+        } catch (_) {
+          cur = {};
+        }
+        const nextState = {
+          thirdPartySettlements: Array.isArray(b.thirdPartySettlements)
+            ? b.thirdPartySettlements.slice(0, 500)
+            : (Array.isArray(cur.thirdPartySettlements) ? cur.thirdPartySettlements : []),
+          treasuryMovements: Array.isArray(b.treasuryMovements)
+            ? b.treasuryMovements.slice(0, 500)
+            : (Array.isArray(cur.treasuryMovements) ? cur.treasuryMovements : []),
+          payrollEmployees: Array.isArray(b.payrollEmployees)
+            ? b.payrollEmployees
+            : (Array.isArray(cur.payrollEmployees) ? cur.payrollEmployees : []),
+          payrollTransactions: Array.isArray(b.payrollTransactions)
+            ? b.payrollTransactions.slice(0, 600)
+            : (Array.isArray(cur.payrollTransactions) ? cur.payrollTransactions : []),
+          updatedAt: new Date().toISOString(),
+        };
+        database
+          .prepare('UPDATE tenants SET erp_financial_state_json = ? WHERE id = ?')
+          .run(JSON.stringify(nextState), currentTenant.id);
+        return sendJson(res, 200, { ok: true, updatedAt: nextState.updatedAt });
+      }
+
       if (req.method === 'POST' && p === '/api/pos/backoffice/purge') {
         const parsed = await readJsonBody(req, standardLimit);
         const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};

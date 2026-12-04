@@ -1225,6 +1225,7 @@ function runMigrations(database) {
   // All ALTER TABLE ADD COLUMN migrations MUST use constant defaults (SQLite 3.50 rule on non-empty tables)
   ensureColumn(database, 'tenants', 'delivery_zones_json', "TEXT DEFAULT '[]'");
   ensureColumn(database, 'tenants', 'free_delivery_above_mru', 'INTEGER DEFAULT 1500');
+  ensureColumn(database, 'tenants', 'erp_financial_state_json', "TEXT DEFAULT '{}'");
 
   ensureColumn(database, 'customer_credits_karni', 'account_ref', "TEXT DEFAULT ''");
   ensureColumn(database, 'customer_credits_karni', 'card_code', "TEXT DEFAULT ''");

@@ -4061,6 +4061,339 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     reasonCtrl.dispose();
   }
 
+  void _showTreasuryAccountLedgerDialog(
+    PosStore store,
+    PosPalette p,
+    String account,
+    double currentBalance,
+  ) {
+    final entries = store.accountLedgerEntries(account);
+    final totalIn = entries
+        .where((e) => e.deltaMru > 0)
+        .fold<double>(0.0, (s, e) => s + e.deltaMru);
+    final totalOut = entries
+        .where((e) => e.deltaMru < 0)
+        .fold<double>(0.0, (s, e) => s + (-e.deltaMru));
+
+    void exportLedgerCsv() {
+      final buf = StringBuffer('\uFEFF');
+      buf.writeln('Date;Piece;Categorie;Libelle;Entree (MRU);Sortie (MRU)');
+      for (final e in entries) {
+        final dtStr =
+            '${e.date.day.toString().padLeft(2, '0')}/${e.date.month.toString().padLeft(2, '0')}/${e.date.year} ${e.date.hour.toString().padLeft(2, '0')}:${e.date.minute.toString().padLeft(2, '0')}';
+        final inc = e.deltaMru >= 0 ? e.deltaMru.toStringAsFixed(0) : '';
+        final out = e.deltaMru < 0 ? (-e.deltaMru).toStringAsFixed(0) : '';
+        buf.writeln(
+            '"$dtStr";"${e.piece}";"${e.category}";"${e.label.replaceAll('"', '""')}";$inc;$out');
+      }
+      final ok = downloadTextFile(
+          'FullTek_GrandLivre_${account.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')}.csv',
+          buf.toString());
+      _toast(ok ? '📊 Export Excel Grand Livre téléchargé.' : 'Export prêt.');
+    }
+
+    void exportLedgerPdf() {
+      final rowsHtml = entries.map((e) {
+        final dtStr =
+            '${e.date.day.toString().padLeft(2, '0')}/${e.date.month.toString().padLeft(2, '0')}/${e.date.year} ${e.date.hour.toString().padLeft(2, '0')}:${e.date.minute.toString().padLeft(2, '0')}';
+        final inc = e.deltaMru >= 0
+            ? '<span style="color:#059669;font-weight:800">+${e.deltaMru.toStringAsFixed(0)}</span>'
+            : '—';
+        final out = e.deltaMru < 0
+            ? '<span style="color:#dc2626;font-weight:800">-${(-e.deltaMru).toStringAsFixed(0)}</span>'
+            : '—';
+        return '<tr><td>$dtStr</td><td><b>${e.piece}</b></td><td>${e.category}</td><td>${e.label}</td><td style="text-align:right">$inc</td><td style="text-align:right">$out</td></tr>';
+      }).join();
+      final html = '''
+        <style>@page { size: A4 portrait; margin: 14mm; }</style>
+        <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;">
+          <h2 style="margin:0;">${store.tenantName} — Grand Livre : $account (${_treasuryCodeFor(account)})</h2>
+          <p style="margin:4px 0 10px;color:#475569;font-size:11.5px;">
+            Total Entrées : <b style="color:#059669">+${totalIn.toStringAsFixed(0)} MRU</b> ·
+            Total Sorties : <b style="color:#dc2626">-${totalOut.toStringAsFixed(0)} MRU</b> ·
+            Solde Actuel : <b>${currentBalance.toStringAsFixed(0)} MRU</b>
+          </p>
+          <table border="1" cellspacing="0" cellpadding="5" style="width:100%;border-collapse:collapse;font-size:10.5px;">
+            <thead style="background:#0f172a;color:#fff;">
+              <tr><th>Date</th><th>Pièce</th><th>Type</th><th>Détail / Opération</th><th style="text-align:right">Entrée</th><th style="text-align:right">Sortie</th></tr>
+            </thead>
+            <tbody>${rowsHtml.isNotEmpty ? rowsHtml : '<tr><td colspan="6" style="text-align:center;">Aucun mouvement</td></tr>'}</tbody>
+          </table>
+        </div>
+      ''';
+      printReportA4Html('Grand Livre $account', html);
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Row(
+          children: [
+            Icon(Icons.account_balance_wallet_rounded, color: p.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Grand Livre · $account (${_treasuryCodeFor(account)})'),
+                  Text(
+                    'Entrées: +${totalIn.toStringAsFixed(0)} MRU · Sorties: -${totalOut.toStringAsFixed(0)} MRU · Solde: ${currentBalance.toStringAsFixed(0)} MRU',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: exportLedgerCsv,
+              icon: const Icon(Icons.table_chart_rounded, size: 15),
+              label: const Text('Excel'),
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              onPressed: exportLedgerPdf,
+              icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
+              label: const Text('PDF A4'),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 780,
+          height: 440,
+          child: entries.isEmpty
+              ? Center(
+                  child: Text(
+                    'Aucun mouvement enregistré sur $account.',
+                    style: TextStyle(color: p.textMuted),
+                  ),
+                )
+              : SingleChildScrollView(
+                  child: DataTable(
+                    headingRowHeight: 36,
+                    dataRowMinHeight: 38,
+                    dataRowMaxHeight: 46,
+                    columnSpacing: 14,
+                    columns: const [
+                      DataColumn(label: Text('Date', style: TextStyle(fontWeight: FontWeight.w800))),
+                      DataColumn(label: Text('Pièce', style: TextStyle(fontWeight: FontWeight.w800))),
+                      DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.w800))),
+                      DataColumn(label: Text('Opération', style: TextStyle(fontWeight: FontWeight.w800))),
+                      DataColumn(label: Text('Entrée / Sortie', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+                    ],
+                    rows: entries.map((e) {
+                      final dtStr =
+                          '${e.date.day.toString().padLeft(2, '0')}/${e.date.month.toString().padLeft(2, '0')} ${e.date.hour.toString().padLeft(2, '0')}:${e.date.minute.toString().padLeft(2, '0')}';
+                      final isPos = e.deltaMru >= 0;
+                      return DataRow(cells: [
+                        DataCell(Text(dtStr, style: const TextStyle(fontSize: 11.5))),
+                        DataCell(Text(e.piece, style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, fontWeight: FontWeight.w700))),
+                        DataCell(Text(e.category, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800))),
+                        DataCell(ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 280),
+                          child: Text(e.label, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5)),
+                        )),
+                        DataCell(Text(
+                          '${isPos ? '+' : '-'}${e.deltaMru.abs().toStringAsFixed(0)} MRU',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12,
+                            color: isPos ? p.success : Colors.redAccent,
+                          ),
+                        )),
+                      ]);
+                    }).toList(),
+                  ),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fermer'),
+          ),
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.fact_check_outlined, size: 17),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _showTreasuryInventoryDialog(
+                store,
+                p,
+                store.computeTreasuryBalances(),
+                initialAccount: account,
+              );
+            },
+            label: const Text('Inventaire / Contrôler ce compte'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showResolveInvestigationDialog(
+    PosStore store,
+    PosPalette p,
+    TreasuryMovement mv,
+  ) async {
+    final commentCtrl = TextEditingController();
+    final resolutionCtrl = TextEditingController();
+    bool applyAdjustment = false; // false = Cas A (Erreur retrouvée), true = Cas B (Perte/Réajustement)
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final live = store.treasuryMovements
+              .cast<TreasuryMovement?>()
+              .firstWhere((x) => x?.id == mv.id, orElse: () => mv)!;
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text('🔍 Clôture d\'Enquête d\'Écart · ${live.id}'),
+            content: SizedBox(
+              width: 540,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.redAccent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: Colors.redAccent.withValues(alpha: 0.4)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${live.fromAccount} · Théorique: ${live.theoreticalMru.toStringAsFixed(0)} MRU · Compté: ${live.countedMru.toStringAsFixed(0)} MRU → Écart: ${live.amountMru >= 0 ? '+' : ''}${live.amountMru.toStringAsFixed(0)} MRU',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900, fontSize: 12.5),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Journal d\'enquête : ${live.reason}',
+                            style:
+                                TextStyle(fontSize: 11.5, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: commentCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Ajouter une note d\'enquête horodatée',
+                              hintText: 'Ex: Preuve Bankily vérifiée avec le livreur…',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: () {
+                            if (commentCtrl.text.trim().isEmpty) return;
+                            store.addTreasuryInvestigationComment(
+                                live.id, commentCtrl.text.trim());
+                            commentCtrl.clear();
+                            setD(() {});
+                          },
+                          child: const Text('➕ Ajouter'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Décision de clôture :',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          selected: !applyAdjustment,
+                          onSelected: (_) =>
+                              setD(() => applyAdjustment = false),
+                          label: const Text(
+                            'Cas A : Erreur retrouvée / Mouvement saisi (Clôturer sans perte)',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                        ChoiceChip(
+                          selected: applyAdjustment,
+                          onSelected: (_) =>
+                              setD(() => applyAdjustment = true),
+                          label: const Text(
+                            'Cas B : Perte / Manquant confirmé (Réajuster le solde)',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: resolutionCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Motif de clôture / Imputation *',
+                        hintText:
+                            'Ex: BL fournisseur oublié saisi · ou Perte caisse imputée…',
+                        isDense: true,
+                      ),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(err!,
+                          style: const TextStyle(
+                              color: Colors.redAccent, fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Laisser ouverte'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor:
+                      applyAdjustment ? Colors.redAccent : p.success,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  if (resolutionCtrl.text.trim().isEmpty) {
+                    setD(() => err = 'Indiquez la conclusion de l\'enquête.');
+                    return;
+                  }
+                  store.resolveTreasuryInvestigation(
+                    live.id,
+                    applyAdjustment: applyAdjustment,
+                    resolutionNote: resolutionCtrl.text.trim(),
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast(applyAdjustment
+                      ? '✅ Enquête ${live.id} clôturée avec réajustement de solde.'
+                      : '✅ Enquête ${live.id} clôturée sans réajustement (erreur retrouvée).');
+                },
+                child: const Text('Clôturer l\'Enquête'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    commentCtrl.dispose();
+    resolutionCtrl.dispose();
+  }
+
   void _exportTreasuryCsv(PosStore store, Map<String, double> balances) {
     final buf = StringBuffer('\uFEFF');
     buf.writeln('Compte Tresorerie;Classification;Solde Actuel (MRU)');
@@ -4083,6 +4416,15 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     final accRows = balances.entries.map((e) {
       return '<tr><td><b>${_treasuryCodeFor(e.key)}</b></td><td>${e.key}</td><td style="text-align:right;font-weight:900;color:${e.value >= 0 ? '#059669' : '#dc2626'}">${e.value.toStringAsFixed(0)} MRU</td></tr>';
     }).join();
+    final movRows = store.treasuryMovements.take(60).map((m) {
+      final dt = m.createdAt.toLocal();
+      final dtStr =
+          '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+      final desc = m.type == 'TRANSFER_580'
+          ? '${m.fromAccount} → ${m.toAccount}'
+          : '${m.fromAccount} (Théor: ${m.theoreticalMru.toStringAsFixed(0)} / Réel: ${m.countedMru.toStringAsFixed(0)})';
+      return '<tr><td>$dtStr</td><td><b>${m.id}</b></td><td>${m.type}</td><td>$desc</td><td style="text-align:right;font-weight:800">${m.amountMru >= 0 && m.type != 'TRANSFER_580' ? '+' : ''}${m.amountMru.toStringAsFixed(0)} MRU</td><td>${m.status}</td><td>${m.reason}</td></tr>';
+    }).join();
     final html = '''
       <style>@page { size: A4 portrait; margin: 14mm; }</style>
       <div style="font-family:Arial,sans-serif;color:#0f172a;padding:12px;">
@@ -4093,6 +4435,13 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             <tr><th>Classification</th><th>Compte / Portefeuille</th><th style="text-align:right">Solde Actuel</th></tr>
           </thead>
           <tbody>$accRows</tbody>
+        </table>
+        <h3 style="margin:18px 0 6px;">Journal des Virements Internes (580), Inventaires &amp; Enquêtes</h3>
+        <table border="1" cellspacing="0" cellpadding="5" style="width:100%;border-collapse:collapse;font-size:10.5px;">
+          <thead style="background:#1e293b;color:#fff;">
+            <tr><th>Date</th><th>Pièce</th><th>Type</th><th>Comptes / Contrôle</th><th style="text-align:right">Montant/Écart</th><th>Statut</th><th>Motif</th></tr>
+          </thead>
+          <tbody>${movRows.isNotEmpty ? movRows : '<tr><td colspan="7" style="text-align:center;">Aucun virement ni inventaire enregistré</td></tr>'}</tbody>
         </table>
       </div>
     ''';
@@ -4180,9 +4529,8 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                           final posVal = e.value >= 0;
                           return InkWell(
                             borderRadius: BorderRadius.circular(14),
-                            onTap: () => _showTreasuryInventoryDialog(
-                                store, p, balances,
-                                initialAccount: e.key),
+                            onTap: () => _showTreasuryAccountLedgerDialog(
+                                store, p, e.key, e.value),
                             child: Container(
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
@@ -4212,6 +4560,13 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
+                                      Text(
+                                        _treasuryCodeFor(e.key).split('·').first.trim(),
+                                        style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: p.textMuted),
+                                      ),
                                     ],
                                   ),
                                   Text(
@@ -4222,11 +4577,36 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                       color: posVal ? p.success : p.danger,
                                     ),
                                   ),
-                                  Text(
-                                    '${_treasuryCodeFor(e.key)} · Cliquer pour contrôler',
-                                    style: TextStyle(
-                                        fontSize: 10.5, color: p.textMuted),
-                                    overflow: TextOverflow.ellipsis,
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '📜 Grand Livre',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: p.primary),
+                                      ),
+                                      InkWell(
+                                        borderRadius: BorderRadius.circular(6),
+                                        onTap: () =>
+                                            _showTreasuryInventoryDialog(
+                                                store, p, balances,
+                                                initialAccount: e.key),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          child: Text(
+                                            '📋 Contrôler',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
+                                                color: p.accent),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
@@ -4303,17 +4683,10 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                     ? FilledButton(
                                         style: FilledButton.styleFrom(
                                             backgroundColor: Colors.redAccent),
-                                        onPressed: () {
-                                          store.resolveTreasuryInvestigation(
-                                            m.id,
-                                            applyAdjustment: true,
-                                            resolutionNote:
-                                                'Régularisé par Direction',
-                                          );
-                                          _toast(
-                                              '✅ Enquête ${m.id} clôturée & solde réajusté.');
-                                        },
-                                        child: const Text('Régulariser',
+                                        onPressed: () =>
+                                            _showResolveInvestigationDialog(
+                                                store, p, m),
+                                        child: const Text('Enquête / Clôturer',
                                             style: TextStyle(fontSize: 11)),
                                       )
                                     : Chip(

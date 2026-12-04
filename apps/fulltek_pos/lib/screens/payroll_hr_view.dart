@@ -41,8 +41,9 @@ class _PayrollHrViewState extends State<PayrollHrView> {
   void _exportPayrollCsv(PosStore store) {
     final buf = StringBuffer('\uFEFF');
     buf.writeln(
-        'Compte 421;Employe;Poste;Telephone;Salaire Base;Primes;Avances Mois;Retenue Pret Mois;Net Restant a Payer;Encours Total Prets;Dernier Mois Paye');
+        'Compte 421;Employe;Poste;Telephone;Salaire Base;Primes;Nb Avances;Avances Mois;Echeance Pret Mois;Net a Payer;Reste Pret Apres Paie;Encours Total Prets;Dernier Mois Paye');
     for (final e in store.payrollEmployees) {
+      final advCnt = store.employeeAdvanceCountThisMonth(e.id);
       buf.writeln([
         _csvEsc(e.accountRef),
         _csvEsc(e.name),
@@ -50,9 +51,11 @@ class _PayrollHrViewState extends State<PayrollHrView> {
         _csvEsc(e.phone),
         e.baseSalaryMru.toStringAsFixed(0),
         e.monthlyBonusMru.toStringAsFixed(0),
+        advCnt,
         e.currentMonthAdvancesMru.toStringAsFixed(0),
         e.effectiveMonthlyLoanInstallmentMru.toStringAsFixed(0),
         e.remainingMonthlyAvailableMru.toStringAsFixed(0),
+        e.remainingLoanAfterMonthlyPayMru.toStringAsFixed(0),
         e.totalOutstandingLoansMru.toStringAsFixed(0),
         _csvEsc(e.lastPaidMonth),
       ].join(';'));
@@ -66,26 +69,40 @@ class _PayrollHrViewState extends State<PayrollHrView> {
 
   void _exportPayrollPdf(PosStore store) {
     final rows = store.payrollEmployees.map((e) {
+      final advCnt = store.employeeAdvanceCountThisMonth(e.id);
+      final advTxt = e.currentMonthAdvancesMru > 0
+          ? '-${e.currentMonthAdvancesMru.toStringAsFixed(0)}${advCnt > 0 ? ' (${advCnt}x)' : ''}'
+          : '0';
       return '''
       <tr>
         <td><b>${e.accountRef}</b></td>
-        <td>${e.name}<br/><small>${e.roleLabel}</small></td>
+        <td><b>${e.name}</b><br/><small>${e.roleLabel}</small></td>
         <td style="text-align:right">${e.baseSalaryMru.toStringAsFixed(0)}</td>
-        <td style="text-align:right;color:#dc2626">-${e.currentMonthAdvancesMru.toStringAsFixed(0)}</td>
+        <td style="text-align:right;color:#059669">${e.monthlyBonusMru > 0 ? '+${e.monthlyBonusMru.toStringAsFixed(0)}' : '0'}</td>
+        <td style="text-align:right;color:#dc2626">$advTxt</td>
         <td style="text-align:right;color:#d97706">-${e.effectiveMonthlyLoanInstallmentMru.toStringAsFixed(0)}</td>
         <td style="text-align:right;font-weight:900;color:#059669">${e.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU</td>
-        <td style="text-align:right">${e.totalOutstandingLoansMru.toStringAsFixed(0)} MRU</td>
+        <td style="text-align:right">${e.remainingLoanAfterMonthlyPayMru.toStringAsFixed(0)} MRU</td>
       </tr>''';
     }).join();
 
     final html = '''
       <style>@page { size: A4 portrait; margin: 14mm; }</style>
       <div style="font-family:Arial,sans-serif;color:#0f172a;padding:12px;">
-        <h2 style="margin:0;">${store.tenantName} — État de Paie, Avances &amp; Prêts (${store.currentMonthKey})</h2>
+        <h2 style="margin:0;">${store.tenantName} — Tableau Mensuel de Clôture de Paie (${store.currentMonthKey})</h2>
         <p style="margin:4px 0 12px;color:#475569;font-size:11px;">Édité le ${_fmtDate(DateTime.now())}</p>
-        <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+        <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11px;">
           <thead style="background:#0f172a;color:#fff;">
-            <tr><th>Compte</th><th>Employé</th><th style="text-align:right">Salaire</th><th style="text-align:right">Avances Mois</th><th style="text-align:right">Retenue Prêt</th><th style="text-align:right">Net Restant</th><th style="text-align:right">Encours Prêts</th></tr>
+            <tr>
+              <th>Compte</th>
+              <th>Employé</th>
+              <th style="text-align:right">Salaire Base</th>
+              <th style="text-align:right">Primes</th>
+              <th style="text-align:right">Avances Mois</th>
+              <th style="text-align:right">Échéance Prêt</th>
+              <th style="text-align:right">Net à Payer</th>
+              <th style="text-align:right">Reste Prêt Après Paie</th>
+            </tr>
           </thead>
           <tbody>$rows</tbody>
         </table>
@@ -280,7 +297,9 @@ class _PayrollHrViewState extends State<PayrollHrView> {
     final p = FullTekThemes.paletteOf(context);
     final balances = store.computeTreasuryBalances();
     final amtCtrl = TextEditingController();
+    final instCtrl = TextEditingController(text: '2000');
     final noteCtrl = TextEditingController();
+    bool convertOverflowToLoan = false;
     String treasuryAcc = 'Caisse Centrale';
     String? err;
 
@@ -290,38 +309,69 @@ class _PayrollHrViewState extends State<PayrollHrView> {
         builder: (ctx, setD) {
           final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
           final afterAvail = emp.remainingMonthlyAvailableMru - amt;
+          final availableNow = emp.remainingMonthlyAvailableMru > 0
+              ? emp.remainingMonthlyAvailableMru
+              : 0.0;
+          final overflowAmt =
+              (amt - availableNow) > 0 ? (amt - availableNow) : 0.0;
+
           void submit({bool printA4 = false, bool print80 = false}) async {
             if (amt <= 0) {
               setD(() => err = 'Saisissez un montant valide.');
               return;
             }
-            final tx = store.recordEmployeeAdvance(
-              employeeId: emp.id,
-              amountMru: amt,
-              treasuryAccount: treasuryAcc,
-              note: noteCtrl.text.trim(),
-            );
+            PayrollTransaction? tx;
+            if (convertOverflowToLoan && overflowAmt > 0.01) {
+              final inst = double.tryParse(instCtrl.text.trim()) ?? 2000;
+              if (availableNow > 0.01) {
+                store.recordEmployeeAdvance(
+                  employeeId: emp.id,
+                  amountMru: availableNow,
+                  treasuryAccount: treasuryAcc,
+                  note:
+                      '${noteCtrl.text.trim().isNotEmpty ? '${noteCtrl.text.trim()} · ' : ''}Part avance sur salaire dispo',
+                );
+              }
+              tx = store.recordEmployeeLoan(
+                employeeId: emp.id,
+                amountMru: overflowAmt,
+                monthlyInstallmentMru: inst > 0 ? inst : overflowAmt,
+                consolidateWithExisting: true,
+                treasuryAccount: treasuryAcc,
+                note:
+                    '${noteCtrl.text.trim().isNotEmpty ? '${noteCtrl.text.trim()} · ' : ''}Surplus avance converti en prêt',
+              );
+            } else {
+              tx = store.recordEmployeeAdvance(
+                employeeId: emp.id,
+                amountMru: amt,
+                treasuryAccount: treasuryAcc,
+                note: noteCtrl.text.trim(),
+              );
+            }
             if (tx == null) return;
             final updated =
                 store.payrollEmployees.firstWhere((e) => e.id == emp.id);
             Navigator.of(ctx).pop();
-            _toast(
-                '✅ Avance ${amt.toStringAsFixed(0)} MRU accordée à ${emp.name} ($treasuryAcc).');
+            _toast(convertOverflowToLoan && overflowAmt > 0.01
+                ? '✅ Versé ${amt.toStringAsFixed(0)} MRU à ${emp.name} (dont ${overflowAmt.toStringAsFixed(0)} MRU convertis en Prêt).'
+                : '✅ Avance ${amt.toStringAsFixed(0)} MRU accordée à ${emp.name} ($treasuryAcc).');
             if (printA4) {
               _printPayrollVoucherA4OrA5(store, tx, updated, isA5: true);
             } else if (print80) {
               final ticket = [
                 '====================================',
-                '     BON D\'AVANCE SALAIRE (421)',
+                '     BON D\'AVANCE / PRET EMPLOYE',
                 '          ${store.tenantName}',
                 '------------------------------------',
                 'Piece: ${tx.id}',
                 'Employe: ${emp.accountRef} - ${emp.name}',
                 'Source: $treasuryAcc',
                 '------------------------------------',
-                'Montant avance:         ${ReceiptFormatter.formatMru(amt)}',
+                'Montant verse:          ${ReceiptFormatter.formatMru(amt)}',
                 'Cumul avances mois:     ${ReceiptFormatter.formatMru(updated.currentMonthAdvancesMru)}',
                 'Reste salaire dispo:    ${ReceiptFormatter.formatMru(updated.remainingMonthlyAvailableMru)}',
+                'Encours pret restant:   ${ReceiptFormatter.formatMru(updated.totalOutstandingLoansMru)}',
                 '------------------------------------',
                 'Signature Employe :',
                 '',
@@ -337,7 +387,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
             backgroundColor: p.surface,
             title: Text('💵 Donner Avance — ${emp.name} (${emp.accountRef})'),
             content: SizedBox(
-              width: 480,
+              width: 500,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -376,15 +426,49 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                     if (amt > 0 && afterAvail < 0) ...[
                       const SizedBox(height: 8),
                       Container(
-                        padding: const EdgeInsets.all(8),
+                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: Colors.orange.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: Colors.orange),
                         ),
-                        child: Text(
-                          '⚠️ Attention : cette avance dépasse le disponible du mois de ${(-afterAvail).toStringAsFixed(0)} MRU. (Utilisez "Accorder Prêt" si vous souhaitez étaler sur plusieurs mois.)',
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.orangeAccent),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '⚠️ Alerte Dépassement : cette avance dépasse le disponible du mois de ${overflowAmt.toStringAsFixed(0)} MRU.',
+                              style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.orangeAccent),
+                            ),
+                            const SizedBox(height: 6),
+                            SwitchListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              value: convertOverflowToLoan,
+                              onChanged: (v) =>
+                                  setD(() => convertOverflowToLoan = v),
+                              title: Text(
+                                '🔄 Convertir le surplus (${overflowAmt.toStringAsFixed(0)} MRU) en Prêt',
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            if (convertOverflowToLoan) ...[
+                              const SizedBox(height: 4),
+                              TextField(
+                                controller: instCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText:
+                                      'Mensualité de retenue du prêt (MRU/mois)',
+                                  suffixText: 'MRU',
+                                  isDense: true,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],
@@ -444,6 +528,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
       ),
     );
     amtCtrl.dispose();
+    instCtrl.dispose();
     noteCtrl.dispose();
   }
 
@@ -459,6 +544,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
     );
     final noteCtrl = TextEditingController();
     bool consolidate = true;
+    bool deferParallel = false;
     String treasuryAcc = 'Caisse Centrale';
     String? err;
 
@@ -468,12 +554,59 @@ class _PayrollHrViewState extends State<PayrollHrView> {
         builder: (ctx, setD) {
           final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
           final inst = double.tryParse(instCtrl.text.trim()) ?? 0;
+
+          Future<void> submit({bool printA4 = false, bool print80 = false}) async {
+            if (amt <= 0 || inst <= 0) {
+              setD(() => err = 'Montant et mensualité > 0 requis.');
+              return;
+            }
+            final tx = store.recordEmployeeLoan(
+              employeeId: emp.id,
+              amountMru: amt,
+              monthlyInstallmentMru: inst,
+              consolidateWithExisting: consolidate,
+              deferParallelUntilPrimaryPaid: !consolidate && deferParallel,
+              treasuryAccount: treasuryAcc,
+              note: noteCtrl.text.trim(),
+            );
+            if (tx == null) return;
+            final updated =
+                store.payrollEmployees.firstWhere((e) => e.id == emp.id);
+            Navigator.of(ctx).pop();
+            _toast('✅ Prêt enregistré pour ${emp.name}.');
+            if (printA4) {
+              _printPayrollVoucherA4OrA5(store, tx, updated, isA5: false);
+            } else if (print80) {
+              final ticket = [
+                '====================================',
+                '     BON D\'AVANCE / PRET EMPLOYE',
+                '          ${store.tenantName}',
+                '------------------------------------',
+                'Piece: ${tx.id}',
+                'Employe: ${emp.accountRef} - ${emp.name}',
+                'Source: $treasuryAcc',
+                '------------------------------------',
+                'Montant verse:          ${ReceiptFormatter.formatMru(amt)}',
+                'Mensualite retenue:     ${ReceiptFormatter.formatMru(inst)}',
+                'Reste salaire dispo:    ${ReceiptFormatter.formatMru(updated.remainingMonthlyAvailableMru)}',
+                'Encours pret restant:   ${ReceiptFormatter.formatMru(updated.totalOutstandingLoansMru)}',
+                '------------------------------------',
+                'Signature Employe :',
+                '',
+                '______________________________',
+                '====================================',
+              ].join('\n');
+              await store.sendDirectPrintJob(
+                  stationKey: 'CAISSE', text: ticket);
+            }
+          }
+
           return AlertDialog(
             backgroundColor: p.surface,
             title: Text(
                 '🏦 ${hasExisting ? 'Nouveau Prêt / Re-Prêt' : 'Accorder Prêt'} — ${emp.name}'),
             content: SizedBox(
-              width: 500,
+              width: 520,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -516,6 +649,33 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                           ),
                         ],
                       ),
+                      if (!consolidate) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ChoiceChip(
+                              selected: !deferParallel,
+                              onSelected: (_) =>
+                                  setD(() => deferParallel = false),
+                              label: const Text(
+                                'Retenue immédiate dès ce mois',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                            ChoiceChip(
+                              selected: deferParallel,
+                              onSelected: (_) =>
+                                  setD(() => deferParallel = true),
+                              label: const Text(
+                                'Retenue différée (après fin Prêt #1)',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 10),
                     ],
                     Row(
@@ -587,45 +747,15 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                   onPressed: () => Navigator.of(ctx).pop(),
                   child: const Text('Annuler')),
               OutlinedButton(
-                onPressed: () {
-                  if (amt <= 0 || inst <= 0) {
-                    setD(() => err = 'Montant et mensualité > 0 requis.');
-                    return;
-                  }
-                  final tx = store.recordEmployeeLoan(
-                    employeeId: emp.id,
-                    amountMru: amt,
-                    monthlyInstallmentMru: inst,
-                    consolidateWithExisting: consolidate,
-                    treasuryAccount: treasuryAcc,
-                    note: noteCtrl.text.trim(),
-                  );
-                  if (tx == null) return;
-                  final updated =
-                      store.payrollEmployees.firstWhere((e) => e.id == emp.id);
-                  Navigator.of(ctx).pop();
-                  _toast('✅ Prêt enregistré pour ${emp.name}.');
-                  _printPayrollVoucherA4OrA5(store, tx, updated, isA5: false);
-                },
+                onPressed: () => submit(print80: true),
+                child: const Text('Valider & Ticket 80mm'),
+              ),
+              OutlinedButton(
+                onPressed: () => submit(printA4: true),
                 child: const Text('Valider & Bon A4'),
               ),
               FilledButton(
-                onPressed: () {
-                  if (amt <= 0 || inst <= 0) {
-                    setD(() => err = 'Montant et mensualité > 0 requis.');
-                    return;
-                  }
-                  store.recordEmployeeLoan(
-                    employeeId: emp.id,
-                    amountMru: amt,
-                    monthlyInstallmentMru: inst,
-                    consolidateWithExisting: consolidate,
-                    treasuryAccount: treasuryAcc,
-                    note: noteCtrl.text.trim(),
-                  );
-                  Navigator.of(ctx).pop();
-                  _toast('✅ Prêt enregistré pour ${emp.name}.');
-                },
+                onPressed: () => submit(),
                 child: const Text('Valider Prêt'),
               ),
             ],
@@ -635,6 +765,153 @@ class _PayrollHrViewState extends State<PayrollHrView> {
     );
     amtCtrl.dispose();
     instCtrl.dispose();
+    noteCtrl.dispose();
+  }
+
+  Future<void> _showGlobalMonthlyPayrollClosingDialog(PosStore store) async {
+    final p = FullTekThemes.paletteOf(context);
+    final balances = store.computeTreasuryBalances();
+    final pending = store.payrollEmployees
+        .where((e) => e.lastPaidMonth != store.currentMonthKey)
+        .toList();
+    String treasuryAcc = 'Caisse Centrale';
+    final noteCtrl = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final totalNet = pending.fold<double>(
+            0.0,
+            (s, e) =>
+                s +
+                (e.remainingMonthlyAvailableMru > 0
+                    ? e.remainingMonthlyAvailableMru
+                    : 0.0),
+          );
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text(
+                '💸 Clôture Paie Mensuelle 1-Clic (${store.currentMonthKey})'),
+            content: SizedBox(
+              width: 680,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (pending.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'Tous les salariés ont déjà été clôturés pour ce mois.',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      )
+                    else ...[
+                      Text(
+                        '${pending.length} employé(s) à régler · Total Net à décaisser : ${_fmtMoney(totalNet)}',
+                        style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.teal),
+                      ),
+                      const SizedBox(height: 8),
+                      DataTable(
+                        headingRowHeight: 34,
+                        dataRowMinHeight: 36,
+                        dataRowMaxHeight: 42,
+                        columnSpacing: 12,
+                        columns: const [
+                          DataColumn(label: Text('Employé', style: TextStyle(fontWeight: FontWeight.w800))),
+                          DataColumn(label: Text('Salaire+Pr.', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+                          DataColumn(label: Text('Avances', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+                          DataColumn(label: Text('Échéance Prêt', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+                          DataColumn(label: Text('Net à Payer', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+                          DataColumn(label: Text('Reste Prêt', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+                        ],
+                        rows: pending.map((e) {
+                          final net = e.remainingMonthlyAvailableMru > 0
+                              ? e.remainingMonthlyAvailableMru
+                              : 0.0;
+                          return DataRow(cells: [
+                            DataCell(Text('${e.accountRef} · ${e.name}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700))),
+                            DataCell(Text(_fmtMoney(e.baseSalaryMru + e.monthlyBonusMru), style: const TextStyle(fontSize: 11.5))),
+                            DataCell(Text('-${_fmtMoney(e.currentMonthAdvancesMru)}', style: const TextStyle(fontSize: 11.5, color: Colors.redAccent))),
+                            DataCell(Text('-${_fmtMoney(e.effectiveMonthlyLoanInstallmentMru)}', style: const TextStyle(fontSize: 11.5, color: Colors.orangeAccent))),
+                            DataCell(Text(_fmtMoney(net), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.teal))),
+                            DataCell(Text(_fmtMoney(e.remainingLoanAfterMonthlyPayMru), style: const TextStyle(fontSize: 11.5))),
+                          ]);
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Compte de Trésorerie débité :',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: PosStore.treasuryAccounts.map((acc) {
+                          final bal = balances[acc] ?? 0;
+                          return ChoiceChip(
+                            label: Text('$acc (${bal.toStringAsFixed(0)})',
+                                style: const TextStyle(fontSize: 11)),
+                            selected: treasuryAcc == acc,
+                            onSelected: (_) => setD(() => treasuryAcc = acc),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: noteCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Note globale clôture (optionnel)',
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+              if (pending.isNotEmpty) ...[
+                OutlinedButton(
+                  onPressed: () {
+                    store.payAllEmployeesMonthlySalary(
+                      treasuryAccount: treasuryAcc,
+                      note: noteCtrl.text.trim(),
+                    );
+                    Navigator.of(ctx).pop();
+                    _toast(
+                        '✅ Paie mensuelle réglée pour ${pending.length} salarié(s) (${_fmtMoney(totalNet)}).');
+                    _exportPayrollPdf(store);
+                  },
+                  child: const Text('Tout Payer & PDF A4'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    store.payAllEmployeesMonthlySalary(
+                      treasuryAccount: treasuryAcc,
+                      note: noteCtrl.text.trim(),
+                    );
+                    Navigator.of(ctx).pop();
+                    _toast(
+                        '✅ Paie mensuelle réglée pour ${pending.length} salarié(s) (${_fmtMoney(totalNet)}).');
+                  },
+                  child: const Text('💸 Valider Clôture 1-Clic'),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
     noteCtrl.dispose();
   }
 
@@ -927,6 +1204,13 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                       icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
                       label: const Text('État Paie PDF A4'),
                     ),
+                    if (emps.isNotEmpty)
+                      FilledButton.tonalIcon(
+                        onPressed: () =>
+                            _showGlobalMonthlyPayrollClosingDialog(store),
+                        icon: const Icon(Icons.payments_rounded, size: 16),
+                        label: const Text('💸 Clôture Paie (1 Clic)'),
+                      ),
                   ],
                 ),
               ),
@@ -968,18 +1252,22 @@ class _PayrollHrViewState extends State<PayrollHrView> {
           headingRowHeight: 40,
           dataRowMinHeight: 48,
           dataRowMaxHeight: 58,
-          columnSpacing: 16,
+          columnSpacing: 14,
           columns: const [
             DataColumn(label: Text('Compte 421', style: TextStyle(fontWeight: FontWeight.w800))),
             DataColumn(label: Text('Employé & Poste', style: TextStyle(fontWeight: FontWeight.w800))),
             DataColumn(label: Text('Salaire Base', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Primes', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
             DataColumn(label: Text('Avances Mois', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Encours Prêts', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Net Dispo Mois', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Échéance Prêt', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Net à Payer', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Reste Prêt Après Paie', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
             DataColumn(label: Text('Actions Paie', style: TextStyle(fontWeight: FontWeight.w800))),
           ],
           rows: list.map((e) {
             final net = e.remainingMonthlyAvailableMru;
+            final advCnt = store.employeeAdvanceCountThisMonth(e.id);
+            final remAfter = e.remainingLoanAfterMonthlyPayMru;
             return DataRow(cells: [
               DataCell(Text(e.accountRef,
                   style: TextStyle(
@@ -997,8 +1285,16 @@ class _PayrollHrViewState extends State<PayrollHrView> {
               )),
               DataCell(Text(_fmtMoney(e.baseSalaryMru))),
               DataCell(Text(
+                e.monthlyBonusMru > 0
+                    ? '+${_fmtMoney(e.monthlyBonusMru)}'
+                    : '0',
+                style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: e.monthlyBonusMru > 0 ? p.success : p.textMuted),
+              )),
+              DataCell(Text(
                 e.currentMonthAdvancesMru > 0
-                    ? '-${_fmtMoney(e.currentMonthAdvancesMru)}'
+                    ? '-${_fmtMoney(e.currentMonthAdvancesMru)}${advCnt > 0 ? ' (${advCnt}x)' : ''}'
                     : '0 MRU',
                 style: TextStyle(
                     fontWeight: FontWeight.w800,
@@ -1006,27 +1302,34 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                         ? Colors.orangeAccent
                         : p.textMuted),
               )),
-              DataCell(Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(_fmtMoney(e.totalOutstandingLoansMru),
-                      style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: e.totalOutstandingLoansMru > 0
-                              ? Colors.redAccent
-                              : Colors.green)),
-                  if (e.effectiveMonthlyLoanInstallmentMru > 0)
-                    Text(
-                        'Retenue: ${_fmtMoney(e.effectiveMonthlyLoanInstallmentMru)}/m',
-                        style: TextStyle(fontSize: 10.5, color: p.textMuted)),
-                ],
+              DataCell(Text(
+                e.effectiveMonthlyLoanInstallmentMru > 0
+                    ? '-${_fmtMoney(e.effectiveMonthlyLoanInstallmentMru)}'
+                    : '0',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: e.effectiveMonthlyLoanInstallmentMru > 0
+                        ? Colors.amber
+                        : p.textMuted),
               )),
               DataCell(Text(
                 _fmtMoney(net),
                 style: TextStyle(
                     fontWeight: FontWeight.w900,
                     color: net > 0 ? Colors.teal : Colors.redAccent),
+              )),
+              DataCell(Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(_fmtMoney(remAfter),
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: remAfter > 0 ? Colors.redAccent : Colors.green)),
+                  if (e.totalOutstandingLoansMru > 0)
+                    Text('Encours: ${_fmtMoney(e.totalOutstandingLoansMru)}',
+                        style: TextStyle(fontSize: 10, color: p.textMuted)),
+                ],
               )),
               DataCell(Row(
                 mainAxisSize: MainAxisSize.min,

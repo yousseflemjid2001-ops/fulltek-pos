@@ -2385,7 +2385,9 @@ class PayrollEmployee {
         (sum, l) {
           final rem = ((l['remainingMru'] ?? 0) as num).toDouble();
           final inst = ((l['installmentMru'] ?? 0) as num).toDouble();
+          final isDeferred = l['deferred'] == true;
           if (rem <= 0) return sum;
+          if (isDeferred && activeLoanBalanceMru > 0.01) return sum;
           return sum + (inst < rem ? inst : rem);
         },
       );
@@ -2404,6 +2406,10 @@ class PayrollEmployee {
 
   double get totalOutstandingLoansMru =>
       activeLoanBalanceMru + parallelLoansRemainingSum;
+
+  double get remainingLoanAfterMonthlyPayMru =>
+      (totalOutstandingLoansMru - effectiveMonthlyLoanInstallmentMru)
+          .clamp(0.0, double.infinity);
 
   double get remainingMonthlyAvailableMru =>
       baseSalaryMru +

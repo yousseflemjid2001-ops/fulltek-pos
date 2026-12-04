@@ -5007,6 +5007,7 @@ class PosStore extends ChangeNotifier {
             .map((m) => RestoB2bInvoice.fromJson(m.cast<String, dynamic>()))
             .toList();
         _mergeCloudOrdersAndRemakes(data);
+        await _fetchErpFinancialStateFromCloud();
       }
     } catch (_) {} finally {
       isLoadingBackOffice = false;
@@ -6273,6 +6274,7 @@ class PosStore extends ChangeNotifier {
         jsonEncode(
             thirdPartySettlements.take(400).map((e) => e.toJson()).toList()),
       );
+      _scheduleErpFinancialCloudSync();
     } catch (_) {}
   }
 
@@ -6613,6 +6615,124 @@ class PosStore extends ChangeNotifier {
       ? '${_payrollTxStorageKey}_${tenantCode.trim()}'
       : _payrollTxStorageKey;
 
+  bool _erpSyncScheduled = false;
+
+  void _scheduleErpFinancialCloudSync() {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return;
+    }
+    if (_erpSyncScheduled) return;
+    _erpSyncScheduled = true;
+    Future.microtask(() async {
+      _erpSyncScheduled = false;
+      await _syncErpFinancialStateToCloud();
+    });
+  }
+
+  Future<void> _syncErpFinancialStateToCloud() async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return;
+    }
+    try {
+      await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/backoffice/erp-state',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $cloudJwtToken',
+        },
+        body: jsonEncode({
+          'thirdPartySettlements':
+              thirdPartySettlements.take(400).map((e) => e.toJson()).toList(),
+          'treasuryMovements':
+              treasuryMovements.take(500).map((m) => m.toJson()).toList(),
+          'payrollEmployees':
+              payrollEmployees.map((e) => e.toJson()).toList(),
+          'payrollTransactions':
+              payrollTransactions.take(600).map((t) => t.toJson()).toList(),
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _fetchErpFinancialStateFromCloud() async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return;
+    }
+    try {
+      final res = await _httpRequest(
+        'GET',
+        '$apiBaseUrl/api/pos/backoffice/erp-state',
+        headers: {
+          'Authorization': 'Bearer $cloudJwtToken',
+          'Accept': 'application/json',
+        },
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      final data = jsonDecode(res.body);
+      if (data is! Map) return;
+
+      bool updated = false;
+      // Merge settlements by id
+      final rawSettl = (data['thirdPartySettlements'] as List?) ?? const [];
+      final existingSIds = thirdPartySettlements.map((s) => s.id).toSet();
+      for (final raw in rawSettl) {
+        if (raw is! Map) continue;
+        final s = ThirdPartySettlement.fromJson(Map<String, dynamic>.from(raw));
+        if (existingSIds.add(s.id)) {
+          thirdPartySettlements.add(s);
+          updated = true;
+        }
+      }
+      if (updated) {
+        thirdPartySettlements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      }
+
+      // Merge treasury movements by id (prefer RESOLVED over OPEN_INVESTIGATION)
+      final rawMov = (data['treasuryMovements'] as List?) ?? const [];
+      for (final raw in rawMov) {
+        if (raw is! Map) continue;
+        final m = TreasuryMovement.fromJson(Map<String, dynamic>.from(raw));
+        final idx = treasuryMovements.indexWhere((x) => x.id == m.id);
+        if (idx == -1) {
+          treasuryMovements.add(m);
+          updated = true;
+        } else if (m.status == 'RESOLVED' &&
+            treasuryMovements[idx].status == 'OPEN_INVESTIGATION') {
+          treasuryMovements[idx] = m;
+          updated = true;
+        }
+      }
+      treasuryMovements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+      // Merge payroll employees by id
+      final rawEmps = (data['payrollEmployees'] as List?) ?? const [];
+      for (final raw in rawEmps) {
+        if (raw is! Map) continue;
+        final emp = PayrollEmployee.fromJson(Map<String, dynamic>.from(raw));
+        if (!payrollEmployees.any((e) => e.id == emp.id)) {
+          payrollEmployees.add(emp);
+          updated = true;
+        }
+      }
+
+      // Merge payroll transactions by id
+      final rawPt = (data['payrollTransactions'] as List?) ?? const [];
+      final existingPtIds = payrollTransactions.map((t) => t.id).toSet();
+      for (final raw in rawPt) {
+        if (raw is! Map) continue;
+        final pt = PayrollTransaction.fromJson(Map<String, dynamic>.from(raw));
+        if (existingPtIds.add(pt.id)) {
+          payrollTransactions.add(pt);
+          updated = true;
+        }
+      }
+      payrollTransactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+      if (updated) notifyListeners();
+    } catch (_) {}
+  }
+
   void _saveTreasuryMovements() {
     if (!_enablePersistence) return;
     try {
@@ -6620,6 +6740,7 @@ class PosStore extends ChangeNotifier {
         _scopedTreasuryKey,
         jsonEncode(treasuryMovements.take(500).map((m) => m.toJson()).toList()),
       );
+      _scheduleErpFinancialCloudSync();
     } catch (_) {}
   }
 
@@ -6644,6 +6765,7 @@ class PosStore extends ChangeNotifier {
         _scopedPayrollEmpKey,
         jsonEncode(payrollEmployees.map((e) => e.toJson()).toList()),
       );
+      _scheduleErpFinancialCloudSync();
     } catch (_) {}
   }
 
@@ -6669,6 +6791,7 @@ class PosStore extends ChangeNotifier {
         jsonEncode(
             payrollTransactions.take(600).map((e) => e.toJson()).toList()),
       );
+      _scheduleErpFinancialCloudSync();
     } catch (_) {}
   }
 
@@ -6865,6 +6988,24 @@ class PosStore extends ChangeNotifier {
     return mv;
   }
 
+  void addTreasuryInvestigationComment(String movementId, String comment) {
+    final clean = comment.trim();
+    if (clean.isEmpty) return;
+    final idx = treasuryMovements.indexWhere((m) => m.id == movementId);
+    if (idx == -1) return;
+    final cur = treasuryMovements[idx];
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    final stamp =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')} $hh:$mm';
+    final nextReason =
+        '${cur.reason} | [$stamp ${_currentStaff?.name ?? 'Gérant'}]: $clean';
+    treasuryMovements[idx] = cur.copyWith(reason: nextReason);
+    _saveTreasuryMovements();
+    notifyListeners();
+  }
+
   void resolveTreasuryInvestigation(
     String movementId, {
     required bool applyAdjustment,
@@ -6888,6 +7029,152 @@ class PosStore extends ChangeNotifier {
           '[${cur.fromAccount}] ${applyAdjustment ? 'Écart réajusté (${cur.amountMru.toStringAsFixed(0)} MRU)' : 'Mouvement régularisé hors ajustement'} · $resolutionNote',
     );
     notifyListeners();
+  }
+
+  /// Grand Livre chronologique détaillé d'un compte de trésorerie précis :
+  /// rassemble toutes les Ventes POS, Règlements Clients 411, Paiements Fournisseurs 401,
+  /// Factures B2B, Achats, Dépenses, Paie/Avances/Prêts 421, Virements 580 et Réajustements.
+  List<({DateTime date, String piece, String category, String label, double deltaMru})>
+      accountLedgerEntries(String accountName) {
+    final target = normalizeTreasuryAccount(accountName);
+    final entries = <({DateTime date, String piece, String category, String label, double deltaMru})>[];
+
+    // 1. Ventes POS & Rendu monnaie
+    for (final o in _completedOrders) {
+      if (o.isTraining) continue;
+      final dt = (o.paidAt ?? o.createdAt).toLocal();
+      for (final pe in o.payments) {
+        if (pe.method == PaymentMethod.karni) continue;
+        final k = pe.method == PaymentMethod.otherWallet
+            ? normalizeTreasuryAccount(pe.displayLabel)
+            : normalizeTreasuryAccount(pe.method.name);
+        if (k == target && pe.amountMru.abs() > 0.001) {
+          entries.add((
+            date: dt,
+            piece: o.ticketNumber,
+            category: 'VENTE POS',
+            label:
+                'Ticket ${o.ticketNumber}${o.tableCode != null ? ' (Table ${o.tableCode})' : ''}${o.customerName?.isNotEmpty == true ? ' · ${o.customerName}' : ''}',
+            deltaMru: pe.amountMru,
+          ));
+        }
+      }
+      if (o.changeDue > 0 && target == 'Cash (Tiroir POS)') {
+        entries.add((
+          date: dt,
+          piece: o.ticketNumber,
+          category: 'RENDU MONNAIE',
+          label: 'Monnaie rendue en espèces s/ticket ${o.ticketNumber}',
+          deltaMru: -o.changeDue,
+        ));
+      }
+    }
+
+    // 2. Règlements Clients (411) & Paiements Fournisseurs (401)
+    for (final s in thirdPartySettlements) {
+      if (s.source.toUpperCase() == 'ADJUSTMENT') continue;
+      final k = normalizeTreasuryAccount(s.paymentMethod);
+      if (k != target) continue;
+      final isClient = s.tierType == 'CLIENT_411';
+      entries.add((
+        date: s.createdAt.toLocal(),
+        piece: s.id,
+        category: isClient ? 'CLIENT 411' : 'FOURN. 401',
+        label:
+            '${s.tierRef} · ${s.tierName}${s.note.isNotEmpty ? ' · ${s.note}' : ''}',
+        deltaMru: isClient ? s.amountMru : -s.amountMru,
+      ));
+    }
+
+    // 3. Factures B2B encaissées, Achats & Dépenses Back-Office
+    for (final inv in restoInvoices) {
+      if (inv.paidMru <= 0) continue;
+      if (normalizeTreasuryAccount(inv.payMethod) != target) continue;
+      final dt = DateTime.tryParse(inv.docDate) ?? DateTime.now();
+      entries.add((
+        date: dt.toLocal(),
+        piece: inv.docNumber,
+        category: 'FACTURE B2B',
+        label: 'Encaissement ${inv.docNumber} · ${inv.clientName}',
+        deltaMru: inv.paidMru,
+      ));
+    }
+    for (final pur in restoPurchases) {
+      if (pur.paidMru <= 0) continue;
+      if (normalizeTreasuryAccount(pur.payMethod) != target) continue;
+      final dt = DateTime.tryParse(pur.docDate) ?? DateTime.now();
+      entries.add((
+        date: dt.toLocal(),
+        piece: pur.docNumber,
+        category: 'ACHAT STOCK',
+        label: 'Achat ${pur.docNumber} · ${pur.supplierName}',
+        deltaMru: -pur.paidMru,
+      ));
+    }
+    for (final exp in restoExpenses) {
+      if (exp.payMethod.toLowerCase() == 'stock') continue;
+      if (normalizeTreasuryAccount(exp.payMethod) != target) continue;
+      final dt = DateTime.tryParse(exp.expenseDate) ?? DateTime.now();
+      entries.add((
+        date: dt.toLocal(),
+        piece: exp.ref.isNotEmpty ? exp.ref : 'DEP-${exp.id}',
+        category: 'DÉPENSE',
+        label: '${exp.category} · ${exp.label}',
+        deltaMru: -exp.amountMru,
+      ));
+    }
+
+    // 4. Paie, Avances & Prêts Employés (421)
+    for (final pt in payrollTransactions) {
+      if (normalizeTreasuryAccount(pt.treasuryAccount) != target) continue;
+      entries.add((
+        date: pt.createdAt.toLocal(),
+        piece: pt.id,
+        category: 'PAIE 421',
+        label: '${pt.employeeRef} · ${pt.employeeName} · ${pt.note}',
+        deltaMru: -pt.amountMru,
+      ));
+    }
+
+    // 5. Virements Inter-Comptes (580) & Réajustements validés
+    for (final m in treasuryMovements) {
+      if (m.type == 'TRANSFER_580') {
+        final fromK = normalizeTreasuryAccount(m.fromAccount);
+        final toK = normalizeTreasuryAccount(m.toAccount);
+        if (fromK == target) {
+          entries.add((
+            date: m.createdAt.toLocal(),
+            piece: m.id,
+            category: 'VIREMENT 580',
+            label: 'Sortie vers $toK · ${m.reason}',
+            deltaMru: -m.amountMru,
+          ));
+        }
+        if (toK == target) {
+          entries.add((
+            date: m.createdAt.toLocal(),
+            piece: m.id,
+            category: 'VIREMENT 580',
+            label: 'Entrée depuis $fromK · ${m.reason}',
+            deltaMru: m.amountMru,
+          ));
+        }
+      } else if (m.type == 'ADJUSTMENT' &&
+          (m.status == 'VALIDATED' || m.status == 'RESOLVED')) {
+        if (normalizeTreasuryAccount(m.fromAccount) == target) {
+          entries.add((
+            date: m.createdAt.toLocal(),
+            piece: m.id,
+            category: 'RÉAJUSTEMENT',
+            label: m.reason,
+            deltaMru: m.amountMru,
+          ));
+        }
+      }
+    }
+
+    entries.sort((a, b) => b.date.compareTo(a.date));
+    return entries;
   }
 
   // =========================================================================
@@ -6997,14 +7284,26 @@ class PosStore extends ChangeNotifier {
     return tx;
   }
 
+  /// Nombre d'avances prises par [employeeId] depuis la dernière clôture de salaire.
+  int employeeAdvanceCountThisMonth(String employeeId) {
+    int count = 0;
+    for (final t in payrollTransactions) {
+      if (t.employeeId != employeeId) continue;
+      if (t.type == 'SALARY_PAYOUT') break;
+      if (t.type == 'ADVANCE') count++;
+    }
+    return count;
+  }
+
   /// Accorde un prêt employé, y compris si un prêt précédent est encore en cours :
   /// - [consolidateWithExisting] = true  : fusionne (ancien reste + nouveau prêt) et met à jour la mensualité.
-  /// - [consolidateWithExisting] = false : ajoute un prêt parallèle indépendant.
+  /// - [consolidateWithExisting] = false : ajoute un prêt parallèle indépendant ([deferParallelUntilPrimaryPaid] pour différer la retenue).
   PayrollTransaction? recordEmployeeLoan({
     required String employeeId,
     required double amountMru,
     required double monthlyInstallmentMru,
     required bool consolidateWithExisting,
+    bool deferParallelUntilPrimaryPaid = false,
     required String treasuryAccount,
     String note = '',
   }) {
@@ -7029,6 +7328,7 @@ class PosStore extends ChangeNotifier {
           'initialMru': amountMru,
           'remainingMru': amountMru,
           'installmentMru': safeInst,
+          'deferred': deferParallelUntilPrimaryPaid,
           'note': note.trim(),
           'date': now.toIso8601String().substring(0, 10),
         });
@@ -7046,7 +7346,7 @@ class PosStore extends ChangeNotifier {
       amountMru: amountMru,
       treasuryAccount: acc,
       note:
-          '${note.trim().isNotEmpty ? '${note.trim()} · ' : ''}${hasExistingMain ? (consolidateWithExisting ? 'Consolidé s/prêt en cours' : 'Prêt parallèle') : 'Nouveau prêt'} (Mensualité: ${safeInst.toStringAsFixed(0)} MRU/mois)',
+          '${note.trim().isNotEmpty ? '${note.trim()} · ' : ''}${hasExistingMain ? (consolidateWithExisting ? 'Consolidé s/prêt en cours' : (deferParallelUntilPrimaryPaid ? 'Prêt parallèle (retenue différée)' : 'Prêt parallèle (immédiat)')) : 'Nouveau prêt'} (Mensualité: ${safeInst.toStringAsFixed(0)} MRU/mois)',
       staffName: _currentStaff?.name ?? 'Gérant',
       createdAt: now,
     );
@@ -7064,7 +7364,7 @@ class PosStore extends ChangeNotifier {
   }
 
   /// Clôture & paie le solde net du mois pour un employé :
-  /// remet à zéro les avances du mois, déduit les mensualités de prêts et décaisse le Net depuis [treasuryAccount].
+  /// remet à zéro les avances du mois, déduit les mensualités de prêts actives et décaisse le Net depuis [treasuryAccount].
   PayrollTransaction? payEmployeeMonthlySalary({
     required String employeeId,
     required String treasuryAccount,
@@ -7089,7 +7389,9 @@ class PosStore extends ChangeNotifier {
     for (final raw in cur.parallelLoans) {
       final rem = ((raw['remainingMru'] ?? 0) as num).toDouble();
       final inst = ((raw['installmentMru'] ?? 0) as num).toDouble();
-      final ded = inst < rem ? inst : rem;
+      final isDeferred =
+          raw['deferred'] == true && cur.activeLoanBalanceMru > 0.01;
+      final ded = isDeferred ? 0.0 : (inst < rem ? inst : rem);
       final newRem = (rem - ded).clamp(0.0, 1e12);
       if (newRem > 0.01) {
         nextParallel.add({...raw, 'remainingMru': newRem});
@@ -7101,7 +7403,8 @@ class PosStore extends ChangeNotifier {
       monthlyDeductionMru: 0.0,
       currentMonthAdvancesMru: 0.0,
       activeLoanBalanceMru: nextMainLoan,
-      monthlyLoanInstallmentMru: nextMainLoan <= 0 ? 0.0 : cur.monthlyLoanInstallmentMru,
+      monthlyLoanInstallmentMru:
+          nextMainLoan <= 0 ? 0.0 : cur.monthlyLoanInstallmentMru,
       parallelLoans: nextParallel,
       lastPaidMonth: currentMonthKey,
     );
@@ -7130,6 +7433,27 @@ class PosStore extends ChangeNotifier {
     );
     notifyListeners();
     return tx;
+  }
+
+  /// Clôture & Paie Mensuelle de toute l'équipe en 1 clic (Page 6 §1).
+  List<PayrollTransaction> payAllEmployeesMonthlySalary({
+    required String treasuryAccount,
+    String note = '',
+  }) {
+    final ids = payrollEmployees
+        .where((e) => e.lastPaidMonth != currentMonthKey)
+        .map((e) => e.id)
+        .toList();
+    final created = <PayrollTransaction>[];
+    for (final id in ids) {
+      final tx = payEmployeeMonthlySalary(
+        employeeId: id,
+        treasuryAccount: treasuryAccount,
+        note: note.trim().isEmpty ? 'Clôture mensuelle globale' : note.trim(),
+      );
+      if (tx != null) created.add(tx);
+    }
+    return created;
   }
 
   /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.

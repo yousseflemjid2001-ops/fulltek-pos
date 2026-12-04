@@ -6969,6 +6969,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       'MONTANT AVANCE:         ${ReceiptFormatter.formatMru(amt)}',
                       'Cumul avances mois:     ${ReceiptFormatter.formatMru(updatedEmp.currentMonthAdvancesMru)}',
                       'Net restant estime:     ${ReceiptFormatter.formatMru(updatedEmp.remainingMonthlyAvailableMru)}',
+                      'Encours pret restant:   ${ReceiptFormatter.formatMru(updatedEmp.totalOutstandingLoansMru)}',
                       '------------------------------------',
                       'Signature Employe (Lu et recu) :',
                       '',
