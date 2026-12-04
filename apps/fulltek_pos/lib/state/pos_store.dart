@@ -6264,6 +6264,17 @@ class PosStore extends ChangeNotifier {
       .where((s) => s.tierType == 'SUPPLIER_401' && s.isFromCaisse && s.isCash)
       .fold<double>(0.0, (sum, s) => sum + s.amountMru);
 
+  /// Total des avances/prêts/salaires employés (421) payés en ESPÈCES depuis le tiroir-caisse POS depuis le dernier Z.
+  double get unclosedCaissePayrollCashOutMru {
+    final cutoff = _effectiveXzCutoff;
+    return payrollTransactions
+        .where((t) =>
+            t.createdAt.toLocal().isAfter(cutoff) &&
+            normalizeTreasuryAccount(t.treasuryAccount) ==
+                'Cash (Tiroir POS)')
+        .fold<double>(0.0, (sum, t) => sum + t.amountMru);
+  }
+
   ThirdPartySettlement? recordClientSettlement({
     required String customerId,
     required double amountMru,
@@ -8882,18 +8893,45 @@ TOTAL TEST :                     250 MRU
       return true;
     }).toList(growable: false);
 
+    final cutoffForX = _effectiveXzCutoff;
+    final xPayrollOut = payrollTransactions.where((t) {
+      if (!t.createdAt.toLocal().isAfter(cutoffForX)) return false;
+      if (filterByStaff && t.staffName.trim().toLowerCase() != normTarget) {
+        return false;
+      }
+      return normalizeTreasuryAccount(t.treasuryAccount) == 'Cash (Tiroir POS)';
+    }).toList(growable: false);
+    final xPayrollCashOut =
+        xPayrollOut.fold<double>(0.0, (sum, t) => sum + t.amountMru);
+
     final xClientSettl = settlementsList
         .where((s) => s.tierType == 'CLIENT_411')
         .toList(growable: false);
-    final xSupplierSettl = settlementsList
-        .where((s) => s.tierType == 'SUPPLIER_401')
-        .toList(growable: false);
+    final xSupplierSettl = <ThirdPartySettlement>[
+      ...settlementsList.where((s) => s.tierType == 'SUPPLIER_401'),
+      ...xPayrollOut.map(
+        (t) => ThirdPartySettlement(
+          id: t.id,
+          tierType: 'SUPPLIER_401',
+          tierRef: t.employeeRef,
+          tierName: 'Avance 421 · ${t.employeeName}',
+          amountMru: t.amountMru,
+          paymentMethod: t.treasuryAccount,
+          source: 'CAISSE',
+          staffName: t.staffName,
+          note: t.note,
+          createdAt: t.createdAt,
+        ),
+      ),
+    ];
     final xClientCashIn = xClientSettl
         .where((s) => s.isFromCaisse && s.isCash)
         .fold<double>(0.0, (sum, s) => sum + s.amountMru);
-    final xSupplierCashOut = xSupplierSettl
-        .where((s) => s.isFromCaisse && s.isCash)
-        .fold<double>(0.0, (sum, s) => sum + s.amountMru);
+    final xSupplierCashOut = settlementsList
+            .where((s) =>
+                s.tierType == 'SUPPLIER_401' && s.isFromCaisse && s.isCash)
+            .fold<double>(0.0, (sum, s) => sum + s.amountMru) +
+        xPayrollCashOut;
 
     final breakdown = _computeXzBreakdown(orders, remakes: remakesList);
 
@@ -9000,11 +9038,34 @@ TOTAL TEST :                     250 MRU
     Map<String, double> countedOtherWallets = const {},
   }) {
     final closedOrdersForZ = _unclosedRealOrders;
-    final closedSettlementsForZ =
-        List<ThirdPartySettlement>.from(_unclosedThirdPartySettlements);
+    final zCutoff = _effectiveXzCutoff;
+    final zPayrollPosOut = payrollTransactions
+        .where((t) =>
+            t.createdAt.toLocal().isAfter(zCutoff) &&
+            normalizeTreasuryAccount(t.treasuryAccount) ==
+                'Cash (Tiroir POS)')
+        .toList(growable: false);
+    final closedSettlementsForZ = <ThirdPartySettlement>[
+      ..._unclosedThirdPartySettlements,
+      ...zPayrollPosOut.map(
+        (t) => ThirdPartySettlement(
+          id: t.id,
+          tierType: 'SUPPLIER_401',
+          tierRef: t.employeeRef,
+          tierName: 'Avance 421 · ${t.employeeName}',
+          amountMru: t.amountMru,
+          paymentMethod: t.treasuryAccount,
+          source: 'CAISSE',
+          staffName: t.staffName,
+          note: t.note,
+          createdAt: t.createdAt,
+        ),
+      ),
+    ];
     final salesCash = _expectedForMethod(PaymentMethod.cash);
     final cIn = unclosedCaisseClientCashInMru;
-    final sOut = unclosedCaisseSupplierCashOutMru;
+    final sOut =
+        unclosedCaisseSupplierCashOutMru + unclosedCaissePayrollCashOutMru;
     final zTime = DateTime.now();
     final z = CashClosingZ(
       id: 'Z-${zTime.millisecondsSinceEpoch % 100000}',

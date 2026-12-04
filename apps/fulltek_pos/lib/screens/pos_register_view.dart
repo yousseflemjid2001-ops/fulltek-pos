@@ -6053,7 +6053,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   Future<void> _openThirdPartySettlementDialog() async {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
-    int tab = 0; // 0 = Client 411, 1 = Fournisseur 401
+    int tab = 0; // 0 = Client 411, 1 = Fournisseur 401, 2 = Employé 421
 
     String? selectedClientId =
         store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
@@ -6078,6 +6078,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final supNoteCtrl = TextEditingController();
     final pinCtrl = TextEditingController();
     String supMethod = 'Espèces';
+
+    String? selectedEmployeeId = store.payrollEmployees.isNotEmpty
+        ? store.payrollEmployees.first.id
+        : null;
+    final empAmtCtrl = TextEditingController();
+    final empNoteCtrl = TextEditingController();
+    String empMethod = 'Cash (Tiroir POS)';
+
     String? err;
 
     final isManager = store.currentStaff?.role == PosRole.owner ||
@@ -6118,11 +6126,17 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           final selSupDue = selSupplier != null
               ? store.effectiveSupplierBalanceDueMru(selSupplier)
               : 0.0;
+          final selEmployee = selectedEmployeeId == null
+              ? null
+              : store.payrollEmployees
+                  .cast<PayrollEmployee?>()
+                  .firstWhere((e) => e?.id == selectedEmployeeId,
+                      orElse: () => null);
           return AlertDialog(
             backgroundColor: p.surface,
-            title: const Text('💸 Règlements Tiers Caisse (411 / 401)'),
+            title: const Text('💸 Règlements & Sorties Caisse (411 / 401 / 421)'),
             content: SizedBox(
-              width: 500,
+              width: 540,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -6130,6 +6144,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   children: [
                     Wrap(
                       spacing: 8,
+                      runSpacing: 6,
                       children: [
                         ChoiceChip(
                           label: const Text('👤 Encaisser Client (411)'),
@@ -6144,6 +6159,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           selected: tab == 1,
                           onSelected: (_) => setD(() {
                             tab = 1;
+                            err = null;
+                          }),
+                        ),
+                        ChoiceChip(
+                          label: const Text('👨‍💼 Avance Employé (421)'),
+                          selected: tab == 2,
+                          onSelected: (_) => setD(() {
+                            tab = 2;
                             err = null;
                           }),
                         ),
@@ -6299,7 +6322,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           ),
                         ),
                       ],
-                    ] else ...[
+                    ] else if (tab == 1) ...[
                       if (store.restoSuppliers.isNotEmpty) ...[
                         DropdownButtonFormField<int?>(
                           initialValue: selectedSupplierId,
@@ -6425,6 +6448,114 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           ),
                         ),
                       ],
+                    ] else ...[
+                      if (store.payrollEmployees.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: Colors.amber.withValues(alpha: 0.4)),
+                          ),
+                          child: const Text(
+                            'Aucun employé enregistré dans le module Paie (421).\nAjoutez vos employés dans Back-Office → Paie, Avances & Prêts (421).',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        )
+                      else ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedEmployeeId,
+                          decoration: const InputDecoration(
+                            labelText: 'Employé (Compte 421)',
+                            isDense: true,
+                          ),
+                          items: store.payrollEmployees.map((e) {
+                            return DropdownMenuItem(
+                              value: e.id,
+                              child: Text(
+                                '${e.accountRef} · ${e.name} (Dispo: ${e.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU)',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (v) => setD(() => selectedEmployeeId = v),
+                        ),
+                        if (selEmployee != null) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: selEmployee.remainingMonthlyAvailableMru < 0
+                                  ? Colors.redAccent.withValues(alpha: 0.12)
+                                  : Colors.teal.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: selEmployee.remainingMonthlyAvailableMru < 0
+                                    ? Colors.redAccent.withValues(alpha: 0.45)
+                                    : Colors.teal.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              'Salaire: ${selEmployee.baseSalaryMru.toStringAsFixed(0)} MRU · Avances mois: ${selEmployee.currentMonthAdvancesMru.toStringAsFixed(0)} MRU · Prêt/mois: ${(selEmployee.monthlyLoanInstallmentMru + selEmployee.parallelMonthlyInstallmentSum).toStringAsFixed(0)} MRU → Net dispo: ${selEmployee.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU',
+                              style: const TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: empAmtCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Montant de l\'avance (MRU) *',
+                            suffixText: 'MRU',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            'Cash (Tiroir POS)',
+                            'Bankily',
+                            'Masrivi',
+                            'Sedad',
+                          ]
+                              .map((m) => ChoiceChip(
+                                    label: Text(m,
+                                        style: const TextStyle(fontSize: 12)),
+                                    selected: empMethod == m,
+                                    onSelected: (_) =>
+                                        setD(() => empMethod = m),
+                                  ))
+                              .toList(),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: empNoteCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Motif de l\'avance (optionnel)',
+                            hintText: 'Ex: Acompte 1ère quinzaine, urgence…',
+                            isDense: true,
+                          ),
+                        ),
+                        if (!isManager) ...[
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: pinCtrl,
+                            obscureText: true,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText:
+                                  '🔒 PIN Gérant requis (Avance Salaire Caisse)',
+                              isDense: true,
+                            ),
+                          ),
+                        ],
+                      ],
                     ],
                   ],
                 ),
@@ -6489,7 +6620,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         ),
                       );
                     }
-                  } else {
+                  } else if (tab == 1) {
                     final amt = double.tryParse(supAmtCtrl.text.trim()) ?? 0;
                     final res = store.recordSupplierPayment(
                       supplierName: supNameCtrl.text.trim(),
@@ -6536,11 +6667,79 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         ),
                       );
                     }
+                  } else {
+                    if (selEmployee == null) {
+                      setD(() => err =
+                          'Sélectionnez un employé (ou créez-le dans Back-Office → Paie 421).');
+                      return;
+                    }
+                    final amt = double.tryParse(empAmtCtrl.text.trim()) ?? 0;
+                    if (amt <= 0) {
+                      setD(() => err = 'Saisissez un montant supérieur à 0.');
+                      return;
+                    }
+                    if (!isManager) {
+                      final approver =
+                          store.verifyManagerPin(pinCtrl.text.trim());
+                      if (approver == null) {
+                        setD(() => err =
+                            '🔒 PIN Gérant invalide ou manquant pour une avance sur salaire.');
+                        return;
+                      }
+                    }
+                    final tx = store.recordEmployeeAdvance(
+                      employeeId: selEmployee.id,
+                      amountMru: amt,
+                      treasuryAccount: empMethod,
+                      note: empNoteCtrl.text.trim(),
+                    );
+                    if (tx == null) {
+                      setD(() => err = 'Impossible d\'enregistrer l\'avance.');
+                      return;
+                    }
+                    final updatedEmp = store.payrollEmployees
+                        .firstWhere((e) => e.id == selEmployee.id);
+                    final voucherTxt = [
+                      '====================================',
+                      '     BON D\'AVANCE SALAIRE (421)',
+                      '          ${store.tenantName}',
+                      '------------------------------------',
+                      'Piece: ${tx.id}',
+                      'Employe: ${tx.employeeRef} - ${tx.employeeName}',
+                      'Poste: ${updatedEmp.roleLabel}',
+                      'Caissier: ${tx.staffName}',
+                      'Compte: ${tx.treasuryAccount}',
+                      if (tx.note.isNotEmpty) 'Motif: ${tx.note}',
+                      '------------------------------------',
+                      'MONTANT AVANCE:         ${ReceiptFormatter.formatMru(amt)}',
+                      'Cumul avances mois:     ${ReceiptFormatter.formatMru(updatedEmp.currentMonthAdvancesMru)}',
+                      'Net restant estime:     ${ReceiptFormatter.formatMru(updatedEmp.remainingMonthlyAvailableMru)}',
+                      '------------------------------------',
+                      'Signature Employe (Lu et recu) :',
+                      '',
+                      '______________________________',
+                      '====================================',
+                    ].join('\n');
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    await store.sendDirectPrintJob(
+                      stationKey: 'CAISSE',
+                      text: voucherTxt,
+                    );
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                              '✅ Avance ${updatedEmp.name} (-${amt.toStringAsFixed(0)} MRU · $empMethod) enregistrée & bon 80mm envoyé.'),
+                        ),
+                      );
+                    }
                   }
                 },
                 label: Text(tab == 0
                     ? 'Valider & Reçu 80mm'
-                    : 'Valider & Bon Sortie 80mm'),
+                    : (tab == 1
+                        ? 'Valider & Bon Sortie 80mm'
+                        : 'Valider & Bon Avance 80mm')),
               ),
             ],
           );
@@ -6554,6 +6753,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     supRefCtrl.dispose();
     supAmtCtrl.dispose();
     supNoteCtrl.dispose();
+    empAmtCtrl.dispose();
+    empNoteCtrl.dispose();
     pinCtrl.dispose();
   }
 
