@@ -245,9 +245,7 @@ class PosStore extends ChangeNotifier {
       _restoreTreasuryMovements();
       _restorePayrollEmployees();
       _restorePayrollTransactions();
-      _restoreTreasuryMovements();
-      _restorePayrollEmployees();
-      _restorePayrollTransactions();
+      _startCloudAutoSyncTimer();
       Future.microtask(restorePrinterConfigFromBridge);
       if (kOfflineOnlyMode && !accountLoggedIn) {
         _seedMauritanianRestaurantData();
@@ -631,6 +629,7 @@ class PosStore extends ChangeNotifier {
       'lanRelayEnabled': lanRelayEnabled,
       'lanRelayUrl': lanRelayUrl,
       'lanDeviceId': lanDeviceId,
+      'erpFinancialDirty': _erpFinancialDirty,
       'stationPrinters': stationPrinters,
       'onlinePaymentProofsByKey': {
         for (final e in onlinePaymentProofsByKey.entries)
@@ -1144,6 +1143,9 @@ class PosStore extends ChangeNotifier {
           _startLanRelayPolling();
         }
       }
+      if (map['erpFinancialDirty'] is bool) {
+        _erpFinancialDirty = map['erpFinancialDirty'] as bool;
+      }
       final rawPrinters = map['stationPrinters'] as Map?;
       if (rawPrinters != null) {
         for (final entry in rawPrinters.entries) {
@@ -1240,7 +1242,8 @@ class PosStore extends ChangeNotifier {
   List<SyncQueueItem> get syncQueue => List.unmodifiable(_syncQueue);
   List<KdsTicket> get kdsTickets => List.unmodifiable(_kdsTickets);
   int get pendingSyncCount =>
-      _syncQueue.where((q) => q.status == 'pending').length;
+      _syncQueue.where((q) => q.status == 'pending').length +
+      (_erpFinancialDirty ? 1 : 0);
 
   List<MenuItem> get outOfStockItems =>
       menuItems.where((m) => !m.available).toList(growable: false);
@@ -6616,8 +6619,28 @@ class PosStore extends ChangeNotifier {
       : _payrollTxStorageKey;
 
   bool _erpSyncScheduled = false;
+  bool _erpFinancialDirty = false;
+  Timer? _cloudAutoSyncTimer;
+
+  void _startCloudAutoSyncTimer() {
+    _cloudAutoSyncTimer?.cancel();
+    if (!_enablePersistence) return;
+    _cloudAutoSyncTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (cloudJwtToken == null ||
+          cloudJwtToken!.isEmpty ||
+          accountOffline ||
+          isSyncing) {
+        return;
+      }
+      if (pendingSyncCount > 0 || !cloudConnected) {
+        syncPendingToCloud();
+      }
+    });
+  }
 
   void _scheduleErpFinancialCloudSync() {
+    _erpFinancialDirty = true;
+    _saveToStorage();
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
       return;
     }
@@ -6629,12 +6652,12 @@ class PosStore extends ChangeNotifier {
     });
   }
 
-  Future<void> _syncErpFinancialStateToCloud() async {
+  Future<bool> _syncErpFinancialStateToCloud() async {
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
-      return;
+      return false;
     }
     try {
-      await _httpRequest(
+      final res = await _httpRequest(
         'POST',
         '$apiBaseUrl/api/pos/backoffice/erp-state',
         headers: {
@@ -6652,7 +6675,16 @@ class PosStore extends ChangeNotifier {
               payrollTransactions.take(600).map((t) => t.toJson()).toList(),
         }),
       );
-    } catch (_) {}
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        _erpFinancialDirty = false;
+        _saveToStorage();
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _fetchErpFinancialStateFromCloud() async {
@@ -9611,9 +9643,25 @@ TOTAL TEST :                     250 MRU
   Future<int> syncPendingToCloud() async {
     if (isSyncing) return 0;
     final pending = _syncQueue.where((q) => q.status == 'pending').toList();
-    if (pending.isEmpty) {
-      lastSyncMessage = 'Aucun élément en attente.';
-      notifyListeners();
+    if (pending.isEmpty && !_erpFinancialDirty) {
+      if (!cloudConnected &&
+          cloudJwtToken != null &&
+          cloudJwtToken!.isNotEmpty &&
+          !accountOffline) {
+        // Lightweight connectivity recovery check
+        try {
+          final ping = await _httpRequest('GET', '$apiBaseUrl/health');
+          if (ping.statusCode >= 200 && ping.statusCode < 300) {
+            cloudConnected = true;
+            lastSyncMessage = 'Connexion Cloud rétablie.';
+            notifyListeners();
+            Future.microtask(fetchOwnerNotifications);
+          }
+        } catch (_) {}
+      } else {
+        lastSyncMessage = 'Aucun élément en attente.';
+        notifyListeners();
+      }
       return 0;
     }
 
@@ -9622,45 +9670,70 @@ TOTAL TEST :                     250 MRU
     int syncedCount = 0;
 
     try {
-      final res = await _httpRequest(
-        'POST',
-        '$apiBaseUrl/api/pos/sync',
-        headers: {
-          'Content-Type': 'application/json',
-          if (cloudJwtToken != null) 'Authorization': 'Bearer $cloudJwtToken',
-        },
-        body: jsonEncode({
-          'items': pending
-              .map((q) => {
-                    'id': q.id,
-                    'entity_type': q.entityType,
-                    'payload': q.payload,
-                  })
-              .toList(),
-        }),
-      );
+      bool allOk = true;
+      if (pending.isNotEmpty) {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/sync',
+          headers: {
+            'Content-Type': 'application/json',
+            if (cloudJwtToken != null) 'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({
+            'items': pending
+                .map((q) => {
+                      'id': q.id,
+                      'entity_type': q.entityType,
+                      'payload': q.payload,
+                    })
+                .toList(),
+          }),
+        );
 
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        final now = DateTime.now();
-        for (int i = 0; i < _syncQueue.length; i++) {
-          if (_syncQueue[i].status == 'pending') {
-            _syncQueue[i] =
-                _syncQueue[i].copyWith(status: 'synced', syncedAt: now);
-            syncedCount++;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final now = DateTime.now();
+          for (int i = 0; i < _syncQueue.length; i++) {
+            if (_syncQueue[i].status == 'pending') {
+              _syncQueue[i] =
+                  _syncQueue[i].copyWith(status: 'synced', syncedAt: now);
+              syncedCount++;
+            }
           }
+        } else {
+          allOk = false;
+          cloudConnected = false;
+          lastSyncMessage =
+              'API Cloud HTTP ${res.statusCode} — file conservée en local (Offline-First).';
         }
+      }
+
+      if (allOk && _erpFinancialDirty) {
+        final erpOk = await _syncErpFinancialStateToCloud();
+        if (erpOk) {
+          syncedCount++;
+          // Also push updated 411 customer balances to Cloud SQLite
+          for (final c in karniCustomers) {
+            await _syncKarniCustomerToCloud(c);
+          }
+        } else {
+          allOk = false;
+          cloudConnected = false;
+          lastSyncMessage =
+              'Mode hors-ligne — opérations ERP (411/401/580/421) sécurisées en local.';
+        }
+      }
+
+      if (allOk) {
         cloudConnected = true;
+        _saveToStorage();
         lastSyncMessage =
-            'Synchronisation Cloud réussie ($syncedCount éléments).';
-      } else {
-        cloudConnected = false;
-        lastSyncMessage =
-            'API Cloud HTTP ${res.statusCode} — file conservée en local (Offline-First).';
+            'Synchronisation Cloud réussie ($syncedCount éléments · POS & ERP).';
+        Future.microtask(fetchOwnerNotifications);
       }
     } catch (_) {
       cloudConnected = false;
       lastSyncMessage =
-          'Mode hors-ligne détecté — ${pending.length} éléments sécurisés localement.';
+          'Mode hors-ligne détecté — ${pendingSyncCount} élément(s) sécurisé(s) localement.';
     } finally {
       isSyncing = false;
       notifyListeners();
@@ -12609,6 +12682,7 @@ TOTAL TEST :                     250 MRU
   @override
   void dispose() {
     _stopLanRelayPolling();
+    _cloudAutoSyncTimer?.cancel();
     super.dispose();
   }
 }
