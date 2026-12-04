@@ -222,6 +222,12 @@ class PosStore extends ChangeNotifier {
       _restoreThirdPartySettlements();
       _restoreKarniCustomers();
       _restoreRestoSuppliers();
+      _restoreTreasuryMovements();
+      _restorePayrollEmployees();
+      _restorePayrollTransactions();
+      _restoreTreasuryMovements();
+      _restorePayrollEmployees();
+      _restorePayrollTransactions();
       Future.microtask(restorePrinterConfigFromBridge);
       if (kOfflineOnlyMode && !accountLoggedIn) {
         _seedMauritanianRestaurantData();
@@ -1887,6 +1893,9 @@ class PosStore extends ChangeNotifier {
       }
       _restoreKarniCustomers();
       _restoreRestoSuppliers();
+      _restoreTreasuryMovements();
+      _restorePayrollEmployees();
+      _restorePayrollTransactions();
       await fetchCloudCatalog();
       notifyListeners();
       return null;
@@ -6514,6 +6523,560 @@ class PosStore extends ChangeNotifier {
     return rec;
   }
 
+  // =========================================================================
+  // TRÉSORERIE MULTI-COMPTES (530 / 531 / 517 / 512), VIREMENTS (580) & ENQUÊTES
+  // =========================================================================
+
+  static const List<String> treasuryAccounts = [
+    'Cash (Tiroir POS)',
+    'Caisse Centrale',
+    'Bankily',
+    'Masrivi',
+    'Sedad',
+    'Bimbank',
+    'Click',
+    'Virement Bancaire',
+  ];
+
+  static const _treasuryStorageKey = 'fulltek_treasury_movements_v1';
+  static const _payrollEmpStorageKey = 'fulltek_payroll_employees_v1';
+  static const _payrollTxStorageKey = 'fulltek_payroll_tx_v1';
+
+  final List<TreasuryMovement> treasuryMovements = [];
+  final List<PayrollEmployee> payrollEmployees = [];
+  final List<PayrollTransaction> payrollTransactions = [];
+
+  String get _scopedTreasuryKey => tenantCode.trim().isNotEmpty
+      ? '${_treasuryStorageKey}_${tenantCode.trim()}'
+      : _treasuryStorageKey;
+
+  String get _scopedPayrollEmpKey => tenantCode.trim().isNotEmpty
+      ? '${_payrollEmpStorageKey}_${tenantCode.trim()}'
+      : _payrollEmpStorageKey;
+
+  String get _scopedPayrollTxKey => tenantCode.trim().isNotEmpty
+      ? '${_payrollTxStorageKey}_${tenantCode.trim()}'
+      : _payrollTxStorageKey;
+
+  void _saveTreasuryMovements() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _scopedTreasuryKey,
+        jsonEncode(treasuryMovements.take(500).map((m) => m.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void _restoreTreasuryMovements() {
+    try {
+      final raw = localStorageRead(_scopedTreasuryKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      treasuryMovements
+        ..clear()
+        ..addAll(list
+            .whereType<Map>()
+            .map((e) => TreasuryMovement.fromJson(Map<String, dynamic>.from(e))));
+    } catch (_) {}
+  }
+
+  void _savePayrollEmployees() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _scopedPayrollEmpKey,
+        jsonEncode(payrollEmployees.map((e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void _restorePayrollEmployees() {
+    try {
+      final raw = localStorageRead(_scopedPayrollEmpKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      payrollEmployees
+        ..clear()
+        ..addAll(list
+            .whereType<Map>()
+            .map((e) => PayrollEmployee.fromJson(Map<String, dynamic>.from(e))));
+    } catch (_) {}
+  }
+
+  void _savePayrollTransactions() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _scopedPayrollTxKey,
+        jsonEncode(
+            payrollTransactions.take(600).map((e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  void _restorePayrollTransactions() {
+    try {
+      final raw = localStorageRead(_scopedPayrollTxKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      payrollTransactions
+        ..clear()
+        ..addAll(list
+            .whereType<Map>()
+            .map((e) => PayrollTransaction.fromJson(Map<String, dynamic>.from(e))));
+    } catch (_) {}
+  }
+
+  String normalizeTreasuryAccount(String raw) {
+    final low = raw.trim().toLowerCase();
+    if (low.contains('centrale') || low.contains('coffre')) {
+      return 'Caisse Centrale';
+    }
+    if (low.contains('bankily')) return 'Bankily';
+    if (low.contains('masrivi')) return 'Masrivi';
+    if (low.contains('sedad')) return 'Sedad';
+    if (low.contains('bimbank')) return 'Bimbank';
+    if (low.contains('click')) return 'Click';
+    if (low.contains('virement') ||
+        low.contains('banque') ||
+        low.contains('chèque') ||
+        low.contains('cheque')) {
+      return 'Virement Bancaire';
+    }
+    return 'Cash (Tiroir POS)';
+  }
+
+  /// Calcul complet & exact en temps réel de chaque compte de trésorerie :
+  /// 530 Cash (Tiroir POS), 531 Caisse Centrale, 517 Wallets (Bankily, Masrivi, Sedad, Bimbank, Click), 512 Banque.
+  Map<String, double> computeTreasuryBalances() {
+    final balances = <String, double>{
+      for (final acct in treasuryAccounts) acct: 0.0,
+    };
+
+    // 1. Ventes POS (inclut le rendu de monnaie Cash en sortie physique du tiroir)
+    for (final o in _completedOrders) {
+      if (o.isTraining) continue;
+      for (final pe in o.payments) {
+        if (pe.method == PaymentMethod.karni) continue;
+        final k = pe.method == PaymentMethod.otherWallet
+            ? normalizeTreasuryAccount(pe.displayLabel)
+            : normalizeTreasuryAccount(pe.method.name);
+        balances[k] = (balances[k] ?? 0) + pe.amountMru;
+      }
+      if (o.changeDue > 0) {
+        balances['Cash (Tiroir POS)'] =
+            (balances['Cash (Tiroir POS)'] ?? 0) - o.changeDue;
+      }
+    }
+
+    // 2. Règlements Clients (411) & Paiements Fournisseurs (401) [hors réajustements purement comptables]
+    for (final s in thirdPartySettlements) {
+      if (s.source.toUpperCase() == 'ADJUSTMENT') continue;
+      final k = normalizeTreasuryAccount(s.paymentMethod);
+      if (s.tierType == 'CLIENT_411') {
+        balances[k] = (balances[k] ?? 0) + s.amountMru;
+      } else if (s.tierType == 'SUPPLIER_401') {
+        balances[k] = (balances[k] ?? 0) - s.amountMru;
+      }
+    }
+
+    // 3. Factures B2B encaissées, Achats payés & Dépenses Back-Office
+    for (final inv in restoInvoices) {
+      if (inv.paidMru > 0) {
+        final k = normalizeTreasuryAccount(inv.payMethod);
+        balances[k] = (balances[k] ?? 0) + inv.paidMru;
+      }
+    }
+    for (final pur in restoPurchases) {
+      if (pur.paidMru > 0) {
+        final k = normalizeTreasuryAccount(pur.payMethod);
+        balances[k] = (balances[k] ?? 0) - pur.paidMru;
+      }
+    }
+    for (final exp in restoExpenses) {
+      if (exp.payMethod.toLowerCase() == 'stock') continue;
+      final k = normalizeTreasuryAccount(exp.payMethod);
+      balances[k] = (balances[k] ?? 0) - exp.amountMru;
+    }
+
+    // 4. Décaissements Paie / Avances / Prêts Employés (421)
+    for (final pt in payrollTransactions) {
+      final k = normalizeTreasuryAccount(pt.treasuryAccount);
+      balances[k] = (balances[k] ?? 0) - pt.amountMru;
+    }
+
+    // 5. Virements Inter-Comptes (580) & Réajustements de Trésorerie validés
+    for (final m in treasuryMovements) {
+      if (m.type == 'TRANSFER_580') {
+        final fromK = normalizeTreasuryAccount(m.fromAccount);
+        final toK = normalizeTreasuryAccount(m.toAccount);
+        balances[fromK] = (balances[fromK] ?? 0) - m.amountMru;
+        balances[toK] = (balances[toK] ?? 0) + m.amountMru;
+      } else if (m.type == 'ADJUSTMENT' &&
+          (m.status == 'VALIDATED' || m.status == 'RESOLVED')) {
+        final k = normalizeTreasuryAccount(m.fromAccount);
+        balances[k] = (balances[k] ?? 0) + m.amountMru;
+      }
+    }
+
+    return balances;
+  }
+
+  /// Virement Inter-Comptes (Compte 580) dans tous les sens :
+  /// Portefeuille <-> Portefeuille, Tiroir POS <-> Caisse Centrale, Caisse Centrale <-> Banque/Wallet.
+  String? recordTreasuryTransfer({
+    required String fromAccount,
+    required String toAccount,
+    required double amountMru,
+    String reason = '',
+  }) {
+    final fromK = normalizeTreasuryAccount(fromAccount);
+    final toK = normalizeTreasuryAccount(toAccount);
+    if (fromK == toK) {
+      return 'Sélectionnez deux comptes différents.';
+    }
+    if (amountMru <= 0) return 'Montant du virement invalide.';
+    final now = DateTime.now();
+    final mv = TreasuryMovement(
+      id: 'VIR-${now.millisecondsSinceEpoch % 100000}',
+      type: 'TRANSFER_580',
+      fromAccount: fromK,
+      toAccount: toK,
+      amountMru: amountMru,
+      status: 'VALIDATED',
+      reason: reason.trim().isNotEmpty
+          ? reason.trim()
+          : 'Virement interne $fromK → $toK',
+      staffName: _currentStaff?.name ?? 'Gérant',
+      createdAt: now,
+    );
+    treasuryMovements.insert(0, mv);
+    _saveTreasuryMovements();
+    logAuditEvent(
+      action: 'VIREMENT_TRESORERIE_580',
+      ticketNumber: mv.id,
+      comment:
+          '$fromK → $toK · ${amountMru.toStringAsFixed(0)} MRU${reason.trim().isNotEmpty ? ' · ${reason.trim()}' : ''}',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  /// Inventaire physique d'un compte / portefeuille :
+  /// - [openInvestigation] = false : réajuste immédiatement le solde théorique vers [countedMru].
+  /// - [openInvestigation] = true  : ouvre une ENQUÊTE D'ÉCART rouge sans masquer l'anomalie.
+  TreasuryMovement recordTreasuryInventoryCheck({
+    required String account,
+    required double countedMru,
+    required bool openInvestigation,
+    required String reason,
+  }) {
+    final accKey = normalizeTreasuryAccount(account);
+    final balances = computeTreasuryBalances();
+    final theo = balances[accKey] ?? 0.0;
+    final diff = countedMru - theo;
+    final now = DateTime.now();
+    final mv = TreasuryMovement(
+      id: '${openInvestigation ? 'ENQ' : 'INV'}-${now.millisecondsSinceEpoch % 100000}',
+      type: openInvestigation ? 'INVESTIGATION' : 'ADJUSTMENT',
+      fromAccount: accKey,
+      amountMru: diff,
+      theoreticalMru: theo,
+      countedMru: countedMru,
+      status: openInvestigation ? 'OPEN_INVESTIGATION' : 'VALIDATED',
+      reason: reason.trim().isNotEmpty
+          ? reason.trim()
+          : (openInvestigation
+              ? 'Enquête ouverte sur écart de trésorerie'
+              : 'Inventaire physique / réajustement'),
+      staffName: _currentStaff?.name ?? 'Gérant',
+      createdAt: now,
+    );
+    treasuryMovements.insert(0, mv);
+    _saveTreasuryMovements();
+    logAuditEvent(
+      action: openInvestigation
+          ? 'ENQUETE_ECART_TRESORERIE'
+          : 'INVENTAIRE_TRESORERIE',
+      ticketNumber: mv.id,
+      comment:
+          '[$accKey] Théorique: ${theo.toStringAsFixed(0)} | Compté: ${countedMru.toStringAsFixed(0)} | Écart: ${diff >= 0 ? '+' : ''}${diff.toStringAsFixed(0)} MRU · ${mv.reason}',
+    );
+    notifyListeners();
+    return mv;
+  }
+
+  void resolveTreasuryInvestigation(
+    String movementId, {
+    required bool applyAdjustment,
+    required String resolutionNote,
+  }) {
+    final idx = treasuryMovements.indexWhere((m) => m.id == movementId);
+    if (idx == -1) return;
+    final cur = treasuryMovements[idx];
+    final nextNote =
+        '${cur.reason} | Clôture: ${resolutionNote.trim().isEmpty ? 'Résolu' : resolutionNote.trim()}';
+    treasuryMovements[idx] = cur.copyWith(
+      type: applyAdjustment ? 'ADJUSTMENT' : 'INVESTIGATION',
+      status: 'RESOLVED',
+      reason: nextNote,
+    );
+    _saveTreasuryMovements();
+    logAuditEvent(
+      action: 'CLOTURE_ENQUETE_TRESORERIE',
+      ticketNumber: cur.id,
+      comment:
+          '[${cur.fromAccount}] ${applyAdjustment ? 'Écart réajusté (${cur.amountMru.toStringAsFixed(0)} MRU)' : 'Mouvement régularisé hors ajustement'} · $resolutionNote',
+    );
+    notifyListeners();
+  }
+
+  // =========================================================================
+  // PAIE EMPLOYÉS (421), AVANCES MULTIPLES & PRÊTS CUMULÉS (MAURITANIE)
+  // =========================================================================
+
+  String get currentMonthKey {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  String get nextPayrollAccountRef {
+    int maxSeq = 0;
+    for (final e in payrollEmployees) {
+      final m = RegExp(r'^421(\d+)$').firstMatch(e.accountRef.trim());
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n > maxSeq) maxSeq = n;
+      }
+    }
+    final next = (maxSeq > 0 ? maxSeq : payrollEmployees.length) + 1;
+    return '421${next.toString().padLeft(3, '0')}';
+  }
+
+  PayrollEmployee upsertPayrollEmployee({
+    String? existingId,
+    required String name,
+    String roleLabel = 'Employé',
+    String phone = '',
+    required double baseSalaryMru,
+    double monthlyBonusMru = 0,
+    double monthlyDeductionMru = 0,
+  }) {
+    final clean = name.trim();
+    if (existingId != null) {
+      final idx = payrollEmployees.indexWhere((e) => e.id == existingId);
+      if (idx != -1) {
+        final updated = payrollEmployees[idx].copyWith(
+          name: clean,
+          roleLabel: roleLabel.trim(),
+          phone: phone.trim(),
+          baseSalaryMru: baseSalaryMru.clamp(0.0, 1e12),
+          monthlyBonusMru: monthlyBonusMru.clamp(0.0, 1e12),
+          monthlyDeductionMru: monthlyDeductionMru.clamp(0.0, 1e12),
+        );
+        payrollEmployees[idx] = updated;
+        _savePayrollEmployees();
+        notifyListeners();
+        return updated;
+      }
+    }
+    final now = DateTime.now();
+    final created = PayrollEmployee(
+      id: 'emp-${now.millisecondsSinceEpoch % 100000}',
+      accountRef: nextPayrollAccountRef,
+      name: clean,
+      roleLabel: roleLabel.trim().isEmpty ? 'Employé' : roleLabel.trim(),
+      phone: phone.trim(),
+      baseSalaryMru: baseSalaryMru.clamp(0.0, 1e12),
+      monthlyBonusMru: monthlyBonusMru.clamp(0.0, 1e12),
+      monthlyDeductionMru: monthlyDeductionMru.clamp(0.0, 1e12),
+    );
+    payrollEmployees.add(created);
+    _savePayrollEmployees();
+    notifyListeners();
+    return created;
+  }
+
+  /// Enregistre une avance sur salaire (plusieurs avances possibles dans le même mois).
+  PayrollTransaction? recordEmployeeAdvance({
+    required String employeeId,
+    required double amountMru,
+    required String treasuryAccount,
+    String note = '',
+  }) {
+    if (amountMru <= 0) return null;
+    final idx = payrollEmployees.indexWhere((e) => e.id == employeeId);
+    if (idx == -1) return null;
+    final cur = payrollEmployees[idx];
+    final now = DateTime.now();
+    final acc = normalizeTreasuryAccount(treasuryAccount);
+    payrollEmployees[idx] = cur.copyWith(
+      currentMonthAdvancesMru: cur.currentMonthAdvancesMru + amountMru,
+    );
+    final tx = PayrollTransaction(
+      id: 'AV-421-${now.millisecondsSinceEpoch % 100000}',
+      employeeId: cur.id,
+      employeeRef: cur.accountRef.isNotEmpty ? cur.accountRef : '421',
+      employeeName: cur.name,
+      type: 'ADVANCE',
+      amountMru: amountMru,
+      treasuryAccount: acc,
+      note: note.trim().isNotEmpty ? note.trim() : 'Avance sur salaire',
+      staffName: _currentStaff?.name ?? 'Gérant',
+      createdAt: now,
+    );
+    payrollTransactions.insert(0, tx);
+    _savePayrollEmployees();
+    _savePayrollTransactions();
+    logAuditEvent(
+      action: 'AVANCE_SALAIRE_421',
+      ticketNumber: tx.id,
+      comment:
+          '[${tx.employeeRef}] ${cur.name} · -${amountMru.toStringAsFixed(0)} MRU ($acc) · Cumul mois: ${payrollEmployees[idx].currentMonthAdvancesMru.toStringAsFixed(0)} MRU',
+    );
+    notifyListeners();
+    return tx;
+  }
+
+  /// Accorde un prêt employé, y compris si un prêt précédent est encore en cours :
+  /// - [consolidateWithExisting] = true  : fusionne (ancien reste + nouveau prêt) et met à jour la mensualité.
+  /// - [consolidateWithExisting] = false : ajoute un prêt parallèle indépendant.
+  PayrollTransaction? recordEmployeeLoan({
+    required String employeeId,
+    required double amountMru,
+    required double monthlyInstallmentMru,
+    required bool consolidateWithExisting,
+    required String treasuryAccount,
+    String note = '',
+  }) {
+    if (amountMru <= 0) return null;
+    final idx = payrollEmployees.indexWhere((e) => e.id == employeeId);
+    if (idx == -1) return null;
+    final cur = payrollEmployees[idx];
+    final now = DateTime.now();
+    final acc = normalizeTreasuryAccount(treasuryAccount);
+    final safeInst = monthlyInstallmentMru > 0 ? monthlyInstallmentMru : amountMru;
+
+    final hasExistingMain = cur.activeLoanBalanceMru > 0.01;
+    if (consolidateWithExisting || !hasExistingMain) {
+      payrollEmployees[idx] = cur.copyWith(
+        activeLoanBalanceMru: cur.activeLoanBalanceMru + amountMru,
+        monthlyLoanInstallmentMru: safeInst,
+      );
+    } else {
+      final nextParallel = List<Map<String, dynamic>>.from(cur.parallelLoans)
+        ..add({
+          'id': 'PR-${now.millisecondsSinceEpoch % 10000}',
+          'initialMru': amountMru,
+          'remainingMru': amountMru,
+          'installmentMru': safeInst,
+          'note': note.trim(),
+          'date': now.toIso8601String().substring(0, 10),
+        });
+      payrollEmployees[idx] = cur.copyWith(parallelLoans: nextParallel);
+    }
+
+    final tx = PayrollTransaction(
+      id: 'PRT-421-${now.millisecondsSinceEpoch % 100000}',
+      employeeId: cur.id,
+      employeeRef: cur.accountRef.isNotEmpty ? cur.accountRef : '421',
+      employeeName: cur.name,
+      type: (hasExistingMain && consolidateWithExisting)
+          ? 'LOAN_CONSOLIDATED'
+          : 'LOAN_NEW',
+      amountMru: amountMru,
+      treasuryAccount: acc,
+      note:
+          '${note.trim().isNotEmpty ? '${note.trim()} · ' : ''}${hasExistingMain ? (consolidateWithExisting ? 'Consolidé s/prêt en cours' : 'Prêt parallèle') : 'Nouveau prêt'} (Mensualité: ${safeInst.toStringAsFixed(0)} MRU/mois)',
+      staffName: _currentStaff?.name ?? 'Gérant',
+      createdAt: now,
+    );
+    payrollTransactions.insert(0, tx);
+    _savePayrollEmployees();
+    _savePayrollTransactions();
+    logAuditEvent(
+      action: 'PRET_EMPLOYE_421',
+      ticketNumber: tx.id,
+      comment:
+          '[${tx.employeeRef}] ${cur.name} · +${amountMru.toStringAsFixed(0)} MRU ($acc) · Nouvel encours prêts: ${payrollEmployees[idx].totalOutstandingLoansMru.toStringAsFixed(0)} MRU',
+    );
+    notifyListeners();
+    return tx;
+  }
+
+  /// Clôture & paie le solde net du mois pour un employé :
+  /// remet à zéro les avances du mois, déduit les mensualités de prêts et décaisse le Net depuis [treasuryAccount].
+  PayrollTransaction? payEmployeeMonthlySalary({
+    required String employeeId,
+    required String treasuryAccount,
+    String note = '',
+  }) {
+    final idx = payrollEmployees.indexWhere((e) => e.id == employeeId);
+    if (idx == -1) return null;
+    final cur = payrollEmployees[idx];
+    final now = DateTime.now();
+    final acc = normalizeTreasuryAccount(treasuryAccount);
+    final netPay = cur.remainingMonthlyAvailableMru > 0
+        ? cur.remainingMonthlyAvailableMru
+        : 0.0;
+    final mainPaid = cur.activeLoanBalanceMru <= 0
+        ? 0.0
+        : (cur.monthlyLoanInstallmentMru < cur.activeLoanBalanceMru
+            ? cur.monthlyLoanInstallmentMru
+            : cur.activeLoanBalanceMru);
+    final nextMainLoan = (cur.activeLoanBalanceMru - mainPaid).clamp(0.0, 1e12);
+
+    final nextParallel = <Map<String, dynamic>>[];
+    for (final raw in cur.parallelLoans) {
+      final rem = ((raw['remainingMru'] ?? 0) as num).toDouble();
+      final inst = ((raw['installmentMru'] ?? 0) as num).toDouble();
+      final ded = inst < rem ? inst : rem;
+      final newRem = (rem - ded).clamp(0.0, 1e12);
+      if (newRem > 0.01) {
+        nextParallel.add({...raw, 'remainingMru': newRem});
+      }
+    }
+
+    payrollEmployees[idx] = cur.copyWith(
+      monthlyBonusMru: 0.0,
+      monthlyDeductionMru: 0.0,
+      currentMonthAdvancesMru: 0.0,
+      activeLoanBalanceMru: nextMainLoan,
+      monthlyLoanInstallmentMru: nextMainLoan <= 0 ? 0.0 : cur.monthlyLoanInstallmentMru,
+      parallelLoans: nextParallel,
+      lastPaidMonth: currentMonthKey,
+    );
+
+    final tx = PayrollTransaction(
+      id: 'PAY-421-${now.millisecondsSinceEpoch % 100000}',
+      employeeId: cur.id,
+      employeeRef: cur.accountRef.isNotEmpty ? cur.accountRef : '421',
+      employeeName: cur.name,
+      type: 'SALARY_PAYOUT',
+      amountMru: netPay,
+      treasuryAccount: acc,
+      note:
+          'Paie $currentMonthKey (Avances déduites: ${cur.currentMonthAdvancesMru.toStringAsFixed(0)} · Retenue Prêt: ${cur.effectiveMonthlyLoanInstallmentMru.toStringAsFixed(0)})${note.trim().isNotEmpty ? ' · ${note.trim()}' : ''}',
+      staffName: _currentStaff?.name ?? 'Gérant',
+      createdAt: now,
+    );
+    payrollTransactions.insert(0, tx);
+    _savePayrollEmployees();
+    _savePayrollTransactions();
+    logAuditEvent(
+      action: 'CLOTURE_PAIE_421',
+      ticketNumber: tx.id,
+      comment:
+          '[${tx.employeeRef}] ${cur.name} · Net payé: ${netPay.toStringAsFixed(0)} MRU ($acc)',
+    );
+    notifyListeners();
+    return tx;
+  }
+
   /// Minimizes the active Windows Full-Tek window straight to the taskbar via the local Print Bridge.
   Future<bool> minimizeWindowViaBridge() async {
     try {
@@ -8480,6 +9043,25 @@ TOTAL TEST :                     250 MRU
     _zBreakdownsById[z.id] =
         _computeXzBreakdown(closedOrdersForZ, remakes: closedRemakesForZ);
     _closingsZ.insert(0, z);
+    final transferAmt =
+        countedCashMru > 0 ? countedCashMru : z.expectedCashMru;
+    if (transferAmt > 0.01) {
+      treasuryMovements.insert(
+        0,
+        TreasuryMovement(
+          id: 'VIR-Z-${zTime.millisecondsSinceEpoch % 100000}',
+          type: 'TRANSFER_580',
+          fromAccount: 'Cash (Tiroir POS)',
+          toAccount: 'Caisse Centrale',
+          amountMru: transferAmt,
+          status: 'VALIDATED',
+          reason: 'Versement Clôture ${z.id} (${z.cashierName})',
+          staffName: z.cashierName,
+          createdAt: zTime,
+        ),
+      );
+      _saveTreasuryMovements();
+    }
     _saveToStorage();
     _enqueueSync(
       entityType: 'closing_z',

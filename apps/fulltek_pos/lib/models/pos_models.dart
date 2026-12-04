@@ -1744,7 +1744,9 @@ class ThirdPartySettlement {
     required this.createdAt,
   });
 
-  bool get isCash => paymentMethod.toLowerCase().contains('esp');
+  bool get isCash =>
+      paymentMethod.toLowerCase().contains('esp') ||
+      paymentMethod.toLowerCase().contains('tiroir');
   bool get isFromCaisse => source.toUpperCase() == 'CAISSE';
 
   Map<String, dynamic> toJson() => {
@@ -2264,4 +2266,275 @@ class RecipeBomLine {
         'conditionChannel': conditionChannel,
         'modifierKey': modifierKey,
       };
+}
+
+class TreasuryMovement {
+  final String id;
+  final String type; // 'TRANSFER_580' | 'ADJUSTMENT' | 'INVESTIGATION'
+  final String fromAccount; // ex: 'Bankily' | 'Caisse Centrale' | 'Cash (Tiroir POS)'
+  final String toAccount; // Pour TRANSFER_580
+  final double amountMru;
+  final double theoreticalMru;
+  final double countedMru;
+  final String status; // 'VALIDATED' | 'OPEN_INVESTIGATION' | 'RESOLVED'
+  final String reason;
+  final String staffName;
+  final DateTime createdAt;
+
+  const TreasuryMovement({
+    required this.id,
+    required this.type,
+    required this.fromAccount,
+    this.toAccount = '',
+    required this.amountMru,
+    this.theoreticalMru = 0.0,
+    this.countedMru = 0.0,
+    this.status = 'VALIDATED',
+    this.reason = '',
+    required this.staffName,
+    required this.createdAt,
+  });
+
+  double get varianceMru => countedMru - theoreticalMru;
+
+  TreasuryMovement copyWith({
+    String? status,
+    String? reason,
+    String? type,
+    double? amountMru,
+  }) {
+    return TreasuryMovement(
+      id: id,
+      type: type ?? this.type,
+      fromAccount: fromAccount,
+      toAccount: toAccount,
+      amountMru: amountMru ?? this.amountMru,
+      theoreticalMru: theoreticalMru,
+      countedMru: countedMru,
+      status: status ?? this.status,
+      reason: reason ?? this.reason,
+      staffName: staffName,
+      createdAt: createdAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'fromAccount': fromAccount,
+        'toAccount': toAccount,
+        'amountMru': amountMru,
+        'theoreticalMru': theoreticalMru,
+        'countedMru': countedMru,
+        'status': status,
+        'reason': reason,
+        'staffName': staffName,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory TreasuryMovement.fromJson(Map<String, dynamic> j) =>
+      TreasuryMovement(
+        id: '${j['id'] ?? ''}',
+        type: '${j['type'] ?? 'TRANSFER_580'}',
+        fromAccount: '${j['fromAccount'] ?? 'Cash (Tiroir POS)'}',
+        toAccount: '${j['toAccount'] ?? ''}',
+        amountMru: ((j['amountMru'] ?? 0) as num).toDouble(),
+        theoreticalMru: ((j['theoreticalMru'] ?? 0) as num).toDouble(),
+        countedMru: ((j['countedMru'] ?? 0) as num).toDouble(),
+        status: '${j['status'] ?? 'VALIDATED'}',
+        reason: '${j['reason'] ?? ''}',
+        staffName: '${j['staffName'] ?? 'Gérant'}',
+        createdAt:
+            DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
+      );
+}
+
+class PayrollEmployee {
+  final String id;
+  final String accountRef; // ex: '421001'
+  final String name;
+  final String roleLabel;
+  final String phone;
+  final double baseSalaryMru;
+  final double monthlyBonusMru;
+  final double monthlyDeductionMru;
+  final double currentMonthAdvancesMru;
+  final double activeLoanBalanceMru;
+  final double monthlyLoanInstallmentMru;
+  final List<Map<String, dynamic>> parallelLoans;
+  final String lastPaidMonth; // ex: '2026-12'
+
+  const PayrollEmployee({
+    required this.id,
+    this.accountRef = '',
+    required this.name,
+    this.roleLabel = 'Employé',
+    this.phone = '',
+    required this.baseSalaryMru,
+    this.monthlyBonusMru = 0.0,
+    this.monthlyDeductionMru = 0.0,
+    this.currentMonthAdvancesMru = 0.0,
+    this.activeLoanBalanceMru = 0.0,
+    this.monthlyLoanInstallmentMru = 0.0,
+    this.parallelLoans = const [],
+    this.lastPaidMonth = '',
+  });
+
+  double get parallelMonthlyInstallmentSum => parallelLoans.fold<double>(
+        0.0,
+        (sum, l) {
+          final rem = ((l['remainingMru'] ?? 0) as num).toDouble();
+          final inst = ((l['installmentMru'] ?? 0) as num).toDouble();
+          if (rem <= 0) return sum;
+          return sum + (inst < rem ? inst : rem);
+        },
+      );
+
+  double get parallelLoansRemainingSum => parallelLoans.fold<double>(
+      0.0, (sum, l) => sum + ((l['remainingMru'] ?? 0) as num).toDouble());
+
+  double get effectiveMonthlyLoanInstallmentMru {
+    final mainInst = activeLoanBalanceMru <= 0
+        ? 0.0
+        : (monthlyLoanInstallmentMru < activeLoanBalanceMru
+            ? monthlyLoanInstallmentMru
+            : activeLoanBalanceMru);
+    return mainInst + parallelMonthlyInstallmentSum;
+  }
+
+  double get totalOutstandingLoansMru =>
+      activeLoanBalanceMru + parallelLoansRemainingSum;
+
+  double get remainingMonthlyAvailableMru =>
+      baseSalaryMru +
+      monthlyBonusMru -
+      monthlyDeductionMru -
+      currentMonthAdvancesMru -
+      effectiveMonthlyLoanInstallmentMru;
+
+  PayrollEmployee copyWith({
+    String? accountRef,
+    String? name,
+    String? roleLabel,
+    String? phone,
+    double? baseSalaryMru,
+    double? monthlyBonusMru,
+    double? monthlyDeductionMru,
+    double? currentMonthAdvancesMru,
+    double? activeLoanBalanceMru,
+    double? monthlyLoanInstallmentMru,
+    List<Map<String, dynamic>>? parallelLoans,
+    String? lastPaidMonth,
+  }) {
+    return PayrollEmployee(
+      id: id,
+      accountRef: accountRef ?? this.accountRef,
+      name: name ?? this.name,
+      roleLabel: roleLabel ?? this.roleLabel,
+      phone: phone ?? this.phone,
+      baseSalaryMru: baseSalaryMru ?? this.baseSalaryMru,
+      monthlyBonusMru: monthlyBonusMru ?? this.monthlyBonusMru,
+      monthlyDeductionMru: monthlyDeductionMru ?? this.monthlyDeductionMru,
+      currentMonthAdvancesMru:
+          currentMonthAdvancesMru ?? this.currentMonthAdvancesMru,
+      activeLoanBalanceMru: activeLoanBalanceMru ?? this.activeLoanBalanceMru,
+      monthlyLoanInstallmentMru:
+          monthlyLoanInstallmentMru ?? this.monthlyLoanInstallmentMru,
+      parallelLoans: parallelLoans ?? this.parallelLoans,
+      lastPaidMonth: lastPaidMonth ?? this.lastPaidMonth,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'accountRef': accountRef,
+        'name': name,
+        'roleLabel': roleLabel,
+        'phone': phone,
+        'baseSalaryMru': baseSalaryMru,
+        'monthlyBonusMru': monthlyBonusMru,
+        'monthlyDeductionMru': monthlyDeductionMru,
+        'currentMonthAdvancesMru': currentMonthAdvancesMru,
+        'activeLoanBalanceMru': activeLoanBalanceMru,
+        'monthlyLoanInstallmentMru': monthlyLoanInstallmentMru,
+        'parallelLoans': parallelLoans,
+        'lastPaidMonth': lastPaidMonth,
+      };
+
+  factory PayrollEmployee.fromJson(Map<String, dynamic> j) => PayrollEmployee(
+        id: '${j['id'] ?? ''}',
+        accountRef: '${j['accountRef'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        roleLabel: '${j['roleLabel'] ?? 'Employé'}',
+        phone: '${j['phone'] ?? ''}',
+        baseSalaryMru: ((j['baseSalaryMru'] ?? 0) as num).toDouble(),
+        monthlyBonusMru: ((j['monthlyBonusMru'] ?? 0) as num).toDouble(),
+        monthlyDeductionMru: ((j['monthlyDeductionMru'] ?? 0) as num).toDouble(),
+        currentMonthAdvancesMru:
+            ((j['currentMonthAdvancesMru'] ?? 0) as num).toDouble(),
+        activeLoanBalanceMru:
+            ((j['activeLoanBalanceMru'] ?? 0) as num).toDouble(),
+        monthlyLoanInstallmentMru:
+            ((j['monthlyLoanInstallmentMru'] ?? 0) as num).toDouble(),
+        parallelLoans: ((j['parallelLoans'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList(),
+        lastPaidMonth: '${j['lastPaidMonth'] ?? ''}',
+      );
+}
+
+class PayrollTransaction {
+  final String id;
+  final String employeeId;
+  final String employeeRef;
+  final String employeeName;
+  final String
+      type; // 'ADVANCE' | 'LOAN_NEW' | 'LOAN_CONSOLIDATED' | 'SALARY_PAYOUT'
+  final double amountMru;
+  final String treasuryAccount;
+  final String note;
+  final String staffName;
+  final DateTime createdAt;
+
+  const PayrollTransaction({
+    required this.id,
+    required this.employeeId,
+    required this.employeeRef,
+    required this.employeeName,
+    required this.type,
+    required this.amountMru,
+    required this.treasuryAccount,
+    this.note = '',
+    required this.staffName,
+    required this.createdAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'employeeId': employeeId,
+        'employeeRef': employeeRef,
+        'employeeName': employeeName,
+        'type': type,
+        'amountMru': amountMru,
+        'treasuryAccount': treasuryAccount,
+        'note': note,
+        'staffName': staffName,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory PayrollTransaction.fromJson(Map<String, dynamic> j) =>
+      PayrollTransaction(
+        id: '${j['id'] ?? ''}',
+        employeeId: '${j['employeeId'] ?? ''}',
+        employeeRef: '${j['employeeRef'] ?? ''}',
+        employeeName: '${j['employeeName'] ?? ''}',
+        type: '${j['type'] ?? 'ADVANCE'}',
+        amountMru: ((j['amountMru'] ?? 0) as num).toDouble(),
+        treasuryAccount: '${j['treasuryAccount'] ?? 'Caisse Centrale'}',
+        note: '${j['note'] ?? ''}',
+        staffName: '${j['staffName'] ?? 'Gérant'}',
+        createdAt:
+            DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
+      );
 }

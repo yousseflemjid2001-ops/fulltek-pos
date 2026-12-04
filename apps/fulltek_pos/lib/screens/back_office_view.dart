@@ -11,6 +11,7 @@ import '../widgets/pricing_assistants.dart';
 import 'closing_z_view.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
+import 'payroll_hr_view.dart';
 import 'printers_settings_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
@@ -159,6 +160,13 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             icon: Icons.account_box_rounded,
             permission: PosPermission.boAccounting,
             view: TiersAccountsView(store: store),
+          ),
+          (
+            id: 'payroll_hr',
+            label: 'Paie, Avances & Prêts (421)',
+            icon: Icons.badge_rounded,
+            permission: PosPermission.boAccounting,
+            view: PayrollHrView(store: store),
           ),
           (
             id: 'b2b_invoices',
@@ -3743,53 +3751,347 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
   // 6. TRÉSORERIE MULTI-COMPTES & CLÔTURES Z
   // =========================================================================
 
+  String _treasuryCodeFor(String acc) {
+    if (acc == 'Cash (Tiroir POS)') return '530 · Tiroir Caisse';
+    if (acc == 'Caisse Centrale') return '531 · Coffre Direction';
+    if (acc == 'Virement Bancaire') return '512 · Banque';
+    return '517 · Portefeuille';
+  }
+
+  Future<void> _showTreasuryTransferDialog(
+      PosStore store, PosPalette p, Map<String, double> balances) async {
+    String fromAcc = 'Bankily';
+    String toAcc = 'Caisse Centrale';
+    final amtCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController();
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          title: const Text('🔄 Virement Inter-Comptes Trésorerie (580)'),
+          content: SizedBox(
+            width: 470,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: fromAcc,
+                    decoration: const InputDecoration(
+                        labelText: 'Compte Source (Débité)', isDense: true),
+                    items: PosStore.treasuryAccounts
+                        .map((a) => DropdownMenuItem(
+                              value: a,
+                              child: Text(
+                                  '$a (${(balances[a] ?? 0).toStringAsFixed(0)} MRU)'),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setD(() => fromAcc = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: toAcc,
+                    decoration: const InputDecoration(
+                        labelText: 'Compte Destination (Crédité)',
+                        isDense: true),
+                    items: PosStore.treasuryAccounts
+                        .map((a) => DropdownMenuItem(
+                              value: a,
+                              child: Text(
+                                  '$a (${(balances[a] ?? 0).toStringAsFixed(0)} MRU)'),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setD(() => toAcc = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amtCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: 'Montant transféré (MRU) *',
+                        suffixText: 'MRU',
+                        isDense: true),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Motif / Référence transfert (optionnel)',
+                        hintText:
+                            'Ex: Versement Z coffre, Dépôt banque, Recharge Bankily…',
+                        isDense: true),
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 8),
+                    Text(err!,
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            FilledButton.icon(
+              icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+              onPressed: () {
+                final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                final e = store.recordTreasuryTransfer(
+                  fromAccount: fromAcc,
+                  toAccount: toAcc,
+                  amountMru: amt,
+                  reason: reasonCtrl.text.trim(),
+                );
+                if (e != null) {
+                  setD(() => err = e);
+                  return;
+                }
+                Navigator.of(ctx).pop();
+                _toast(
+                    '🔄 Virement ${amt.toStringAsFixed(0)} MRU ($fromAcc → $toAcc) enregistré.');
+              },
+              label: const Text('Valider le Virement'),
+            ),
+          ],
+        ),
+      ),
+    );
+    amtCtrl.dispose();
+    reasonCtrl.dispose();
+  }
+
+  Future<void> _showTreasuryInventoryDialog(
+      PosStore store, PosPalette p, Map<String, double> balances,
+      {String? initialAccount}) async {
+    String selectedAcc = initialAccount ?? 'Caisse Centrale';
+    final countedCtrl = TextEditingController(
+      text: (balances[selectedAcc] ?? 0).toStringAsFixed(0),
+    );
+    final reasonCtrl = TextEditingController();
+    bool openInvestigation = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final theo = balances[selectedAcc] ?? 0.0;
+          final counted = double.tryParse(countedCtrl.text.trim()) ?? theo;
+          final diff = counted - theo;
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: const Text('📋 Inventaire & Contrôle Coffre / Portefeuille'),
+            content: SizedBox(
+              width: 490,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedAcc,
+                      decoration: const InputDecoration(
+                          labelText: 'Compte contrôlé', isDense: true),
+                      items: PosStore.treasuryAccounts
+                          .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setD(() {
+                            selectedAcc = v;
+                            countedCtrl.text =
+                                (balances[v] ?? 0).toStringAsFixed(0);
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Solde Théorique Logiciel :',
+                              style: TextStyle(color: p.textMuted)),
+                          Text('${theo.toStringAsFixed(0)} MRU',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  color: p.textPrimary)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: countedCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setD(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Solde Réel Compté (Application / Coffre) *',
+                        suffixText: 'MRU',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: (diff.abs() < 0.01
+                                ? Colors.green
+                                : (openInvestigation
+                                    ? Colors.redAccent
+                                    : Colors.amber.shade700))
+                            .withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        diff.abs() < 0.01
+                            ? '✅ Écart : 0 MRU (Compte parfaitement conforme)'
+                            : 'Écart détecté : ${diff > 0 ? '+' : ''}${diff.toStringAsFixed(0)} MRU',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900, fontSize: 13),
+                      ),
+                    ),
+                    if (diff.abs() >= 0.01) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ChoiceChip(
+                            selected: !openInvestigation,
+                            onSelected: (_) =>
+                                setD(() => openInvestigation = false),
+                            label: const Text('⚖️ Petit écart : Réajuster le solde',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                          ChoiceChip(
+                            selected: openInvestigation,
+                            onSelected: (_) =>
+                                setD(() => openInvestigation = true),
+                            label: const Text('🚨 Gros écart : Ouvrir une Enquête',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: reasonCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Motif / Observation d\'inventaire *',
+                        hintText:
+                            'Ex: Frais transfert, Billet manquant à vérifier…',
+                        isDense: true,
+                      ),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(err!,
+                          style: const TextStyle(
+                              color: Colors.redAccent, fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton(
+                style: openInvestigation
+                    ? FilledButton.styleFrom(backgroundColor: Colors.redAccent)
+                    : null,
+                onPressed: () {
+                  if (reasonCtrl.text.trim().isEmpty && diff.abs() >= 0.01) {
+                    setD(() => err = 'Indiquez le motif ou l\'observation.');
+                    return;
+                  }
+                  store.recordTreasuryInventoryCheck(
+                    account: selectedAcc,
+                    countedMru: counted,
+                    openInvestigation: openInvestigation && diff.abs() >= 0.01,
+                    reason: reasonCtrl.text.trim(),
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast(openInvestigation && diff.abs() >= 0.01
+                      ? '🚨 Enquête ouverte sur $selectedAcc (Écart: ${diff.toStringAsFixed(0)} MRU).'
+                      : '✅ Inventaire $selectedAcc enregistré.');
+                },
+                child: Text(openInvestigation && diff.abs() >= 0.01
+                    ? '🚨 Ouvrir Enquête'
+                    : '✅ Valider Inventaire'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    countedCtrl.dispose();
+    reasonCtrl.dispose();
+  }
+
+  void _exportTreasuryCsv(PosStore store, Map<String, double> balances) {
+    final buf = StringBuffer('\uFEFF');
+    buf.writeln('Compte Tresorerie;Classification;Solde Actuel (MRU)');
+    for (final e in balances.entries) {
+      buf.writeln(
+          '"${e.key}";"${_treasuryCodeFor(e.key)}";${e.value.toStringAsFixed(0)}');
+    }
+    buf.writeln('');
+    buf.writeln('Date;Piece;Type;Source;Destination;Montant/Ecart;Statut;Motif');
+    for (final m in store.treasuryMovements) {
+      buf.writeln(
+          '"${m.createdAt.toIso8601String().substring(0, 16)}";"${m.id}";"${m.type}";"${m.fromAccount}";"${m.toAccount}";${m.amountMru.toStringAsFixed(0)};"${m.status}";"${m.reason.replaceAll('"', '""')}"');
+    }
+    final ok = downloadTextFile('FullTek_Tresorerie_MultiComptes.csv', buf.toString());
+    _toast(ok ? '📊 Export Excel Trésorerie téléchargé.' : 'Export prêt sur Web.');
+  }
+
+  void _exportTreasuryPdf(PosStore store, Map<String, double> balances) {
+    final total = balances.values.fold<double>(0.0, (s, v) => s + v);
+    final accRows = balances.entries.map((e) {
+      return '<tr><td><b>${_treasuryCodeFor(e.key)}</b></td><td>${e.key}</td><td style="text-align:right;font-weight:900;color:${e.value >= 0 ? '#059669' : '#dc2626'}">${e.value.toStringAsFixed(0)} MRU</td></tr>';
+    }).join();
+    final html = '''
+      <style>@page { size: A4 portrait; margin: 14mm; }</style>
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:12px;">
+        <h2 style="margin:0;">${store.tenantName} — Situation Trésorerie Multi-Comptes</h2>
+        <p style="margin:4px 0 12px;color:#475569;">Trésorerie Nette Cumulée : <b>${total.toStringAsFixed(0)} MRU</b></p>
+        <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead style="background:#0f172a;color:#fff;">
+            <tr><th>Classification</th><th>Compte / Portefeuille</th><th style="text-align:right">Solde Actuel</th></tr>
+          </thead>
+          <tbody>$accRows</tbody>
+        </table>
+      </div>
+    ''';
+    printReportA4Html('Situation Tresorerie Multi-Comptes', html);
+  }
+
   Widget _buildTreasuryAndClosings(PosStore store, PosPalette p) {
-    final balances = <String, double>{
-      for (final m in _payMethods) m: 0.0,
-    };
-
-    String normMethod(String raw) {
-      final low = raw.toLowerCase();
-      if (low.contains('bankily')) return 'Bankily';
-      if (low.contains('masrivi')) return 'Masrivi';
-      if (low.contains('sedad')) return 'Sedad';
-      if (low.contains('bimbank')) return 'Bimbank';
-      if (low.contains('click')) return 'Click';
-      if (low.contains('virement') || low.contains('banque')) {
-        return 'Virement Bancaire';
-      }
-      return 'Cash';
-    }
-
-    for (final o in store.completedOrders) {
-      for (final pe in o.payments) {
-        if (pe.method == PaymentMethod.karni) continue;
-        final k = pe.method == PaymentMethod.otherWallet
-            ? pe.displayLabel
-            : normMethod(pe.method.name);
-        balances[k] = (balances[k] ?? 0) + pe.amountMru;
-      }
-    }
-    for (final inv in store.restoInvoices) {
-      if (inv.paidMru > 0) {
-        final k = normMethod(inv.payMethod);
-        balances[k] = (balances[k] ?? 0) + inv.paidMru;
-      }
-    }
-    for (final pur in store.restoPurchases) {
-      if (pur.paidMru > 0) {
-        final k = normMethod(pur.payMethod);
-        balances[k] = (balances[k] ?? 0) - pur.paidMru;
-      }
-    }
-    for (final exp in store.restoExpenses) {
-      if (exp.payMethod.toLowerCase() == 'stock') continue;
-      final k = normMethod(exp.payMethod);
-      balances[k] = (balances[k] ?? 0) - exp.amountMru;
-    }
-
+    final balances = store.computeTreasuryBalances();
     final totalLiquid =
         balances.values.fold<double>(0, (s, v) => s + v);
+    final openInvestigations = store.treasuryMovements
+        .where((m) => m.status == 'OPEN_INVESTIGATION')
+        .length;
 
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -3800,9 +4102,11 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             spacing: 10,
             runSpacing: 8,
             alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   ChoiceChip(
                     selected: _treasurySubTab == 0,
@@ -3814,6 +4118,32 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     onSelected: (_) => setState(() => _treasurySubTab = 1),
                     label: const Text('Clôtures de Caisse Z'),
                   ),
+                  if (_treasurySubTab == 0) ...[
+                    FilledButton.tonalIcon(
+                      onPressed: () =>
+                          _showTreasuryTransferDialog(store, p, balances),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                      label: const Text('Virement Inter-Comptes (580)'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          _showTreasuryInventoryDialog(store, p, balances),
+                      icon: const Icon(Icons.fact_check_outlined, size: 17),
+                      label: Text(openInvestigations > 0
+                          ? 'Inventaire Coffre ($openInvestigations enquête)'
+                          : 'Inventaire Coffre / Wallet'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _exportTreasuryCsv(store, balances),
+                      icon: const Icon(Icons.table_chart_rounded, size: 16),
+                      label: const Text('Excel'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _exportTreasuryPdf(store, balances),
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                      label: const Text('PDF'),
+                    ),
+                  ],
                 ],
               ),
               _kpiChip('Trésorerie Nette Cumulée',
@@ -3823,56 +4153,168 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
           const SizedBox(height: 14),
           Expanded(
             child: _treasurySubTab == 0
-                ? GridView.extent(
-                    maxCrossAxisExtent: 280,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 1.85,
-                    children: balances.entries.map((e) {
-                      final posVal = e.value >= 0;
-                      return Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: p.surface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.account_balance_wallet_outlined,
-                                    color: p.primary, size: 19),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    e.key,
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        color: p.textPrimary),
+                ? ListView(
+                    children: [
+                      GridView.extent(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        maxCrossAxisExtent: 280,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        childAspectRatio: 1.75,
+                        children: balances.entries.map((e) {
+                          final posVal = e.value >= 0;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _showTreasuryInventoryDialog(
+                                store, p, balances,
+                                initialAccount: e.key),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: p.surface,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                          Icons
+                                              .account_balance_wallet_outlined,
+                                          color: p.primary,
+                                          size: 19),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          e.key,
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              color: p.textPrimary),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
-                            ),
-                            Text(
-                              '${e.value.toStringAsFixed(0)} MRU',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                                color: posVal ? p.success : p.danger,
+                                  Text(
+                                    '${e.value.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w900,
+                                      color: posVal ? p.success : p.danger,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${_treasuryCodeFor(e.key)} · Cliquer pour contrôler',
+                                    style: TextStyle(
+                                        fontSize: 10.5, color: p.textMuted),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
                               ),
                             ),
-                            Text(
-                              'Solde net (Entrées − Sorties)',
-                              style:
-                                  TextStyle(fontSize: 11, color: p.textMuted),
-                            ),
-                          ],
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        'Journal des Virements Internes (580), Inventaires & Enquêtes (${store.treasuryMovements.length})',
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color: p.textPrimary),
+                      ),
+                      const SizedBox(height: 8),
+                      if (store.treasuryMovements.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Text(
+                            'Aucun virement interne ni inventaire coffre enregistré pour l\'instant.',
+                            style: TextStyle(color: p.textMuted),
+                          ),
+                        )
+                      else
+                        Container(
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Column(
+                            children: store.treasuryMovements.map((m) {
+                              final isOpenInv =
+                                  m.status == 'OPEN_INVESTIGATION';
+                              final isTransfer = m.type == 'TRANSFER_580';
+                              final dt = m.createdAt.toLocal();
+                              final dtStr =
+                                  '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                              return ListTile(
+                                dense: true,
+                                leading: Icon(
+                                  isOpenInv
+                                      ? Icons.warning_amber_rounded
+                                      : (isTransfer
+                                          ? Icons.swap_horiz_rounded
+                                          : Icons.fact_check_rounded),
+                                  color: isOpenInv
+                                      ? Colors.redAccent
+                                      : (isTransfer ? p.primary : Colors.teal),
+                                ),
+                                title: Text(
+                                  isTransfer
+                                      ? '${m.id} · ${m.fromAccount} → ${m.toAccount} (${m.amountMru.toStringAsFixed(0)} MRU)'
+                                      : '${m.id} · ${m.fromAccount} (Théor.: ${m.theoreticalMru.toStringAsFixed(0)} · Réel: ${m.countedMru.toStringAsFixed(0)} · Écart: ${m.amountMru >= 0 ? '+' : ''}${m.amountMru.toStringAsFixed(0)} MRU)',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      color: isOpenInv
+                                          ? Colors.redAccent
+                                          : p.textPrimary),
+                                ),
+                                subtitle: Text(
+                                  '$dtStr · Par ${m.staffName} · ${m.reason}',
+                                  style: TextStyle(
+                                      color: p.textMuted, fontSize: 11),
+                                ),
+                                trailing: isOpenInv
+                                    ? FilledButton(
+                                        style: FilledButton.styleFrom(
+                                            backgroundColor: Colors.redAccent),
+                                        onPressed: () {
+                                          store.resolveTreasuryInvestigation(
+                                            m.id,
+                                            applyAdjustment: true,
+                                            resolutionNote:
+                                                'Régularisé par Direction',
+                                          );
+                                          _toast(
+                                              '✅ Enquête ${m.id} clôturée & solde réajusté.');
+                                        },
+                                        child: const Text('Régulariser',
+                                            style: TextStyle(fontSize: 11)),
+                                      )
+                                    : Chip(
+                                        label: Text(
+                                          m.status == 'RESOLVED'
+                                              ? 'Résolu'
+                                              : 'Validé',
+                                          style: const TextStyle(fontSize: 10),
+                                        ),
+                                      ),
+                              );
+                            }).toList(),
+                          ),
                         ),
-                      );
-                    }).toList(),
+                    ],
                   )
                 : ClosingZView(store: store),
           ),

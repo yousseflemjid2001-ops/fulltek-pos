@@ -1,0 +1,1160 @@
+import 'package:flutter/material.dart';
+import '../models/pos_models.dart';
+import '../services/export_helper.dart';
+import '../services/receipt_formatter.dart';
+import '../state/pos_store.dart';
+import '../theme/fulltek_themes.dart';
+
+/// Module Bureautique ERP : Paie Employés (Compte 421), Avances Multiples & Prêts Cumulés.
+class PayrollHrView extends StatefulWidget {
+  final PosStore store;
+
+  const PayrollHrView({super.key, required this.store});
+
+  @override
+  State<PayrollHrView> createState() => _PayrollHrViewState();
+}
+
+class _PayrollHrViewState extends State<PayrollHrView> {
+  String _search = '';
+  String? _filterEmpId;
+  int _subTab = 0; // 0 = Tableau Paie Mois, 1 = Journal Avances/Prêts/Salaires
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  String _fmtDate(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    final hh = d.hour.toString().padLeft(2, '0');
+    final mn = d.minute.toString().padLeft(2, '0');
+    return '$dd/$mm/${d.year} $hh:$mn';
+  }
+
+  String _fmtMoney(double v) => '${v.toStringAsFixed(0)} MRU';
+  String _csvEsc(String v) => '"${v.replaceAll('"', '""')}"';
+
+  // ── Exports & Impressions A4/A5 ─────────────────────────────────────────────
+
+  void _exportPayrollCsv(PosStore store) {
+    final buf = StringBuffer('\uFEFF');
+    buf.writeln(
+        'Compte 421;Employe;Poste;Telephone;Salaire Base;Primes;Avances Mois;Retenue Pret Mois;Net Restant a Payer;Encours Total Prets;Dernier Mois Paye');
+    for (final e in store.payrollEmployees) {
+      buf.writeln([
+        _csvEsc(e.accountRef),
+        _csvEsc(e.name),
+        _csvEsc(e.roleLabel),
+        _csvEsc(e.phone),
+        e.baseSalaryMru.toStringAsFixed(0),
+        e.monthlyBonusMru.toStringAsFixed(0),
+        e.currentMonthAdvancesMru.toStringAsFixed(0),
+        e.effectiveMonthlyLoanInstallmentMru.toStringAsFixed(0),
+        e.remainingMonthlyAvailableMru.toStringAsFixed(0),
+        e.totalOutstandingLoansMru.toStringAsFixed(0),
+        _csvEsc(e.lastPaidMonth),
+      ].join(';'));
+    }
+    final ok = downloadTextFile(
+        'FullTek_Paie_${store.currentMonthKey}.csv', buf.toString());
+    _toast(ok
+        ? '📊 Export Excel (CSV) de la paie téléchargé.'
+        : 'Export disponible sur la version Web/Desktop.');
+  }
+
+  void _exportPayrollPdf(PosStore store) {
+    final rows = store.payrollEmployees.map((e) {
+      return '''
+      <tr>
+        <td><b>${e.accountRef}</b></td>
+        <td>${e.name}<br/><small>${e.roleLabel}</small></td>
+        <td style="text-align:right">${e.baseSalaryMru.toStringAsFixed(0)}</td>
+        <td style="text-align:right;color:#dc2626">-${e.currentMonthAdvancesMru.toStringAsFixed(0)}</td>
+        <td style="text-align:right;color:#d97706">-${e.effectiveMonthlyLoanInstallmentMru.toStringAsFixed(0)}</td>
+        <td style="text-align:right;font-weight:900;color:#059669">${e.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU</td>
+        <td style="text-align:right">${e.totalOutstandingLoansMru.toStringAsFixed(0)} MRU</td>
+      </tr>''';
+    }).join();
+
+    final html = '''
+      <style>@page { size: A4 portrait; margin: 14mm; }</style>
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:12px;">
+        <h2 style="margin:0;">${store.tenantName} — État de Paie, Avances &amp; Prêts (${store.currentMonthKey})</h2>
+        <p style="margin:4px 0 12px;color:#475569;font-size:11px;">Édité le ${_fmtDate(DateTime.now())}</p>
+        <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+          <thead style="background:#0f172a;color:#fff;">
+            <tr><th>Compte</th><th>Employé</th><th style="text-align:right">Salaire</th><th style="text-align:right">Avances Mois</th><th style="text-align:right">Retenue Prêt</th><th style="text-align:right">Net Restant</th><th style="text-align:right">Encours Prêts</th></tr>
+          </thead>
+          <tbody>$rows</tbody>
+        </table>
+      </div>
+    ''';
+    printReportA4Html('Etat Paie ${store.currentMonthKey}', html);
+  }
+
+  void _printPayrollVoucherA4OrA5(
+    PosStore store,
+    PayrollTransaction tx,
+    PayrollEmployee emp, {
+    bool isA5 = false,
+  }) {
+    final pageCss = isA5
+        ? '<style>@page { size: A5 portrait; margin: 10mm; }</style>'
+        : '<style>@page { size: A4 portrait; margin: 14mm; }</style>';
+    final title = switch (tx.type) {
+      'ADVANCE' => 'BON D\'AVANCE SUR SALAIRE (421)',
+      'LOAN_CONSOLIDATED' => 'AVENANT PRÊT EMPLOYÉ CONSOLIDÉ (421)',
+      'LOAN_NEW' => 'BON DE PRÊT EMPLOYÉ (421)',
+      _ => 'BULLETIN & REÇU DE PAIE MENSUEL (421)',
+    };
+    final html = '''
+      $pageCss
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;max-width:${isA5 ? '520px' : '740px'};">
+        <div style="border-bottom:2px solid #0f766e;padding-bottom:8px;margin-bottom:12px;display:flex;justify-content:space-between;">
+          <div>
+            <h2 style="margin:0;">${store.tenantName}</h2>
+            <div style="font-size:11px;color:#475569;">${store.storeAddress} ${store.storePhone}</div>
+          </div>
+          <div style="font-size:11px;color:#64748b;">Le ${_fmtDate(tx.createdAt.toLocal())}</div>
+        </div>
+        <div style="background:#f0fdfa;border:1px solid #99f6e4;padding:10px 14px;border-radius:8px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div style="font-size:15px;font-weight:900;color:#065f46;">$title</div>
+            <div style="font-size:11px;color:#047857;">Pièce : <b>${tx.id}</b> · Format ${isA5 ? 'A5' : 'A4'}</div>
+          </div>
+          <div style="font-size:20px;font-weight:900;color:#059669;">${tx.amountMru.toStringAsFixed(0)} MRU</div>
+        </div>
+        <table border="1" cellspacing="0" cellpadding="7" style="width:100%;border-collapse:collapse;font-size:12px;">
+          <tr><td style="width:40%;background:#f8fafc;"><b>Salarié (421)</b></td><td><b>${emp.accountRef}</b> — ${emp.name} (${emp.roleLabel})</td></tr>
+          <tr><td style="background:#f8fafc;"><b>Compte Trésorerie Source</b></td><td><b>${tx.treasuryAccount}</b></td></tr>
+          <tr><td style="background:#f8fafc;"><b>Salaire Base / Mois</b></td><td>${emp.baseSalaryMru.toStringAsFixed(0)} MRU</td></tr>
+          <tr><td style="background:#f8fafc;"><b>Cumul Avances Mois</b></td><td>${emp.currentMonthAdvancesMru.toStringAsFixed(0)} MRU</td></tr>
+          <tr><td style="background:#f8fafc;"><b>Encours Total Prêts Restant</b></td><td><b>${emp.totalOutstandingLoansMru.toStringAsFixed(0)} MRU</b> (Mensualité : ${emp.effectiveMonthlyLoanInstallmentMru.toStringAsFixed(0)} MRU)</td></tr>
+          <tr><td style="background:#f8fafc;"><b>Reste Net Disponible Mois</b></td><td><b>${emp.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU</b></td></tr>
+          ${tx.note.isNotEmpty ? '<tr><td style="background:#f8fafc;"><b>Détail / Note</b></td><td>${tx.note}</td></tr>' : ''}
+        </table>
+        <div style="display:flex;justify-content:space-between;gap:18px;margin-top:24px;font-size:11px;">
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:66px;border-radius:6px;"><b>Signature Employé (${emp.name}) :</b></div>
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:66px;border-radius:6px;"><b>Signature Direction :</b></div>
+        </div>
+      </div>
+    ''';
+    printReportA4Html('${tx.id} - ${emp.name}', html);
+  }
+
+  // ── Dialogs ─────────────────────────────────────────────────────────────────
+
+  Future<void> _showEmployeeFormDialog(PosStore store,
+      {PayrollEmployee? existing}) async {
+    final p = FullTekThemes.paletteOf(context);
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final roleCtrl =
+        TextEditingController(text: existing?.roleLabel ?? 'Cuisinier / Staff');
+    final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+    final salaryCtrl = TextEditingController(
+        text: existing != null ? existing.baseSalaryMru.toStringAsFixed(0) : '');
+    final bonusCtrl = TextEditingController(
+        text:
+            existing != null ? existing.monthlyBonusMru.toStringAsFixed(0) : '0');
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          title: Text(existing == null
+              ? '👨‍💼 Nouvel Employé Paie (421)'
+              : '✏️ Modifier ${existing.name} (${existing.accountRef})'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Nom complet *', isDense: true),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: roleCtrl,
+                          decoration: const InputDecoration(
+                              labelText: 'Poste / Fonction', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: phoneCtrl,
+                          decoration: const InputDecoration(
+                              labelText: 'Téléphone', isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: salaryCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                              labelText: 'Salaire mensuel de base (MRU) *',
+                              suffixText: 'MRU',
+                              isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: bonusCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                              labelText: 'Primes ce mois (MRU)',
+                              suffixText: 'MRU',
+                              isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 8),
+                    Text(err!,
+                        style: const TextStyle(
+                            color: Colors.redAccent, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            FilledButton(
+              onPressed: () {
+                if (nameCtrl.text.trim().isEmpty) {
+                  setD(() => err = 'Nom requis.');
+                  return;
+                }
+                final sal = double.tryParse(salaryCtrl.text.trim()) ?? 0;
+                if (sal <= 0) {
+                  setD(() => err = 'Salaire invalide.');
+                  return;
+                }
+                store.upsertPayrollEmployee(
+                  existingId: existing?.id,
+                  name: nameCtrl.text.trim(),
+                  roleLabel: roleCtrl.text.trim(),
+                  phone: phoneCtrl.text.trim(),
+                  baseSalaryMru: sal,
+                  monthlyBonusMru:
+                      double.tryParse(bonusCtrl.text.trim()) ?? 0,
+                );
+                Navigator.of(ctx).pop();
+                _toast('✅ Fiche employé enregistrée.');
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    roleCtrl.dispose();
+    phoneCtrl.dispose();
+    salaryCtrl.dispose();
+    bonusCtrl.dispose();
+  }
+
+  Future<void> _showAdvanceDialog(
+      PosStore store, PayrollEmployee emp) async {
+    final p = FullTekThemes.paletteOf(context);
+    final balances = store.computeTreasuryBalances();
+    final amtCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    String treasuryAcc = 'Caisse Centrale';
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+          final afterAvail = emp.remainingMonthlyAvailableMru - amt;
+          void submit({bool printA4 = false, bool print80 = false}) async {
+            if (amt <= 0) {
+              setD(() => err = 'Saisissez un montant valide.');
+              return;
+            }
+            final tx = store.recordEmployeeAdvance(
+              employeeId: emp.id,
+              amountMru: amt,
+              treasuryAccount: treasuryAcc,
+              note: noteCtrl.text.trim(),
+            );
+            if (tx == null) return;
+            final updated =
+                store.payrollEmployees.firstWhere((e) => e.id == emp.id);
+            Navigator.of(ctx).pop();
+            _toast(
+                '✅ Avance ${amt.toStringAsFixed(0)} MRU accordée à ${emp.name} ($treasuryAcc).');
+            if (printA4) {
+              _printPayrollVoucherA4OrA5(store, tx, updated, isA5: true);
+            } else if (print80) {
+              final ticket = [
+                '====================================',
+                '     BON D\'AVANCE SALAIRE (421)',
+                '          ${store.tenantName}',
+                '------------------------------------',
+                'Piece: ${tx.id}',
+                'Employe: ${emp.accountRef} - ${emp.name}',
+                'Source: $treasuryAcc',
+                '------------------------------------',
+                'Montant avance:         ${ReceiptFormatter.formatMru(amt)}',
+                'Cumul avances mois:     ${ReceiptFormatter.formatMru(updated.currentMonthAdvancesMru)}',
+                'Reste salaire dispo:    ${ReceiptFormatter.formatMru(updated.remainingMonthlyAvailableMru)}',
+                '------------------------------------',
+                'Signature Employe :',
+                '',
+                '______________________________',
+                '====================================',
+              ].join('\n');
+              await store.sendDirectPrintJob(
+                  stationKey: 'CAISSE', text: ticket);
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text('💵 Donner Avance — ${emp.name} (${emp.accountRef})'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.teal.withValues(alpha: 0.35)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                              'Salaire Base : ${_fmtMoney(emp.baseSalaryMru)} · Avances déjà prises ce mois : ${_fmtMoney(emp.currentMonthAdvancesMru)}',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                          Text(
+                              'Retenue Prêt du mois : ${_fmtMoney(emp.effectiveMonthlyLoanInstallmentMru)} · DISPONIBLE RESTANT : ${_fmtMoney(emp.remainingMonthlyAvailableMru)}',
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, color: Colors.teal)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: amtCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setD(() => err = null),
+                      decoration: const InputDecoration(
+                        labelText: 'Montant de l\'avance (MRU) *',
+                        suffixText: 'MRU',
+                        isDense: true,
+                      ),
+                    ),
+                    if (amt > 0 && afterAvail < 0) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.orange),
+                        ),
+                        child: Text(
+                          '⚠️ Attention : cette avance dépasse le disponible du mois de ${(-afterAvail).toStringAsFixed(0)} MRU. (Utilisez "Accorder Prêt" si vous souhaitez étaler sur plusieurs mois.)',
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.orangeAccent),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    const Text('Source de Trésorerie débitée :',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: PosStore.treasuryAccounts.map((acc) {
+                        final bal = balances[acc] ?? 0;
+                        return ChoiceChip(
+                          label: Text('$acc (${bal.toStringAsFixed(0)})',
+                              style: const TextStyle(fontSize: 11)),
+                          selected: treasuryAcc == acc,
+                          onSelected: (_) => setD(() => treasuryAcc = acc),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Motif / Note (optionnel)',
+                          isDense: true),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(err!,
+                          style: const TextStyle(
+                              color: Colors.redAccent, fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              OutlinedButton(
+                onPressed: () => submit(print80: true),
+                child: const Text('Valider & Ticket 80mm'),
+              ),
+              OutlinedButton(
+                onPressed: () => submit(printA4: true),
+                child: const Text('Valider & Bon A5'),
+              ),
+              FilledButton(
+                onPressed: () => submit(),
+                child: const Text('Valider Avance'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    amtCtrl.dispose();
+    noteCtrl.dispose();
+  }
+
+  Future<void> _showLoanDialog(PosStore store, PayrollEmployee emp) async {
+    final p = FullTekThemes.paletteOf(context);
+    final balances = store.computeTreasuryBalances();
+    final hasExisting = emp.activeLoanBalanceMru > 0.01;
+    final amtCtrl = TextEditingController();
+    final instCtrl = TextEditingController(
+      text: emp.monthlyLoanInstallmentMru > 0
+          ? emp.monthlyLoanInstallmentMru.toStringAsFixed(0)
+          : '2000',
+    );
+    final noteCtrl = TextEditingController();
+    bool consolidate = true;
+    String treasuryAcc = 'Caisse Centrale';
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+          final inst = double.tryParse(instCtrl.text.trim()) ?? 0;
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text(
+                '🏦 ${hasExisting ? 'Nouveau Prêt / Re-Prêt' : 'Accorder Prêt'} — ${emp.name}'),
+            content: SizedBox(
+              width: 500,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (hasExisting) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.amber.shade700),
+                        ),
+                        child: Text(
+                          '⚠️ Prêt en cours détecté : Reste à rembourser ${_fmtMoney(emp.activeLoanBalanceMru)} (Mensualité actuelle : ${_fmtMoney(emp.monthlyLoanInstallmentMru)}/mois).',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ChoiceChip(
+                            selected: consolidate,
+                            onSelected: (_) => setD(() => consolidate = true),
+                            label: Text(
+                              'Fusionner / Consolider (${(emp.activeLoanBalanceMru + amt).toStringAsFixed(0)} MRU)',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                          ChoiceChip(
+                            selected: !consolidate,
+                            onSelected: (_) => setD(() => consolidate = false),
+                            label: const Text(
+                              'Prêt Séparé en Parallèle',
+                              style: TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: amtCtrl,
+                            keyboardType: TextInputType.number,
+                            onChanged: (_) => setD(() {}),
+                            decoration: const InputDecoration(
+                              labelText: 'Montant nouveau prêt (MRU) *',
+                              suffixText: 'MRU',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: instCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: consolidate && hasExisting
+                                  ? 'Nouvelle mensualité globale'
+                                  : 'Mensualité retenue / mois *',
+                              suffixText: 'MRU',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Source de Trésorerie débitée :',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: PosStore.treasuryAccounts.map((acc) {
+                        final bal = balances[acc] ?? 0;
+                        return ChoiceChip(
+                          label: Text('$acc (${bal.toStringAsFixed(0)})',
+                              style: const TextStyle(fontSize: 11)),
+                          selected: treasuryAcc == acc,
+                          onSelected: (_) => setD(() => treasuryAcc = acc),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Motif du prêt (Famille, Logement, Santé…)',
+                          isDense: true),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(err!,
+                          style: const TextStyle(
+                              color: Colors.redAccent, fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              OutlinedButton(
+                onPressed: () {
+                  if (amt <= 0 || inst <= 0) {
+                    setD(() => err = 'Montant et mensualité > 0 requis.');
+                    return;
+                  }
+                  final tx = store.recordEmployeeLoan(
+                    employeeId: emp.id,
+                    amountMru: amt,
+                    monthlyInstallmentMru: inst,
+                    consolidateWithExisting: consolidate,
+                    treasuryAccount: treasuryAcc,
+                    note: noteCtrl.text.trim(),
+                  );
+                  if (tx == null) return;
+                  final updated =
+                      store.payrollEmployees.firstWhere((e) => e.id == emp.id);
+                  Navigator.of(ctx).pop();
+                  _toast('✅ Prêt enregistré pour ${emp.name}.');
+                  _printPayrollVoucherA4OrA5(store, tx, updated, isA5: false);
+                },
+                child: const Text('Valider & Bon A4'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (amt <= 0 || inst <= 0) {
+                    setD(() => err = 'Montant et mensualité > 0 requis.');
+                    return;
+                  }
+                  store.recordEmployeeLoan(
+                    employeeId: emp.id,
+                    amountMru: amt,
+                    monthlyInstallmentMru: inst,
+                    consolidateWithExisting: consolidate,
+                    treasuryAccount: treasuryAcc,
+                    note: noteCtrl.text.trim(),
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast('✅ Prêt enregistré pour ${emp.name}.');
+                },
+                child: const Text('Valider Prêt'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    amtCtrl.dispose();
+    instCtrl.dispose();
+    noteCtrl.dispose();
+  }
+
+  Future<void> _showPaySalaryDialog(
+      PosStore store, PayrollEmployee emp) async {
+    final p = FullTekThemes.paletteOf(context);
+    final balances = store.computeTreasuryBalances();
+    String treasuryAcc = 'Caisse Centrale';
+    final noteCtrl = TextEditingController();
+    final netPay = emp.remainingMonthlyAvailableMru > 0
+        ? emp.remainingMonthlyAvailableMru
+        : 0.0;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          title: Text('💸 Clôture & Paie du Mois — ${emp.name}'),
+          content: SizedBox(
+            width: 470,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                    'Salaire Base : ${_fmtMoney(emp.baseSalaryMru)} + Primes : ${_fmtMoney(emp.monthlyBonusMru)}'),
+                Text(
+                    'Déduction Avances du mois : -${_fmtMoney(emp.currentMonthAdvancesMru)}',
+                    style: const TextStyle(color: Colors.redAccent)),
+                Text(
+                    'Retenue Prêt du mois : -${_fmtMoney(emp.effectiveMonthlyLoanInstallmentMru)}',
+                    style: const TextStyle(color: Colors.orangeAccent)),
+                const Divider(),
+                Text(
+                  'NET À PAYER AU SALARIÉ : ${_fmtMoney(netPay)}',
+                  style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.teal),
+                ),
+                const SizedBox(height: 12),
+                const Text('Compte Trésorerie débité :',
+                    style:
+                        TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: PosStore.treasuryAccounts.map((acc) {
+                    final bal = balances[acc] ?? 0;
+                    return ChoiceChip(
+                      label: Text('$acc (${bal.toStringAsFixed(0)})',
+                          style: const TextStyle(fontSize: 11)),
+                      selected: treasuryAcc == acc,
+                      onSelected: (_) => setD(() => treasuryAcc = acc),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Note bulletin (optionnel)', isDense: true),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            OutlinedButton(
+              onPressed: () {
+                final tx = store.payEmployeeMonthlySalary(
+                  employeeId: emp.id,
+                  treasuryAccount: treasuryAcc,
+                  note: noteCtrl.text.trim(),
+                );
+                if (tx == null) return;
+                final updated =
+                    store.payrollEmployees.firstWhere((e) => e.id == emp.id);
+                Navigator.of(ctx).pop();
+                _toast('✅ Salaire ${emp.name} payé (${_fmtMoney(netPay)}).');
+                _printPayrollVoucherA4OrA5(store, tx, updated, isA5: false);
+              },
+              child: const Text('Payer & Bulletin A4'),
+            ),
+            FilledButton(
+              onPressed: () {
+                store.payEmployeeMonthlySalary(
+                  employeeId: emp.id,
+                  treasuryAccount: treasuryAcc,
+                  note: noteCtrl.text.trim(),
+                );
+                Navigator.of(ctx).pop();
+                _toast('✅ Salaire ${emp.name} payé (${_fmtMoney(netPay)}).');
+              },
+              child: const Text('Valider Paiement'),
+            ),
+          ],
+        ),
+      ),
+    );
+    noteCtrl.dispose();
+  }
+
+  // ── UI Build ────────────────────────────────────────────────────────────────
+
+  Widget _kpiCard(
+      PosPalette p, String label, String value, Color accent, IconData icon) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: p.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, color: accent, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: TextStyle(color: p.textMuted, fontSize: 11),
+                      overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 2),
+                  Text(value,
+                      style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900),
+                      overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.store,
+      builder: (context, _) {
+        final store = widget.store;
+        final p = FullTekThemes.paletteOf(context);
+        final emps = store.payrollEmployees;
+        final totalBase =
+            emps.fold<double>(0.0, (s, e) => s + e.baseSalaryMru);
+        final totalAdv =
+            emps.fold<double>(0.0, (s, e) => s + e.currentMonthAdvancesMru);
+        final totalLoans =
+            emps.fold<double>(0.0, (s, e) => s + e.totalOutstandingLoansMru);
+        final totalNet = emps.fold<double>(
+            0.0,
+            (s, e) =>
+                s +
+                (e.remainingMonthlyAvailableMru > 0
+                    ? e.remainingMonthlyAvailableMru
+                    : 0));
+
+        final q = _search.trim().toLowerCase();
+        final filteredEmps = emps.where((e) {
+          if (q.isEmpty) return true;
+          return e.name.toLowerCase().contains(q) ||
+              e.accountRef.toLowerCase().contains(q) ||
+              e.roleLabel.toLowerCase().contains(q);
+        }).toList();
+
+        final filteredTx = store.payrollTransactions.where((t) {
+          if (_filterEmpId != null && t.employeeId != _filterEmpId) return false;
+          if (q.isEmpty) return true;
+          return t.employeeName.toLowerCase().contains(q) ||
+              t.note.toLowerCase().contains(q);
+        }).toList();
+
+        return Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.badge_rounded, color: p.primary, size: 24),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Paie Employés (421), Avances Multiples & Prêts Cumulés',
+                          style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900),
+                        ),
+                        Text(
+                          'Suivi des avances du mois, ré-emprunts (consolidation ou parallèle), décaissement Trésorerie & bulletins A4/80mm',
+                          style: TextStyle(color: p.textMuted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => _showEmployeeFormDialog(store),
+                    icon: const Icon(Icons.person_add_rounded, size: 17),
+                    label: const Text('+ Nouvel Employé'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _kpiCard(p, 'Masse Salariale Base', _fmtMoney(totalBase),
+                      Colors.blue, Icons.groups_rounded),
+                  const SizedBox(width: 10),
+                  _kpiCard(p, 'Avances du Mois', _fmtMoney(totalAdv),
+                      Colors.orangeAccent, Icons.payments_outlined),
+                  const SizedBox(width: 10),
+                  _kpiCard(p, 'Encours Total Prêts', _fmtMoney(totalLoans),
+                      Colors.redAccent, Icons.account_balance_rounded),
+                  const SizedBox(width: 10),
+                  _kpiCard(p, 'Reste Net à Payer', _fmtMoney(totalNet),
+                      Colors.teal, Icons.check_circle_outline),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.border),
+                ),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ChoiceChip(
+                      selected: _subTab == 0,
+                      onSelected: (_) => setState(() => _subTab = 0),
+                      label: Text('👥 Fiches Salariés (${emps.length})',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    ChoiceChip(
+                      selected: _subTab == 1,
+                      onSelected: (_) => setState(() => _subTab = 1),
+                      label: Text(
+                          '📜 Historique Avances & Prêts (${store.payrollTransactions.length})',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    if (_filterEmpId != null)
+                      ActionChip(
+                        label: const Text('✕ Retirer filtre salarié'),
+                        onPressed: () => setState(() => _filterEmpId = null),
+                      ),
+                    SizedBox(
+                      width: 220,
+                      child: TextField(
+                        onChanged: (v) => setState(() => _search = v),
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search_rounded, size: 18),
+                          hintText: 'Rechercher employé…',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _exportPayrollCsv(store),
+                      icon: const Icon(Icons.table_chart_rounded, size: 16),
+                      label: const Text('Excel Paie'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => _exportPayrollPdf(store),
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                      label: const Text('État Paie PDF A4'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: _subTab == 0
+                      ? _buildEmployeesTable(store, p, filteredEmps)
+                      : _buildTxTable(store, p, filteredTx),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEmployeesTable(
+      PosStore store, PosPalette p, List<PayrollEmployee> list) {
+    if (list.isEmpty) {
+      return Center(
+        child: Text(
+          'Aucun employé enregistré dans la paie. Cliquez sur "+ Nouvel Employé" pour commencer.',
+          style: TextStyle(color: p.textMuted),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.vertical,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          headingRowHeight: 40,
+          dataRowMinHeight: 48,
+          dataRowMaxHeight: 58,
+          columnSpacing: 16,
+          columns: const [
+            DataColumn(label: Text('Compte 421', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Employé & Poste', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Salaire Base', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Avances Mois', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Encours Prêts', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Net Dispo Mois', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Actions Paie', style: TextStyle(fontWeight: FontWeight.w800))),
+          ],
+          rows: list.map((e) {
+            final net = e.remainingMonthlyAvailableMru;
+            return DataRow(cells: [
+              DataCell(Text(e.accountRef,
+                  style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w800,
+                      color: p.primary))),
+              DataCell(Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text('${e.roleLabel}${e.phone.isNotEmpty ? ' · ${e.phone}' : ''}',
+                      style: TextStyle(color: p.textMuted, fontSize: 11)),
+                ],
+              )),
+              DataCell(Text(_fmtMoney(e.baseSalaryMru))),
+              DataCell(Text(
+                e.currentMonthAdvancesMru > 0
+                    ? '-${_fmtMoney(e.currentMonthAdvancesMru)}'
+                    : '0 MRU',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: e.currentMonthAdvancesMru > 0
+                        ? Colors.orangeAccent
+                        : p.textMuted),
+              )),
+              DataCell(Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(_fmtMoney(e.totalOutstandingLoansMru),
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: e.totalOutstandingLoansMru > 0
+                              ? Colors.redAccent
+                              : Colors.green)),
+                  if (e.effectiveMonthlyLoanInstallmentMru > 0)
+                    Text(
+                        'Retenue: ${_fmtMoney(e.effectiveMonthlyLoanInstallmentMru)}/m',
+                        style: TextStyle(fontSize: 10.5, color: p.textMuted)),
+                ],
+              )),
+              DataCell(Text(
+                _fmtMoney(net),
+                style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    color: net > 0 ? Colors.teal : Colors.redAccent),
+              )),
+              DataCell(Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => _showAdvanceDialog(store, e),
+                    child: const Text('💵 Avance', style: TextStyle(fontSize: 11.5)),
+                  ),
+                  const SizedBox(width: 4),
+                  OutlinedButton(
+                    onPressed: () => _showLoanDialog(store, e),
+                    child: Text(
+                      e.activeLoanBalanceMru > 0 ? '🏦 Re-Prêt' : '🏦 Prêt',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  FilledButton.tonal(
+                    onPressed: () => _showPaySalaryDialog(store, e),
+                    child: const Text('💸 Payer Mois', style: TextStyle(fontSize: 11.5)),
+                  ),
+                  IconButton(
+                    tooltip: 'Historique salarié',
+                    onPressed: () => setState(() {
+                      _filterEmpId = e.id;
+                      _subTab = 1;
+                    }),
+                    icon: const Icon(Icons.history_rounded, size: 17),
+                  ),
+                  IconButton(
+                    tooltip: 'Modifier fiche',
+                    onPressed: () =>
+                        _showEmployeeFormDialog(store, existing: e),
+                    icon: const Icon(Icons.edit_rounded, size: 17),
+                  ),
+                ],
+              )),
+            ]);
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTxTable(
+      PosStore store, PosPalette p, List<PayrollTransaction> list) {
+    if (list.isEmpty) {
+      return Center(
+        child: Text(
+          'Aucun mouvement de paie enregistré.',
+          style: TextStyle(color: p.textMuted),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.vertical,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          headingRowHeight: 38,
+          dataRowMinHeight: 42,
+          dataRowMaxHeight: 48,
+          columnSpacing: 16,
+          columns: const [
+            DataColumn(label: Text('Date', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Pièce', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Employé', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Compte Trésorerie', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Montant', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Note', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Bon A4/A5', style: TextStyle(fontWeight: FontWeight.w800))),
+          ],
+          rows: list.map((tx) {
+            final emp = store.payrollEmployees.cast<PayrollEmployee?>().firstWhere(
+                  (e) => e?.id == tx.employeeId,
+                  orElse: () => null,
+                );
+            return DataRow(cells: [
+              DataCell(Text(_fmtDate(tx.createdAt.toLocal()),
+                  style: const TextStyle(fontSize: 12))),
+              DataCell(Text(tx.id,
+                  style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12))),
+              DataCell(Text(tx.type,
+                  style: const TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w800))),
+              DataCell(Text('${tx.employeeRef} · ${tx.employeeName}',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12))),
+              DataCell(Text(tx.treasuryAccount,
+                  style: const TextStyle(fontSize: 12))),
+              DataCell(Text(_fmtMoney(tx.amountMru),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      color: Colors.redAccent,
+                      fontSize: 12))),
+              DataCell(ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 230),
+                child: Text(tx.note,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12)),
+              )),
+              DataCell(emp != null
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Bon A4',
+                          onPressed: () => _printPayrollVoucherA4OrA5(
+                              store, tx, emp,
+                              isA5: false),
+                          icon: const Icon(Icons.print_rounded, size: 17),
+                        ),
+                        TextButton(
+                          onPressed: () => _printPayrollVoucherA4OrA5(
+                              store, tx, emp,
+                              isA5: true),
+                          child: const Text('A5', style: TextStyle(fontSize: 11)),
+                        ),
+                      ],
+                    )
+                  : const Text('—')),
+            ]);
+          }).toList(),
+        ),
+      ),
+    );
+  }
+}

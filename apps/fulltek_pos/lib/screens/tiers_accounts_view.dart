@@ -13,6 +13,7 @@ class _LedgerLine {
   final String method;
   final double debit;
   final double credit;
+  final ThirdPartySettlement? settlement;
 
   const _LedgerLine({
     required this.date,
@@ -22,6 +23,7 @@ class _LedgerLine {
     required this.method,
     required this.debit,
     required this.credit,
+    this.settlement,
   });
 }
 
@@ -189,10 +191,11 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           docRef: t.id,
           type: 'REGLEMENT',
           label:
-              '${c.isPrepaid ? 'Recharge Prépayé' : 'Règlement Client'} (${t.source})${t.note.isNotEmpty ? ' · ${t.note}' : ''}',
+              'Règlement Client (${t.source})${t.note.isNotEmpty ? ' · ${t.note}' : ''}',
           method: t.paymentMethod,
           debit: 0,
           credit: t.amountMru,
+          settlement: t,
         ));
       }
     }
@@ -247,6 +250,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           method: t.paymentMethod,
           debit: t.amountMru,
           credit: 0,
+          settlement: t,
         ));
       }
     }
@@ -457,104 +461,421 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     printReportA4Html('Relevé $tierRef - $tierName', html);
   }
 
+  // ── Impressions Officielles A4 / A5 (Imprimante Laser Bureau) ──────────────
+
+  String _companyHeaderHtml(PosStore store) {
+    final addr = store.storeAddress.trim();
+    final tel = store.storePhone.trim();
+    final nif = store.storeNif.trim();
+    final rc = store.storeRc.trim();
+    final meta = [
+      if (addr.isNotEmpty) addr,
+      if (tel.isNotEmpty) 'Tél: $tel',
+      if (nif.isNotEmpty) 'NIF: $nif',
+      if (rc.isNotEmpty) 'RC: $rc',
+    ].join(' · ');
+    return '''
+      <div style="border-bottom:2px solid #0f766e;padding-bottom:8px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-end;">
+        <div>
+          <h2 style="margin:0;color:#0f172a;">${store.tenantName}</h2>
+          ${meta.isNotEmpty ? '<div style="font-size:11px;color:#475569;margin-top:2px;">$meta</div>' : ''}
+        </div>
+        <div style="text-align:right;font-size:11px;color:#64748b;">Édité le ${_fmtDate(DateTime.now())}</div>
+      </div>
+    ''';
+  }
+
+  void _printSettlementReceiptA4OrA5(
+    PosStore store,
+    ThirdPartySettlement rec, {
+    double? oldBalanceMru,
+    double? newBalanceMru,
+    bool isA5 = false,
+  }) {
+    final isSup = rec.tierType == 'SUPPLIER_401';
+    final title = isSup
+        ? 'BON DE DÉCAISSEMENT FOURNISSEUR (401)'
+        : 'REÇU DE RÈGLEMENT CLIENT (411)';
+    final formatLabel = isA5 ? 'Format A5' : 'Format A4';
+    String fmtSigned(double v) {
+      if (isSup) {
+        return v < 0
+            ? 'Avance ${(-v).toStringAsFixed(0)} MRU'
+            : '${v.toStringAsFixed(0)} MRU';
+      }
+      if (v > 0.01) return '+${v.toStringAsFixed(0)} MRU (Avance)';
+      if (v < -0.01) return '${v.toStringAsFixed(0)} MRU (Dû)';
+      return '0 MRU (Soldé)';
+    }
+
+    final pageCss = isA5
+        ? '<style>@page { size: A5 portrait; margin: 10mm; }</style>'
+        : '<style>@page { size: A4 portrait; margin: 14mm; }</style>';
+    final html = '''
+      $pageCss
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:${isA5 ? '6px' : '12px'};max-width:${isA5 ? '520px' : '740px'};">
+        ${_companyHeaderHtml(store)}
+        <div style="display:flex;justify-content:space-between;align-items:center;background:#f0fdfa;border:1px solid #99f6e4;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
+          <div>
+            <div style="font-size:${isA5 ? '14px' : '17px'};font-weight:900;color:#065f46;">$title</div>
+            <div style="font-size:11px;color:#047857;">N° Pièce : <b>${rec.id}</b> · $formatLabel · Source : ${rec.source}</div>
+          </div>
+          <div style="text-align:right;font-size:${isA5 ? '17px' : '21px'};font-weight:900;color:${isSup ? '#dc2626' : '#059669'};">
+            ${isSup ? '-' : '+'}${rec.amountMru.toStringAsFixed(0)} MRU
+          </div>
+        </div>
+        <table border="1" cellspacing="0" cellpadding="7" style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">
+          <tr><td style="width:36%;background:#f8fafc;"><b>Tiers Comptable</b></td><td><b>${rec.tierRef}</b> — ${rec.tierName}</td></tr>
+          <tr><td style="background:#f8fafc;"><b>Date &amp; Heure</b></td><td>${_fmtDate(rec.createdAt.toLocal())}</td></tr>
+          <tr><td style="background:#f8fafc;"><b>Compte Trésorerie / Mode</b></td><td><b>${rec.paymentMethod}</b></td></tr>
+          <tr><td style="background:#f8fafc;"><b>Opérateur / Caissier</b></td><td>${rec.staffName}</td></tr>
+          ${rec.note.isNotEmpty ? '<tr><td style="background:#f8fafc;"><b>Référence / Motif</b></td><td>${rec.note}</td></tr>' : ''}
+          ${oldBalanceMru != null ? '<tr><td style="background:#f8fafc;"><b>Solde avant opération</b></td><td>${fmtSigned(oldBalanceMru)}</td></tr>' : ''}
+          ${newBalanceMru != null ? '<tr><td style="background:#f8fafc;"><b>Nouveau Solde après opération</b></td><td><b>${fmtSigned(newBalanceMru)}</b></td></tr>' : ''}
+        </table>
+        <div style="display:flex;justify-content:space-between;gap:18px;margin-top:24px;font-size:11px;">
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:66px;border-radius:6px;">
+            <b>Signature ${isSup ? 'Fournisseur / Bénéficiaire' : 'Client'} :</b>
+          </div>
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:66px;border-radius:6px;">
+            <b>Cachet &amp; Signature Direction / Caisse :</b>
+          </div>
+        </div>
+      </div>
+    ''';
+    printReportA4Html('${rec.id} - $title ($formatLabel)', html);
+  }
+
+  void _printClientOrderA4OrA5(
+    PosStore store,
+    KarniCustomer c,
+    PosOrder o, {
+    bool isA5 = false,
+  }) {
+    final pageCss = isA5
+        ? '<style>@page { size: A5 portrait; margin: 10mm; }</style>'
+        : '<style>@page { size: A4 portrait; margin: 14mm; }</style>';
+    final rows = o.items.map((it) {
+      return '''
+        <tr>
+          <td>${it.item.nameFr}</td>
+          <td style="text-align:center">${it.quantity}</td>
+          <td style="text-align:right">${it.unitPriceWithModifiers.toStringAsFixed(0)} MRU</td>
+          <td style="text-align:right"><b>${it.lineTotal.toStringAsFixed(0)} MRU</b></td>
+        </tr>''';
+    }).join();
+    final ref = c.accountRef.isNotEmpty ? c.accountRef : '411';
+    final html = '''
+      $pageCss
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;max-width:${isA5 ? '520px' : '740px'};">
+        ${_companyHeaderHtml(store)}
+        <div style="display:flex;justify-content:space-between;margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;">FACTURE / TICKET N° ${o.ticketNumber}</h3>
+            <div style="font-size:11px;color:#475569;">Date : ${_fmtDate((o.paidAt ?? o.createdAt).toLocal())} · Caissier : ${o.cashierName ?? o.staffName}</div>
+          </div>
+          <div style="text-align:right;font-size:11.5px;">
+            <b>Client :</b> $ref — ${c.name}<br/>
+            ${c.phone.isNotEmpty ? 'Tél : ${c.phone}' : ''}
+          </div>
+        </div>
+        <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+          <thead style="background:#0f172a;color:#fff;">
+            <tr><th>Désignation</th><th style="text-align:center">Qté</th><th style="text-align:right">PU</th><th style="text-align:right">Total TTC</th></tr>
+          </thead>
+          <tbody>$rows</tbody>
+        </table>
+        <div style="margin-top:12px;text-align:right;font-size:14px;">
+          ${o.discountAmount > 0 ? '<div>Remise : -${o.discountAmount.toStringAsFixed(0)} MRU</div>' : ''}
+          <div><b>NET À PAYER TTC : ${o.netTotal.toStringAsFixed(0)} MRU</b></div>
+        </div>
+      </div>
+    ''';
+    printReportA4Html('Facture ${o.ticketNumber} (${isA5 ? 'A5' : 'A4'})', html);
+  }
+
+  void _printB2bInvoiceA4OrA5(
+    PosStore store,
+    RestoB2bInvoice inv, {
+    bool isA5 = false,
+  }) {
+    final pageCss = isA5
+        ? '<style>@page { size: A5 portrait; margin: 10mm; }</style>'
+        : '<style>@page { size: A4 portrait; margin: 14mm; }</style>';
+    final rows = inv.items.map((it) {
+      return '''
+        <tr>
+          <td>${it.label}</td>
+          <td style="text-align:center">${it.qty.toStringAsFixed(1)}</td>
+          <td style="text-align:right">${it.unitPriceMru.toStringAsFixed(0)} MRU</td>
+          <td style="text-align:right"><b>${it.lineTotalMru.toStringAsFixed(0)} MRU</b></td>
+        </tr>''';
+    }).join();
+    final html = '''
+      $pageCss
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;max-width:${isA5 ? '520px' : '740px'};">
+        ${_companyHeaderHtml(store)}
+        <div style="display:flex;justify-content:space-between;margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;">${inv.docType} N° ${inv.docNumber}</h3>
+            <div style="font-size:11px;color:#475569;">Date : ${inv.docDate} · Statut : ${inv.status}</div>
+          </div>
+          <div style="text-align:right;font-size:11.5px;">
+            <b>Client :</b> ${inv.clientName}<br/>
+            ${inv.clientPhone.isNotEmpty ? 'Tél : ${inv.clientPhone}<br/>' : ''}
+            ${inv.clientNif.isNotEmpty ? 'NIF : ${inv.clientNif}' : ''}
+          </div>
+        </div>
+        <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+          <thead style="background:#0f172a;color:#fff;">
+            <tr><th>Désignation</th><th style="text-align:center">Qté</th><th style="text-align:right">PU</th><th style="text-align:right">Total</th></tr>
+          </thead>
+          <tbody>$rows</tbody>
+        </table>
+        <div style="margin-top:12px;text-align:right;font-size:13px;">
+          <div>Total TTC : <b>${inv.totalTtcMru.toStringAsFixed(0)} MRU</b></div>
+          <div>Payé : ${inv.paidMru.toStringAsFixed(0)} MRU · <b>Reste : ${inv.remainingMru.toStringAsFixed(0)} MRU</b></div>
+        </div>
+      </div>
+    ''';
+    printReportA4Html('${inv.docNumber} (${isA5 ? 'A5' : 'A4'})', html);
+  }
+
+  void _printSupplierPurchaseA4(
+    PosStore store,
+    RestoSupplier s,
+    RestoPurchase ach,
+  ) {
+    final rows = ach.items.map((it) {
+      return '''
+        <tr>
+          <td>${it.name}</td>
+          <td style="text-align:center">${it.qty.toStringAsFixed(2)} ${it.unit}</td>
+          <td style="text-align:right">${it.unitCostMru.toStringAsFixed(0)} MRU</td>
+          <td style="text-align:right"><b>${it.lineTotalMru.toStringAsFixed(0)} MRU</b></td>
+        </tr>''';
+    }).join();
+    final html = '''
+      <style>@page { size: A4 portrait; margin: 14mm; }</style>
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:12px;max-width:740px;">
+        ${_companyHeaderHtml(store)}
+        <div style="display:flex;justify-content:space-between;margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;">BON D'ENTRÉE STOCK / RÉCEPTION N° ${ach.docNumber.isNotEmpty ? ach.docNumber : 'ACH-${ach.id}'}</h3>
+            <div style="font-size:11px;color:#475569;">Date : ${ach.docDate} · Statut : ${ach.status}</div>
+          </div>
+          <div style="text-align:right;font-size:11.5px;">
+            <b>Fournisseur :</b> ${store.supplierAccountRef(s)} — ${s.name}<br/>
+            ${s.phone.isNotEmpty ? 'Tél : ${s.phone}' : ''}
+          </div>
+        </div>
+        <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+          <thead style="background:#0f172a;color:#fff;">
+            <tr><th>Article entré en stock</th><th style="text-align:center">Quantité</th><th style="text-align:right">PU Achat</th><th style="text-align:right">Total</th></tr>
+          </thead>
+          <tbody>$rows</tbody>
+        </table>
+        <div style="margin-top:12px;text-align:right;font-size:13px;">
+          <div>Total TTC : <b>${ach.totalTtcMru.toStringAsFixed(0)} MRU</b></div>
+          <div>Payé : ${ach.paidMru.toStringAsFixed(0)} MRU · <b>Reste à payer : ${ach.remainingMru.toStringAsFixed(0)} MRU</b></div>
+        </div>
+      </div>
+    ''';
+    printReportA4Html('Réception ${ach.docNumber} - ${s.name}', html);
+  }
+
+  void _exportSupplierStockEntriesCsv(
+      PosStore store, RestoSupplier s, List<RestoPurchase> purchases) {
+    final buf = StringBuffer('\uFEFF');
+    buf.writeln('Date;N BL/Achat;Statut;Article Stock;Quantite;Unite;PU (MRU);Total Ligne (MRU)');
+    for (final ach in purchases) {
+      final doc = ach.docNumber.isNotEmpty ? ach.docNumber : 'ACH-${ach.id}';
+      for (final it in ach.items) {
+        buf.writeln([
+          _csvEsc(ach.docDate),
+          _csvEsc(doc),
+          _csvEsc(ach.status),
+          _csvEsc(it.name),
+          it.qty.toStringAsFixed(2),
+          _csvEsc(it.unit),
+          it.unitCostMru.toStringAsFixed(0),
+          it.lineTotalMru.toStringAsFixed(0),
+        ].join(';'));
+      }
+    }
+    final ok = downloadTextFile(
+        'Entrees_Stock_${store.supplierAccountRef(s)}_${s.name.replaceAll(' ', '_')}.csv',
+        buf.toString());
+    _toast(ok
+        ? '📊 Export Excel (CSV) des entrées stock téléchargé.'
+        : 'Export disponible sur la version Web/Desktop.');
+  }
+
+  void _exportSupplierStockEntriesPdf(
+      PosStore store, RestoSupplier s, List<RestoPurchase> purchases) {
+    final rows = StringBuffer();
+    double total = 0;
+    for (final ach in purchases) {
+      final doc = ach.docNumber.isNotEmpty ? ach.docNumber : 'ACH-${ach.id}';
+      for (final it in ach.items) {
+        total += it.lineTotalMru;
+        rows.write('''
+          <tr>
+            <td>${ach.docDate}</td>
+            <td><b>$doc</b></td>
+            <td>${it.name}</td>
+            <td style="text-align:center">${it.qty.toStringAsFixed(2)} ${it.unit}</td>
+            <td style="text-align:right">${it.unitCostMru.toStringAsFixed(0)}</td>
+            <td style="text-align:right"><b>${it.lineTotalMru.toStringAsFixed(0)} MRU</b></td>
+          </tr>''');
+      }
+    }
+    final html = '''
+      <style>@page { size: A4 portrait; margin: 14mm; }</style>
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:12px;">
+        ${_companyHeaderHtml(store)}
+        <h3 style="margin:0 0 6px;">Entrées en Stock — ${store.supplierAccountRef(s)} · ${s.name}</h3>
+        <p style="margin:0 0 10px;font-size:11.5px;color:#475569;">Total cumulé des marchandises reçues : <b>${total.toStringAsFixed(0)} MRU</b></p>
+        <table border="1" cellspacing="0" cellpadding="5" style="width:100%;border-collapse:collapse;font-size:11px;">
+          <thead style="background:#0f172a;color:#fff;">
+            <tr><th>Date</th><th>N° BL</th><th>Article entré</th><th style="text-align:center">Quantité</th><th style="text-align:right">PU</th><th style="text-align:right">Total</th></tr>
+          </thead>
+          <tbody>${rows.toString()}</tbody>
+        </table>
+      </div>
+    ''';
+    printReportA4Html('Entrees Stock ${s.name}', html);
+  }
+
   // ── Dialogs : Règlement & Réajustement ──────────────────────────────────────
 
   Future<void> _showClientSettlementDialog(
       PosStore store, KarniCustomer c) async {
     final p = FullTekThemes.paletteOf(context);
+    final balances = store.computeTreasuryBalances();
     final amtCtrl = TextEditingController(
-      text: !c.isPrepaid && c.balanceDueMru > 0
-          ? c.balanceDueMru.toStringAsFixed(0)
-          : '',
+      text: c.balanceDueMru > 0 ? c.balanceDueMru.toStringAsFixed(0) : '',
     );
     final noteCtrl = TextEditingController();
-    String method = 'Espèces';
+    String method = 'Caisse Centrale';
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          backgroundColor: p.surface,
-          title: Text(
-              '💸 ${c.isPrepaid ? 'Recharger' : 'Encaisser'} ${c.name} (${c.accountRef.isNotEmpty ? c.accountRef : '411'})'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  c.isPrepaid
-                      ? 'Solde prépayé actuel : ${_fmtMoney(c.prepaidBalanceMru)}'
-                      : 'Solde dû actuel : ${_fmtMoney(c.balanceDueMru)}',
-                  style: TextStyle(
-                      color: p.textMuted, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: amtCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Montant (MRU) *',
-                    suffixText: 'MRU',
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+        builder: (ctx, setD) {
+          void submit({bool printA4 = false, bool printA5 = false}) {
+            final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+            if (amt <= 0) return;
+            final oldBal = c.netSignedBalanceMru;
+            final rec = store.recordClientSettlement(
+              customerId: c.id,
+              amountMru: amt,
+              paymentMethod: method,
+              source: 'BACKOFFICE',
+              isPrepaidRecharge: c.isPrepaid,
+              note: noteCtrl.text.trim(),
+            );
+            if (rec == null) return;
+            final updated =
+                store.karniCustomers.firstWhere((x) => x.id == c.id);
+            Navigator.of(ctx).pop();
+            _toast(
+                '✅ Règlement ${c.name} (+${amt.toStringAsFixed(0)} MRU · $method) enregistré.');
+            if (printA4 || printA5) {
+              _printSettlementReceiptA4OrA5(
+                store,
+                rec,
+                oldBalanceMru: oldBal,
+                newBalanceMru: updated.netSignedBalanceMru,
+                isA5: printA5,
+              );
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text(
+                '💸 Encaisser / Recharger ${c.name} (${c.accountRef.isNotEmpty ? c.accountRef : '411'})'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    'Espèces',
-                    'Bankily',
-                    'Masrivi',
-                    'Sedad',
-                    'Virement Bancaire',
-                    'Chèque',
-                  ]
-                      .map((m) => ChoiceChip(
-                            label: Text(m, style: const TextStyle(fontSize: 12)),
-                            selected: method == m,
-                            onSelected: (_) => setD(() => method = m),
-                          ))
-                      .toList(),
+                    Text(
+                      'Solde actuel : ${c.formattedSignedBalance}',
+                      style: TextStyle(
+                          color: p.textMuted, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: amtCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Montant encaissé (MRU) *',
+                        suffixText: 'MRU',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Compte Trésorerie crédité (Destination) :',
+                      style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: PosStore.treasuryAccounts.map((acc) {
+                        final bal = balances[acc] ?? 0;
+                        return ChoiceChip(
+                          label: Text(
+                            '$acc (${bal.toStringAsFixed(0)})',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          selected: method == acc,
+                          onSelected: (_) => setD(() => method = acc),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Référence / N° Virement / Note',
+                        isDense: true,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Référence / N° Virement / Note',
-                    isDense: true,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-                if (amt <= 0) return;
-                store.recordClientSettlement(
-                  customerId: c.id,
-                  amountMru: amt,
-                  paymentMethod: method,
-                  source: 'BACKOFFICE',
-                  isPrepaidRecharge: c.isPrepaid,
-                  note: noteCtrl.text.trim(),
-                );
-                Navigator.of(ctx).pop();
-                _toast(
-                    '✅ Règlement ${c.name} (+${amt.toStringAsFixed(0)} MRU · $method) enregistré.');
-              },
-              child: const Text('Enregistrer Règlement'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => submit(printA5: true),
+                icon: const Icon(Icons.print_outlined, size: 15),
+                label: const Text('Reçu A5'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => submit(printA4: true),
+                icon: const Icon(Icons.print_rounded, size: 15),
+                label: const Text('Reçu A4'),
+              ),
+              FilledButton(
+                onPressed: () => submit(),
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
       ),
     );
     amtCtrl.dispose();
@@ -564,100 +885,133 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
   Future<void> _showSupplierPaymentDialog(
       PosStore store, RestoSupplier s) async {
     final p = FullTekThemes.paletteOf(context);
+    final balances = store.computeTreasuryBalances();
     final due = store.effectiveSupplierBalanceDueMru(s);
     final amtCtrl = TextEditingController(
       text: due > 0 ? due.toStringAsFixed(0) : '',
     );
     final noteCtrl = TextEditingController();
-    String method = 'Virement Bancaire';
+    String method = 'Caisse Centrale';
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          backgroundColor: p.surface,
-          title: Text(
-              '💸 Payer Fournisseur ${s.name} (${store.supplierAccountRef(s)})'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Reste à payer actuel : ${_fmtMoney(due)}',
-                  style: TextStyle(
-                      color: p.textMuted, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: amtCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Montant payé (MRU) *',
-                    suffixText: 'MRU',
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+        builder: (ctx, setD) {
+          void submit({bool printA4 = false, bool printA5 = false}) {
+            final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+            if (amt <= 0) return;
+            final oldDue = store.effectiveSupplierBalanceDueMru(s);
+            final res = store.recordSupplierPayment(
+              supplierName: s.name,
+              supplierRef: store.supplierAccountRef(s),
+              amountMru: amt,
+              paymentMethod: method,
+              source: 'BACKOFFICE',
+              note: noteCtrl.text.trim(),
+            );
+            if (res.error != null) {
+              _toast(res.error!);
+              return;
+            }
+            final newDue = store.effectiveSupplierBalanceDueMru(s);
+            Navigator.of(ctx).pop();
+            _toast(
+                '✅ Paiement ${s.name} (-${amt.toStringAsFixed(0)} MRU · $method) enregistré.');
+            if (printA4 || printA5) {
+              _printSettlementReceiptA4OrA5(
+                store,
+                res.record!,
+                oldBalanceMru: oldDue,
+                newBalanceMru: newDue,
+                isA5: printA5,
+              );
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text(
+                '💸 Payer Fournisseur ${s.name} (${store.supplierAccountRef(s)})'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    'Espèces',
-                    'Bankily',
-                    'Masrivi',
-                    'Sedad',
-                    'Virement Bancaire',
-                    'Chèque',
-                  ]
-                      .map((m) => ChoiceChip(
-                            label: Text(m, style: const TextStyle(fontSize: 12)),
-                            selected: method == m,
-                            onSelected: (_) => setD(() => method = m),
-                          ))
-                      .toList(),
+                    Text(
+                      'Reste à payer actuel : ${_fmtMoney(due)}',
+                      style: TextStyle(
+                          color: p.textMuted, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: amtCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Montant payé (MRU) *',
+                        suffixText: 'MRU',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Compte Trésorerie débité (Source) :',
+                      style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: PosStore.treasuryAccounts.map((acc) {
+                        final bal = balances[acc] ?? 0;
+                        return ChoiceChip(
+                          label: Text(
+                            '$acc (${bal.toStringAsFixed(0)})',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          selected: method == acc,
+                          onSelected: (_) => setD(() => method = acc),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'N° Facture / BL / Réf Virement',
+                        isDense: true,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'N° Facture / BL / Réf Virement',
-                    isDense: true,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-                if (amt <= 0) return;
-                final res = store.recordSupplierPayment(
-                  supplierName: s.name,
-                  supplierRef: store.supplierAccountRef(s),
-                  amountMru: amt,
-                  paymentMethod: method,
-                  source: 'BACKOFFICE',
-                  note: noteCtrl.text.trim(),
-                );
-                if (res.error != null) {
-                  _toast(res.error!);
-                  return;
-                }
-                Navigator.of(ctx).pop();
-                _toast(
-                    '✅ Paiement ${s.name} (-${amt.toStringAsFixed(0)} MRU · $method) enregistré.');
-              },
-              child: const Text('Enregistrer Paiement'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => submit(printA5: true),
+                icon: const Icon(Icons.print_outlined, size: 15),
+                label: const Text('Bon A5'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => submit(printA4: true),
+                icon: const Icon(Icons.print_rounded, size: 15),
+                label: const Text('Bon A4'),
+              ),
+              FilledButton(
+                onPressed: () => submit(),
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
       ),
     );
     amtCtrl.dispose();
@@ -1419,7 +1773,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                 border: Border.all(color: p.border),
               ),
               child: _detailSubTab == 0
-                  ? _buildLedgerTable(p, ledger, isSupplier: false)
+                  ? _buildLedgerTable(store, p, ledger, isSupplier: false)
                   : ListView(
                       padding: const EdgeInsets.all(10),
                       children: [
@@ -1442,6 +1796,26 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                                 style: TextStyle(
                                     color: p.textMuted, fontSize: 11),
                               ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  OutlinedButton(
+                                    onPressed: () =>
+                                        _printClientOrderA4OrA5(store, c, o,
+                                            isA5: false),
+                                    child: const Text('🖨️ A4',
+                                        style: TextStyle(fontSize: 11)),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  OutlinedButton(
+                                    onPressed: () =>
+                                        _printClientOrderA4OrA5(store, c, o,
+                                            isA5: true),
+                                    child: const Text('A5',
+                                        style: TextStyle(fontSize: 11)),
+                                  ),
+                                ],
+                              ),
                               children: o.items
                                   .map((it) => ListTile(
                                         dense: true,
@@ -1461,6 +1835,26 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                                 '${inv.docDate} · Payé: ${_fmtMoney(inv.paidMru)} · Reste: ${_fmtMoney(inv.remainingMru)}',
                                 style: TextStyle(
                                     color: p.textMuted, fontSize: 11),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  OutlinedButton(
+                                    onPressed: () => _printB2bInvoiceA4OrA5(
+                                        store, inv,
+                                        isA5: false),
+                                    child: const Text('🖨️ A4',
+                                        style: TextStyle(fontSize: 11)),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  OutlinedButton(
+                                    onPressed: () => _printB2bInvoiceA4OrA5(
+                                        store, inv,
+                                        isA5: true),
+                                    child: const Text('A5',
+                                        style: TextStyle(fontSize: 11)),
+                                  ),
+                                ],
                               ),
                               children: inv.items
                                   .map((it) => ListTile(
@@ -1492,6 +1886,8 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final totalPaid = ledger.fold<double>(0.0, (sum, l) => sum + l.debit);
     final due = store.effectiveSupplierBalanceDueMru(s);
     final ref = store.supplierAccountRef(s);
+    final totalStockLines =
+        purchases.fold<int>(0, (sum, ach) => sum + ach.items.length);
 
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -1578,6 +1974,8 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ChoiceChip(
                 selected: _detailSubTab == 0,
@@ -1587,8 +1985,27 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
               ChoiceChip(
                 selected: _detailSubTab == 1,
                 onSelected: (_) => setState(() => _detailSubTab = 1),
-                label: Text('📦 Réceptions Achats (${purchases.length})'),
+                label: Text('📦 Réceptions BL (${purchases.length})'),
               ),
+              ChoiceChip(
+                selected: _detailSubTab == 2,
+                onSelected: (_) => setState(() => _detailSubTab = 2),
+                label: Text('📊 Entrées Stock Articles ($totalStockLines)'),
+              ),
+              if (_detailSubTab == 2) ...[
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      _exportSupplierStockEntriesCsv(store, s, purchases),
+                  icon: const Icon(Icons.table_chart_rounded, size: 15),
+                  label: const Text('Excel Entrées Stock'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      _exportSupplierStockEntriesPdf(store, s, purchases),
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
+                  label: const Text('PDF Entrées Stock'),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 10),
@@ -1600,68 +2017,78 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                 border: Border.all(color: p.border),
               ),
               child: _detailSubTab == 0
-                  ? _buildLedgerTable(p, ledger, isSupplier: true)
-                  : ListView(
-                      padding: const EdgeInsets.all(10),
-                      children: [
-                        if (purchases.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Center(
-                              child: Text(
-                                'Aucune réception d\'achat enregistrée pour ce fournisseur.',
-                                style: TextStyle(color: p.textMuted),
-                              ),
-                            ),
-                          ),
-                        ...purchases.map((ach) => ExpansionTile(
-                              title: Text(
-                                '${ach.docNumber.isNotEmpty ? ach.docNumber : 'ACH-${ach.id}'} · ${_fmtMoney(ach.totalTtcMru)} · ${ach.status}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800, fontSize: 13),
-                              ),
-                              subtitle: Text(
-                                'Date: ${ach.docDate} · Payé: ${_fmtMoney(ach.paidMru)} · Reste: ${_fmtMoney(ach.remainingMru)}${ach.notes.isNotEmpty ? ' · ${ach.notes}' : ''}',
-                                style: TextStyle(
-                                    color: p.textMuted, fontSize: 11),
-                              ),
-                              children: [
-                                ...ach.items.map((it) => ListTile(
-                                      dense: true,
-                                      title: Text(
-                                          '${it.qty.toStringAsFixed(2)} ${it.unit} × ${it.name}'),
-                                      subtitle: Text(
-                                          'PU: ${_fmtMoney(it.unitCostMru)}'),
-                                      trailing:
-                                          Text(_fmtMoney(it.lineTotalMru)),
-                                    )),
-                                if (ach.remainingMru > 0)
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        16, 4, 16, 10),
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: FilledButton.tonalIcon(
-                                        onPressed: () async {
-                                          final err =
-                                              await store.payRestoPurchase(
-                                                  ach.id, ach.remainingMru,
-                                                  payMethod: 'Cash');
-                                          _toast(err ??
-                                              '✅ Réception ${ach.docNumber} soldée.');
-                                        },
-                                        icon: const Icon(
-                                            Icons.check_rounded,
-                                            size: 16),
-                                        label: Text(
-                                            'Solder cette réception (${_fmtMoney(ach.remainingMru)})'),
-                                      ),
-                                    ),
+                  ? _buildLedgerTable(store, p, ledger, isSupplier: true)
+                  : _detailSubTab == 1
+                      ? ListView(
+                          padding: const EdgeInsets.all(10),
+                          children: [
+                            if (purchases.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Center(
+                                  child: Text(
+                                    'Aucune réception d\'achat enregistrée pour ce fournisseur.',
+                                    style: TextStyle(color: p.textMuted),
                                   ),
-                              ],
-                            )),
-                      ],
-                    ),
+                                ),
+                              ),
+                            ...purchases.map((ach) => ExpansionTile(
+                                  title: Text(
+                                    '${ach.docNumber.isNotEmpty ? ach.docNumber : 'ACH-${ach.id}'} · ${_fmtMoney(ach.totalTtcMru)} · ${ach.status}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13),
+                                  ),
+                                  subtitle: Text(
+                                    'Date: ${ach.docDate} · Payé: ${_fmtMoney(ach.paidMru)} · Reste: ${_fmtMoney(ach.remainingMru)}${ach.notes.isNotEmpty ? ' · ${ach.notes}' : ''}',
+                                    style: TextStyle(
+                                        color: p.textMuted, fontSize: 11),
+                                  ),
+                                  trailing: OutlinedButton(
+                                    onPressed: () => _printSupplierPurchaseA4(
+                                        store, s, ach),
+                                    child: const Text('🖨️ Bon Stock A4',
+                                        style: TextStyle(fontSize: 11)),
+                                  ),
+                                  children: [
+                                    ...ach.items.map((it) => ListTile(
+                                          dense: true,
+                                          title: Text(
+                                              '${it.qty.toStringAsFixed(2)} ${it.unit} × ${it.name}'),
+                                          subtitle: Text(
+                                              'PU: ${_fmtMoney(it.unitCostMru)}'),
+                                          trailing:
+                                              Text(_fmtMoney(it.lineTotalMru)),
+                                        )),
+                                    if (ach.remainingMru > 0)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            16, 4, 16, 10),
+                                        child: Align(
+                                          alignment: Alignment.centerRight,
+                                          child: FilledButton.tonalIcon(
+                                            onPressed: () async {
+                                              final err =
+                                                  await store.payRestoPurchase(
+                                                      ach.id, ach.remainingMru,
+                                                      payMethod:
+                                                          'Caisse Centrale');
+                                              _toast(err ??
+                                                  '✅ Réception ${ach.docNumber} soldée.');
+                                            },
+                                            icon: const Icon(
+                                                Icons.check_rounded,
+                                                size: 16),
+                                            label: Text(
+                                                'Solder cette réception (${_fmtMoney(ach.remainingMru)})'),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                )),
+                          ],
+                        )
+                      : _buildSupplierStockEntriesTable(p, purchases),
             ),
           ),
         ],
@@ -1669,7 +2096,64 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     );
   }
 
-  Widget _buildLedgerTable(PosPalette p, List<_LedgerLine> lines,
+  Widget _buildSupplierStockEntriesTable(
+      PosPalette p, List<RestoPurchase> purchases) {
+    final rows = <DataRow>[];
+    for (final ach in purchases) {
+      final doc = ach.docNumber.isNotEmpty ? ach.docNumber : 'ACH-${ach.id}';
+      for (final it in ach.items) {
+        rows.add(DataRow(cells: [
+          DataCell(Text(ach.docDate, style: const TextStyle(fontSize: 12))),
+          DataCell(Text(doc,
+              style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12))),
+          DataCell(Text(it.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12))),
+          DataCell(Text('${it.qty.toStringAsFixed(2)} ${it.unit}',
+              style: const TextStyle(fontSize: 12))),
+          DataCell(Text(_fmtMoney(it.unitCostMru),
+              style: const TextStyle(fontSize: 12))),
+          DataCell(Text(_fmtMoney(it.lineTotalMru),
+              style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: p.primary,
+                  fontSize: 12))),
+        ]));
+      }
+    }
+    if (rows.isEmpty) {
+      return Center(
+        child: Text(
+          'Aucune ligne d\'entrée en stock trouvée pour ce fournisseur.',
+          style: TextStyle(color: p.textMuted),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.vertical,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: DataTable(
+          headingRowHeight: 38,
+          dataRowMinHeight: 40,
+          dataRowMaxHeight: 46,
+          columnSpacing: 18,
+          columns: const [
+            DataColumn(label: Text('Date', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('N° BL / Achat', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Article entré en stock', style: TextStyle(fontWeight: FontWeight.w800))),
+            DataColumn(label: Text('Quantité', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('PU Achat', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Total Ligne', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+          ],
+          rows: rows,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLedgerTable(PosStore store, PosPalette p, List<_LedgerLine> lines,
       {required bool isSupplier}) {
     if (lines.isEmpty) {
       return Center(
@@ -1706,7 +2190,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                   const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
         )),
         DataCell(ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 280),
+          constraints: const BoxConstraints(maxWidth: 260),
           child: Text(l.label,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12)),
@@ -1731,6 +2215,26 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                       ? Colors.amber.shade700
                       : Colors.green)),
         )),
+        DataCell(l.settlement != null
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Imprimer Reçu A4',
+                    onPressed: () => _printSettlementReceiptA4OrA5(
+                        store, l.settlement!,
+                        isA5: false),
+                    icon: const Icon(Icons.print_rounded, size: 17),
+                  ),
+                  TextButton(
+                    onPressed: () => _printSettlementReceiptA4OrA5(
+                        store, l.settlement!,
+                        isA5: true),
+                    child: const Text('A5', style: TextStyle(fontSize: 11)),
+                  ),
+                ],
+              )
+            : const Text('—')),
       ]));
     }
 
@@ -1742,7 +2246,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           headingRowHeight: 38,
           dataRowMinHeight: 42,
           dataRowMaxHeight: 48,
-          columnSpacing: 16,
+          columnSpacing: 14,
           columns: const [
             DataColumn(label: Text('Date', style: TextStyle(fontWeight: FontWeight.w800))),
             DataColumn(label: Text('N° Pièce', style: TextStyle(fontWeight: FontWeight.w800))),
@@ -1752,6 +2256,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
             DataColumn(label: Text('Débit', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
             DataColumn(label: Text('Crédit', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
             DataColumn(label: Text('Solde', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
+            DataColumn(label: Text('Reçu A4/A5', style: TextStyle(fontWeight: FontWeight.w800))),
           ],
           rows: rows.reversed.toList(),
         ),

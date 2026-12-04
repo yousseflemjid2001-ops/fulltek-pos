@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Full·Tek ERP — Guide Pro : Trésorerie Multi-Comptes, Tiers (411/401) &amp; Paie / Avances / Prêts</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm 13mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      color: #0f172a;
+      background: #ffffff;
+      font-size: 11px;
+      line-height: 1.45;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .page {
+      page-break-after: always;
+      min-height: 268mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .page:last-child { page-break-after: auto; }
+    .hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2.5px solid #0f766e;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+    .brand { font-size: 15px; font-weight: 900; color: #0f172a; letter-spacing: 0.3px; }
+    .brand span { color: #d97706; }
+    .tag {
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 9.5px;
+      font-weight: 800;
+    }
+    .hero {
+      background: linear-gradient(135deg, #0b192c 0%, #13314a 60%, #0f4c45 100%);
+      color: #ffffff;
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 12px;
+    }
+    .hero h1 { margin: 0 0 6px; font-size: 20px; font-weight: 900; line-height: 1.2; }
+    .hero h1 span { color: #fbbf24; }
+    .hero p { margin: 0; color: #cbd5e1; font-size: 11.5px; }
+    h2 {
+      font-size: 13.5px;
+      font-weight: 900;
+      color: #0f172a;
+      margin: 10px 0 6px;
+      border-left: 4px solid #0f766e;
+      padding-left: 8px;
+    }
+    h3 { font-size: 11.5px; font-weight: 800; color: #1e293b; margin: 6px 0 4px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9px; }
+    .grid4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 8px; }
+    .card {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      padding: 10px 11px;
+    }
+    .card.teal { background: #f0fdfa; border-color: #99f6e4; }
+    .card.amber { background: #fffbeb; border-color: #fde68a; }
+    .card.blue { background: #eff6ff; border-color: #bfdbfe; }
+    .card.red { background: #fef2f2; border-color: #fecaca; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 10.2px;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 5px 7px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #0f172a; color: #ffffff; font-weight: 800; }
+    tr:nth-child(even) td { background: #f8fafc; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+    .pos { color: #059669; font-weight: 800; }
+    .neg { color: #dc2626; font-weight: 800; }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 9px;
+      font-weight: 800;
+    }
+    .b-ok { background: #dcfce7; color: #166534; }
+    .b-warn { background: #fef3c7; color: #92400e; }
+    .b-err { background: #fee2e2; color: #991b1b; }
+    .b-info { background: #dbeafe; color: #1e40af; }
+    .ticket80 {
+      font-family: 'Consolas', 'Courier New', monospace;
+      background: #ffffff;
+      border: 1.5px dashed #64748b;
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 9.5px;
+      line-height: 1.35;
+      white-space: pre;
+    }
+    .formula {
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-family: 'Consolas', monospace;
+      font-size: 10.5px;
+      margin: 6px 0;
+    }
+    .ftr {
+      border-top: 1px solid #cbd5e1;
+      padding-top: 6px;
+      margin-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: #64748b;
+    }
+    ul { margin: 4px 0 4px 16px; padding: 0; }
+    li { margin-bottom: 3px; }
+  </style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 ==================== -->
+<div class="page">
+  <div>
+    <div class="hdr">
+      <div class="brand">Full·Tek <span>ERP</span> · Mauritanie</div>
+      <div class="tag">ARCHITECTURE FINANCIÈRE &amp; PAIE · PAGE 1 / 6</div>
+    </div>
+
+    <div class="hero">
+      <h1>Trésorerie Multi-Comptes, <span>Tiers (411 / 401)</span> &amp; Paie / Avances / Prêts</h1>
+      <p>Guide d'architecture complète pour le contrôle total du cash, des portefeuilles mobiles (Bankily, Masrivi, Sedad), des comptes clients/fournisseurs liés au stock et de la paie mensuelle avec avances multiples et prêts cumulés.</p>
+    </div>
+
+    <h2>1. Le Triangle d'Or Comptable Full·Tek (Partie Double Automatique)</h2>
+    <p>Chaque opération réalisée en Caisse POS ou en Back-Office met à jour simultanément le <b>Stock</b>, le <b>Compte Tiers</b> (Client, Fournisseur ou Salarié) et le <b>Compte de Trésorerie</b> concerné, sans jamais fausser le Chiffre d'Affaires.</p>
+
+    <div class="card" style="padding:10px; margin:8px 0; text-align:center;">
+      <svg viewBox="0 0 740 200" width="100%" height="185" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+          </marker>
+          <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+          </marker>
+        </defs>
+        <!-- Box Stock -->
+        <rect x="20" y="18" width="190" height="68" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+        <text x="115" y="42" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e3a8a">STOCK &amp; PMP (Classe 3)</text>
+        <text x="115" y="59" text-anchor="middle" font-size="10" fill="#1e40af">+ Entrées Achats (BL / Facture)</text>
+        <text x="115" y="74" text-anchor="middle" font-size="10" fill="#1e40af">- Sorties Ventes Caisse / B2B</text>
+
+        <!-- Box Tiers -->
+        <rect x="275" y="18" width="195" height="68" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+        <text x="372" y="42" text-anchor="middle" font-size="12" font-weight="bold" fill="#92400e">COMPTES TIERS (Classe 4)</text>
+        <text x="372" y="59" text-anchor="middle" font-size="10" fill="#b45309">411 Clients (+Avance / -Dette)</text>
+        <text x="372" y="74" text-anchor="middle" font-size="10" fill="#b45309">401 Fournisseurs · 421 Salariés</text>
+
+        <!-- Box Tresorerie -->
+        <rect x="530" y="18" width="190" height="68" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+        <text x="625" y="42" text-anchor="middle" font-size="12" font-weight="bold" fill="#065f46">TRÉSORERIE (Classe 5)</text>
+        <text x="625" y="59" text-anchor="middle" font-size="10" fill="#047857">530 Tiroir · 531 Caisse Centrale</text>
+        <text x="625" y="74" text-anchor="middle" font-size="10" fill="#047857">517 Wallets · 512 Banque</text>
+
+        <!-- Bottom Flow Box -->
+        <rect x="85" y="122" width="570" height="62" rx="10" fill="#0f172a"/>
+        <text x="370" y="145" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#fbbf24">CONTRÔLE &amp; AUDIT GÉRANT (Zéro Écart Caché)</text>
+        <text x="370" y="162" text-anchor="middle" font-size="10" fill="#e2e8f0">Virements Internes (580) · Inventaire Physique Coffre/Wallet · Réajustement vs Enquête Écart</text>
+        <text x="370" y="177" text-anchor="middle" font-size="10" fill="#94a3b8">Exports Excel (CSV UTF-8) &amp; Relevés PDF A4 · Tickets thermiques 80mm signés</text>
+
+        <line x1="210" y1="52" x2="272" y2="52" stroke="#d97706" stroke-width="2" marker-end="url(#arrAmber)"/>
+        <line x1="470" y1="52" x2="527" y2="52" stroke="#0f766e" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="372" y1="86" x2="372" y2="119" stroke="#0f766e" stroke-width="2" marker-end="url(#arr)"/>
+      </svg>
+    </div>
+
+    <h2>2. Correction immédiate identifiée sur votre Back-Office Trésorerie</h2>
+    <div class="grid2">
+      <div class="card red">
+        <h3>❌ Pourquoi Bankily / Masrivi affichaient 0 MRU</h3>
+        <ul>
+          <li>Le calcul actuel de <b>Trésorerie Multi-Comptes</b> ne lisait que les tickets de vente Caisse, les achats et les dépenses.</li>
+          <li>Il oubliait d'intégrer les <b>Règlements Clients (411)</b> et <b>Paiements Fournisseurs (401)</b> encaissés/payés en Bankily, Masrivi, Sedad ou Espèces, ainsi que le rendu monnaie en cash sur les wallets.</li>
+        </ul>
+      </div>
+      <div class="card teal">
+        <h3>✅ Nouvelle Trésorerie Temps Réel</h3>
+        <ul>
+          <li><b>Ventes Caisse + Règlements Clients 411 + Factures B2B</b> alimentent directement chaque wallet (<code>Bankily</code>, <code>Masrivi</code>, <code>Sedad</code>, <code>Bimbank</code>, <code>Click</code>) et la <code>Caisse</code>.</li>
+          <li><b>Paiements Fournisseurs 401 + Achats + Dépenses + Avances/Salaires</b> déduisent exactement le compte utilisé.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>3. Plan du Guide</h2>
+    <table>
+      <thead>
+        <tr><th>Page</th><th>Module</th><th>Ce qu'il résout sur le terrain</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><b>Page 2</b></td><td>Trésorerie Multi-Comptes &amp; Virements</td><td>Tiroir POS (530), Caisse Centrale (531), Wallets (517), Banque (512) &amp; Virements internes.</td></tr>
+        <tr><td><b>Page 3</b></td><td>Inventaire Coffre/Wallet &amp; Enquête</td><td>Contrôle Théorique vs Réel, réajustement petit écart &amp; ouverture d'enquête si anomalie.</td></tr>
+        <tr><td><b>Page 4</b></td><td>Comptes Tiers 411 &amp; 401 liés au Stock</td><td>Consultation globale &amp; par tiers, entrées stock fournisseurs, sorties ventes, PDF &amp; Excel.</td></tr>
+        <tr><td><b>Page 5</b></td><td>Paie, Avances Multiples &amp; Prêts Cumulés</td><td>Plusieurs avances/mois, nouveau prêt sur prêt en cours (Consolidation ou Parallèle).</td></tr>
+        <tr><td><b>Page 6</b></td><td>Clôture Paie Mensuelle &amp; Tickets 80mm</td><td>Calcul Net à Payer, déduction auto des avances/prêts, bon signé 80mm &amp; feuille de route.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="ftr"><span>Full·Tek Resto &amp; ERP · Nouakchott, Mauritanie</span><span>Document d'Architecture · Page 1/6</span></div>
+</div>
+
+<!-- ==================== PAGE 2 ==================== -->
+<div class="page">
+  <div>
+    <div class="hdr">
+      <div class="brand">Full·Tek <span>ERP</span> · Trésorerie Classe 5</div>
+      <div class="tag">CAISSE CENTRALE, WALLETS &amp; VIREMENTS · PAGE 2 / 6</div>
+    </div>
+
+    <h2>1. Les 4 Niveaux de Trésorerie (Séparation stricte Tiroir vs Coffre vs Wallets)</h2>
+    <div class="grid4">
+      <div class="card amber">
+        <h3>530 · Tiroir-Caisse POS</h3>
+        <p>Cash physique du shift en cours. <b>Ventes Espèces + Règlements Cash 411 - Sorties Cash 401</b>. À la <b>Clôture Z</b>, il est vidé vers la Caisse Centrale.</p>
+      </div>
+      <div class="card teal">
+        <h3>531 · Caisse Centrale</h3>
+        <p>Coffre du patron / Back-Office. Reçoit les versements de fin de Z, paie les gros fournisseurs, salaires, loyers et alimente la Banque ou les Wallets.</p>
+      </div>
+      <div class="card blue">
+        <h3>517 · Wallets Mobiles</h3>
+        <p><b>Bankily, Masrivi, Sedad, Bimbank, Click</b>. Chaque encaissement ou règlement client arrive <b>instantanément</b> dans le solde du wallet concerné.</p>
+      </div>
+      <div class="card">
+        <h3>512 · Compte Bancaire</h3>
+        <p>Reçoit les dépôts d'espèces depuis la Caisse Centrale, les virements clients B2B/Traiteur et paie les grosses factures par chèque ou virement.</p>
+      </div>
+    </div>
+
+    <h2>2. Mouvements &amp; Virements Inter-Comptes (Compte de Liaison 580)</h2>
+    <p>Dans la réalité quotidienne, l'argent change souvent de support sans être ni une vente ni une dépense. Le module <b>Virement Inter-Comptes</b> enregistre ces transferts proprement :</p>
+
+    <div class="card" style="padding:10px; margin:6px 0;">
+      <svg viewBox="0 0 740 155" width="100%" height="145" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+          </marker>
+        </defs>
+        <rect x="15" y="18" width="150" height="52" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+        <text x="90" y="40" text-anchor="middle" font-size="11" font-weight="bold" fill="#92400e">530 Tiroir POS</text>
+        <text x="90" y="56" text-anchor="middle" font-size="9.5" fill="#b45309">Clôture Z (Versement)</text>
+
+        <rect x="215" y="18" width="170" height="52" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+        <text x="300" y="40" text-anchor="middle" font-size="11" font-weight="bold" fill="#065f46">531 Caisse Centrale</text>
+        <text x="300" y="56" text-anchor="middle" font-size="9.5" fill="#047857">Coffre Principal</text>
+
+        <rect x="445" y="18" width="145" height="52" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+        <text x="517" y="40" text-anchor="middle" font-size="11" font-weight="bold" fill="#1e3a8a">517 Portefeuilles</text>
+        <text x="517" y="56" text-anchor="middle" font-size="9.5" fill="#1e40af">Bankily ↔ Masrivi ↔ Sedad</text>
+
+        <rect x="615" y="18" width="110" height="52" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+        <text x="670" y="40" text-anchor="middle" font-size="11" font-weight="bold" fill="#0f172a">512 Banque</text>
+        <text x="670" y="56" text-anchor="middle" font-size="9.5" fill="#334155">Dépôt / Virement</text>
+
+        <line x1="165" y1="44" x2="212" y2="44" stroke="#0f766e" stroke-width="2" marker-end="url(#a2)"/>
+        <line x1="385" y1="36" x2="442" y2="36" stroke="#0f766e" stroke-width="2" marker-end="url(#a2)"/>
+        <line x1="442" y1="54" x2="385" y2="54" stroke="#0f766e" stroke-width="2" marker-end="url(#a2)"/>
+        <line x1="590" y1="44" x2="612" y2="44" stroke="#0f766e" stroke-width="2" marker-end="url(#a2)"/>
+
+        <rect x="15" y="92" width="710" height="50" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+        <text x="30" y="112" font-size="10.5" font-weight="bold" fill="#0f172a">Exemples de virements internes supportés dans tous les sens :</text>
+        <text x="30" y="129" font-size="10" fill="#334155">• Bankily → Masrivi (20 000 MRU)   • Caisse Centrale → Banque (50 000 MRU)   • Bankily → Caisse Centrale (Retrait agent 15 000 MRU)</text>
+      </svg>
+    </div>
+
+    <h2>3. Règle Comptable des Flux d'Entrée &amp; Sortie</h2>
+    <table>
+      <thead>
+        <tr><th>Opération</th><th>Impact Tiroir POS (530)</th><th>Impact Caisse Centrale (531)</th><th>Impact Wallets (517) / Banque (512)</th><th>Impact CA Ventes</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><b>Vente Caisse Espèces</b></td><td class="pos">+ Montant net</td><td>— (jusqu'au Z)</td><td>—</td><td class="pos">+ CA du jour</td></tr>
+        <tr><td><b>Vente Caisse Bankily + Rendu Cash</b></td><td class="neg">- Rendu monnaie</td><td>—</td><td class="pos">+ Reçu sur Bankily</td><td class="pos">+ CA du jour</td></tr>
+        <tr><td><b>Règlement Client 411 (Sedad)</b></td><td>—</td><td>—</td><td class="pos">+ Encaissé sur Sedad</td><td><b>0 MRU (Hors CA)</b></td></tr>
+        <tr><td><b>Paiement Fournisseur 401 (Caisse)</b></td><td class="neg">- Sortie Espèces</td><td>—</td><td>—</td><td><b>0 MRU</b></td></tr>
+        <tr><td><b>Clôture Z (Versement Tiroir)</b></td><td class="neg">Remise à 0 (ou Fond)</td><td class="pos">+ Cash compté Z</td><td>Déjà dans chaque Wallet</td><td><b>Clôture Z archivée</b></td></tr>
+        <tr><td><b>Virement Bankily → Caisse Centrale</b></td><td>—</td><td class="pos">+ Montant</td><td class="neg">- Montant sur Bankily</td><td><b>0 MRU (Neutre)</b></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="ftr"><span>Full·Tek Resto &amp; ERP · Nouakchott, Mauritanie</span><span>Trésorerie Classe 5 · Page 2/6</span></div>
+</div>
+
+<!-- ==================== PAGE 3 ==================== -->
+<div class="page">
+  <div>
+    <div class="hdr">
+      <div class="brand">Full·Tek <span>ERP</span> · Contrôle &amp; Audit Trésorerie</div>
+      <div class="tag">INVENTAIRE COFFRE, RÉAJUSTEMENT &amp; ENQUÊTE · PAGE 3 / 6</div>
+    </div>
+
+    <h2>1. Inventaire Physique de Trésorerie (Coffre &amp; Portefeuilles)</h2>
+    <p>À tout moment (en fin de semaine ou fin de mois), le gérant peut lancer un <b>Inventaire de Trésorerie</b> sur n'importe quel compte (<code>Caisse Centrale</code>, <code>Bankily</code>, <code>Masrivi</code>, <code>Sedad</code>, <code>Banque</code>) pour comparer le <b>Solde Théorique</b> au <b>Solde Réel</b> constaté.</p>
+
+    <div class="formula">Écart de Trésorerie = Solde Réel Compté (Application / Coffre) - Solde Théorique Logiciel</div>
+
+    <div class="grid3" style="margin-top:8px;">
+      <div class="card teal">
+        <h3>1️⃣ Écart Nul (0 MRU)</h3>
+        <p><span class="badge b-ok">CONFORME</span></p>
+        <p>Le coffre ou le compte Bankily correspond au franc près. L'inventaire est archivé avec la date, l'heure et le nom du contrôleur.</p>
+      </div>
+      <div class="card amber">
+        <h3>2️⃣ Petit Écart → Réajuster</h3>
+        <p><span class="badge b-warn">RÉAJUSTEMENT TRAÇABLE</span></p>
+        <p>Ex. : frais de transfert Bankily (`-50 MRU`), erreur de monnaie (`-20 MRU`). Le gérant clique sur <b>⚖️ Réajuster</b> avec motif obligatoire.</p>
+      </div>
+      <div class="card red">
+        <h3>3️⃣ Gros Écart → Enquête</h3>
+        <p><span class="badge b-err">ENQUÊTE OUVERTE</span></p>
+        <p>Ex. : `-8 500 MRU` manquants sur Masrivi. Le gérant clique sur <b>🚨 Ouvrir Enquête</b> : alerte rouge dans l'Audit jusqu'à résolution.</p>
+      </div>
+    </div>
+
+    <h2>2. Exemple d'écran d'Inventaire &amp; Décision Gérant</h2>
+    <table>
+      <thead>
+        <tr><th>Compte Trésorerie</th><th class="num">Solde Théorique</th><th class="num">Solde Réel Constaté</th><th class="num">Écart</th><th>Statut &amp; Action Gérant</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>531 · Caisse Centrale</b></td>
+          <td class="num">145 000 MRU</td>
+          <td class="num">145 000 MRU</td>
+          <td class="num pos">0 MRU</td>
+          <td><span class="badge b-ok">Validé Conforme</span></td>
+        </tr>
+        <tr>
+          <td><b>517 · Bankily</b></td>
+          <td class="num">62 400 MRU</td>
+          <td class="num">62 320 MRU</td>
+          <td class="num neg">-80 MRU</td>
+          <td><span class="badge b-warn">⚖️ Réajusté (Frais transfert)</span></td>
+        </tr>
+        <tr>
+          <td><b>517 · Masrivi</b></td>
+          <td class="num">38 500 MRU</td>
+          <td class="num">31 000 MRU</td>
+          <td class="num neg">-7 500 MRU</td>
+          <td><span class="badge b-err">🚨 Enquête ouverte (À vérifier)</span></td>
+        </tr>
+        <tr>
+          <td><b>517 · Sedad</b></td>
+          <td class="num">19 200 MRU</td>
+          <td class="num">19 200 MRU</td>
+          <td class="num pos">0 MRU</td>
+          <td><span class="badge b-ok">Validé Conforme</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. Workflow d'une Enquête d'Écart</h2>
+    <div class="grid2" style="margin-top:6px;">
+      <div class="card">
+        <h3>🔍 Étapes de vérification</h3>
+        <ul>
+          <li>Consultation des derniers mouvements du compte concerné (tickets, règlements 411, sorties 401, virements 580).</li>
+          <li>Vérification des preuves de transfert / captures Bankily-Masrivi et des bons de sortie 80mm signés.</li>
+          <li>Ajout de commentaires d'enquête horodatés.</li>
+        </ul>
+      </div>
+      <div class="card blue">
+        <h3>✅ Clôture de l'enquête</h3>
+        <ul>
+          <li><b>Cas A — Erreur retrouvée :</b> saisie du mouvement oublié (ex. paiement fournisseur non saisi) → l'écart retombe à <code>0 MRU</code>.</li>
+          <li><b>Cas B — Perte / Manquant confirmé :</b> clôture par réajustement en <i>Perte de caisse</i> ou imputation sur le responsable.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="ftr"><span>Full·Tek Resto &amp; ERP · Nouakchott, Mauritanie</span><span>Inventaire &amp; Enquête · Page 3/6</span></div>
+</div>
+
+<!-- ==================== PAGE 4 ==================== -->
+<div class="page">
+  <div>
+    <div class="hdr">
+      <div class="brand">Full·Tek <span>ERP</span> · Comptes Tiers (411 &amp; 401)</div>
+      <div class="tag">TIERS LIÉS AU STOCK, GRAND LIVRE &amp; EXPORTS · PAGE 4 / 6</div>
+    </div>
+
+    <h2>1. Comptes Clients (411) &amp; Fournisseurs (401) : Vision Bureautique Complète</h2>
+    <p>Le Back-Office permet de passer en 1 clic de la <b>liste globale de tous les tiers</b> à la <b>fiche détaillée d'un seul tiers</b>, avec tous ses mouvements de stock et de trésorerie.</p>
+
+    <div class="grid2">
+      <div class="card blue">
+        <h3>👤 Compte Client 411 (Souple : +Avance / -Dette)</h3>
+        <ul>
+          <li><b>Encaissement / Dépôt d'avance :</b> un client à <code>0 MRU</code> qui verse <code>10 000 MRU</code> passe à <span class="pos">+10 000 MRU</span>. Choix du compte de trésorerie (Caisse Centrale, Bankily, Masrivi, Sedad, Banque…).</li>
+          <li><b>Impression directe A4 / A5 (Laser Bureau) :</b> reçu officiel dès l'encaissement + réimpression <b>A4 / A5</b> sur chaque ligne du Grand Livre et sur chaque <b>Ticket / Facture B2B</b> dans la fiche client.</li>
+        </ul>
+      </div>
+      <div class="card amber">
+        <h3>🏭 Compte Fournisseur 401 (Lié aux Entrées en Stock)</h3>
+        <ul>
+          <li><b>Entrée en Stock (Réception BL/Facture) :</b> chaque marchandise reçue augmente le stock (PMP) et crédite le compte fournisseur + onglet <b>📊 Entrées Stock Articles</b> exportable en Excel &amp; PDF A4.</li>
+          <li><b>Paiement &amp; Bon A4/A5 :</b> choix explicite de la source de trésorerie débitée + impression du <b>Bon de Décaissement A4/A5</b> signé et du <b>Bon d'Entrée Stock A4</b>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>2. Exemple de Fiche Fournisseur 401001 · Entrées Stock &amp; Règlements</h2>
+    <table>
+      <thead>
+        <tr><th>Date</th><th>Pièce</th><th>Opération</th><th>Articles entrés en stock / Détail</th><th class="num">Achat (Dû +)</th><th class="num">Payé (-)</th><th class="num">Solde Dû</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>01/12</td><td>BL-408</td><td><span class="badge b-info">ENTRÉE STOCK</span></td><td>50 kg Riz Basmati × 420 + 20 L Huile × 650</td><td class="num">34 000</td><td class="num">—</td><td class="num neg">34 000 MRU</td></tr>
+        <tr><td>02/12</td><td>REG-F-112</td><td><span class="badge b-ok">PAIEMENT 530</span></td><td>Sortie Caisse POS (Espèces · Bon signé)</td><td class="num">—</td><td class="num">14 000</td><td class="num neg">20 000 MRU</td></tr>
+        <tr><td>03/12</td><td>REG-F-119</td><td><span class="badge b-ok">PAIEMENT 517</span></td><td>Virement Bankily (Réf. BK-8821)</td><td class="num">—</td><td class="num">20 000</td><td class="num pos">0 MRU</td></tr>
+      </tbody>
+    </table>
+
+    <h2>3. Accès aux Exports Bureautiques (Excel &amp; PDF A4)</h2>
+    <div class="grid2" style="margin-top:6px;">
+      <div class="card">
+        <h3>📊 Export Excel (CSV UTF-8)</h3>
+        <p>Disponible sur : <b>Tous les Clients</b>, <b>Tous les Fournisseurs</b>, <b>Grand Livre d'un Client/Fournisseur</b>, et <b>Liste des Entrées Stock par Fournisseur</b>.</p>
+      </div>
+      <div class="card">
+        <h3>📄 Relevés &amp; États PDF A4</h3>
+        <p>Mise en page propre prête à imprimer ou envoyer sur WhatsApp : en-tête restaurant, solde coloré (<span class="neg">-Dette</span> / <span class="pos">+Avance</span>) et cumul des pièces.</p>
+      </div>
+    </div>
+  </div>
+  <div class="ftr"><span>Full·Tek Resto &amp; ERP · Nouakchott, Mauritanie</span><span>Comptes Tiers 411 &amp; 401 · Page 4/6</span></div>
+</div>
+
+<!-- ==================== PAGE 5 ==================== -->
+<div class="page">
+  <div>
+    <div class="hdr">
+      <div class="brand">Full·Tek <span>ERP</span> · Paie Employés (Compte 421)</div>
+      <div class="tag">AVANCES MULTIPLES &amp; PRÊTS CUMULÉS · PAGE 5 / 6</div>
+    </div>
+
+    <h2>1. La Réalité Terrain en Mauritanie : Avances Multiples &amp; Re-Prêts</h2>
+    <p>Un employé prend souvent <b>plusieurs petites avances dans le mois</b>, et demande parfois un <b>nouveau prêt alors qu'il n'a pas encore fini de rembourser le prêt précédent</b>. Le module Paie sépare clairement les deux compteurs :</p>
+
+    <div class="grid2">
+      <div class="card teal">
+        <h3>💵 Compteur 1 : Avances du Mois (تسبيق)</h3>
+        <ul>
+          <li>Nombre illimité de prises dans le mois (le 04, le 12, le 21…).</li>
+          <li><b>Calcul instantané du Disponible :</b> avant de valider, le gérant voit combien il reste sur le salaire du mois en cours.</li>
+          <li><b>Alerte Dépassement :</b> si l'avance dépasse le disponible du mois, alerte avec option <i>« Convertir le surplus en Prêt »</i>.</li>
+          <li>Déduit à 100 % lors de la paie de fin de mois.</li>
+        </ul>
+      </div>
+      <div class="card amber">
+        <h3>🏦 Compteur 2 : Prêts &amp; Re-Prêts (سلفيات)</h3>
+        <ul>
+          <li>Suivi de l'<b>Encours Total Restant</b> + <b>Mensualité de retenue</b> (ex. 2 000 MRU/mois).</li>
+          <li><b>Nouveau Prêt sur Prêt en cours :</b> 2 modes au choix du patron :
+            <br/>1) <b>Consolidation (Fusion) :</b> Ancien reste + Nouveau prêt = Nouvel encours unique avec nouvelle mensualité.
+            <br/>2) <b>Prêt Parallèle :</b> Suivi séparé Prêt #1 et Prêt #2 (retenue immédiate ou différée après fin du #1).</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>2. Cas Pratique Chiffré : Employé « Moussa (Cuisinier) »</h2>
+    <div class="formula">Salaire Base : 15 000 MRU  |  Prêt N°1 initial : 20 000 MRU (déjà payé 8 000 → Reste : 12 000 MRU, Mensualité : 2 000 MRU)</div>
+
+    <table>
+      <thead>
+        <tr><th>Date</th><th>Événement Paie / Trésorerie</th><th>Source Argent</th><th class="num">Avances Mois</th><th class="num">Encours Prêts</th><th class="num">Net Dispo Mois</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>01/12</td><td>Ouverture mois (Salaire 15 000 - Mensualité Prêt 2 000)</td><td>—</td><td class="num">0 MRU</td><td class="num">12 000 MRU</td><td class="num pos">13 000 MRU</td></tr>
+        <tr><td>05/12</td><td><b>Avance #1</b> (Frais famille)</td><td>530 Tiroir POS</td><td class="num">1 500 MRU</td><td class="num">12 000 MRU</td><td class="num">11 500 MRU</td></tr>
+        <tr><td>12/12</td><td><b>Avance #2</b> (Transport / Urgence)</td><td>517 Bankily</td><td class="num">3 500 MRU</td><td class="num">12 000 MRU</td><td class="num">9 500 MRU</td></tr>
+        <tr><td>18/12</td><td><b>Nouveau Prêt 10 000 MRU</b> (Consolidé sur ancien reste 12 000 · Mensualité portée à 2 500)</td><td>531 Caisse Centr.</td><td class="num">3 500 MRU</td><td class="num neg">22 000 MRU</td><td class="num">9 000 MRU</td></tr>
+        <tr><td>24/12</td><td><b>Avance #3</b></td><td>530 Tiroir POS</td><td class="num">4 500 MRU</td><td class="num neg">22 000 MRU</td><td class="num">8 000 MRU</td></tr>
+        <tr><td>30/12</td><td><b>Clôture Paie Décembre :</b> Paiement Net + Retenue Prêt (-2 500)</td><td>517 Bankily</td><td class="num pos">0 (Soldé)</td><td class="num">19 500 MRU</td><td class="num pos">Payé : 8 000 MRU</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="ftr"><span>Full·Tek Resto &amp; ERP · Nouakchott, Mauritanie</span><span>Paie, Avances &amp; Prêts · Page 5/6</span></div>
+</div>
+
+<!-- ==================== PAGE 6 ==================== -->
+<div class="page">
+  <div>
+    <div class="hdr">
+      <div class="brand">Full·Tek <span>ERP</span> · Clôture Paie, Tickets 80mm &amp; Déploiement</div>
+      <div class="tag">BULLETINS, BONS SIGNÉS &amp; FEUILLE DE ROUTE · PAGE 6 / 6</div>
+    </div>
+
+    <h2>1. Tableau Mensuel de Clôture de Paie (1 Clic Fin de Mois)</h2>
+    <table>
+      <thead>
+        <tr><th>Employé</th><th class="num">Salaire Base</th><th class="num">Primes</th><th class="num">Avances Mois</th><th class="num">Échéance Prêt</th><th class="num">Net à Payer</th><th class="num">Reste Prêt Après Paie</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><b>Moussa Diallo</b> (Cuisine)</td><td class="num">15 000</td><td class="num">+1 000</td><td class="num neg">-4 500 (3x)</td><td class="num neg">-2 500</td><td class="num pos">9 000 MRU</td><td class="num">19 500 MRU</td></tr>
+        <tr><td><b>Mariem Mint Ali</b> (Caisse)</td><td class="num">12 000</td><td class="num">0</td><td class="num neg">-2 000 (1x)</td><td class="num">0</td><td class="num pos">10 000 MRU</td><td class="num">0 MRU</td></tr>
+        <tr><td><b>Sidi Ould Ahmed</b> (Livreur)</td><td class="num">10 000</td><td class="num">+500</td><td class="num neg">-3 000 (2x)</td><td class="num neg">-1 000</td><td class="num pos">6 500 MRU</td><td class="num">4 000 MRU</td></tr>
+      </tbody>
+    </table>
+
+    <h2>2. Preuves Imprimées (Bon d'Avance 80mm &amp; Bulletin de Paie)</h2>
+    <div class="grid2" style="margin-top:6px;">
+      <div>
+        <h3>🧾 Bon d'Avance / Prêt 80mm (Signature Employé)</h3>
+        <div class="ticket80">====================================
+   BON D'AVANCE / PRET EMPLOYE
+           MON RESTAURANT
+------------------------------------
+Piece: AV-421-089     Date: 24/12/26
+Employe: 421001 - Moussa Diallo
+Source:  530 Tiroir-Caisse (Especes)
+------------------------------------
+Montant verse:              1000 MRU
+Cumul avances du mois:      4500 MRU
+Reste salaire dispo mois:   8000 MRU
+Encours pret restant:      22000 MRU
+------------------------------------
+Signature Employe :
+
+____________________________________
+====================================</div>
+      </div>
+      <div class="card teal">
+        <h3>📄 Intégration Complète (Caisse + Back-Office)</h3>
+        <ul>
+          <li><b>En Caisse POS :</b> si le patron appelle le caissier pour donner <code>1 000 MRU</code> d'avance à un employé, le caissier le saisit dans <b>Règlements / Sorties (PIN Gérant)</b> → le tiroir baisse de <code>1 000 MRU</code> et la fiche paie de l'employé est créditée immédiatement !</li>
+          <li><b>En Back-Office :</b> règlement mensuel de toute l'équipe par Cash Central, Bankily, Masrivi ou Virement + <b>Bulletin PDF A4</b> + <b>Export Excel</b>.</li>
+          <li><b>Historique complet :</b> chaque employé garde tout son historique d'avances, de prêts, de consolidations et de salaires payés.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>3. Récapitulatif d'Implémentation Proposée</h2>
+    <table>
+      <thead>
+        <tr><th>Lot</th><th>Modules concernés</th><th>Livrables concrets</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><b>Lot 1</b></td><td>Trésorerie Multi-Comptes (530/531/517/512)</td><td>Correction Bankily/Masrivi temps réel, Caisse Centrale, Virements Inter-Comptes (580), Inventaire Coffre/Wallet + Réajustement &amp; Enquête Écart.</td></tr>
+        <tr><td><b>Lot 2</b></td><td>Comptes Tiers (411 / 401) &amp; Stock</td><td>Ajout onglet <b>Entrées en Stock par Fournisseur</b> dans le détail 401 + Exports Excel/PDF associés.</td></tr>
+        <tr><td><b>Lot 3</b></td><td>Paie, Avances Multiples &amp; Prêts Cumulés</td><td>Fiches Salariés 421, Avances multiples + alerte disponible, Prêt avec Consolidation ou Parallèle, Clôture de paie mensuelle, Bons 80mm &amp; Export Excel/PDF.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="ftr"><span>Full·Tek Resto &amp; ERP · Nouakchott, Mauritanie</span><span>Clôture Paie &amp; Roadmap · Page 6/6</span></div>
+</div>
+
+</body>
+</html>
