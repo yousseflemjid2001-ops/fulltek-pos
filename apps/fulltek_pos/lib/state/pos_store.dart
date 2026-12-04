@@ -1983,6 +1983,7 @@ class PosStore extends ChangeNotifier {
     isLoadingCatalog = true;
     notifyListeners();
     Future.microtask(fetchOwnerNotifications);
+    Future.microtask(pullCloudLiveState);
 
     try {
       final res = await _httpRequest(
@@ -3929,6 +3930,7 @@ class PosStore extends ChangeNotifier {
     if (lanRelayEnabled) {
       Future.microtask(() => pushLanRelayState());
     }
+    Future.microtask(() => pushCloudLiveState());
     return ReceiptFormatter.formatKitchenTicket(order: order, newItems: unsent);
   }
 
@@ -3959,6 +3961,7 @@ class PosStore extends ChangeNotifier {
     if (lanRelayEnabled) {
       Future.microtask(() => pushLanRelayState());
     }
+    Future.microtask(() => pushCloudLiveState());
 
     if (allReady) {
       final openOrd = _openOrdersById[ticket.orderId];
@@ -6621,9 +6624,13 @@ class PosStore extends ChangeNotifier {
   bool _erpSyncScheduled = false;
   bool _erpFinancialDirty = false;
   Timer? _cloudAutoSyncTimer;
+  Timer? _cloudLivePollTimer;
+  int _cloudLiveRev = -1;
+  bool _cloudLiveInFlight = false;
 
   void _startCloudAutoSyncTimer() {
     _cloudAutoSyncTimer?.cancel();
+    _cloudLivePollTimer?.cancel();
     if (!_enablePersistence) return;
     _cloudAutoSyncTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       if (cloudJwtToken == null ||
@@ -6635,6 +6642,13 @@ class PosStore extends ChangeNotifier {
       if (pendingSyncCount > 0 || !cloudConnected) {
         syncPendingToCloud();
       }
+    });
+    // Real-time Cloud Multi-Device Sync (Tables, Open Orders & KDS) every 3s when online
+    _cloudLivePollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+        return;
+      }
+      pullCloudLiveState();
     });
   }
 
@@ -8634,13 +8648,16 @@ TOTAL TEST :                     250 MRU
       payload: syncPayload,
     );
 
-    // Notify LAN Relay (tablets/KDS) that this order/table is now paid & closed
+    // Notify LAN Relay & Cloud Live Sync (tablets/KDS/PC) that this order/table is now paid & closed
     _lanClosedOrderIds.add(closed.id);
     if (lanRelayEnabled) {
       Future.microtask(
         () => pushLanRelayState(newlyClosedOrderIds: [closed.id]),
       );
     }
+    Future.microtask(
+      () => pushCloudLiveState(newlyClosedOrderIds: [closed.id]),
+    );
 
     // Start fresh counter order
     startCounterOrder();
@@ -12372,10 +12389,19 @@ TOTAL TEST :                     250 MRU
     );
   }
 
-  void _applyRemoteLanState(Map<String, dynamic> data) {
+  void _applyRemoteLanState(
+    Map<String, dynamic> data, {
+    bool fromCloud = false,
+  }) {
     bool changed = false;
     final rev = data['rev'];
-    if (rev is num) _lanRelayRev = rev.toInt();
+    if (rev is num) {
+      if (fromCloud) {
+        _cloudLiveRev = rev.toInt();
+      } else {
+        _lanRelayRev = rev.toInt();
+      }
+    }
 
     final closedRaw = data['closedOrderIds'];
     if (closedRaw is List) {
@@ -12408,16 +12434,22 @@ TOTAL TEST :                     250 MRU
       }
     }
 
-    // Reconcile table statuses from merged _openOrdersById
-    final orderByTable = <String, PosOrder>{};
+    // Reconcile table statuses from merged _openOrdersById (by tableId OR tableCode)
+    final orderByTableId = <String, PosOrder>{};
+    final orderByTableCode = <String, PosOrder>{};
     for (final o in _openOrdersById.values) {
-      if (o.tableId != null && o.items.isNotEmpty) {
-        orderByTable[o.tableId!] = o;
+      if (o.items.isEmpty) continue;
+      if (o.tableId != null && o.tableId!.isNotEmpty) {
+        orderByTableId[o.tableId!] = o;
+      }
+      if (o.tableCode != null && o.tableCode!.trim().isNotEmpty) {
+        orderByTableCode[o.tableCode!.trim().toLowerCase()] = o;
       }
     }
     for (var i = 0; i < tables.length; i++) {
       final t = tables[i];
-      final activeOrd = orderByTable[t.id];
+      final activeOrd =
+          orderByTableId[t.id] ?? orderByTableCode[t.code.trim().toLowerCase()];
       if (activeOrd != null) {
         if (t.status != TableStatus.occupied || t.activeOrderId != activeOrd.id) {
           tables[i] = t.copyWith(
@@ -12464,10 +12496,101 @@ TOTAL TEST :                     250 MRU
       }
     }
 
-    lanRelayConnected = true;
-    lanRelayLastSyncAt = DateTime.now();
-    lanRelayLastError = null;
+    if (!fromCloud) {
+      lanRelayConnected = true;
+      lanRelayLastSyncAt = DateTime.now();
+      lanRelayLastError = null;
+    }
     if (changed) notifyListeners();
+  }
+
+  /// Synchronisation temps réel Cloud (Online) : pousse tables occupées, commandes ouvertes & KDS
+  /// vers `POST /api/pos/live-state` afin que PC Caisse, Téléphones Serveurs et KDS partagent tout en direct.
+  Future<bool> pushCloudLiveState({
+    List<String> newlyClosedOrderIds = const [],
+  }) async {
+    for (final cid in newlyClosedOrderIds) {
+      if (cid.isNotEmpty) _lanClosedOrderIds.add(cid);
+    }
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return false;
+    }
+    try {
+      final openPayload = _openOrdersById.values
+          .where((o) => o.items.isNotEmpty && !_lanClosedOrderIds.contains(o.id))
+          .map(_serializeOrderForLan)
+          .toList();
+      final tablesPayload = tables
+          .map((t) => {
+                'id': t.id,
+                'code': t.code,
+                'status': t.status.name,
+                'activeOrderId': t.activeOrderId,
+                'serverName': t.serverName,
+              })
+          .toList();
+      final kdsPayload = _kdsTickets.take(80).map(_serializeKdsForLan).toList();
+      final resp = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/live-state',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $cloudJwtToken',
+        },
+        body: jsonEncode({
+          'deviceId': lanDeviceId,
+          'deviceName': posTerminalName,
+          'openOrders': openPayload,
+          'tables': tablesPayload,
+          'kdsTickets': kdsPayload,
+          'closedOrderIds': _lanClosedOrderIds.toList(),
+        }),
+      );
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (data['ok'] == true) {
+          _applyRemoteLanState(data, fromCloud: true);
+          return true;
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Récupère en temps réel les tables ouvertes, commandes en cours et KDS depuis le Cloud (`GET /api/pos/live-state`).
+  Future<bool> pullCloudLiveState() async {
+    if (_cloudLiveInFlight ||
+        cloudJwtToken == null ||
+        cloudJwtToken!.isEmpty ||
+        accountOffline) {
+      return false;
+    }
+    _cloudLiveInFlight = true;
+    try {
+      final resp = await _httpRequest(
+        'GET',
+        '$apiBaseUrl/api/pos/live-state?since=$_cloudLiveRev',
+        headers: {
+          'Authorization': 'Bearer $cloudJwtToken',
+          'Accept': 'application/json',
+        },
+      );
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (data['ok'] == true) {
+          if (data['unchanged'] == true) return true;
+          _applyRemoteLanState(data, fromCloud: true);
+          return true;
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    } finally {
+      _cloudLiveInFlight = false;
+    }
   }
 
   /// Pousse les commandes ouvertes, tables et tickets KDS vers le Relais LAN local.
@@ -12683,6 +12806,7 @@ TOTAL TEST :                     250 MRU
   void dispose() {
     _stopLanRelayPolling();
     _cloudAutoSyncTimer?.cancel();
+    _cloudLivePollTimer?.cancel();
     super.dispose();
   }
 }

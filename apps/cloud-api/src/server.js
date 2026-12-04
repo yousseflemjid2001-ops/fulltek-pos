@@ -34,6 +34,108 @@ const DEFAULT_ENABLED_THEMES = ['01', '04', '06', '07', '11'];
 const DEFAULT_PAY_METHODS = ['Cash', 'Bankily', 'Masrivi', 'Sedad', 'Bimbank', 'Click', 'Karni'];
 const VALID_KDS_STATIONS = new Set(['ALL', 'GRILL', 'KITCHEN', 'BAR']);
 
+// Real-time Multi-Device Live State Hub (Tables, Open Orders & KDS) per tenant
+const liveStateByTenantId = new Map();
+
+function getLiveTenantBucket(tenantId) {
+  const key = String(tenantId);
+  if (!liveStateByTenantId.has(key)) {
+    liveStateByTenantId.set(key, {
+      rev: 0,
+      updatedAt: new Date().toISOString(),
+      updatedBy: '',
+      openOrders: [],
+      tables: [],
+      kdsTickets: [],
+      closedOrderIds: [],
+    });
+  }
+  return liveStateByTenantId.get(key);
+}
+
+function mergeLiveTenantPush(tenantId, body) {
+  const bucket = getLiveTenantBucket(tenantId);
+  const closedSet = new Set(Array.isArray(bucket.closedOrderIds) ? bucket.closedOrderIds : []);
+  for (const cid of Array.isArray(body.closedOrderIds) ? body.closedOrderIds : []) {
+    if (cid) closedSet.add(String(cid));
+  }
+  const closedList = Array.from(closedSet).slice(-500);
+  const closedLookup = new Set(closedList);
+
+  const ordersById = new Map();
+  for (const o of Array.isArray(bucket.openOrders) ? bucket.openOrders : []) {
+    if (o && o.id && !closedLookup.has(String(o.id))) {
+      ordersById.set(String(o.id), o);
+    }
+  }
+  for (const o of Array.isArray(body.openOrders) ? body.openOrders : []) {
+    if (!o || !o.id || closedLookup.has(String(o.id))) continue;
+    const id = String(o.id);
+    const existing = ordersById.get(id);
+    const incomingItems = Array.isArray(o.items) ? o.items : [];
+    const existingItems = existing && Array.isArray(existing.items) ? existing.items : [];
+    if (!existing) {
+      if (incomingItems.length > 0) ordersById.set(id, o);
+    } else {
+      const inTs = Date.parse(o.updatedAt || o.createdAt || '') || 0;
+      const exTs = Date.parse(existing.updatedAt || existing.createdAt || '') || 0;
+      if (incomingItems.length >= existingItems.length || inTs >= exTs) {
+        ordersById.set(id, o);
+      }
+    }
+  }
+  const mergedOrders = Array.from(ordersById.values());
+
+  const tablesById = new Map();
+  for (const t of Array.isArray(bucket.tables) ? bucket.tables : []) {
+    if (t && t.id) tablesById.set(String(t.id), { ...t });
+  }
+  for (const t of Array.isArray(body.tables) ? body.tables : []) {
+    if (t && t.id) tablesById.set(String(t.id), { ...(tablesById.get(String(t.id)) || {}), ...t });
+  }
+  const openOrderByTableId = new Map();
+  for (const o of mergedOrders) {
+    if (o.tableId) openOrderByTableId.set(String(o.tableId), o);
+  }
+  for (const [tid, tbl] of tablesById.entries()) {
+    const activeOrd = openOrderByTableId.get(tid);
+    if (activeOrd) {
+      tbl.status = 'occupied';
+      tbl.activeOrderId = activeOrd.id;
+      tbl.serverName = activeOrd.serverName || activeOrd.staffName || tbl.serverName;
+    } else if (tbl.activeOrderId && closedLookup.has(String(tbl.activeOrderId))) {
+      tbl.status = 'free';
+      tbl.activeOrderId = null;
+      tbl.serverName = null;
+    }
+  }
+  const mergedTables = Array.from(tablesById.values());
+
+  const statusRank = { pending: 0, preparing: 1, ready: 2, served: 3 };
+  const kdsById = new Map();
+  for (const k of Array.isArray(bucket.kdsTickets) ? bucket.kdsTickets : []) {
+    if (k && k.id) kdsById.set(String(k.id), k);
+  }
+  for (const k of Array.isArray(body.kdsTickets) ? body.kdsTickets : []) {
+    if (!k || !k.id) continue;
+    const id = String(k.id);
+    const ex = kdsById.get(id);
+    if (!ex || (statusRank[k.status] ?? 1) >= (statusRank[ex.status] ?? 1)) {
+      kdsById.set(id, k);
+    }
+  }
+  const mergedKds = Array.from(kdsById.values()).slice(-120);
+
+  bucket.rev = (bucket.rev || 0) + 1;
+  bucket.updatedAt = new Date().toISOString();
+  bucket.updatedBy = String(body.deviceName || body.deviceId || 'POS');
+  bucket.openOrders = mergedOrders;
+  bucket.tables = mergedTables;
+  bucket.kdsTickets = mergedKds;
+  bucket.closedOrderIds = closedList;
+  return bucket;
+}
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
@@ -1636,6 +1738,43 @@ function createApp(options = {}) {
           ON CONFLICT(notification_id, tenant_id) DO UPDATE SET read_at = datetime('now')
         `).run(notifId, tenantId);
         return sendJson(res, 200, { ok: true, id: String(notifId) });
+      }
+
+      // 2b-live. Real-Time Multi-Device Sync (Tables, Open Orders & KDS) over Cloud API
+      if (req.method === 'GET' && p === '/api/pos/live-state') {
+        const tenantId = currentTenant.id;
+        const sinceRaw = url.searchParams.get('since');
+        const since = sinceRaw != null ? Number(sinceRaw) : -1;
+        const bucket = getLiveTenantBucket(tenantId);
+        if (since >= 0 && since === bucket.rev) {
+          return sendJson(res, 200, { ok: true, unchanged: true, rev: bucket.rev });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          rev: bucket.rev,
+          updatedAt: bucket.updatedAt,
+          updatedBy: bucket.updatedBy,
+          openOrders: bucket.openOrders,
+          tables: bucket.tables,
+          kdsTickets: bucket.kdsTickets,
+          closedOrderIds: bucket.closedOrderIds,
+        });
+      }
+
+      if (req.method === 'POST' && p === '/api/pos/live-state') {
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const merged = mergeLiveTenantPush(currentTenant.id, b);
+        return sendJson(res, 200, {
+          ok: true,
+          rev: merged.rev,
+          updatedAt: merged.updatedAt,
+          updatedBy: merged.updatedBy,
+          openOrders: merged.openOrders,
+          tables: merged.tables,
+          kdsTickets: merged.kdsTickets,
+          closedOrderIds: merged.closedOrderIds,
+        });
       }
 
       // 2c. GET /api/pos/catalog — Full POS Bootstrap Catalog (Tenant-scoped)
