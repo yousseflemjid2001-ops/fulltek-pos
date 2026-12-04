@@ -19,6 +19,24 @@ class _PayrollHrViewState extends State<PayrollHrView> {
   String _search = '';
   String? _filterEmpId;
   int _subTab = 0; // 0 = Tableau Paie Mois, 1 = Journal Avances/Prêts/Salaires
+  bool _syncingCloud = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() => widget.store.refreshErpFinancialState());
+  }
+
+  Future<void> _manualCloudSync() async {
+    if (_syncingCloud) return;
+    setState(() => _syncingCloud = true);
+    final ok = await widget.store.refreshErpFinancialState();
+    if (!mounted) return;
+    setState(() => _syncingCloud = false);
+    _toast(ok
+        ? '✅ Paie, avances & prêts synchronisés avec le Cloud (${widget.store.payrollEmployees.length} employé(s)).'
+        : '⚠️ Mode hors-ligne — données sécurisées localement.');
+  }
 
   void _toast(String msg) {
     if (!mounted) return;
@@ -68,29 +86,59 @@ class _PayrollHrViewState extends State<PayrollHrView> {
   }
 
   void _exportPayrollPdf(PosStore store) {
+    double sumBase = 0;
+    double sumBonus = 0;
+    double sumDed = 0;
+    double sumAdv = 0;
+    double sumLoanInst = 0;
+    double sumNet = 0;
+    double sumRemLoan = 0;
+
     final rows = store.payrollEmployees.map((e) {
       final advCnt = store.employeeAdvanceCountThisMonth(e.id);
       final advTxt = e.currentMonthAdvancesMru > 0
           ? '-${e.currentMonthAdvancesMru.toStringAsFixed(0)}${advCnt > 0 ? ' (${advCnt}x)' : ''}'
           : '0';
+      final netVal =
+          e.remainingMonthlyAvailableMru > 0 ? e.remainingMonthlyAvailableMru : 0.0;
+      final isPaid = e.lastPaidMonth == store.currentMonthKey;
+
+      sumBase += e.baseSalaryMru;
+      sumBonus += e.monthlyBonusMru;
+      sumDed += e.monthlyDeductionMru;
+      sumAdv += e.currentMonthAdvancesMru;
+      sumLoanInst += e.effectiveMonthlyLoanInstallmentMru;
+      sumNet += netVal;
+      sumRemLoan += e.remainingLoanAfterMonthlyPayMru;
+
       return '''
       <tr>
         <td><b>${e.accountRef}</b></td>
-        <td><b>${e.name}</b><br/><small>${e.roleLabel}</small></td>
+        <td><b>${e.name}</b><br/><small style="color:#64748b">${e.roleLabel}</small></td>
         <td style="text-align:right">${e.baseSalaryMru.toStringAsFixed(0)}</td>
         <td style="text-align:right;color:#059669">${e.monthlyBonusMru > 0 ? '+${e.monthlyBonusMru.toStringAsFixed(0)}' : '0'}</td>
+        <td style="text-align:right;color:#dc2626">${e.monthlyDeductionMru > 0 ? '-${e.monthlyDeductionMru.toStringAsFixed(0)}' : '0'}</td>
         <td style="text-align:right;color:#dc2626">$advTxt</td>
-        <td style="text-align:right;color:#d97706">-${e.effectiveMonthlyLoanInstallmentMru.toStringAsFixed(0)}</td>
-        <td style="text-align:right;font-weight:900;color:#059669">${e.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU</td>
+        <td style="text-align:right;color:#d97706">${e.effectiveMonthlyLoanInstallmentMru > 0 ? '-${e.effectiveMonthlyLoanInstallmentMru.toStringAsFixed(0)}' : '0'}</td>
+        <td style="text-align:right;font-weight:900;color:#059669">${netVal.toStringAsFixed(0)} MRU</td>
         <td style="text-align:right">${e.remainingLoanAfterMonthlyPayMru.toStringAsFixed(0)} MRU</td>
+        <td style="text-align:center;font-weight:700;color:${isPaid ? '#059669' : '#d97706'}">${isPaid ? 'PAYÉ' : 'EN ATTENTE'}</td>
       </tr>''';
     }).join();
 
     final html = '''
-      <style>@page { size: A4 portrait; margin: 14mm; }</style>
-      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:12px;">
-        <h2 style="margin:0;">${store.tenantName} — Tableau Mensuel de Clôture de Paie (${store.currentMonthKey})</h2>
-        <p style="margin:4px 0 12px;color:#475569;font-size:11px;">Édité le ${_fmtDate(DateTime.now())}</p>
+      <style>@page { size: A4 landscape; margin: 12mm; }</style>
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
+          <div>
+            <h2 style="margin:0;">${store.tenantName} — État Mensuel des Salaires (${store.currentMonthKey})</h2>
+            <div style="font-size:11px;color:#475569;margin-top:3px;">${store.storeAddress} ${store.storePhone}</div>
+          </div>
+          <div style="text-align:right;font-size:11px;color:#475569;">
+            <div><b>Effectif :</b> ${store.payrollEmployees.length} employé(s)</div>
+            <div>Édité le ${_fmtDate(DateTime.now())}</div>
+          </div>
+        </div>
         <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11px;">
           <thead style="background:#0f172a;color:#fff;">
             <tr>
@@ -98,17 +146,36 @@ class _PayrollHrViewState extends State<PayrollHrView> {
               <th>Employé</th>
               <th style="text-align:right">Salaire Base</th>
               <th style="text-align:right">Primes</th>
+              <th style="text-align:right">Retenues</th>
               <th style="text-align:right">Avances Mois</th>
               <th style="text-align:right">Échéance Prêt</th>
               <th style="text-align:right">Net à Payer</th>
               <th style="text-align:right">Reste Prêt Après Paie</th>
+              <th style="text-align:center">Statut</th>
             </tr>
           </thead>
           <tbody>$rows</tbody>
+          <tfoot style="background:#f1f5f9;font-weight:900;">
+            <tr>
+              <td colspan="2">TOTAUX GÉNÉRAUX (${store.payrollEmployees.length} salariés)</td>
+              <td style="text-align:right">${sumBase.toStringAsFixed(0)}</td>
+              <td style="text-align:right;color:#059669">+${sumBonus.toStringAsFixed(0)}</td>
+              <td style="text-align:right;color:#dc2626">-${sumDed.toStringAsFixed(0)}</td>
+              <td style="text-align:right;color:#dc2626">-${sumAdv.toStringAsFixed(0)}</td>
+              <td style="text-align:right;color:#d97706">-${sumLoanInst.toStringAsFixed(0)}</td>
+              <td style="text-align:right;color:#059669">${sumNet.toStringAsFixed(0)} MRU</td>
+              <td style="text-align:right">${sumRemLoan.toStringAsFixed(0)} MRU</td>
+              <td style="text-align:center">—</td>
+            </tr>
+          </tfoot>
         </table>
+        <div style="display:flex;justify-content:space-between;gap:24px;margin-top:24px;font-size:11px;">
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:62px;border-radius:6px;"><b>Visa Direction / Gérant :</b></div>
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:62px;border-radius:6px;"><b>Visa Comptabilité / Caisse :</b></div>
+        </div>
       </div>
     ''';
-    printReportA4Html('Etat Paie ${store.currentMonthKey}', html);
+    printReportA4Html('Etat Salaires ${store.currentMonthKey}', html);
   }
 
   void _printPayrollVoucherA4OrA5(
@@ -1195,6 +1262,17 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                       ),
                     ),
                     OutlinedButton.icon(
+                      onPressed: _syncingCloud ? null : _manualCloudSync,
+                      icon: _syncingCloud
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.cloud_sync_rounded, size: 16),
+                      label: Text(_syncingCloud ? 'Synchro...' : 'Synchro Cloud'),
+                    ),
+                    OutlinedButton.icon(
                       onPressed: () => _exportPayrollCsv(store),
                       icon: const Icon(Icons.table_chart_rounded, size: 16),
                       label: const Text('Excel Paie'),
@@ -1202,7 +1280,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                     FilledButton.icon(
                       onPressed: () => _exportPayrollPdf(store),
                       icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
-                      label: const Text('État Paie PDF A4'),
+                      label: const Text('État Salaires PDF A4'),
                     ),
                     if (emps.isNotEmpty)
                       FilledButton.tonalIcon(

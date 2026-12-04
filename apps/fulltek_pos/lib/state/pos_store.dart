@@ -669,6 +669,13 @@ class PosStore extends ChangeNotifier {
       'lanRelayUrl': lanRelayUrl,
       'lanDeviceId': lanDeviceId,
       'erpFinancialDirty': _erpFinancialDirty,
+      'payrollEmployees': payrollEmployees.map((e) => e.toJson()).toList(),
+      'payrollTransactions':
+          payrollTransactions.take(600).map((t) => t.toJson()).toList(),
+      'treasuryMovements':
+          treasuryMovements.take(500).map((m) => m.toJson()).toList(),
+      'thirdPartySettlements':
+          thirdPartySettlements.take(400).map((s) => s.toJson()).toList(),
       'stationPrinters': stationPrinters,
       'onlinePaymentProofsByKey': {
         for (final e in onlinePaymentProofsByKey.entries)
@@ -1184,6 +1191,12 @@ class PosStore extends ChangeNotifier {
       }
       if (map['erpFinancialDirty'] is bool) {
         _erpFinancialDirty = map['erpFinancialDirty'] as bool;
+      }
+      if (map['payrollEmployees'] is List ||
+          map['payrollTransactions'] is List ||
+          map['treasuryMovements'] is List ||
+          map['thirdPartySettlements'] is List) {
+        _applyErpFinancialStateMap(map, persistLocal: false, notify: false);
       }
       final rawPrinters = map['stationPrinters'] as Map?;
       if (rawPrinters != null) {
@@ -6735,7 +6748,11 @@ class PosStore extends ChangeNotifier {
     } catch (_) {}
   }
 
-  bool _applyErpFinancialStateMap(Map data) {
+  bool _applyErpFinancialStateMap(
+    Map data, {
+    bool persistLocal = true,
+    bool notify = true,
+  }) {
     bool updated = false;
     // Merge settlements by id
     final rawSettl = (data['thirdPartySettlements'] as List?) ?? const [];
@@ -6810,10 +6827,26 @@ class PosStore extends ChangeNotifier {
     payrollTransactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     if (updated) {
-      _persistErpFinancialLocalOnly();
-      notifyListeners();
+      if (persistLocal) _persistErpFinancialLocalOnly();
+      if (notify) notifyListeners();
     }
     return updated;
+  }
+
+  /// Synchronisation manuelle ou à l'ouverture de Paie / Trésorerie :
+  /// pousse les modifications locales si besoin puis récupère & fusionne l'état Cloud.
+  Future<bool> refreshErpFinancialState() async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return false;
+    }
+    if (_erpFinancialDirty ||
+        payrollEmployees.isNotEmpty ||
+        payrollTransactions.isNotEmpty) {
+      final ok = await _syncErpFinancialStateToCloud();
+      if (ok) return true;
+    }
+    await _fetchErpFinancialStateFromCloud();
+    return true;
   }
 
   Future<bool> _syncErpFinancialStateToCloud() async {
@@ -6890,15 +6923,17 @@ class PosStore extends ChangeNotifier {
 
   void _restoreTreasuryMovements() {
     try {
-      final raw = localStorageRead(_scopedTreasuryKey);
+      final raw = localStorageRead(_scopedTreasuryKey) ??
+          localStorageRead(_treasuryStorageKey);
       if (raw == null || raw.trim().isEmpty) return;
       final list = jsonDecode(raw);
       if (list is! List) return;
-      treasuryMovements
-        ..clear()
-        ..addAll(list
-            .whereType<Map>()
-            .map((e) => TreasuryMovement.fromJson(Map<String, dynamic>.from(e))));
+      final existingIds = treasuryMovements.map((m) => m.id).toSet();
+      for (final item in list.whereType<Map>()) {
+        final m = TreasuryMovement.fromJson(Map<String, dynamic>.from(item));
+        if (existingIds.add(m.id)) treasuryMovements.add(m);
+      }
+      treasuryMovements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     } catch (_) {}
   }
 
@@ -6915,15 +6950,17 @@ class PosStore extends ChangeNotifier {
 
   void _restorePayrollEmployees() {
     try {
-      final raw = localStorageRead(_scopedPayrollEmpKey);
+      final raw = localStorageRead(_scopedPayrollEmpKey) ??
+          localStorageRead(_payrollEmpStorageKey);
       if (raw == null || raw.trim().isEmpty) return;
       final list = jsonDecode(raw);
       if (list is! List) return;
-      payrollEmployees
-        ..clear()
-        ..addAll(list
-            .whereType<Map>()
-            .map((e) => PayrollEmployee.fromJson(Map<String, dynamic>.from(e))));
+      for (final item in list.whereType<Map>()) {
+        final emp = PayrollEmployee.fromJson(Map<String, dynamic>.from(item));
+        if (!payrollEmployees.any((e) => e.id == emp.id)) {
+          payrollEmployees.add(emp);
+        }
+      }
     } catch (_) {}
   }
 
@@ -6941,15 +6978,17 @@ class PosStore extends ChangeNotifier {
 
   void _restorePayrollTransactions() {
     try {
-      final raw = localStorageRead(_scopedPayrollTxKey);
+      final raw = localStorageRead(_scopedPayrollTxKey) ??
+          localStorageRead(_payrollTxStorageKey);
       if (raw == null || raw.trim().isEmpty) return;
       final list = jsonDecode(raw);
       if (list is! List) return;
-      payrollTransactions
-        ..clear()
-        ..addAll(list
-            .whereType<Map>()
-            .map((e) => PayrollTransaction.fromJson(Map<String, dynamic>.from(e))));
+      final existingIds = payrollTransactions.map((t) => t.id).toSet();
+      for (final item in list.whereType<Map>()) {
+        final pt = PayrollTransaction.fromJson(Map<String, dynamic>.from(item));
+        if (existingIds.add(pt.id)) payrollTransactions.add(pt);
+      }
+      payrollTransactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     } catch (_) {}
   }
 
