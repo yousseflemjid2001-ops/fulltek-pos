@@ -38833,7 +38833,7 @@ $S:7}
 A.biP.prototype={
 $1(a){var s=A.fb().b
 s=s==null?null:s.canvasKitBaseUrl
-return(s==null?"https://www.gstatic.com/flutter-canvaskit/78fc3012e45889657f72359b005af7beac47ba3d/":s)+a},
+return(s==null?"canvaskit/":s)+a},
 $S:122}
 A.S2.prototype={
 gM(a){var s=this.a
