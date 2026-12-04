@@ -34,6 +34,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   String _selectedCategoryId = 'all';
   String _query = '';
   String? _selectedLineId;
+  int _mobilePaneTab = 0; // Smartphone (<600px): 0 = Menu, 1 = Panier
 
   Future<void> _openQuantityDialog(OrderItem line) async {
     final store = widget.store;
@@ -3529,6 +3530,159 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 : [catalog, divider, ticket],
           );
         }
+        // Smartphone (<600px): full-height 2-tab switcher (Menu | Panier) so nothing is squished or clipped
+        if (constraints.maxWidth < 600) {
+          final order = store.activeOrder;
+          final items = order?.items ?? const [];
+          final itemCount = items.fold<int>(0, (s, l) => s + l.quantity);
+          final totalMru = (order?.netTotal ?? 0).toStringAsFixed(0);
+          return Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  border: Border(bottom: BorderSide(color: p.border)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => setState(() => _mobilePaneTab = 0),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _mobilePaneTab == 0
+                                ? p.primary
+                                : p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _mobilePaneTab == 0
+                                  ? p.primary
+                                  : p.border,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.restaurant_menu_rounded,
+                                size: 16,
+                                color: _mobilePaneTab == 0
+                                    ? p.onPrimary
+                                    : p.textPrimary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Menu',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: _mobilePaneTab == 0
+                                      ? p.onPrimary
+                                      : p.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => setState(() => _mobilePaneTab = 1),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _mobilePaneTab == 1
+                                ? p.primary
+                                : (itemCount > 0
+                                    ? p.primary.withValues(alpha: 0.14)
+                                    : p.surfaceAlt),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _mobilePaneTab == 1 || itemCount > 0
+                                  ? p.primary
+                                  : p.border,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.shopping_bag_rounded,
+                                size: 16,
+                                color: _mobilePaneTab == 1
+                                    ? p.onPrimary
+                                    : p.primary,
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  itemCount > 0
+                                      ? 'Panier ($itemCount) · $totalMru'
+                                      : 'Panier (0)',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: _mobilePaneTab == 1
+                                        ? p.onPrimary
+                                        : p.primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _mobilePaneTab == 0 ? catalogPane : cartPane,
+              ),
+              if (_mobilePaneTab == 0 && itemCount > 0)
+                SafeArea(
+                  top: false,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      border: Border(top: BorderSide(color: p.border)),
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 44,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.primary,
+                          foregroundColor: p.onPrimary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => setState(() => _mobilePaneTab = 1),
+                        icon: const Icon(Icons.shopping_cart_checkout_rounded,
+                            size: 19),
+                        label: Text(
+                          'Voir le Panier ($itemCount art.) · $totalMru MRU →',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        }
         return Column(
           children: [
             Expanded(flex: 55, child: catalogPane),
@@ -4034,158 +4188,119 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final hasUnsent = items.any((i) => !i.sentToKitchen);
     final canPay = items.isNotEmpty && store.canCurrent(PosPermission.checkout);
 
-    return Container(
-      color: p.surface,
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Touch-friendly Ticket Header: Table | Large Waiter Button | Waiting Orders
-          Row(
+    return LayoutBuilder(
+      builder: (context, cartBox) {
+        final isCompact = cartBox.maxWidth < 430;
+        final hPad = isCompact ? 10.0 : 14.0;
+        final chipPad = isCompact ? 6.0 : 10.0;
+        final gap = isCompact ? 4.0 : 8.0;
+
+        return Container(
+          color: p.surface,
+          padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Table / Counter selector button (opens floor plan on tap)
-              Flexible(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: widget.onOpenFloorPlan,
-                  child: Container(
-                    height: 42,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: p.primary.withValues(alpha: 0.16),
+              // Touch-friendly Ticket Header: Table | Large Waiter Button | Waiting Orders
+              Row(
+                children: [
+                  // Table / Counter selector button (opens floor plan on tap)
+                  Flexible(
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                          color: p.primary.withValues(alpha: 0.4)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.table_restaurant_rounded,
-                            size: 16, color: p.primary),
-                        const SizedBox(width: 5),
-                        Flexible(
-                          child: Text(
-                            order?.tableCode != null
-                                ? '${i18n.t('table_label')} ${order!.tableCode}'
-                                : '${store.serviceMode.emoji} ${store.serviceMode.label(store.lang)}',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: p.primary,
-                              fontSize: 12.5,
-                            ),
-                          ),
+                      onTap: widget.onOpenFloorPlan,
+                      child: Container(
+                        height: 40,
+                        padding: EdgeInsets.symmetric(horizontal: chipPad),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: p.primary.withValues(alpha: 0.4)),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Large Touch Server / Waiter button (opens big touch grid dialog)
-              if (store.staff.isNotEmpty)
-                Expanded(
-                  child: InkWell(
-                    key: const Key('select_server_menu'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: _openServerPickerDialog,
-                    child: Container(
-                      height: 42,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        color: p.surfaceAlt,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.person_rounded,
-                              size: 17, color: p.accent),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              order?.serverName ??
-                                  store.currentStaff?.name ??
-                                  'Serveur',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w900,
-                                color: p.textPrimary,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.table_restaurant_rounded,
+                                size: 15, color: p.primary),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                order?.tableCode != null
+                                    ? '${i18n.t('table_label')} ${order!.tableCode}'
+                                    : '${store.serviceMode.emoji} ${store.serviceMode.label(store.lang)}',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  color: p.primary,
+                                  fontSize: isCompact ? 11.5 : 12.5,
+                                ),
                               ),
                             ),
-                          ),
-                          Icon(Icons.touch_app_rounded,
-                              size: 15, color: p.textMuted),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              const SizedBox(width: 8),
-              // Large Touch Waiting Orders button ("En attente")
-              InkWell(
-                key: const Key('waiting_orders_btn'),
-                borderRadius: BorderRadius.circular(12),
-                onTap: _openWaitingOrdersDialog,
-                child: Container(
-                  height: 42,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: store.waitingOrders.isNotEmpty
-                        ? p.warning.withValues(alpha: 0.18)
-                        : p.surfaceAlt,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: store.waitingOrders.isNotEmpty
-                          ? p.warning
-                          : p.border,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.hourglass_top_rounded,
-                        size: 16,
-                        color: store.waitingOrders.isNotEmpty
-                            ? p.warning
-                            : p.textMuted,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${store.waitingOrders.length}',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w900,
-                          color: store.waitingOrders.isNotEmpty
-                              ? p.warning
-                              : p.textMuted,
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-              if (store.registerHandlesKioskCheckout) ...[
-                const SizedBox(width: 4),
-                Tooltip(
-                  message: 'Commandes Borne Client à encaisser (B-xxx)',
-                  child: InkWell(
-                    key: const Key('kiosk_orders_btn'),
+                  SizedBox(width: gap),
+                  // Large Touch Server / Waiter button (opens big touch grid dialog)
+                  if (store.staff.isNotEmpty)
+                    Expanded(
+                      child: InkWell(
+                        key: const Key('select_server_menu'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: _openServerPickerDialog,
+                        child: Container(
+                          height: 40,
+                          padding: EdgeInsets.symmetric(horizontal: chipPad),
+                          decoration: BoxDecoration(
+                            color: p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.person_rounded,
+                                  size: 16, color: p.accent),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  order?.serverName ??
+                                      store.currentStaff?.name ??
+                                      'Serveur',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: isCompact ? 11.5 : 12.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              if (!isCompact)
+                                Icon(Icons.touch_app_rounded,
+                                    size: 15, color: p.textMuted),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  SizedBox(width: gap),
+                  // Large Touch Waiting Orders button ("En attente")
+                  InkWell(
+                    key: const Key('waiting_orders_btn'),
                     borderRadius: BorderRadius.circular(12),
-                    onTap: _openKioskOrdersDialog,
+                    onTap: _openWaitingOrdersDialog,
                     child: Container(
-                      height: 42,
-                      padding: const EdgeInsets.symmetric(horizontal: 9),
+                      height: 40,
+                      padding: EdgeInsets.symmetric(horizontal: chipPad),
                       decoration: BoxDecoration(
-                        color: store.incomingKioskOrders.isNotEmpty
-                            ? p.primary.withValues(alpha: 0.2)
+                        color: store.waitingOrders.isNotEmpty
+                            ? p.warning.withValues(alpha: 0.18)
                             : p.surfaceAlt,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: store.incomingKioskOrders.isNotEmpty
-                              ? p.primary
+                          color: store.waitingOrders.isNotEmpty
+                              ? p.warning
                               : p.border,
                         ),
                       ),
@@ -4193,20 +4308,20 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.tablet_mac_rounded,
-                            size: 16,
-                            color: store.incomingKioskOrders.isNotEmpty
-                                ? p.primary
+                            Icons.hourglass_top_rounded,
+                            size: 15,
+                            color: store.waitingOrders.isNotEmpty
+                                ? p.warning
                                 : p.textMuted,
                           ),
                           const SizedBox(width: 3),
                           Text(
-                            '${store.incomingKioskOrders.length}',
+                            '${store.waitingOrders.length}',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w900,
-                              color: store.incomingKioskOrders.isNotEmpty
-                                  ? p.primary
+                              color: store.waitingOrders.isNotEmpty
+                                  ? p.warning
                                   : p.textMuted,
                             ),
                           ),
@@ -4214,39 +4329,90 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       ),
                     ),
                   ),
-                ),
-              ],
-              const SizedBox(width: 4),
-              if (items.isNotEmpty)
-                Tooltip(
-                  message: 'Abandonner toute la commande',
-                  child: InkWell(
-                    key: const Key('abandon_order_btn'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: _openAbandonOrderDialog,
-                    child: Container(
-                      height: 42,
-                      padding: const EdgeInsets.symmetric(horizontal: 9),
-                      decoration: BoxDecoration(
-                        color: p.danger.withValues(alpha: 0.14),
+                  if (store.registerHandlesKioskCheckout) ...[
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Commandes Borne Client à encaisser (B-xxx)',
+                      child: InkWell(
+                        key: const Key('kiosk_orders_btn'),
                         borderRadius: BorderRadius.circular(12),
-                        border:
-                            Border.all(color: p.danger.withValues(alpha: 0.45)),
+                        onTap: _openKioskOrdersDialog,
+                        child: Container(
+                          height: 40,
+                          padding: EdgeInsets.symmetric(horizontal: chipPad),
+                          decoration: BoxDecoration(
+                            color: store.incomingKioskOrders.isNotEmpty
+                                ? p.primary.withValues(alpha: 0.2)
+                                : p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: store.incomingKioskOrders.isNotEmpty
+                                  ? p.primary
+                                  : p.border,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.tablet_mac_rounded,
+                                size: 15,
+                                color: store.incomingKioskOrders.isNotEmpty
+                                    ? p.primary
+                                    : p.textMuted,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${store.incomingKioskOrders.length}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: store.incomingKioskOrders.isNotEmpty
+                                      ? p.primary
+                                      : p.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      child: Icon(Icons.delete_sweep_rounded,
-                          size: 20, color: p.danger),
                     ),
-                  ),
-                )
-              else
-                IconButton(
-                  tooltip: i18n.t('counter_sale'),
-                  onPressed: store.startCounterOrder,
-                  icon: Icon(Icons.add_shopping_cart_rounded,
-                      size: 20, color: p.textMuted),
-                ),
-            ],
-          ),
+                  ],
+                  const SizedBox(width: 4),
+                  if (items.isNotEmpty)
+                    Tooltip(
+                      message: 'Abandonner toute la commande',
+                      child: InkWell(
+                        key: const Key('abandon_order_btn'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: _openAbandonOrderDialog,
+                        child: Container(
+                          height: 40,
+                          padding: EdgeInsets.symmetric(horizontal: chipPad),
+                          decoration: BoxDecoration(
+                            color: p.danger.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: p.danger.withValues(alpha: 0.45)),
+                          ),
+                          child: Icon(Icons.delete_sweep_rounded,
+                              size: 19, color: p.danger),
+                        ),
+                      ),
+                    )
+                  else
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 36, minHeight: 36),
+                      tooltip: i18n.t('counter_sale'),
+                      onPressed: store.startCounterOrder,
+                      icon: Icon(Icons.add_shopping_cart_rounded,
+                          size: 19, color: p.textMuted),
+                    ),
+                ],
+              ),
           const SizedBox(height: 8),
           // Service Modes allowed on this register (Sur place | Emporter | Livraison)
           Container(
@@ -5442,11 +5608,13 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                               child: Text(
                                 (order?.orderComment ?? '').trim().isNotEmpty
                                     ? '💬 ${order!.orderComment!.trim()}'
-                                    : 'Commentaire cuisine...',
+                                    : (isCompact
+                                        ? 'Note cuisine...'
+                                        : 'Commentaire cuisine...'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: isCompact ? 11 : 12,
                                   fontWeight: (order?.orderComment ?? '')
                                           .trim()
                                           .isNotEmpty
@@ -5460,36 +5628,40 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                 ),
                               ),
                             ),
-                            Icon(Icons.edit_rounded,
-                                size: 14, color: p.textMuted),
+                            if (!isCompact)
+                              Icon(Icons.edit_rounded,
+                                  size: 14, color: p.textMuted),
                           ],
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 5),
+                  SizedBox(width: isCompact ? 4 : 5),
                   OutlinedButton.icon(
                     key: const Key('cart_discount_vip_btn'),
                     onPressed: () => _openDiscountAndPrivilegeDialog(),
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 8),
+                      padding: EdgeInsets.symmetric(
+                          horizontal: isCompact ? 7 : 9, vertical: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: BorderSide(color: p.vipGold, width: 1.4),
                       foregroundColor: p.vipGold,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    icon: const Icon(Icons.local_offer_rounded, size: 15),
+                    icon: const Icon(Icons.local_offer_rounded, size: 14),
                     label: Text(
                       (order?.privilegeCardCode ?? '').trim().isNotEmpty
                           ? 'VIP ${order!.privilegeCardCode}'
-                          : 'Remise / VIP',
-                      style: const TextStyle(
-                          fontSize: 11.5, fontWeight: FontWeight.w900),
+                          : (isCompact ? 'Remise' : 'Remise / VIP'),
+                      style: TextStyle(
+                          fontSize: isCompact ? 11 : 11.5,
+                          fontWeight: FontWeight.w900),
                     ),
                   ),
-                  const SizedBox(width: 5),
+                  SizedBox(width: isCompact ? 4 : 5),
                   OutlinedButton.icon(
                     key: const Key('cart_qty_btn'),
                     onPressed: () {
@@ -5500,19 +5672,22 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       _openQuantityDialog(target);
                     },
                     style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 8),
+                      padding: EdgeInsets.symmetric(
+                          horizontal: isCompact ? 7 : 9, vertical: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: BorderSide(color: p.primary, width: 1.4),
                       foregroundColor: p.primary,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    icon: const Icon(Icons.dialpad_rounded, size: 15),
-                    label: const Text(
+                    icon: const Icon(Icons.dialpad_rounded, size: 14),
+                    label: Text(
                       'Qté',
-                      style:
-                          TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900),
+                      style: TextStyle(
+                          fontSize: isCompact ? 11 : 11.5,
+                          fontWeight: FontWeight.w900),
                     ),
                   ),
                 ],
@@ -5597,192 +5772,267 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           ),
           const SizedBox(height: 8),
 
-          // Action row: 4 Distinct Color-Coded POS Buttons (Cuisine | Note | Diviser | Retour/Offert)
-          Row(
-            children: [
-              Expanded(
-                flex: 12,
-                child: FilledButton(
-                  key: const Key('send_kitchen_btn'),
-                  onPressed: hasUnsent ? _sendToKitchen : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFEA580C),
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor:
-                        const Color(0xFFEA580C).withValues(alpha: 0.22),
-                    disabledForegroundColor: p.textMuted,
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 10, horizontal: 5),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text('👨‍🍳', style: TextStyle(fontSize: 13)),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          i18n.t('send_kitchen'),
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.2,
-                            fontWeight: FontWeight.w800,
-                          ),
+          // Action row: 4 Distinct Color-Coded POS Buttons (2x2 on smartphone, 1x4 on wide)
+          Builder(
+            builder: (context) {
+              final sendKitchenBtn = FilledButton(
+                key: const Key('send_kitchen_btn'),
+                onPressed: hasUnsent ? _sendToKitchen : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFEA580C),
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor:
+                      const Color(0xFFEA580C).withValues(alpha: 0.22),
+                  disabledForegroundColor: p.textMuted,
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('👨‍🍳', style: TextStyle(fontSize: 13)),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        i18n.t('send_kitchen'),
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.2,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                flex: 9,
-                child: OutlinedButton(
-                  key: const Key('print_addition_btn'),
-                  onPressed: items.isNotEmpty ? _printAddition : null,
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor:
-                        const Color(0xFF0284C7).withValues(alpha: 0.14),
-                    foregroundColor:
-                        Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF38BDF8)
-                            : const Color(0xFF0369A1),
-                    side: BorderSide(
-                      color: items.isNotEmpty
-                          ? const Color(0xFF0284C7)
-                          : p.border,
                     ),
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 10, horizontal: 4),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: const Text(
-                    '🧾 Note',
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                  ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                flex: 9,
-                child: OutlinedButton(
-                  key: const Key('split_bill_btn'),
-                  onPressed: items.length >= 2
-                      ? () => showDialog<void>(
-                            context: context,
-                            builder: (_) => SplitBillDialog(store: store),
-                          )
-                      : null,
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor:
-                        const Color(0xFF7C3AED).withValues(alpha: 0.14),
-                    foregroundColor:
-                        Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFFA78BFA)
-                            : const Color(0xFF6D28D9),
-                    side: BorderSide(
-                      color: items.length >= 2
-                          ? const Color(0xFF7C3AED)
-                          : p.border,
+              );
+
+              final noteBtn = OutlinedButton(
+                key: const Key('print_addition_btn'),
+                onPressed: items.isNotEmpty ? _printAddition : null,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor:
+                      const Color(0xFF0284C7).withValues(alpha: 0.14),
+                  foregroundColor:
+                      Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF38BDF8)
+                          : const Color(0xFF0369A1),
+                  side: BorderSide(
+                    color:
+                        items.isNotEmpty ? const Color(0xFF0284C7) : p.border,
+                  ),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text(
+                  '🧾 Note',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              );
+
+              final splitBtn = OutlinedButton(
+                key: const Key('split_bill_btn'),
+                onPressed: items.length >= 2
+                    ? () => showDialog<void>(
+                          context: context,
+                          builder: (_) => SplitBillDialog(store: store),
+                        )
+                    : null,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor:
+                      const Color(0xFF7C3AED).withValues(alpha: 0.14),
+                  foregroundColor:
+                      Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFFA78BFA)
+                          : const Color(0xFF6D28D9),
+                  side: BorderSide(
+                    color:
+                        items.length >= 2 ? const Color(0xFF7C3AED) : p.border,
+                  ),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+                child: Text(
+                  '✂️ ${i18n.t('split_bill')}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              );
+
+              final remakeBtn = OutlinedButton(
+                key: const Key('remake_comp_btn'),
+                onPressed: items.isNotEmpty
+                    ? () => showDialog<void>(
+                          context: context,
+                          builder: (_) => RemakeCompDialog(store: store),
+                        )
+                    : null,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor:
+                      const Color(0xFFE11D48).withValues(alpha: 0.14),
+                  foregroundColor:
+                      Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFFFB7185)
+                          : const Color(0xFFBE123C),
+                  side: BorderSide(
+                    color:
+                        items.isNotEmpty ? const Color(0xFFE11D48) : p.border,
+                  ),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+                child: Text(
+                  '🎁 ${i18n.t('remake_comp')}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              );
+
+              if (isCompact) {
+                return Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: sendKitchenBtn),
+                        const SizedBox(width: 6),
+                        Expanded(child: noteBtn),
+                      ],
                     ),
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 10, horizontal: 4),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: Text(
-                    '✂️ ${i18n.t('split_bill')}',
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 11, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                flex: 10,
-                child: OutlinedButton(
-                  key: const Key('remake_comp_btn'),
-                  onPressed: items.isNotEmpty
-                      ? () => showDialog<void>(
-                            context: context,
-                            builder: (_) => RemakeCompDialog(store: store),
-                          )
-                      : null,
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor:
-                        const Color(0xFFE11D48).withValues(alpha: 0.14),
-                    foregroundColor:
-                        Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFFFB7185)
-                            : const Color(0xFFBE123C),
-                    side: BorderSide(
-                      color: items.isNotEmpty
-                          ? const Color(0xFFE11D48)
-                          : p.border,
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(child: splitBtn),
+                        const SizedBox(width: 6),
+                        Expanded(child: remakeBtn),
+                      ],
                     ),
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 10, horizontal: 4),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: Text(
-                    '🎁 ${i18n.t('remake_comp')}',
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 11, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ],
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(flex: 12, child: sendKitchenBtn),
+                  const SizedBox(width: 5),
+                  Expanded(flex: 9, child: noteBtn),
+                  const SizedBox(width: 5),
+                  Expanded(flex: 9, child: splitBtn),
+                  const SizedBox(width: 5),
+                  Expanded(flex: 10, child: remakeBtn),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 8),
 
-          // 4 Colored 1-Click Payment Shortcuts (Maquettes: Cash | Bankily | Masrivi | Mixte)
-          Row(
-            children: [
-              _quickPayChip(
-                key: const Key('quick_pay_cash_btn'),
-                label: 'Cash',
-                color: const Color(0xFF059669),
-                onTap: canPay ? () => _quickPaySingle(PaymentMethod.cash) : null,
-              ),
-              const SizedBox(width: 5),
-              _quickPayChip(
-                key: const Key('quick_pay_bankily_btn'),
-                label: 'Bankily',
-                color: const Color(0xFFD97706),
-                onTap:
-                    canPay ? () => _quickPaySingle(PaymentMethod.bankily) : null,
-              ),
-              const SizedBox(width: 5),
-              _quickPayChip(
-                key: const Key('quick_pay_masrivi_btn'),
-                label: 'Masrivi',
-                color: const Color(0xFF2563EB),
-                onTap:
-                    canPay ? () => _quickPaySingle(PaymentMethod.masrivi) : null,
-              ),
-              const SizedBox(width: 5),
-              _quickPayChip(
-                key: const Key('quick_pay_mixte_btn'),
-                label: 'Mixte',
-                color: const Color(0xFF7C3AED),
-                onTap: canPay ? _openCheckout : null,
-              ),
-              const SizedBox(width: 5),
-              _quickPayChip(
-                key: const Key('quick_pay_customer_transfer_btn'),
-                label: '👤 Compte',
-                color: const Color(0xFF0EA5E9),
-                onTap: canPay ? _openCustomerAccountTransferDialog : null,
-              ),
-            ],
-          ),
+          // 5 Colored 1-Click Payment Shortcuts (3+2 grid on smartphone, 1x5 on wide)
+          if (isCompact)
+            Column(
+              children: [
+                Row(
+                  children: [
+                    _quickPayChip(
+                      key: const Key('quick_pay_cash_btn'),
+                      label: 'Cash',
+                      color: const Color(0xFF059669),
+                      onTap: canPay
+                          ? () => _quickPaySingle(PaymentMethod.cash)
+                          : null,
+                    ),
+                    const SizedBox(width: 6),
+                    _quickPayChip(
+                      key: const Key('quick_pay_bankily_btn'),
+                      label: 'Bankily',
+                      color: const Color(0xFFD97706),
+                      onTap: canPay
+                          ? () => _quickPaySingle(PaymentMethod.bankily)
+                          : null,
+                    ),
+                    const SizedBox(width: 6),
+                    _quickPayChip(
+                      key: const Key('quick_pay_masrivi_btn'),
+                      label: 'Masrivi',
+                      color: const Color(0xFF2563EB),
+                      onTap: canPay
+                          ? () => _quickPaySingle(PaymentMethod.masrivi)
+                          : null,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    _quickPayChip(
+                      key: const Key('quick_pay_mixte_btn'),
+                      label: 'Mixte',
+                      color: const Color(0xFF7C3AED),
+                      onTap: canPay ? _openCheckout : null,
+                    ),
+                    const SizedBox(width: 6),
+                    _quickPayChip(
+                      key: const Key('quick_pay_customer_transfer_btn'),
+                      label: '👤 Compte',
+                      color: const Color(0xFF0EA5E9),
+                      onTap: canPay ? _openCustomerAccountTransferDialog : null,
+                    ),
+                  ],
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                _quickPayChip(
+                  key: const Key('quick_pay_cash_btn'),
+                  label: 'Cash',
+                  color: const Color(0xFF059669),
+                  onTap: canPay
+                      ? () => _quickPaySingle(PaymentMethod.cash)
+                      : null,
+                ),
+                const SizedBox(width: 5),
+                _quickPayChip(
+                  key: const Key('quick_pay_bankily_btn'),
+                  label: 'Bankily',
+                  color: const Color(0xFFD97706),
+                  onTap: canPay
+                      ? () => _quickPaySingle(PaymentMethod.bankily)
+                      : null,
+                ),
+                const SizedBox(width: 5),
+                _quickPayChip(
+                  key: const Key('quick_pay_masrivi_btn'),
+                  label: 'Masrivi',
+                  color: const Color(0xFF2563EB),
+                  onTap: canPay
+                      ? () => _quickPaySingle(PaymentMethod.masrivi)
+                      : null,
+                ),
+                const SizedBox(width: 5),
+                _quickPayChip(
+                  key: const Key('quick_pay_mixte_btn'),
+                  label: 'Mixte',
+                  color: const Color(0xFF7C3AED),
+                  onTap: canPay ? _openCheckout : null,
+                ),
+                const SizedBox(width: 5),
+                _quickPayChip(
+                  key: const Key('quick_pay_customer_transfer_btn'),
+                  label: '👤 Compte',
+                  color: const Color(0xFF0EA5E9),
+                  onTap: canPay ? _openCustomerAccountTransferDialog : null,
+                ),
+              ],
+            ),
           const SizedBox(height: 8),
 
           // Primary Checkout Button (or Close 0 MRU Comp Ticket)
@@ -5819,8 +6069,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 OutlinedButton(
                   key: const Key('pos_quick_functions_btn'),
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 11, vertical: 13),
+                    padding: EdgeInsets.symmetric(
+                        horizontal: isCompact ? 9 : 11, vertical: 13),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -5829,26 +6079,29 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.apps_rounded, size: 19),
+                      Icon(Icons.apps_rounded, size: 18),
                       SizedBox(width: 4),
                       Text(
                         'Plus',
                         style: TextStyle(
-                            fontSize: 12.5, fontWeight: FontWeight.w800),
+                            fontSize: 12, fontWeight: FontWeight.w800),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: ElevatedButton.icon(
                     key: const Key('open_checkout_btn'),
                     onPressed: canPay ? _openCheckout : null,
-                    icon: const Icon(Icons.point_of_sale_rounded),
-                    label: Text(
-                      '${i18n.t('checkout').toUpperCase()} · ${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
-                      style: const TextStyle(
-                          fontSize: 14.5, fontWeight: FontWeight.w900),
+                    icon: const Icon(Icons.point_of_sale_rounded, size: 19),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${i18n.t('checkout').toUpperCase()} · ${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w900),
+                      ),
                     ),
                   ),
                 ),
@@ -5856,6 +6109,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             ),
         ],
       ),
+    );
+      },
     );
   }
 
