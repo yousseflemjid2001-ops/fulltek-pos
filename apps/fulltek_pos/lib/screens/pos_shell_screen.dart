@@ -7,6 +7,7 @@ import '../services/fullscreen_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
+import '../widgets/owner_notifications_widget.dart';
 import '../widgets/touch_keyboard.dart';
 import 'back_office_view.dart';
 import 'checkout_dialog.dart';
@@ -1791,6 +1792,8 @@ class _PosShellScreenState extends State<PosShellScreen> {
                 size: 24,
               ),
             ),
+            // 🔔 Owner / Manager Push Notifications Bell
+            OwnerNotificationBellButton(store: store, hideWhenEmpty: true),
             // Large Touch Lock / Switch Staff button
             if (staff != null) ...[
               const SizedBox(width: 4),
@@ -1817,6 +1820,7 @@ class _PosShellScreenState extends State<PosShellScreen> {
       ),
       body: Column(
         children: [
+          OwnerNotificationBanner(store: store),
           if (store.trainingMode)
             Container(
               key: const Key('training_mode_banner'),

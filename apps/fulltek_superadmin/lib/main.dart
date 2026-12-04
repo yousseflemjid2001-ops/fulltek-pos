@@ -443,6 +443,17 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
   String? _storesTabImportError;
   List<CatalogImportRowError> _storesTabRowErrors = const [];
 
+  // Notifications Push vers Propriétaires (Caisse & Back-Office)
+  List<Map<String, dynamic>> _notifications = [];
+  bool _loadingNotifications = false;
+  bool _sendingNotification = false;
+  int? _notifTargetStoreId; // null = Tous les restaurants
+  String _notifSeverity = 'info';
+  String _notifCategory = 'custom';
+  String _notifAudience = 'owner';
+  final TextEditingController _notifTitleCtrl = TextEditingController();
+  final TextEditingController _notifMsgCtrl = TextEditingController();
+
   List<Map<String, dynamic>> get _months {
     const names = [
       'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin',
@@ -468,6 +479,27 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
   void initState() {
     super.initState();
     _syncFromApi();
+    _loadNotifications();
+  }
+
+  @override
+  void dispose() {
+    _notifTitleCtrl.dispose();
+    _notifMsgCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadNotifications() async {
+    if (!mounted) return;
+    setState(() => _loadingNotifications = true);
+    final res = await ApiService.fetchNotifications();
+    if (!mounted) return;
+    setState(() {
+      _loadingNotifications = false;
+      if (res.ok && res.data != null) {
+        _notifications = res.data!;
+      }
+    });
   }
 
   Future<void> _syncFromApi() async {
@@ -738,6 +770,8 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
         return t('nav_fleet');
       case 4:
         return t('nav_audit');
+      case 5:
+        return 'Notifications';
       default:
         return t('nav_home');
     }
@@ -750,6 +784,7 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
       (2, Icons.verified_user_outlined, Icons.verified_user, t('nav_pay'), null),
       (3, Icons.router_outlined, Icons.router, t('nav_fleet'), null),
       (4, Icons.shield_outlined, Icons.shield, t('nav_audit'), null),
+      (5, Icons.notifications_active_outlined, Icons.notifications_active, 'Notifications', _notifications.isNotEmpty ? _notifications.length : null),
     ];
 
     return Container(
@@ -1218,6 +1253,11 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
                 selectedIcon: const Icon(Icons.shield),
                 label: t('nav_audit'),
               ),
+              const NavigationDestination(
+                icon: Icon(Icons.notifications_active_outlined),
+                selectedIcon: Icon(Icons.notifications_active),
+                label: 'Notifs',
+              ),
             ],
           ),
         );
@@ -1397,6 +1437,8 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
         return _buildFleetTab();
       case 4:
         return _buildAuditTab();
+      case 5:
+        return _buildNotificationsTab();
       default:
         return _buildCockpitTab();
     }
@@ -2934,6 +2976,454 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
       );
     }
     _toast('${created.name} activé (${created.tenantId})');
+  }
+
+  // ===========================================================================
+  // TAB 6 : NOTIFICATIONS PUSH (PROPRIÉTAIRES CAISSE & BACK-OFFICE)
+  // ===========================================================================
+  Widget _buildNotificationsTab() {
+    final presets = <Map<String, String>>[
+      {
+        'label': '🚀 Mise à jour bientôt',
+        'severity': 'info',
+        'category': 'update',
+        'title': '🚀 Mise à jour Full·Tek prévue bientôt',
+        'message':
+            'Une nouvelle mise à jour de Full·Tek Resto sera déployée très prochainement avec des améliorations de performance et de nouvelles fonctionnalités. Aucune coupure prévue.',
+      },
+      {
+        'label': '⏰ Fin de forfait (J-3)',
+        'severity': 'warning',
+        'category': 'billing',
+        'title': '⏰ Rappel : Fin de forfait dans 3 jours',
+        'message':
+            'Votre abonnement Full·Tek arrive à échéance dans 3 jours. Merci de procéder au renouvellement (Bankily / Masrivi / Espèces) afin d’éviter toute interruption de service.',
+      },
+      {
+        'label': '🚨 Dernier jour de forfait !',
+        'severity': 'urgent',
+        'category': 'billing',
+        'title': '🚨 URGENT : Dernier jour de votre forfait',
+        'message':
+            'Attention : aujourd’hui est le dernier jour de votre forfait Full·Tek Resto. Veuillez contacter l’administration dès aujourd’hui pour renouveler votre licence.',
+      },
+      {
+        'label': '🛠️ Maintenance planifiée',
+        'severity': 'warning',
+        'category': 'maintenance',
+        'title': '🛠️ Maintenance Cloud planifiée cette nuit',
+        'message':
+            'Une courte maintenance serveur aura lieu entre 03h00 et 03h15. Votre caisse continue de fonctionner normalement en mode hors-ligne.',
+      },
+      {
+        'label': '🎉 Nouveautés disponibles',
+        'severity': 'success',
+        'category': 'promo',
+        'title': '🎉 Nouvelles fonctionnalités ERP disponibles !',
+        'message':
+            'Découvrez les nouveaux modules dans votre Back-Office : Trésorerie Multi-Comptes (580), Paie/Avances/Prêts (421) et Relais LAN sans Internet. Faites Ctrl+Shift+R pour profiter de la mise à jour.',
+      },
+    ];
+
+    Color sevColor(String sev) {
+      switch (sev) {
+        case 'urgent':
+          return FTColors.danger;
+        case 'warning':
+          return FTColors.ochre;
+        case 'success':
+          return FTColors.greenOk;
+        default:
+          return const Color(0xFF38BDF8);
+      }
+    }
+
+    String sevLabel(String sev) {
+      switch (sev) {
+        case 'urgent':
+          return '🚨 URGENT';
+        case 'warning':
+          return '⚠️ ATTENTION';
+        case 'success':
+          return '✅ SUCCÈS';
+        default:
+          return 'ℹ️ INFO';
+      }
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        // Composer card
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: FTColors.night2,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: FTColors.night3),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: FTColors.ochre.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.notifications_active_rounded,
+                      color: FTColors.ochre,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Envoyer une Notification Push (Caisse & Back-Office)',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          'Diffusez un message personnalisé ou une alerte rapide directement sur la caisse et le Back-Office du propriétaire.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: FTColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                '⚡ Suggestions rapides (1 clic) :',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: FTColors.muted,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: presets.map((pr) {
+                  return ActionChip(
+                    label: Text(
+                      pr['label']!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _notifTitleCtrl.text = pr['title']!;
+                        _notifMsgCtrl.text = pr['message']!;
+                        _notifSeverity = pr['severity']!;
+                        _notifCategory = pr['category']!;
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: 300,
+                    child: DropdownButtonFormField<int?>(
+                      initialValue: _notifTargetStoreId,
+                      decoration: const InputDecoration(
+                        labelText: 'Destinataire',
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('🌐 Tous les restaurants (Diffusion globale)'),
+                        ),
+                        ..._stores.map(
+                          (s) => DropdownMenuItem<int?>(
+                            value: s.id,
+                            child: Text(
+                              '🏪 ${s.name} (${s.tenantId})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => setState(() => _notifTargetStoreId = v),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 210,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _notifSeverity,
+                      decoration: const InputDecoration(
+                        labelText: 'Niveau / Priorité',
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'info', child: Text('ℹ️ Information')),
+                        DropdownMenuItem(value: 'warning', child: Text('⚠️ Attention (Bannière)')),
+                        DropdownMenuItem(value: 'urgent', child: Text('🚨 Urgent (Bannière rouge)')),
+                        DropdownMenuItem(value: 'success', child: Text('✅ Succès / Nouveauté')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _notifSeverity = v);
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: 230,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _notifAudience,
+                      decoration: const InputDecoration(
+                        labelText: 'Visible par',
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'owner',
+                          child: Text('👑 Propriétaire / Gérant uniquement'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'all',
+                          child: Text('👥 Toute l’équipe caisse'),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _notifAudience = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _notifTitleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Titre de la notification *',
+                  hintText: 'Ex: 🚀 Mise à jour bientôt · ou 🚨 Dernier jour de forfait',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _notifMsgCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Message détaillé *',
+                  hintText: 'Écrivez votre message personnalisé pour le propriétaire…',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _loadingNotifications ? null : _loadNotifications,
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('Actualiser'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: FTColors.ochre,
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: _sendingNotification
+                        ? null
+                        : () async {
+                            final title = _notifTitleCtrl.text.trim();
+                            final msg = _notifMsgCtrl.text.trim();
+                            if (title.isEmpty || msg.isEmpty) {
+                              _toastError('Saisissez un titre et un message.');
+                              return;
+                            }
+                            setState(() => _sendingNotification = true);
+                            final res = await ApiService.pushNotification(
+                              tenantId: _notifTargetStoreId,
+                              title: title,
+                              message: msg,
+                              severity: _notifSeverity,
+                              category: _notifCategory,
+                              targetAudience: _notifAudience,
+                            );
+                            if (!mounted) return;
+                            setState(() => _sendingNotification = false);
+                            if (res.ok) {
+                              _notifTitleCtrl.clear();
+                              _notifMsgCtrl.clear();
+                              _toast('✅ Notification envoyée aux caisses & Back-Office !');
+                              await _loadNotifications();
+                            } else {
+                              _toastError(
+                                res.error ?? 'Erreur envoi notification',
+                              );
+                            }
+                          },
+                    icon: _sendingNotification
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded, size: 17),
+                    label: const Text(
+                      'Envoyer la Notification',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          '📋 Historique des Notifications envoyées (${_notifications.length})',
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 10),
+        if (_loadingNotifications && _notifications.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (_notifications.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: FTColors.night2,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: FTColors.night3),
+            ),
+            child: const Text(
+              'Aucune notification envoyée pour le moment. Utilisez les suggestions rapides ci-dessus pour envoyer votre premier message.',
+              style: TextStyle(color: FTColors.muted),
+            ),
+          )
+        else
+          ..._notifications.map((n) {
+            final sev = '${n['severity'] ?? 'info'}';
+            final c = sevColor(sev);
+            final id = (n['id'] as num?)?.toInt() ?? 0;
+            final readCount = (n['readCount'] as num?)?.toInt() ?? 0;
+            final targetName = '${n['tenantName'] ?? 'Tous les restaurants'}';
+            final audience = '${n['targetAudience'] ?? 'owner'}' == 'all'
+                ? 'Toute l’équipe'
+                : 'Propriétaire / Gérant';
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: FTColors.night2,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: c.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: c.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                sevLabel(sev),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: c,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '🎯 $targetName · $audience',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: FTColors.muted,
+                              ),
+                            ),
+                            Text(
+                              '👁️ Lu par $readCount',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: FTColors.greenOk,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${n['title'] ?? ''}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${n['message'] ?? ''}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: FTColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Supprimer',
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: FTColors.danger,
+                    ),
+                    onPressed: () async {
+                      final res = await ApiService.deleteNotification(id);
+                      if (!mounted) return;
+                      if (res.ok) {
+                        _toast('🗑️ Notification supprimée.');
+                        await _loadNotifications();
+                      }
+                    },
+                  ),
+                ],
+              ),
+            );
+          }),
+      ],
+    );
   }
 }
 

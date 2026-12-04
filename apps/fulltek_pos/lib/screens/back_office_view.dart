@@ -7,6 +7,7 @@ import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
+import '../widgets/owner_notifications_widget.dart';
 import '../widgets/pricing_assistants.dart';
 import 'closing_z_view.dart';
 import 'menu_stock_view.dart';
@@ -415,11 +416,17 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: OwnerNotificationBellButton(store: store),
+              ),
+              const SizedBox(width: 6),
               IconButton(
                 tooltip: 'Synchroniser avec le serveur',
                 onPressed: () {
                   store.fetchCloudCatalog();
                   store.fetchBackOfficeData();
+                  store.fetchOwnerNotifications();
                 },
                 icon: Icon(Icons.sync_rounded, color: p.textPrimary),
               ),
@@ -427,10 +434,17 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             ],
           ),
           drawer: wide ? null : Drawer(child: buildSidebar()),
-          body: Row(
+          body: Column(
             children: [
-              if (wide) buildSidebar(),
-              Expanded(child: effectiveSections[safeIdx].view),
+              OwnerNotificationBanner(store: store),
+              Expanded(
+                child: Row(
+                  children: [
+                    if (wide) buildSidebar(),
+                    Expanded(child: effectiveSections[safeIdx].view),
+                  ],
+                ),
+              ),
             ],
           ),
         );

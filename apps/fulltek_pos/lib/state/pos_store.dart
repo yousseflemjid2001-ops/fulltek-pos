@@ -121,6 +121,11 @@ class PosStore extends ChangeNotifier {
   final Set<String> _lanClosedOrderIds = {};
   Timer? _lanPollTimer;
   bool _lanSyncInFlight = false;
+
+  // 🔔 Notifications Super-Admin vers Propriétaire (Caisse & Back-Office)
+  List<Map<String, dynamic>> ownerNotifications = [];
+  final Set<String> _readNotificationIds = {};
+  bool _fetchingNotifications = false;
   List<Map<String, dynamic>> discoveredUsbPrinters = [];
   List<Map<String, dynamic>> discoveredSerialPorts = [];
   List<Map<String, dynamic>> discoveredBluetoothPrinters = [];
@@ -1974,6 +1979,7 @@ class PosStore extends ChangeNotifier {
 
     isLoadingCatalog = true;
     notifyListeners();
+    Future.microtask(fetchOwnerNotifications);
 
     try {
       final res = await _httpRequest(
@@ -12164,6 +12170,115 @@ TOTAL TEST :                     250 MRU
       return false;
     } finally {
       _lanSyncInFlight = false;
+    }
+  }
+
+  // =========================================================================
+  // 🔔 NOTIFICATIONS SUPER-ADMIN -> PROPRIÉTAIRE (CAISSE & BACK-OFFICE)
+  // =========================================================================
+
+  bool get isCurrentStaffOwnerOrManager {
+    final role = _currentStaff?.role;
+    return role == PosRole.owner ||
+        role == PosRole.adminSite ||
+        role == PosRole.manager;
+  }
+
+  List<Map<String, dynamic>> get visibleOwnerNotifications {
+    final isMgr = isCurrentStaffOwnerOrManager;
+    return ownerNotifications.where((n) {
+      final aud = '${n['targetAudience'] ?? 'owner'}';
+      return aud == 'all' || isMgr;
+    }).toList(growable: false);
+  }
+
+  bool isOwnerNotificationRead(Map<String, dynamic> n) {
+    final id = '${n['id'] ?? ''}';
+    return n['isRead'] == true || _readNotificationIds.contains(id);
+  }
+
+  int get unreadOwnerNotificationsCount =>
+      visibleOwnerNotifications.where((n) => !isOwnerNotificationRead(n)).length;
+
+  Map<String, dynamic>? get topUnreadOwnerNotification {
+    final unread =
+        visibleOwnerNotifications.where((n) => !isOwnerNotificationRead(n)).toList();
+    if (unread.isEmpty) return null;
+    const prio = {'urgent': 3, 'warning': 2, 'success': 1, 'info': 0};
+    unread.sort((a, b) =>
+        (prio['${b['severity'] ?? 'info'}'] ?? 0)
+            .compareTo(prio['${a['severity'] ?? 'info'}'] ?? 0));
+    return unread.first;
+  }
+
+  Future<void> fetchOwnerNotifications() async {
+    if (_fetchingNotifications) return;
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) return;
+    _fetchingNotifications = true;
+    try {
+      final resp = await _httpRequest(
+        'GET',
+        '$apiBaseUrl/api/pos/notifications',
+        headers: {
+          'Authorization': 'Bearer $cloudJwtToken',
+          'Accept': 'application/json',
+        },
+      );
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is Map && data['notifications'] is List) {
+          ownerNotifications = (data['notifications'] as List)
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList();
+          notifyListeners();
+        }
+      }
+    } catch (_) {
+      // Offline-safe: keep previously fetched notifications
+    } finally {
+      _fetchingNotifications = false;
+    }
+  }
+
+  Future<void> markOwnerNotificationRead(String id) async {
+    if (id.isEmpty) return;
+    _readNotificationIds.add(id);
+    for (var i = 0; i < ownerNotifications.length; i++) {
+      if ('${ownerNotifications[i]['id']}' == id) {
+        ownerNotifications[i] = {
+          ...ownerNotifications[i],
+          'isRead': true,
+        };
+      }
+    }
+    notifyListeners();
+    if (cloudJwtToken != null &&
+        cloudJwtToken!.isNotEmpty &&
+        !accountOffline &&
+        RegExp(r'^\d+$').hasMatch(id)) {
+      try {
+        await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/notifications/$id/read',
+          headers: {
+            'Authorization': 'Bearer $cloudJwtToken',
+            'Content-Type': 'application/json',
+          },
+          body: '{}',
+        );
+      } catch (_) {}
+    }
+  }
+
+  Future<void> markAllOwnerNotificationsRead() async {
+    final ids = visibleOwnerNotifications
+        .where((n) => !isOwnerNotificationRead(n))
+        .map((n) => '${n['id'] ?? ''}')
+        .where((id) => id.isNotEmpty)
+        .toList();
+    for (final id in ids) {
+      await markOwnerNotificationRead(id);
     }
   }
 

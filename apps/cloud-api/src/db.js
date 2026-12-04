@@ -1197,6 +1197,27 @@ function initSchema(database) {
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS tenant_notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id INTEGER REFERENCES tenants(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'info',
+      category TEXT NOT NULL DEFAULT 'custom',
+      target_audience TEXT NOT NULL DEFAULT 'owner',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      expires_at TEXT,
+      created_by TEXT NOT NULL DEFAULT 'Super-Admin',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS tenant_notification_reads (
+      notification_id INTEGER NOT NULL REFERENCES tenant_notifications(id) ON DELETE CASCADE,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      read_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (notification_id, tenant_id)
+    );
   `);
 }
 

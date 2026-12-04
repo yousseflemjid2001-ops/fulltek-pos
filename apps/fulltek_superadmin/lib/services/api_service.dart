@@ -452,6 +452,59 @@ class ApiService {
       return ApiResult.success(null, statusCode: res.status);
     });
   }
+
+  static Future<ApiResult<List<Map<String, dynamic>>>> fetchNotifications() {
+    return _guard(() async {
+      final res = await _send('GET', '/api/admin/notifications');
+      final raw = (res.json['notifications'] as List?) ?? const [];
+      final list = raw
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      return ApiResult.success(list, statusCode: res.status);
+    });
+  }
+
+  static Future<ApiResult<int>> pushNotification({
+    int? tenantId,
+    required String title,
+    required String message,
+    String severity = 'info',
+    String category = 'custom',
+    String targetAudience = 'owner',
+    String? expiresAt,
+  }) {
+    return _guard(() async {
+      final res = await _send(
+        'POST',
+        '/api/admin/notifications',
+        body: {
+          if (tenantId != null && tenantId > 0) 'tenantId': tenantId,
+          'title': title.trim(),
+          'message': message.trim(),
+          'severity': severity,
+          'category': category,
+          'targetAudience': targetAudience,
+          if (expiresAt != null && expiresAt.trim().isNotEmpty)
+            'expiresAt': expiresAt.trim(),
+        },
+      );
+      return ApiResult.success(
+        (res.json['id'] as num?)?.toInt() ?? 0,
+        statusCode: res.status,
+      );
+    });
+  }
+
+  static Future<ApiResult<void>> deleteNotification(int notificationId) {
+    return _guard(() async {
+      final res = await _send(
+        'DELETE',
+        '/api/admin/notifications/$notificationId',
+      );
+      return ApiResult.success(null, statusCode: res.status);
+    });
+  }
 }
 
 class TenantUserAccount {

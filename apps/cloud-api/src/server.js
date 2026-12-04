@@ -1556,6 +1556,88 @@ function createApp(options = {}) {
         }
       }
 
+      // 2b-notif. GET /api/pos/notifications & POST /api/pos/notifications/:id/read
+      if (req.method === 'GET' && p === '/api/pos/notifications') {
+        const tenantId = currentTenant.id;
+        const rows = database.prepare(`
+          SELECT n.id, n.tenant_id, n.title, n.message, n.severity, n.category,
+                 n.target_audience, n.expires_at, n.created_by, n.created_at,
+                 r.read_at
+          FROM tenant_notifications n
+          LEFT JOIN tenant_notification_reads r
+            ON r.notification_id = n.id AND r.tenant_id = ?
+          WHERE n.is_active = 1
+            AND (n.tenant_id IS NULL OR n.tenant_id = ?)
+            AND (n.expires_at IS NULL OR n.expires_at = '' OR datetime(n.expires_at) >= datetime('now'))
+          ORDER BY n.id DESC
+          LIMIT 50
+        `).all(tenantId, tenantId);
+
+        const list = rows.map((n) => ({
+          id: String(n.id),
+          tenantId: n.tenant_id,
+          title: n.title,
+          message: n.message,
+          severity: n.severity || 'info',
+          category: n.category || 'custom',
+          targetAudience: n.target_audience || 'owner',
+          createdBy: n.created_by || 'Full·Tek Admin',
+          createdAt: n.created_at,
+          isRead: Boolean(n.read_at),
+          isBroadcast: n.tenant_id == null,
+        }));
+
+        // Smart automatic subscription expiry alert (<= 5 days remaining)
+        const expRaw = currentTenant.expires_at || currentTenant.expires || '';
+        if (expRaw) {
+          const expMs = Date.parse(String(expRaw));
+          if (!Number.isNaN(expMs)) {
+            const daysLeft = Math.ceil((expMs - Date.now()) / (24 * 60 * 60 * 1000));
+            if (daysLeft <= 5) {
+              const autoId = `auto-expiry-${String(expRaw).slice(0, 10)}`;
+              const isExpired = daysLeft <= 0;
+              const isLastDay = daysLeft === 1;
+              list.unshift({
+                id: autoId,
+                tenantId,
+                title: isExpired
+                  ? '🚨 Forfait expiré — Renouvellement urgent'
+                  : (isLastDay
+                      ? '🚨 Dernier jour de votre forfait Full·Tek !'
+                      : `⏰ Fin de forfait dans ${daysLeft} jour${daysLeft > 1 ? 's' : ''}`),
+                message: isExpired
+                  ? `Votre forfait (${currentTenant.plan || 'Pro'}) a expiré le ${String(expRaw).slice(0, 10)}. Merci de contacter l'administration Full·Tek pour renouveler votre licence.`
+                  : (isLastDay
+                      ? `Attention : aujourd'hui est le dernier jour de votre forfait (${currentTenant.plan || 'Pro'}). Pensez à renouveler dès maintenant pour éviter toute interruption.`
+                      : `Votre abonnement Full·Tek (${currentTenant.plan || 'Pro'}) arrive à échéance le ${String(expRaw).slice(0, 10)} (il reste ${daysLeft} jours).`),
+                severity: daysLeft <= 1 ? 'urgent' : 'warning',
+                category: 'billing',
+                targetAudience: 'owner',
+                createdBy: 'Système Full·Tek',
+                createdAt: new Date().toISOString(),
+                isRead: false,
+                isBroadcast: false,
+                isAuto: true,
+              });
+            }
+          }
+        }
+
+        return sendJson(res, 200, { ok: true, notifications: list });
+      }
+
+      const notifReadMatch = p.match(/^\/api\/pos\/notifications\/(\d+)\/read$/);
+      if (req.method === 'POST' && notifReadMatch) {
+        const notifId = Number(notifReadMatch[1]);
+        const tenantId = currentTenant.id;
+        database.prepare(`
+          INSERT INTO tenant_notification_reads (notification_id, tenant_id, read_at)
+          VALUES (?, ?, datetime('now'))
+          ON CONFLICT(notification_id, tenant_id) DO UPDATE SET read_at = datetime('now')
+        `).run(notifId, tenantId);
+        return sendJson(res, 200, { ok: true, id: String(notifId) });
+      }
+
       // 2c. GET /api/pos/catalog — Full POS Bootstrap Catalog (Tenant-scoped)
       if (req.method === 'GET' && p === '/api/pos/catalog') {
         const tenantId = currentTenant.id;
@@ -3423,6 +3505,77 @@ function createApp(options = {}) {
           FROM audit_logs ORDER BY id DESC LIMIT 50
         `).all();
         return sendJson(res, 200, { stores: tenants, payments, audits });
+      }
+
+      // 7b. Super-Admin Notifications (Push custom messages / suggestions to owners in Caisse & Back-Office)
+      if (req.method === 'GET' && p === '/api/admin/notifications') {
+        const rows = database.prepare(`
+          SELECT n.id, n.tenant_id, t.name AS tenant_name, n.title, n.message,
+                 n.severity, n.category, n.target_audience, n.is_active,
+                 n.expires_at, n.created_by, n.created_at,
+                 (SELECT COUNT(*) FROM tenant_notification_reads r WHERE r.notification_id = n.id) AS read_count
+          FROM tenant_notifications n
+          LEFT JOIN tenants t ON t.id = n.tenant_id
+          ORDER BY n.id DESC
+          LIMIT 100
+        `).all();
+        return sendJson(res, 200, {
+          ok: true,
+          notifications: rows.map((r) => ({
+            id: r.id,
+            tenantId: r.tenant_id,
+            tenantName: r.tenant_name || 'Tous les restaurants',
+            title: r.title,
+            message: r.message,
+            severity: r.severity || 'info',
+            category: r.category || 'custom',
+            targetAudience: r.target_audience || 'owner',
+            isActive: Boolean(r.is_active),
+            expiresAt: r.expires_at || null,
+            createdBy: r.created_by || 'Super-Admin',
+            createdAt: r.created_at,
+            readCount: Number(r.read_count || 0),
+          })),
+        });
+      }
+
+      if (req.method === 'POST' && p === '/api/admin/notifications') {
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const title = String(b.title || '').trim();
+        const message = String(b.message || '').trim();
+        if (!title || !message) {
+          return sendJson(res, 400, { error: 'Le titre et le message sont requis.' });
+        }
+        const tenantId = b.tenantId != null && String(b.tenantId).trim() !== '' && Number(b.tenantId) > 0
+          ? Number(b.tenantId)
+          : null;
+        const severity = ['info', 'warning', 'urgent', 'success'].includes(String(b.severity || 'info'))
+          ? String(b.severity)
+          : 'info';
+        const category = String(b.category || 'custom').trim() || 'custom';
+        const targetAudience = ['owner', 'all'].includes(String(b.targetAudience || 'owner'))
+          ? String(b.targetAudience)
+          : 'owner';
+        const expiresAt = b.expiresAt ? String(b.expiresAt).trim() : null;
+        const createdBy = (currentAdmin && (currentAdmin.fullName || currentAdmin.username)) || 'Super-Admin';
+
+        const info = database.prepare(`
+          INSERT INTO tenant_notifications (tenant_id, title, message, severity, category, target_audience, is_active, expires_at, created_by)
+          VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+        `).run(tenantId, title, message, severity, category, targetAudience, expiresAt, createdBy);
+
+        return sendJson(res, 201, {
+          ok: true,
+          id: Number(info.lastInsertRowid),
+        });
+      }
+
+      const adminNotifDelMatch = p.match(/^\/api\/admin\/notifications\/(\d+)$/);
+      if (req.method === 'DELETE' && adminNotifDelMatch) {
+        const nid = Number(adminNotifDelMatch[1]);
+        database.prepare('DELETE FROM tenant_notifications WHERE id = ?').run(nid);
+        return sendJson(res, 200, { ok: true, deleted: nid });
       }
 
       // 8. Create Tenant
