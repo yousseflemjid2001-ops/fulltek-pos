@@ -7142,40 +7142,61 @@ class PosStore extends ChangeNotifier {
   }
 
   Future<bool> checkPrintBridgeStatus() async {
-    try {
-      final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
-      final res = await _httpRequest('GET', '$base/health');
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        final data = jsonDecode(res.body);
-        printBridgeConnected = data is Map && data['ok'] == true;
-        printBridgeVersion = data is Map ? '${data['version'] ?? '1.0'}' : '1.0';
-        if (printBridgeConnected) {
-          try {
-            final pRes = await _httpRequest('GET', '$base/printers');
-            if (pRes.statusCode >= 200 && pRes.statusCode < 300) {
-              final pData = jsonDecode(pRes.body);
-              if (pData is Map) {
-                discoveredUsbPrinters = ((pData['usbPrinters'] as List?) ?? const [])
-                    .whereType<Map>()
-                    .map((m) => Map<String, dynamic>.from(m))
-                    .toList();
-                discoveredSerialPorts = ((pData['serialPorts'] as List?) ?? const [])
-                    .whereType<Map>()
-                    .map((m) => Map<String, dynamic>.from(m))
-                    .toList();
-                discoveredBluetoothPrinters =
-                    ((pData['bluetoothPrinters'] as List?) ?? const [])
-                        .whereType<Map>()
-                        .map((m) => Map<String, dynamic>.from(m))
-                        .toList();
-              }
+    final base = printBridgeUrl.replaceAll(RegExp(r'/+$'), '');
+    final candidates = <String>[
+      base,
+      if (base.contains('127.0.0.1')) base.replaceFirst('127.0.0.1', 'localhost'),
+    ];
+    for (int attempt = 0; attempt < 2; attempt++) {
+      for (final targetBase in candidates) {
+        try {
+          final res = await _httpRequest('GET', '$targetBase/health');
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            final data = jsonDecode(res.body);
+            printBridgeConnected = data is Map && data['ok'] == true;
+            printBridgeVersion =
+                data is Map ? '${data['version'] ?? '1.0'}' : '1.0';
+            if (data is Map && data['lanIps'] is List) {
+              lanRelayHostIps = (data['lanIps'] as List)
+                  .map((e) => '$e')
+                  .where((s) => s.isNotEmpty)
+                  .toList();
             }
-          } catch (_) {}
-        }
-        notifyListeners();
-        return printBridgeConnected;
+            if (printBridgeConnected) {
+              notifyListeners();
+              try {
+                final pRes = await _httpRequest('GET', '$targetBase/printers');
+                if (pRes.statusCode >= 200 && pRes.statusCode < 300) {
+                  final pData = jsonDecode(pRes.body);
+                  if (pData is Map) {
+                    discoveredUsbPrinters =
+                        ((pData['usbPrinters'] as List?) ?? const [])
+                            .whereType<Map>()
+                            .map((m) => Map<String, dynamic>.from(m))
+                            .toList();
+                    discoveredSerialPorts =
+                        ((pData['serialPorts'] as List?) ?? const [])
+                            .whereType<Map>()
+                            .map((m) => Map<String, dynamic>.from(m))
+                            .toList();
+                    discoveredBluetoothPrinters =
+                        ((pData['bluetoothPrinters'] as List?) ?? const [])
+                            .whereType<Map>()
+                            .map((m) => Map<String, dynamic>.from(m))
+                            .toList();
+                  }
+                }
+              } catch (_) {}
+            }
+            notifyListeners();
+            return printBridgeConnected;
+          }
+        } catch (_) {}
       }
-    } catch (_) {}
+      if (attempt == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
     printBridgeConnected = false;
     notifyListeners();
     return false;

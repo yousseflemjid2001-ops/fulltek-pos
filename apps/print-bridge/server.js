@@ -513,6 +513,34 @@ try {
   }
 }
 
+let _printersCache = null;
+let _printersCacheAt = 0;
+let _printersInFlight = null;
+
+async function discoverPrintersCached(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && _printersCache && (now - _printersCacheAt) < 30000) {
+    return _printersCache;
+  }
+  if (_printersInFlight) {
+    // If we already have a cached snapshot, return it immediately while refresh finishes in background
+    if (_printersCache && !forceRefresh) return _printersCache;
+    return _printersInFlight;
+  }
+  _printersInFlight = discoverPrinters()
+    .then((res) => {
+      if (!res.error || !_printersCache) {
+        _printersCache = res;
+        _printersCacheAt = Date.now();
+      }
+      return _printersCache || res;
+    })
+    .finally(() => {
+      _printersInFlight = null;
+    });
+  return _printersInFlight;
+}
+
 // ---------------------------------------------------------------------------
 // 3. HTTP Server with CORS + Chrome Private Network Access (HTTPS -> 127.0.0.1)
 // ---------------------------------------------------------------------------
@@ -662,7 +690,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/printers') {
-      const info = await discoverPrinters();
+      const force = parsedUrl.searchParams.get('refresh') === '1';
+      const info = await discoverPrintersCached(force);
       sendJson(res, 200, { ok: true, ...info });
       return;
     }
@@ -730,4 +759,6 @@ server.listen(PORT, HOST, () => {
     }
   }
   console.log('Pret pour impression directe ESC/POS + Synchro Multi-Caisses/Tablettes/KDS hors-ligne.');
+  // Pre-warm printer discovery in background so the first "Détecter" click is instant
+  discoverPrintersCached(true).catch(() => {});
 });
