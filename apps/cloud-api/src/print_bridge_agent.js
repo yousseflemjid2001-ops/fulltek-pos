@@ -19,8 +19,199 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const PORT = Number(process.env.FULLTEK_PRINT_PORT || 19100);
-const HOST = '127.0.0.1';
-const VERSION = '1.0.0';
+const HOST = process.env.FULLTEK_PRINT_HOST || '0.0.0.0';
+const VERSION = '2.0.0';
+
+function getLanIps() {
+  const ips = [];
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const addr of list || []) {
+      if (addr && addr.family === 'IPv4' && !addr.internal && addr.address) {
+        ips.push(addr.address);
+      }
+    }
+  }
+  return ips;
+}
+
+const DATA_DIR = process.env.LOCALAPPDATA
+  ? path.join(process.env.LOCALAPPDATA, 'FullTekPrintBridge')
+  : path.join(os.homedir(), '.fulltek-print-bridge');
+const LAN_STATE_FILE = path.join(DATA_DIR, 'lan-state.json');
+const PRINTER_CFG_FILE = path.join(DATA_DIR, 'printers-config.json');
+
+// Optional offline POS Web bundle directory (allows tablets to open http://<IP>:19100/pos/ without Internet)
+const POS_WEB_DIR = [
+  path.join(__dirname, 'pos-web'),
+  path.join(__dirname, '..', 'fulltek_pos', 'dist_web'),
+].find((p) => fs.existsSync(path.join(p, 'index.html'))) || null;
+
+let lanStoreByTenant = {};
+try {
+  if (fs.existsSync(LAN_STATE_FILE)) {
+    lanStoreByTenant = JSON.parse(fs.readFileSync(LAN_STATE_FILE, 'utf8')) || {};
+  }
+} catch (_) {
+  lanStoreByTenant = {};
+}
+
+function saveLanStore() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(LAN_STATE_FILE, JSON.stringify(lanStoreByTenant), 'utf8');
+  } catch (_) {}
+}
+
+function getTenantLanBucket(tenantCode) {
+  const key = String(tenantCode || 'default').trim().toLowerCase() || 'default';
+  if (!lanStoreByTenant[key]) {
+    lanStoreByTenant[key] = {
+      rev: 0,
+      updatedAt: new Date().toISOString(),
+      updatedBy: '',
+      openOrders: [],
+      tables: [],
+      kdsTickets: [],
+      closedOrderIds: [],
+    };
+  }
+  return lanStoreByTenant[key];
+}
+
+function mergeLanPush(tenantCode, body) {
+  const bucket = getTenantLanBucket(tenantCode);
+  const closedSet = new Set(Array.isArray(bucket.closedOrderIds) ? bucket.closedOrderIds : []);
+  for (const cid of Array.isArray(body.closedOrderIds) ? body.closedOrderIds : []) {
+    if (cid) closedSet.add(String(cid));
+  }
+  // Keep last 500 closed IDs
+  const closedList = Array.from(closedSet).slice(-500);
+  const closedLookup = new Set(closedList);
+
+  // Merge openOrders by id (skip closed orders)
+  const ordersById = new Map();
+  for (const o of Array.isArray(bucket.openOrders) ? bucket.openOrders : []) {
+    if (o && o.id && !closedLookup.has(String(o.id))) {
+      ordersById.set(String(o.id), o);
+    }
+  }
+  for (const o of Array.isArray(body.openOrders) ? body.openOrders : []) {
+    if (!o || !o.id || closedLookup.has(String(o.id))) continue;
+    const id = String(o.id);
+    const existing = ordersById.get(id);
+    const incomingItems = Array.isArray(o.items) ? o.items : [];
+    const existingItems = existing && Array.isArray(existing.items) ? existing.items : [];
+    if (!existing) {
+      if (incomingItems.length > 0) ordersById.set(id, o);
+    } else {
+      const inTs = Date.parse(o.updatedAt || o.createdAt || '') || 0;
+      const exTs = Date.parse(existing.updatedAt || existing.createdAt || '') || 0;
+      if (incomingItems.length >= existingItems.length || inTs >= exTs) {
+        ordersById.set(id, o);
+      }
+    }
+  }
+  const mergedOrders = Array.from(ordersById.values());
+
+  // Merge tables by id, reconciling with mergedOrders
+  const tablesById = new Map();
+  for (const t of Array.isArray(bucket.tables) ? bucket.tables : []) {
+    if (t && t.id) tablesById.set(String(t.id), { ...t });
+  }
+  for (const t of Array.isArray(body.tables) ? body.tables : []) {
+    if (t && t.id) tablesById.set(String(t.id), { ...(tablesById.get(String(t.id)) || {}), ...t });
+  }
+  const openOrderByTableId = new Map();
+  for (const o of mergedOrders) {
+    if (o.tableId) openOrderByTableId.set(String(o.tableId), o);
+  }
+  for (const [tid, tbl] of tablesById.entries()) {
+    const activeOrd = openOrderByTableId.get(tid);
+    if (activeOrd) {
+      tbl.status = 'occupied';
+      tbl.activeOrderId = activeOrd.id;
+      tbl.serverName = activeOrd.serverName || activeOrd.staffName || tbl.serverName;
+    } else if (tbl.activeOrderId && closedLookup.has(String(tbl.activeOrderId))) {
+      tbl.status = 'free';
+      tbl.activeOrderId = null;
+      tbl.serverName = null;
+    }
+  }
+  const mergedTables = Array.from(tablesById.values());
+
+  // Merge kdsTickets by id (status progression: preparing -> ready -> served)
+  const statusRank = { pending: 0, preparing: 1, ready: 2, served: 3 };
+  const kdsById = new Map();
+  for (const k of Array.isArray(bucket.kdsTickets) ? bucket.kdsTickets : []) {
+    if (k && k.id) kdsById.set(String(k.id), k);
+  }
+  for (const k of Array.isArray(body.kdsTickets) ? body.kdsTickets : []) {
+    if (!k || !k.id) continue;
+    const id = String(k.id);
+    const ex = kdsById.get(id);
+    if (!ex || (statusRank[k.status] ?? 1) >= (statusRank[ex.status] ?? 1)) {
+      kdsById.set(id, k);
+    }
+  }
+  const mergedKds = Array.from(kdsById.values()).slice(-120);
+
+  bucket.rev = (bucket.rev || 0) + 1;
+  bucket.updatedAt = new Date().toISOString();
+  bucket.updatedBy = String(body.deviceName || body.deviceId || 'POS');
+  bucket.openOrders = mergedOrders;
+  bucket.tables = mergedTables;
+  bucket.kdsTickets = mergedKds;
+  bucket.closedOrderIds = closedList;
+  saveLanStore();
+  return bucket;
+}
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
+
+function tryServePosStatic(req, res, pathname) {
+  if (!POS_WEB_DIR) return false;
+  if (pathname === '/pos') {
+    res.writeHead(302, { Location: '/pos/' });
+    res.end();
+    return true;
+  }
+  if (!pathname.startsWith('/pos/')) return false;
+  let rel = pathname.slice('/pos/'.length) || 'index.html';
+  rel = decodeURIComponent(rel).replace(/\.\./g, '');
+  let filePath = path.join(POS_WEB_DIR, rel);
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    filePath = path.join(POS_WEB_DIR, 'index.html');
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const mime = MIME_TYPES[ext] || 'application/octet-stream';
+  try {
+    const data = fs.readFileSync(filePath);
+    res.writeHead(200, {
+      'Content-Type': mime,
+      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+    });
+    res.end(data);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 1. ESC/POS Byte Builder (80mm / 58mm, CP858 French accents, Cut, Drawer, Beep)
@@ -370,17 +561,103 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const pathname = (req.url || '/').split('?')[0];
+  const parsedUrl = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+  const pathname = parsedUrl.pathname;
 
   try {
+    if (req.method === 'GET' && tryServePosStatic(req, res, pathname)) {
+      return;
+    }
+
     if (req.method === 'GET' && (pathname === '/' || pathname === '/health')) {
+      const lanIps = getLanIps();
       sendJson(res, 200, {
         ok: true,
-        service: 'Full-Tek Print Bridge',
+        service: 'Full-Tek Print Bridge & LAN Relay',
         version: VERSION,
         platform: process.platform,
         port: PORT,
+        lanRelay: true,
+        lanIps,
+        posWebAvailable: Boolean(POS_WEB_DIR),
       });
+      return;
+    }
+
+    if (pathname === '/config') {
+      if (req.method === 'GET') {
+        if (fs.existsSync(PRINTER_CFG_FILE)) {
+          try {
+            const raw = JSON.parse(fs.readFileSync(PRINTER_CFG_FILE, 'utf8'));
+            sendJson(res, 200, raw);
+            return;
+          } catch (_) {}
+        }
+        sendJson(res, 200, { ok: true, empty: true });
+        return;
+      }
+      if (req.method === 'POST') {
+        const b = await readJsonBody(req);
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.writeFileSync(PRINTER_CFG_FILE, JSON.stringify(b), 'utf8');
+        sendJson(res, 200, { ok: true, saved: true });
+        return;
+      }
+    }
+
+    if (req.method === 'GET' && pathname === '/lan/state') {
+      const tenant = parsedUrl.searchParams.get('tenant') || 'default';
+      const since = Number(parsedUrl.searchParams.get('since') || -1);
+      const bucket = getTenantLanBucket(tenant);
+      if (since >= 0 && since === bucket.rev) {
+        sendJson(res, 200, { ok: true, unchanged: true, rev: bucket.rev });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        rev: bucket.rev,
+        updatedAt: bucket.updatedAt,
+        updatedBy: bucket.updatedBy,
+        openOrders: bucket.openOrders,
+        tables: bucket.tables,
+        kdsTickets: bucket.kdsTickets,
+        closedOrderIds: bucket.closedOrderIds,
+        lanIps: getLanIps(),
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/lan/push') {
+      const b = await readJsonBody(req);
+      const tenant = b.tenantCode || parsedUrl.searchParams.get('tenant') || 'default';
+      const merged = mergeLanPush(tenant, b);
+      sendJson(res, 200, {
+        ok: true,
+        rev: merged.rev,
+        updatedAt: merged.updatedAt,
+        updatedBy: merged.updatedBy,
+        openOrders: merged.openOrders,
+        tables: merged.tables,
+        kdsTickets: merged.kdsTickets,
+        closedOrderIds: merged.closedOrderIds,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/lan/reset') {
+      const b = await readJsonBody(req);
+      const key = String(b.tenantCode || 'default').trim().toLowerCase() || 'default';
+      lanStoreByTenant[key] = {
+        rev: (lanStoreByTenant[key]?.rev || 0) + 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'RESET',
+        openOrders: [],
+        tables: [],
+        kdsTickets: [],
+        closedOrderIds: [],
+      };
+      saveLanStore();
+      sendJson(res, 200, { ok: true, rev: lanStoreByTenant[key].rev });
       return;
     }
 
@@ -441,6 +718,16 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[Full-Tek Print Bridge v${VERSION}] Actif sur http://${HOST}:${PORT}`);
-  console.log('Pret pour impression directe ESC/POS sans apercu (USB, Reseau RJ45/Wi-Fi, Serie DB9, Bluetooth).');
+  const ips = getLanIps();
+  console.log(`[Full-Tek Print Bridge & LAN Relay v${VERSION}] Actif sur http://127.0.0.1:${PORT}`);
+  if (ips.length > 0) {
+    console.log('=== RESEAU LOCAL (WI-FI / LAN SANS INTERNET) ===');
+    for (const ip of ips) {
+      console.log(`  -> URL Relais LAN (a saisir sur Tablettes / KDS) : http://${ip}:${PORT}`);
+      if (POS_WEB_DIR) {
+        console.log(`  -> URL POS Offline Tablettes (sans Internet)     : http://${ip}:${PORT}/pos/`);
+      }
+    }
+  }
+  console.log('Pret pour impression directe ESC/POS + Synchro Multi-Caisses/Tablettes/KDS hors-ligne.');
 });

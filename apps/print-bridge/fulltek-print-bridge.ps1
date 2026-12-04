@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.3.0-native-win-persist'
+$Version = '2.4.0-lan-relay'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -492,11 +492,72 @@ function Write-JsonResponse($Response, [int]$StatusCode, $Obj) {
   $Response.OutputStream.Close()
 }
 
-$listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add("http://127.0.0.1:$Port/")
-$listener.Start()
+function Get-LanIps {
+  $ips = @()
+  try {
+    $addrs = [System.Net.Dns]::GetHostAddresses([System.Net.Dns]::GetHostName())
+    foreach ($a in $addrs) {
+      if ($a.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and -not [System.Net.IPAddress]::IsLoopback($a)) {
+        $s = $a.IPAddressToString
+        if ($s -and -not $s.StartsWith('169.254.')) { $ips += $s }
+      }
+    }
+  } catch {}
+  return $ips
+}
 
-Write-Host "[Full-Tek Print Bridge v$Version] Actif sur http://127.0.0.1:$Port"
+$script:LanDir = Join-Path $env:LOCALAPPDATA 'FullTekPrintBridge'
+$script:LanStateFile = Join-Path $script:LanDir 'lan-state.json'
+$script:LanStore = @{}
+if (Test-Path $script:LanStateFile) {
+  try {
+    $rawLan = [System.IO.File]::ReadAllText($script:LanStateFile, [System.Text.Encoding]::UTF8)
+    $parsedLan = $rawLan | ConvertFrom-Json
+    if ($parsedLan) {
+      foreach ($p in $parsedLan.PSObject.Properties) {
+        $script:LanStore[$p.Name] = $p.Value
+      }
+    }
+  } catch {}
+}
+
+function Get-LanBucket([string]$tenant) {
+  $key = if ([string]::IsNullOrWhiteSpace($tenant)) { 'default' } else { $tenant.Trim().ToLower() }
+  if (-not $script:LanStore.ContainsKey($key)) {
+    $script:LanStore[$key] = [pscustomobject]@{
+      rev = 0
+      updatedAt = (Get-Date).ToString('o')
+      updatedBy = ''
+      openOrders = @()
+      tables = @()
+      kdsTickets = @()
+      closedOrderIds = @()
+    }
+  }
+  return $script:LanStore[$key]
+}
+
+function Save-LanStore {
+  try {
+    if (-not (Test-Path $script:LanDir)) { New-Item -ItemType Directory -Path $script:LanDir -Force | Out-Null }
+    $json = $script:LanStore | ConvertTo-Json -Depth 12 -Compress
+    [System.IO.File]::WriteAllText($script:LanStateFile, $json, [System.Text.Encoding]::UTF8)
+  } catch {}
+}
+
+$listener = New-Object System.Net.HttpListener
+$lanBindOk = $false
+try {
+  $listener.Prefixes.Add("http://+:$Port/")
+  $listener.Start()
+  $lanBindOk = $true
+} catch {
+  $listener = New-Object System.Net.HttpListener
+  $listener.Prefixes.Add("http://127.0.0.1:$Port/")
+  $listener.Start()
+}
+
+Write-Host "[Full-Tek Print Bridge & LAN Relay v$Version] Actif sur port $Port (LAN: $lanBindOk)"
 
 while ($listener.IsListening) {
   try {
@@ -521,11 +582,131 @@ while ($listener.IsListening) {
       if ($req.HttpMethod -eq 'GET' -and ($path -eq '/' -or $path -eq '/health')) {
         Write-JsonResponse $res 200 @{
           ok = $true
-          service = 'Full-Tek Print Bridge'
+          service = 'Full-Tek Print Bridge & LAN Relay'
           version = $Version
           platform = 'win32'
           port = $Port
+          lanRelay = $true
+          lanBind = $lanBindOk
+          lanIps = @(Get-LanIps)
         }
+        continue
+      }
+
+      if ($req.HttpMethod -eq 'GET' -and $path -eq '/lan/state') {
+        $tenant = $req.QueryString['tenant']
+        $sinceStr = $req.QueryString['since']
+        $since = -1
+        if ($sinceStr) { [void][int]::TryParse($sinceStr, [ref]$since) }
+        $bucket = Get-LanBucket $tenant
+        if ($since -ge 0 -and $since -eq [int]$bucket.rev) {
+          Write-JsonResponse $res 200 @{ ok = $true; unchanged = $true; rev = [int]$bucket.rev }
+          continue
+        }
+        Write-JsonResponse $res 200 @{
+          ok = $true
+          rev = [int]$bucket.rev
+          updatedAt = $bucket.updatedAt
+          updatedBy = $bucket.updatedBy
+          openOrders = @($bucket.openOrders)
+          tables = @($bucket.tables)
+          kdsTickets = @($bucket.kdsTickets)
+          closedOrderIds = @($bucket.closedOrderIds)
+          lanIps = @(Get-LanIps)
+        }
+        continue
+      }
+
+      if ($req.HttpMethod -eq 'POST' -and $path -eq '/lan/push') {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $rawBody = $reader.ReadToEnd()
+        $reader.Close()
+        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
+        $tenant = if ($b.tenantCode) { "$($b.tenantCode)" } else { $req.QueryString['tenant'] }
+        $bucket = Get-LanBucket $tenant
+
+        $closedSet = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($cid in @($bucket.closedOrderIds)) { if ($cid) { [void]$closedSet.Add("$cid") } }
+        foreach ($cid in @($b.closedOrderIds)) { if ($cid) { [void]$closedSet.Add("$cid") } }
+        $closedList = @($closedSet | Select-Object -Last 500)
+        $closedLookup = New-Object 'System.Collections.Generic.HashSet[string]'
+        foreach ($cid in $closedList) { [void]$closedLookup.Add($cid) }
+
+        $ordersById = @{}
+        foreach ($o in @($bucket.openOrders)) {
+          if ($o -and $o.id -and -not $closedLookup.Contains("$($o.id)")) { $ordersById["$($o.id)"] = $o }
+        }
+        foreach ($o in @($b.openOrders)) {
+          if ($o -and $o.id -and -not $closedLookup.Contains("$($o.id)")) {
+            $oid = "$($o.id)"
+            $inItems = @($o.items).Count
+            if (-not $ordersById.ContainsKey($oid)) {
+              if ($inItems -gt 0) { $ordersById[$oid] = $o }
+            } else {
+              $exItems = @($ordersById[$oid].items).Count
+              if ($inItems -ge $exItems) { $ordersById[$oid] = $o }
+            }
+          }
+        }
+        $mergedOrders = @($ordersById.Values)
+
+        $tablesById = @{}
+        foreach ($t in @($bucket.tables)) { if ($t -and $t.id) { $tablesById["$($t.id)"] = $t } }
+        foreach ($t in @($b.tables)) { if ($t -and $t.id) { $tablesById["$($t.id)"] = $t } }
+        $mergedTables = @($tablesById.Values)
+
+        $kdsById = @{}
+        $rank = @{ pending = 0; preparing = 1; ready = 2; served = 3 }
+        foreach ($k in @($bucket.kdsTickets)) { if ($k -and $k.id) { $kdsById["$($k.id)"] = $k } }
+        foreach ($k in @($b.kdsTickets)) {
+          if ($k -and $k.id) {
+            $kid = "$($k.id)"
+            $ex = $kdsById[$kid]
+            $nr = if ($rank.ContainsKey("$($k.status)")) { $rank["$($k.status)"] } else { 1 }
+            $er = if ($ex -and $rank.ContainsKey("$($ex.status)")) { $rank["$($ex.status)"] } else { 1 }
+            if (-not $ex -or $nr -ge $er) { $kdsById[$kid] = $k }
+          }
+        }
+        $mergedKds = @($kdsById.Values | Select-Object -Last 120)
+
+        $bucket.rev = [int]$bucket.rev + 1
+        $bucket.updatedAt = (Get-Date).ToString('o')
+        $bucket.updatedBy = if ($b.deviceName) { "$($b.deviceName)" } else { 'POS' }
+        $bucket.openOrders = $mergedOrders
+        $bucket.tables = $mergedTables
+        $bucket.kdsTickets = $mergedKds
+        $bucket.closedOrderIds = $closedList
+        Save-LanStore
+
+        Write-JsonResponse $res 200 @{
+          ok = $true
+          rev = [int]$bucket.rev
+          updatedAt = $bucket.updatedAt
+          updatedBy = $bucket.updatedBy
+          openOrders = $mergedOrders
+          tables = $mergedTables
+          kdsTickets = $mergedKds
+          closedOrderIds = $closedList
+        }
+        continue
+      }
+
+      if ($req.HttpMethod -eq 'POST' -and $path -eq '/lan/reset') {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $rawBody = $reader.ReadToEnd()
+        $reader.Close()
+        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
+        $tenant = if ($b.tenantCode) { "$($b.tenantCode)" } else { 'default' }
+        $bucket = Get-LanBucket $tenant
+        $bucket.rev = [int]$bucket.rev + 1
+        $bucket.updatedAt = (Get-Date).ToString('o')
+        $bucket.updatedBy = 'RESET'
+        $bucket.openOrders = @()
+        $bucket.tables = @()
+        $bucket.kdsTickets = @()
+        $bucket.closedOrderIds = @()
+        Save-LanStore
+        Write-JsonResponse $res 200 @{ ok = $true; rev = [int]$bucket.rev }
         continue
       }
 
