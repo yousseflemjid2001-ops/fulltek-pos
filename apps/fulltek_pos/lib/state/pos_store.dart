@@ -681,11 +681,11 @@ class PosStore extends ChangeNotifier {
       'deliveryDrivers': deliveryDrivers.map((d) => d.toJson()).toList(),
       'stationPrinters': stationPrinters,
       'onlinePaymentProofsByKey': {
-        for (final e in onlinePaymentProofsByKey.entries)
+        for (final e in onlinePaymentProofsByKey.entries.take(60))
           e.key: {
             'method': e.value.method,
             'ref': e.value.ref,
-            'receiptDataUrl': e.value.receiptDataUrl,
+            'receiptDataUrl': _compactImgUrl(e.value.receiptDataUrl),
             'paidMru': e.value.paidMru,
             'unlocked': e.value.unlocked,
           },
@@ -694,6 +694,9 @@ class PosStore extends ChangeNotifier {
   }
 
   void _saveToStorage() {
+    try {
+      _saveFloorPlanDedicated();
+    } catch (_) {}
     try {
       final data = _buildStorageSnapshotMap();
       localStorageWrite(_storageKey, jsonEncode(data));
@@ -2048,8 +2051,114 @@ class PosStore extends ChangeNotifier {
     return s;
   }
 
+  String get _scopedFloorPlanKey => tenantCode.trim().isNotEmpty
+      ? 'fulltek_floor_plan_v1_${tenantCode.trim()}'
+      : 'fulltek_floor_plan_v1';
+
+  void _saveFloorPlanDedicated() {
+    if (!_enablePersistence) return;
+    if (zones.isEmpty && tables.isEmpty) return;
+    try {
+      final fp = <String, dynamic>{
+        'v': 1,
+        'tenantCode': tenantCode,
+        'zones': zones
+            .map((z) => {
+                  'id': z.id,
+                  'name_fr': z.nameFr,
+                  'name_ar': z.nameAr,
+                  'name_en': z.nameEn,
+                  'is_vip': z.isVip,
+                  'zone_type': z.zoneType,
+                  'min_spend_mru': z.minSpendMru,
+                })
+            .toList(),
+        'tables': tables
+            .map((t) => {
+                  'id': t.id,
+                  'zoneId': t.zoneId,
+                  'code': t.code,
+                  'capacity': t.capacity,
+                  'shape': t.shape.name,
+                  'x': t.x,
+                  'y': t.y,
+                  'minSpendMru': t.minSpendMru,
+                })
+            .toList(),
+      };
+      final enc = jsonEncode(fp);
+      localStorageWrite(_scopedFloorPlanKey, enc);
+      if (_scopedFloorPlanKey != 'fulltek_floor_plan_v1') {
+        localStorageWrite('fulltek_last_tenant_code', tenantCode.trim());
+      }
+    } catch (_) {}
+  }
+
+  void _restoreFloorPlanDedicated() {
+    if (zones.isNotEmpty && tables.isNotEmpty) return;
+    try {
+      String? raw = localStorageRead(_scopedFloorPlanKey);
+      if (raw == null || raw.trim().isEmpty) {
+        final lastCode = (localStorageRead('fulltek_last_tenant_code') ?? '').trim();
+        if (lastCode.isNotEmpty) {
+          raw = localStorageRead('fulltek_floor_plan_v1_$lastCode');
+        }
+      }
+      raw ??= localStorageRead('fulltek_floor_plan_v1');
+      if (raw == null || raw.trim().isEmpty) return;
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic>) return;
+      final rawZones = data['zones'];
+      if (rawZones is List && rawZones.isNotEmpty && zones.isEmpty) {
+        for (final rz in rawZones.whereType<Map>()) {
+          final m = Map<String, dynamic>.from(rz);
+          final zid = '${m['id'] ?? ''}'.trim();
+          if (zid.isEmpty) continue;
+          final nf = '${m['name_fr'] ?? m['nameFr'] ?? 'Salle'}';
+          zones.add(DiningZone(
+            id: zid,
+            nameFr: nf,
+            nameAr: '${m['name_ar'] ?? m['nameAr'] ?? nf}',
+            nameEn: '${m['name_en'] ?? m['nameEn'] ?? nf}',
+            isVip: m['is_vip'] == true || m['isVip'] == true,
+            zoneType: '${m['zone_type'] ?? m['zoneType'] ?? 'STANDARD'}',
+            minSpendMru: ((m['min_spend_mru'] ?? m['minSpendMru'] ?? 0) as num).toDouble(),
+          ));
+        }
+      }
+      final rawTables = data['tables'];
+      if (rawTables is List && rawTables.isNotEmpty && tables.isEmpty) {
+        final seen = <String>{};
+        for (final rt in rawTables.whereType<Map>()) {
+          final m = Map<String, dynamic>.from(rt);
+          final tid = '${m['id'] ?? ''}'.trim();
+          if (tid.isEmpty || seen.contains(tid)) continue;
+          seen.add(tid);
+          final zid = '${m['zoneId'] ?? m['zone_id'] ?? 'salle'}'.trim();
+          tables.add(DiningTable(
+            id: tid,
+            zoneId: zid.isNotEmpty ? zid : 'salle',
+            code: '${m['code'] ?? tid}',
+            seats: ((m['capacity'] ?? m['seats'] ?? 4) as num).toInt(),
+            shape: TableShape.fromString(m['shape']?.toString()),
+            x: ((m['x'] ?? 0) as num).toDouble(),
+            y: ((m['y'] ?? 0) as num).toDouble(),
+            minSpendMru: ((m['minSpendMru'] ?? m['min_spend_mru'] ?? 0) as num).toDouble(),
+          ));
+        }
+      }
+      if (tables.isNotEmpty && zones.isEmpty) {
+        final zid = tables.first.zoneId.trim().isNotEmpty ? tables.first.zoneId.trim() : 'salle';
+        zones = [
+          DiningZone(id: zid, nameFr: 'Salle Principale', nameAr: 'القاعة الرئيسية', nameEn: 'Main Hall'),
+        ];
+      }
+    } catch (_) {}
+  }
+
   void _saveOfflineCatalogCacheFromState() {
     if (!_enablePersistence) return;
+    _saveFloorPlanDedicated();
     try {
       // Purge old v1 oversized cache keys if present so we stay well under 5 MB quota
       try {
@@ -2153,6 +2262,7 @@ class PosStore extends ChangeNotifier {
   /// Hydrate le Menu, Familles, Stock/Ingrédients, Tables, Staff & Historique Ventes
   /// depuis le cache local compact afin que la caisse démarre à 100% même avec 0 Internet.
   bool _restoreOfflineCatalogCache() {
+    _restoreFloorPlanDedicated();
     try {
       String? raw = localStorageRead(_scopedCatalogCacheKey);
       if (raw == null || raw.trim().isEmpty) {
@@ -2279,7 +2389,7 @@ class PosStore extends ChangeNotifier {
   Future<bool> fetchCloudCatalog() async {
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty) {
       cloudConnected = false;
-      if (menuItems.isEmpty) {
+      if (menuItems.isEmpty || tables.isEmpty || zones.isEmpty) {
         _restoreOfflineCatalogCache();
       }
       catalogSource = menuItems.isNotEmpty ? 'offline_cache' : 'offline_demo';
@@ -2501,7 +2611,7 @@ class PosStore extends ChangeNotifier {
       return parsed.menuItems.isNotEmpty;
     } catch (_) {
       cloudConnected = false;
-      if (menuItems.isEmpty) {
+      if (menuItems.isEmpty || tables.isEmpty || zones.isEmpty) {
         _restoreOfflineCatalogCache();
       }
       catalogSource = menuItems.isNotEmpty ? 'offline_cache' : 'offline_demo';
