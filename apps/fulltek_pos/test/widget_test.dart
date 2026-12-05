@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fulltek_pos/main.dart';
+import 'package:fulltek_pos/models/backoffice_models.dart';
 import 'package:fulltek_pos/models/pos_models.dart';
 import 'package:fulltek_pos/services/http_bridge.dart';
 import 'package:fulltek_pos/services/receipt_formatter.dart';
@@ -133,6 +134,118 @@ void main() {
       expect(sub, isNotNull);
       expect(sub!.items.length, 1);
       expect(sub.ticketNumber, endsWith('-S'));
+    });
+
+    test('Tiers Hybride Employé-Client (421 <-> 411): Retenue mois, Échelonnement 4 mois & 0 écart Cash', () {
+      final store = PosStore();
+      store.loginWithPin('1234'); // Caissier
+      final sidi = store.upsertPayrollEmployee(
+        name: 'Sidi Employé',
+        roleLabel: 'Cuisinier',
+        baseSalaryMru: 30000,
+      );
+
+      // Mode A : Achat interne 4 000 MRU (Retenue mois en cours)
+      store.startCounterOrder();
+      store.addItemToActiveOrder(store.menuItems.first, customPriceMru: 4000);
+      final rA = store.checkoutOrderOnEmployeeAccount(
+        employeeId: sidi.id,
+        installmentMode: false,
+      );
+      expect(rA.error, isNull);
+      expect(rA.order, isNotNull);
+      expect(store.payrollEmployees.first.currentMonthAdvancesMru, 4000);
+      expect(store.computeTreasuryBalances()['Cash (Tiroir POS)'], 0.0);
+
+      // Mode B : Achat interne 12 000 MRU échelonné sur 4 mois (3 000 MRU/mois)
+      store.startCounterOrder();
+      store.addItemToActiveOrder(store.menuItems.first, customPriceMru: 12000);
+      // Sans PIN Gérant -> refusé
+      final rDenied = store.checkoutOrderOnEmployeeAccount(
+        employeeId: sidi.id,
+        installmentMode: true,
+        installmentMonths: 4,
+      );
+      expect(rDenied.error, isNotNull);
+      // Avec PIN Gérant (9999) -> validé
+      final rB = store.checkoutOrderOnEmployeeAccount(
+        employeeId: sidi.id,
+        installmentMode: true,
+        installmentMonths: 4,
+        managerPin: '9999',
+      );
+      expect(rB.error, isNull);
+      final empBeforePay = store.payrollEmployees.first;
+      expect(empBeforePay.totalOutstandingLoansMru, 12000);
+      expect(empBeforePay.effectiveMonthlyLoanInstallmentMru, 3000);
+      expect(empBeforePay.remainingMonthlyAvailableMru, 23000); // 30000 - 4000 - 3000
+      expect(store.computeTreasuryBalances()['Cash (Tiroir POS)'], 0.0);
+
+      // Clôture salaire fin de mois -> Net payé = 23 000 MRU, reste prêt = 9 000 MRU
+      final payTx = store.payEmployeeMonthlySalary(
+        employeeId: sidi.id,
+        treasuryAccount: 'Bankily',
+      );
+      expect(payTx, isNotNull);
+      expect(payTx!.amountMru, 23000);
+      expect(store.payrollEmployees.first.totalOutstandingLoansMru, 9000);
+      expect(store.payrollEmployees.first.currentMonthAdvancesMru, 0);
+    });
+
+    test('Tiers Hybride Client-Fournisseur (411 <-> 401): Vue consolidée & Compensation OD hors Trésorerie', () {
+      final store = PosStore();
+      store.loginWithPin('4242');
+
+      // Éts El Baraka : Client 411 (+180 000 MRU) & Fournisseur 401 (-250 000 MRU)
+      final client = KarniCustomer(
+        id: 'cli-baraka',
+        accountRef: '411045',
+        name: 'Éts El Baraka',
+        phone: '+222 36000000',
+        creditLimitMru: 500000,
+        balanceDueMru: 180000,
+        lastActivity: DateTime.now(),
+      );
+      final supplier = RestoSupplier(
+        id: 12,
+        name: 'Éts El Baraka',
+        phone: '+222 36000000',
+        balanceDueMru: 250000,
+      );
+      store.karniCustomers.add(client);
+      store.restoSuppliers.add(supplier);
+      store.linkHybridClientSupplier(client.id, supplier.id);
+
+      final before = store.hybridBalanceFor(
+        clientId: client.id,
+        supplierId: supplier.id,
+      );
+      expect(before.clientOwes411, 180000);
+      expect(before.weOwe401, 250000);
+      expect(before.maxCompensable, 180000);
+      expect(before.netConsolidated, -70000);
+
+      // Exécuter la compensation maximale (180 000 MRU)
+      final comp = store.compensateClientSupplier(
+        clientId: client.id,
+        supplierId: supplier.id,
+      );
+      expect(comp.error, isNull);
+      expect(comp.compRef, startsWith('COMP-'));
+
+      final after = store.hybridBalanceFor(
+        clientId: client.id,
+        supplierId: supplier.id,
+      );
+      expect(after.clientOwes411, 0);
+      expect(after.weOwe401, 70000);
+      expect(after.netConsolidated, -70000);
+
+      // Vérifier l'impact STRICT de 0 MRU sur tous les comptes de Trésorerie (580)
+      final treasury = store.computeTreasuryBalances();
+      for (final v in treasury.values) {
+        expect(v, 0.0);
+      }
     });
   });
 

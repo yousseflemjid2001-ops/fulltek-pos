@@ -456,6 +456,382 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   // 1. FOURNISSEURS & ACHATS MULTI-LIGNES (AVEC ENTRÉE EN STOCK & PMP AUTO)
   // =========================================================================
 
+  Future<void> _openHybridCompensationDialog(PosStore store) async {
+    final p = FullTekThemes.paletteOf(context);
+    if (store.karniCustomers.isEmpty || store.restoSuppliers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Enregistrez au moins 1 Client (411) et 1 Fournisseur (401) pour effectuer une compensation.'),
+        ),
+      );
+      return;
+    }
+
+    String selectedClientId = store.karniCustomers.first.id;
+    int selectedSupplierId = store.restoSuppliers.first.id;
+    // Prefer an already-linked hybrid pair if one exists
+    for (final c in store.karniCustomers) {
+      final sid = int.tryParse(c.linkedSupplierId ?? '');
+      if (sid != null && store.restoSuppliers.any((s) => s.id == sid)) {
+        selectedClientId = c.id;
+        selectedSupplierId = sid;
+        break;
+      }
+    }
+
+    final amountCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    String? err;
+    String? lastCompRef;
+    double lastCompAmount = 0;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final client = store.karniCustomers.firstWhere(
+            (c) => c.id == selectedClientId,
+            orElse: () => store.karniCustomers.first,
+          );
+          final supplier = store.restoSuppliers.firstWhere(
+            (s) => s.id == selectedSupplierId,
+            orElse: () => store.restoSuppliers.first,
+          );
+          final bal = store.hybridBalanceFor(
+            clientId: client.id,
+            supplierId: supplier.id,
+          );
+          final isLinked = client.linkedSupplierId == '${supplier.id}';
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.balance_rounded, color: p.primary, size: 22),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    '⚖️ Tiers Hybride & Compensation Bilatérale (411 ↔ 401)',
+                    style:
+                        TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 540,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: client.id,
+                            decoration: const InputDecoration(
+                              labelText: 'Compte Client (411)',
+                              isDense: true,
+                            ),
+                            items: store.karniCustomers
+                                .map((c) => DropdownMenuItem(
+                                      value: c.id,
+                                      child: Text(
+                                        '${c.accountRef.isNotEmpty ? c.accountRef : '411'} · ${c.name}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setD(() {
+                                selectedClientId = v;
+                                err = null;
+                                amountCtrl.clear();
+                              });
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: supplier.id,
+                            decoration: const InputDecoration(
+                              labelText: 'Compte Fournisseur (401)',
+                              isDense: true,
+                            ),
+                            items: store.restoSuppliers
+                                .map((s) => DropdownMenuItem(
+                                      value: s.id,
+                                      child: Text(
+                                        '${store.supplierAccountRef(s)} · ${s.name}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setD(() {
+                                selectedSupplierId = v;
+                                err = null;
+                                amountCtrl.clear();
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            isLinked
+                                ? '🔗 Liés en Tiers Hybride'
+                                : 'Non liés (sera lié à la compensation)',
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          onPressed: () {
+                            if (isLinked) {
+                              store.unlinkHybridClientSupplier(client.id);
+                            } else {
+                              store.linkHybridClientSupplier(
+                                  client.id, supplier.id);
+                            }
+                            setD(() {});
+                          },
+                          icon: Icon(
+                              isLinked ? Icons.link_off_rounded : Icons.link_rounded,
+                              size: 16),
+                          label: Text(isLinked ? 'Délier' : 'Lier ce Tiers'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: p.surfaceAlt,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Client nous doit (411)',
+                                    style: TextStyle(
+                                        fontSize: 10.5, color: p.textMuted)),
+                                Text(
+                                  '+${bal.clientOwes411.toStringAsFixed(0)} MRU',
+                                  style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.success),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: p.surfaceAlt,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Nous devons (401)',
+                                    style: TextStyle(
+                                        fontSize: 10.5, color: p.textMuted)),
+                                Text(
+                                  '-${bal.weOwe401.toStringAsFixed(0)} MRU',
+                                  style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.danger),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: p.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: p.primary.withValues(alpha: 0.5)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Solde Net Consolidé',
+                                    style: TextStyle(
+                                        fontSize: 10.5, color: p.textMuted)),
+                                Text(
+                                  '${bal.netConsolidated >= 0 ? '+' : ''}${bal.netConsolidated.toStringAsFixed(0)} MRU',
+                                  style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.primary),
+                                ),
+                                Text(
+                                  bal.netConsolidated > 0.01
+                                      ? 'Net à encaisser'
+                                      : (bal.netConsolidated < -0.01
+                                          ? 'Net à lui payer'
+                                          : 'Comptes équilibrés'),
+                                  style: TextStyle(
+                                      fontSize: 10, color: p.textMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: amountCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText:
+                            'Montant à compenser (Max : ${bal.maxCompensable.toStringAsFixed(0)} MRU — laisser vide pour max)',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Note / Référence factures (optionnel)',
+                        hintText: 'Ex: Arrêté de compte fin de mois',
+                        isDense: true,
+                      ),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(err!,
+                          style: TextStyle(
+                              color: p.danger,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12)),
+                    ],
+                    if (lastCompRef != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.success.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: p.success.withValues(alpha: 0.45)),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '✅ Pièce $lastCompRef validée (${lastCompAmount.toStringAsFixed(0)} MRU · 0 MRU Trésorerie)',
+                                style: TextStyle(
+                                    color: p.success,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.print_rounded, size: 15),
+                              label: const Text('Protocole A4'),
+                              onPressed: () {
+                                final html = '''
+                                  <style>@page { size: A4 portrait; margin: 15mm; }</style>
+                                  <div style="font-family:Arial,sans-serif;color:#0f172a;padding:12px;">
+                                    <h2 style="margin:0;">${store.tenantName} — AVIS &amp; PROTOCOLE DE COMPENSATION (411 ↔ 401)</h2>
+                                    <p style="font-size:11px;color:#475569;">Pièce OD : <b>$lastCompRef</b> · Date : ${DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ')}</p>
+                                    <table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;font-size:12px;margin-top:10px;">
+                                      <tr><td style="background:#f8fafc;width:42%;"><b>Compte Client (411 crédité)</b></td><td>${client.accountRef} — ${client.name}</td></tr>
+                                      <tr><td style="background:#f8fafc;"><b>Compte Fournisseur (401 débité)</b></td><td>${store.supplierAccountRef(supplier)} — ${supplier.name}</td></tr>
+                                      <tr><td style="background:#f8fafc;"><b>Montant Compensé (Hors Trésorerie)</b></td><td style="font-size:16px;font-weight:900;color:#059669;">${lastCompAmount.toStringAsFixed(0)} MRU</td></tr>
+                                      <tr><td style="background:#f8fafc;"><b>Nouveau Solde Client (411)</b></td><td>${bal.clientOwes411.toStringAsFixed(0)} MRU</td></tr>
+                                      <tr><td style="background:#f8fafc;"><b>Nouveau Solde Fournisseur (401)</b></td><td>${bal.weOwe401.toStringAsFixed(0)} MRU</td></tr>
+                                      <tr><td style="background:#f8fafc;"><b>Solde Net Consolidé Restant</b></td><td><b>${bal.netConsolidated.toStringAsFixed(0)} MRU</b></td></tr>
+                                    </table>
+                                    <div style="display:flex;justify-content:space-between;gap:20px;margin-top:32px;font-size:11px;">
+                                      <div style="flex:1;border:1px dashed #94a3b8;padding:12px;height:70px;border-radius:6px;"><b>Signature &amp; Cachet ${store.tenantName} :</b></div>
+                                      <div style="flex:1;border:1px dashed #94a3b8;padding:12px;height:70px;border-radius:6px;"><b>Signature &amp; Cachet ${supplier.name} :</b></div>
+                                    </div>
+                                  </div>
+                                ''';
+                                printReportA4Html('Compensation $lastCompRef', html);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.balance_rounded, size: 17),
+                label: Text(
+                    '⚖️ Compenser (${(double.tryParse(amountCtrl.text.trim()) ?? bal.maxCompensable).toStringAsFixed(0)} MRU)'),
+                onPressed: bal.maxCompensable <= 0.01
+                    ? null
+                    : () {
+                        final parsedAmt =
+                            double.tryParse(amountCtrl.text.trim());
+                        final r = store.compensateClientSupplier(
+                          clientId: client.id,
+                          supplierId: supplier.id,
+                          amountMru: parsedAmt,
+                          note: noteCtrl.text,
+                        );
+                        if (r.error != null) {
+                          setD(() => err = r.error);
+                          return;
+                        }
+                        setD(() {
+                          err = null;
+                          lastCompRef = r.compRef;
+                          lastCompAmount =
+                              parsedAmt != null && parsedAmt > 0
+                                  ? parsedAmt
+                                  : bal.maxCompensable;
+                          amountCtrl.clear();
+                        });
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    amountCtrl.dispose();
+    noteCtrl.dispose();
+  }
+
   Widget _buildSuppliersAndPurchases(PosStore store, PosPalette p) {
     final totalDebt = store.restoSuppliers
         .fold<double>(0, (s, sup) => s + sup.balanceDueMru);
@@ -507,6 +883,11 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  OutlinedButton.icon(
+                    onPressed: () => _openHybridCompensationDialog(store),
+                    icon: const Icon(Icons.balance_rounded, size: 17),
+                    label: const Text('⚖️ Compensation 411 ↔ 401'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: () => _openSupplierOrderDialog(store),
                     icon: const Icon(Icons.assignment_outlined, size: 17),

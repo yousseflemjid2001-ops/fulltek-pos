@@ -6384,6 +6384,7 @@ class PosStore extends ChangeNotifier {
     return payrollTransactions
         .where((t) =>
             t.createdAt.toLocal().isAfter(cutoff) &&
+            !t.treasuryAccount.toLowerCase().contains('compensation') &&
             normalizeTreasuryAccount(t.treasuryAccount) ==
                 'Cash (Tiroir POS)')
         .fold<double>(0.0, (sum, t) => sum + t.amountMru);
@@ -6550,6 +6551,357 @@ class PosStore extends ChangeNotifier {
       }
     }
     return baseDue;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ⚖️ TIERS HYBRIDES : EMPLOYÉ-CLIENT (421 ↔ 411) & COMPENSATION (411 ↔ 401)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /// Associe ou crée automatiquement le compte Client (411) lié à un Employé Paie (421).
+  KarniCustomer? ensureClientForEmployee(String employeeId) {
+    final eIdx = payrollEmployees.indexWhere((e) => e.id == employeeId);
+    if (eIdx == -1) return null;
+    final emp = payrollEmployees[eIdx];
+    final existing = karniCustomers.cast<KarniCustomer?>().firstWhere(
+          (c) => c?.linkedEmployeeId == emp.id,
+          orElse: () => null,
+        );
+    if (existing != null) return existing;
+
+    final byName = karniCustomers.indexWhere(
+        (c) => c.name.trim().toLowerCase() == emp.name.trim().toLowerCase());
+    if (byName != -1) {
+      karniCustomers[byName] =
+          karniCustomers[byName].copyWith(linkedEmployeeId: emp.id);
+      _saveKarniCustomers();
+      notifyListeners();
+      return karniCustomers[byName];
+    }
+
+    final created = KarniCustomer(
+      id: 'karni-emp-${emp.id}',
+      accountRef: '411${(karniCustomers.length + 1).toString().padLeft(3, '0')}',
+      name: emp.name,
+      phone: emp.phone,
+      accountType: 'POSTPAID',
+      creditLimitMru: (emp.baseSalaryMru * 2).clamp(10000.0, 1e9),
+      balanceDueMru: 0.0,
+      lastActivity: DateTime.now(),
+      linkedEmployeeId: emp.id,
+    );
+    karniCustomers.insert(0, created);
+    _saveKarniCustomers();
+    notifyListeners();
+    return created;
+  }
+
+  /// Encaisse la commande active sur le Compte Employé (421 ↔ 411) :
+  /// - Stock & Chiffre d'Affaires déduits normalement (0 écart Cash dans X/Z)
+  /// - Mode A (`!installmentMode`) : retenue sur le salaire du mois en cours (avec contrôle plafond)
+  /// - Mode B (`installmentMode`) : échelonnement automatique sur `installmentMonths` mois (ex. 2, 3, 4 mois)
+  ({PosOrder? order, PayrollTransaction? payrollTx, String? error})
+      checkoutOrderOnEmployeeAccount({
+    required String employeeId,
+    bool installmentMode = false,
+    int installmentMonths = 1,
+    String? managerPin,
+  }) {
+    final order = activeOrder;
+    if (order == null || order.items.isEmpty) {
+      return (order: null, payrollTx: null, error: 'Commande vide.');
+    }
+    final eIdx = payrollEmployees.indexWhere((e) => e.id == employeeId);
+    if (eIdx == -1) {
+      return (order: null, payrollTx: null, error: 'Employé introuvable.');
+    }
+    final emp = payrollEmployees[eIdx];
+    final amount = order.netTotal;
+    final isManager = _currentStaff?.role == PosRole.owner ||
+        _currentStaff?.role == PosRole.adminSite ||
+        _currentStaff?.role == PosRole.manager;
+    final hasValidPin = (managerPin ?? '').trim().isNotEmpty &&
+        verifyManagerPin(managerPin!.trim()) != null;
+
+    if (installmentMode) {
+      final months = installmentMonths.clamp(2, 24);
+      if (!isManager && !hasValidPin) {
+        return (
+          order: null,
+          payrollTx: null,
+          error:
+              '🔒 Validation PIN Gérant requise pour échelonner un achat employé sur $months mois.',
+        );
+      }
+      final maxDebt = (emp.baseSalaryMru * 2).clamp(10000.0, 1e9);
+      if (emp.totalOutstandingLoansMru + amount > maxDebt + 0.01 &&
+          !isManager &&
+          !hasValidPin) {
+        return (
+          order: null,
+          payrollTx: null,
+          error:
+              '⚠️ Plafond d\'endettement interne dépassé (${maxDebt.toStringAsFixed(0)} MRU).',
+        );
+      }
+    } else {
+      // Mode A : Retenue mois en cours — vérifier le net disponible sur salaire
+      if (amount > emp.remainingMonthlyAvailableMru + 0.01 &&
+          !isManager &&
+          !hasValidPin) {
+        return (
+          order: null,
+          payrollTx: null,
+          error:
+              '⚠️ Plafond salaire dépassé pour ${emp.name} (Disponible : ${emp.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU · Ticket : ${amount.toStringAsFixed(0)} MRU). Utilisez l\'échelonnement multi-mois ou un PIN Gérant.',
+        );
+      }
+    }
+
+    final client = ensureClientForEmployee(employeeId);
+    if (client == null) {
+      return (
+        order: null,
+        payrollTx: null,
+        error: 'Impossible de lier le compte client 411 de l\'employé.',
+      );
+    }
+
+    // 1. Clôturer la vente en caisse via Compte (411) -> déduit le stock & enregistre le CA, 0 Cash
+    final closed = completeCheckout([
+      PaymentEntry(
+        method: PaymentMethod.karni,
+        amountMru: amount,
+        karniCustomerId: client.id,
+      ),
+    ]);
+    if (closed == null) {
+      return (
+        order: null,
+        payrollTx: null,
+        error: lastCheckoutError ?? 'Erreur lors de l\'encaissement.',
+      );
+    }
+
+    // 2. OD de transfert interne 411 -> 421 (solde 411 ramené à 0 pour ce ticket, 0 mouvement Trésorerie)
+    final cIdx = karniCustomers.indexWhere((c) => c.id == client.id);
+    if (cIdx != -1) {
+      final curC = karniCustomers[cIdx];
+      karniCustomers[cIdx] = curC.copyWith(
+        balanceDueMru: (curC.balanceDueMru - amount).clamp(0.0, 1e12),
+        lastActivity: DateTime.now(),
+      );
+      _saveKarniCustomers();
+    }
+
+    final now = DateTime.now();
+    PayrollTransaction? pTx;
+    if (installmentMode) {
+      final months = installmentMonths.clamp(2, 24);
+      final monthlyInst = (amount / months).ceilToDouble();
+      pTx = recordEmployeeLoan(
+        employeeId: emp.id,
+        amountMru: amount,
+        monthlyInstallmentMru: monthlyInst,
+        consolidateWithExisting: false,
+        deferParallelUntilPrimaryPaid: false,
+        treasuryAccount: 'Compensation 421/411',
+        note: 'Achat interne ${closed.ticketNumber} ($months mois)',
+      );
+    } else {
+      final refreshedIdx = payrollEmployees.indexWhere((e) => e.id == emp.id);
+      if (refreshedIdx != -1) {
+        final curE = payrollEmployees[refreshedIdx];
+        payrollEmployees[refreshedIdx] = curE.copyWith(
+          currentMonthAdvancesMru: curE.currentMonthAdvancesMru + amount,
+        );
+        pTx = PayrollTransaction(
+          id: 'ACH-421-${now.millisecondsSinceEpoch % 100000}',
+          employeeId: curE.id,
+          employeeRef: curE.accountRef.isNotEmpty ? curE.accountRef : '421',
+          employeeName: curE.name,
+          type: 'ADVANCE',
+          amountMru: amount,
+          treasuryAccount: 'Compensation 421/411',
+          note: 'Achat interne Caisse ${closed.ticketNumber} (Retenue fin de mois)',
+          staffName: _currentStaff?.name ?? 'Caisse',
+          createdAt: now,
+        );
+        payrollTransactions.insert(0, pTx);
+        _savePayrollEmployees();
+        _savePayrollTransactions();
+      }
+    }
+
+    logAuditEvent(
+      action: 'ACHAT_EMPLOYE_421',
+      ticketNumber: closed.ticketNumber,
+      comment:
+          '[${emp.accountRef}] ${emp.name} · ${amount.toStringAsFixed(0)} MRU · ${installmentMode ? 'Échelonné ${installmentMonths.clamp(2, 24)} mois' : 'Retenue mois en cours'}',
+    );
+    notifyListeners();
+    return (order: closed, payrollTx: pTx, error: null);
+  }
+
+  /// Lie un Client (411) et un Fournisseur (401) en tant que Tiers Hybride pour compensation.
+  void linkHybridClientSupplier(String clientId, int supplierId) {
+    final idx = karniCustomers.indexWhere((c) => c.id == clientId);
+    if (idx == -1) return;
+    karniCustomers[idx] =
+        karniCustomers[idx].copyWith(linkedSupplierId: '$supplierId');
+    _saveKarniCustomers();
+    notifyListeners();
+  }
+
+  void unlinkHybridClientSupplier(String clientId) {
+    final idx = karniCustomers.indexWhere((c) => c.id == clientId);
+    if (idx == -1) return;
+    karniCustomers[idx] =
+        karniCustomers[idx].copyWith(clearLinkedSupplier: true);
+    _saveKarniCustomers();
+    notifyListeners();
+  }
+
+  /// Calcule en temps réel la vue consolidée d'un Tiers Hybride (Client 411 ↔ Fournisseur 401).
+  /// - `clientOwes411` : créance client (ce qu'il nous doit)
+  /// - `weOwe401` : dette fournisseur (ce que nous lui devons)
+  /// - `maxCompensable` : min(clientOwes411, weOwe401)
+  /// - `netConsolidated` : > 0 (net à encaisser) | < 0 (net à lui payer)
+  ({
+    double clientOwes411,
+    double weOwe401,
+    double maxCompensable,
+    double netConsolidated,
+  }) hybridBalanceFor({
+    required String clientId,
+    required int supplierId,
+  }) {
+    final cIdx = karniCustomers.indexWhere((c) => c.id == clientId);
+    final sIdx = restoSuppliers.indexWhere((s) => s.id == supplierId);
+    final clientOwes =
+        cIdx == -1 ? 0.0 : karniCustomers[cIdx].balanceDueMru.clamp(0.0, 1e12);
+    final weOwe = sIdx == -1
+        ? 0.0
+        : effectiveSupplierBalanceDueMru(restoSuppliers[sIdx]).clamp(0.0, 1e12);
+    final maxComp = clientOwes < weOwe ? clientOwes : weOwe;
+    return (
+      clientOwes411: clientOwes,
+      weOwe401: weOwe,
+      maxCompensable: maxComp,
+      netConsolidated: clientOwes - weOwe,
+    );
+  }
+
+  /// Exécute une Compensation Bilatérale (OD Netting) entre un Client (411) et un Fournisseur (401).
+  /// Génère une pièce `COMP-xxxx`, déduit simultanément la créance 411 et la dette 401,
+  /// avec un impact strict de **0 MRU** en Trésorerie (580).
+  ({
+    ThirdPartySettlement? clientEntry,
+    ThirdPartySettlement? supplierEntry,
+    String? compRef,
+    String? error,
+  }) compensateClientSupplier({
+    required String clientId,
+    required int supplierId,
+    double? amountMru,
+    String note = '',
+  }) {
+    final cIdx = karniCustomers.indexWhere((c) => c.id == clientId);
+    final sIdx = restoSuppliers.indexWhere((s) => s.id == supplierId);
+    if (cIdx == -1 || sIdx == -1) {
+      return (
+        clientEntry: null,
+        supplierEntry: null,
+        compRef: null,
+        error: 'Client (411) ou Fournisseur (401) introuvable.',
+      );
+    }
+    final bal = hybridBalanceFor(clientId: clientId, supplierId: supplierId);
+    if (bal.maxCompensable <= 0.01) {
+      return (
+        clientEntry: null,
+        supplierEntry: null,
+        compRef: null,
+        error:
+            'Aucune compensation possible : un des deux comptes (411 ou 401) est déjà à 0 MRU.',
+      );
+    }
+    final amount =
+        (amountMru == null || amountMru <= 0) ? bal.maxCompensable : amountMru;
+    if (amount > bal.maxCompensable + 0.01) {
+      return (
+        clientEntry: null,
+        supplierEntry: null,
+        compRef: null,
+        error:
+            'Montant supérieur au maximum compensable (${bal.maxCompensable.toStringAsFixed(0)} MRU).',
+      );
+    }
+
+    final client = karniCustomers[cIdx];
+    final supplier = restoSuppliers[sIdx];
+    final now = DateTime.now();
+    final compRef =
+        'COMP-${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.millisecondsSinceEpoch % 10000}';
+    final clientRef = client.accountRef.isNotEmpty
+        ? client.accountRef
+        : '411${(cIdx + 1).toString().padLeft(3, '0')}';
+    final suppRef = supplierAccountRef(supplier);
+    final staff = _currentStaff?.name ?? 'Gérant';
+    final cleanNote = note.trim().isNotEmpty
+        ? '$compRef · ${note.trim()}'
+        : '$compRef · Compensation bilatérale $clientRef ↔ $suppRef';
+
+    // 1. Crédite 411 (réduit la créance client) & assure le lien hybride
+    karniCustomers[cIdx] = client.copyWith(
+      balanceDueMru: (client.balanceDueMru - amount).clamp(0.0, 1e12),
+      lastActivity: now,
+      linkedSupplierId: '${supplier.id}',
+    );
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(karniCustomers[cIdx]);
+
+    // 2. Écritures OD miroirs dans thirdPartySettlements (source = 'COMPENSATION' -> 0 impact Trésorerie)
+    final clientRec = ThirdPartySettlement(
+      id: '$compRef-411',
+      tierType: 'CLIENT_411',
+      tierRef: clientRef,
+      tierName: client.name,
+      amountMru: amount,
+      paymentMethod: 'Compensation 411/401',
+      source: 'COMPENSATION',
+      staffName: staff,
+      note: cleanNote,
+      createdAt: now,
+    );
+    final suppRec = ThirdPartySettlement(
+      id: '$compRef-401',
+      tierType: 'SUPPLIER_401',
+      tierRef: suppRef,
+      tierName: supplier.name,
+      amountMru: amount,
+      paymentMethod: 'Compensation 411/401',
+      source: 'COMPENSATION',
+      staffName: staff,
+      note: cleanNote,
+      createdAt: now,
+    );
+    thirdPartySettlements.insert(0, clientRec);
+    thirdPartySettlements.insert(0, suppRec);
+    _saveThirdPartySettlements();
+
+    logAuditEvent(
+      action: 'COMPENSATION_411_401',
+      ticketNumber: compRef,
+      comment:
+          '[$clientRef] ${client.name} ↔ [$suppRef] ${supplier.name} · ${amount.toStringAsFixed(0)} MRU (Hors Trésorerie)',
+    );
+    notifyListeners();
+    return (
+      clientEntry: clientRec,
+      supplierEntry: suppRec,
+      compRef: compRef,
+      error: null,
+    );
   }
 
   /// Réajustement manuel traçable d'un compte Client (411) : Solde d'ouverture, Avoir, Correction.
@@ -7193,9 +7545,10 @@ class PosStore extends ChangeNotifier {
       }
     }
 
-    // 2. Règlements Clients (411) & Paiements Fournisseurs (401) [hors réajustements purement comptables]
+    // 2. Règlements Clients (411) & Paiements Fournisseurs (401) [hors réajustements & compensations purement comptables]
     for (final s in thirdPartySettlements) {
-      if (s.source.toUpperCase() == 'ADJUSTMENT') continue;
+      final src = s.source.toUpperCase();
+      if (src == 'ADJUSTMENT' || src == 'COMPENSATION') continue;
       final k = normalizeTreasuryAccount(s.paymentMethod);
       if (s.tierType == 'CLIENT_411') {
         balances[k] = (balances[k] ?? 0) + s.amountMru;
@@ -7223,8 +7576,9 @@ class PosStore extends ChangeNotifier {
       balances[k] = (balances[k] ?? 0) - exp.amountMru;
     }
 
-    // 4. Décaissements Paie / Avances / Prêts Employés (421)
+    // 4. Décaissements Paie / Avances / Prêts Employés (421) [hors achats internes compensés 421/411]
     for (final pt in payrollTransactions) {
+      if (pt.treasuryAccount.toLowerCase().contains('compensation')) continue;
       final k = normalizeTreasuryAccount(pt.treasuryAccount);
       balances[k] = (balances[k] ?? 0) - pt.amountMru;
     }
@@ -7654,7 +8008,9 @@ class PosStore extends ChangeNotifier {
     if (idx == -1) return null;
     final cur = payrollEmployees[idx];
     final now = DateTime.now();
-    final acc = normalizeTreasuryAccount(treasuryAccount);
+    final acc = treasuryAccount.toLowerCase().contains('compensation')
+        ? treasuryAccount.trim()
+        : normalizeTreasuryAccount(treasuryAccount);
     final safeInst = monthlyInstallmentMru > 0 ? monthlyInstallmentMru : amountMru;
 
     final hasExistingMain = cur.activeLoanBalanceMru > 0.01;

@@ -7605,6 +7605,15 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   depositC.dispose();
                 },
               ),
+              if (store.payrollEmployees.isNotEmpty)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.badge_rounded, size: 17),
+                  label: const Text('👨‍💼 Compte Employé (421)'),
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    _openEmployeeAccountCheckoutDialog(order);
+                  },
+                ),
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
                 child: const Text('Annuler'),
@@ -7652,6 +7661,207 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             backgroundColor: Colors.green.shade700,
             content: Text(
                 '✅ Ticket ${closed.ticketNumber} (-${closed.netTotal.toStringAsFixed(0)} MRU) imputé sur ${chosen.name} · Nouveau solde : ${updated?.formattedSignedBalance ?? '0 MRU'}'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openEmployeeAccountCheckoutDialog(PosOrder order) async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    if (store.payrollEmployees.isEmpty) return;
+
+    String selectedEmpId = store.payrollEmployees.first.id;
+    bool installmentMode = false;
+    int installmentMonths = 2;
+    final pinCtrl = TextEditingController();
+    String? err;
+
+    final result = await showDialog<
+        ({PosOrder? order, PayrollTransaction? payrollTx, String? error})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final emp = store.payrollEmployees.firstWhere(
+            (e) => e.id == selectedEmpId,
+            orElse: () => store.payrollEmployees.first,
+          );
+          final exceedsMonth =
+              !installmentMode && order.netTotal > emp.remainingMonthlyAvailableMru + 0.01;
+          final monthlyEst =
+              (order.netTotal / installmentMonths).ceilToDouble();
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.badge_rounded, color: p.primary, size: 22),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    '👨‍💼 Achat Employé sur Salaire (421 ↔ 411)',
+                    style:
+                        TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 450,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: emp.id,
+                      decoration: const InputDecoration(
+                        labelText: 'Employé (Compte 421)',
+                        isDense: true,
+                      ),
+                      items: store.payrollEmployees
+                          .map((e) => DropdownMenuItem(
+                                value: e.id,
+                                child: Text(
+                                    '${e.accountRef} · ${e.name} (Dispo: ${e.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU)'),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setD(() => selectedEmpId = v);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Ticket : ${order.netTotal.toStringAsFixed(0)} MRU',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900, fontSize: 13),
+                          ),
+                          Text(
+                            'Dispo salaire : ${emp.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                              color: exceedsMonth ? p.danger : p.success,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(
+                            value: false, label: Text('Retenue Mois en Cours')),
+                        ButtonSegment(
+                            value: true, label: Text('Échelonner (N mois)')),
+                      ],
+                      selected: {installmentMode},
+                      onSelectionChanged: (s) =>
+                          setD(() => installmentMode = s.first),
+                    ),
+                    if (installmentMode) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<int>(
+                        initialValue: installmentMonths,
+                        decoration: const InputDecoration(
+                          labelText: 'Durée d\'échelonnement',
+                          isDense: true,
+                        ),
+                        items: const [2, 3, 4, 6, 12]
+                            .map((m) => DropdownMenuItem(
+                                  value: m,
+                                  child: Text(
+                                      '$m mois (~${(order.netTotal / m).ceil()} MRU/mois)'),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setD(() => installmentMonths = v);
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '📅 Mensualité déduite automatiquement chaque fin de mois : ${monthlyEst.toStringAsFixed(0)} MRU/mois',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.primary),
+                      ),
+                    ],
+                    if (installmentMode || exceedsMonth) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: pinCtrl,
+                        obscureText: true,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Code PIN Gérant (si caissier)',
+                          hintText: 'Validation requise pour échelonnement / dépassement',
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        err!,
+                        style: TextStyle(
+                            color: p.danger,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.check_rounded, size: 17),
+                label: Text(installmentMode
+                    ? 'Valider ($installmentMonths mois)'
+                    : 'Imputer sur Salaire'),
+                onPressed: () {
+                  final r = store.checkoutOrderOnEmployeeAccount(
+                    employeeId: emp.id,
+                    installmentMode: installmentMode,
+                    installmentMonths: installmentMonths,
+                    managerPin: pinCtrl.text.trim(),
+                  );
+                  if (r.error != null) {
+                    setD(() => err = r.error);
+                    return;
+                  }
+                  Navigator.of(ctx).pop(r);
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    pinCtrl.dispose();
+    if (result?.order != null) {
+      await _handlePostCheckoutReceipt(result!.order!);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.green.shade700,
+            content: Text(
+                '✅ Ticket ${result.order!.ticketNumber} imputé sur Compte Employé (421) · 0 MRU d\'écart Cash.'),
           ),
         );
       }

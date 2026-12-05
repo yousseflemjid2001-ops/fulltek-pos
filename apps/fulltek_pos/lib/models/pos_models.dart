@@ -1621,6 +1621,8 @@ class KarniCustomer {
   final double creditLimitMru;
   final double balanceDueMru;
   final DateTime lastActivity;
+  final String? linkedEmployeeId;
+  final String? linkedSupplierId;
 
   const KarniCustomer({
     required this.id,
@@ -1634,6 +1636,8 @@ class KarniCustomer {
     required this.creditLimitMru,
     required this.balanceDueMru,
     required this.lastActivity,
+    this.linkedEmployeeId,
+    this.linkedSupplierId,
   });
 
   bool get isPrepaid => accountType.toUpperCase() == 'PREPAID';
@@ -1660,6 +1664,10 @@ class KarniCustomer {
     double? prepaidBalanceMru,
     int? paymentTermDays,
     double? creditLimitMru,
+    String? linkedEmployeeId,
+    bool clearLinkedEmployee = false,
+    String? linkedSupplierId,
+    bool clearLinkedSupplier = false,
   }) {
     return KarniCustomer(
       id: id,
@@ -1673,6 +1681,12 @@ class KarniCustomer {
       creditLimitMru: creditLimitMru ?? this.creditLimitMru,
       balanceDueMru: balanceDueMru ?? this.balanceDueMru,
       lastActivity: lastActivity ?? this.lastActivity,
+      linkedEmployeeId: clearLinkedEmployee
+          ? null
+          : (linkedEmployeeId ?? this.linkedEmployeeId),
+      linkedSupplierId: clearLinkedSupplier
+          ? null
+          : (linkedSupplierId ?? this.linkedSupplierId),
     );
   }
 
@@ -1688,6 +1702,8 @@ class KarniCustomer {
         'creditLimitMru': creditLimitMru,
         'balanceDueMru': balanceDueMru,
         'lastActivity': lastActivity.toIso8601String(),
+        if (linkedEmployeeId != null) 'linkedEmployeeId': linkedEmployeeId,
+        if (linkedSupplierId != null) 'linkedSupplierId': linkedSupplierId,
       };
 
   factory KarniCustomer.fromJson(Map<String, dynamic> j) => KarniCustomer(
@@ -1716,6 +1732,8 @@ class KarniCustomer {
         lastActivity: DateTime.tryParse(
                 '${j['lastActivity'] ?? j['updated_at'] ?? j['created_at'] ?? ''}') ??
             DateTime.now(),
+        linkedEmployeeId: j['linkedEmployeeId']?.toString(),
+        linkedSupplierId: j['linkedSupplierId']?.toString(),
       );
 }
 
