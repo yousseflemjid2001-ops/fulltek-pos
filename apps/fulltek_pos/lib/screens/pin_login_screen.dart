@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
 import '../services/fullscreen_helper.dart';
+import '../services/http_bridge.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
@@ -473,6 +474,133 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('pin_minimize_window_btn'),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: p.surface,
+                              side: BorderSide(color: p.border),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () async {
+                              if (isFullscreenActive()) {
+                                await toggleFullscreen();
+                                if (mounted) setState(() {});
+                              }
+                              final base = store.printBridgeUrl
+                                  .trim()
+                                  .replaceAll(RegExp(r'/+$'), '');
+                              try {
+                                await httpBridgeRequest(
+                                  'POST',
+                                  '${base.isNotEmpty ? base : 'http://127.0.0.1:19100'}/system/minimize',
+                                );
+                              } catch (_) {}
+                            },
+                            icon: Icon(
+                              Icons.minimize_rounded,
+                              size: 18,
+                              color: p.textPrimary,
+                            ),
+                            label: Text(
+                              store.lang == 'ar' ? 'تصغير' : 'Réduire',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('pin_shutdown_pc_btn'),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: p.danger.withValues(alpha: 0.14),
+                              side: BorderSide(
+                                  color: p.danger.withValues(alpha: 0.65)),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () async {
+                              final confirmed = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  backgroundColor: p.surface,
+                                  title: const Text('⏻ Arrêter l\'ordinateur ?'),
+                                  content: const Text(
+                                    'Voulez-vous vraiment éteindre ce PC (système d\'exploitation) maintenant ?',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(false),
+                                      child: const Text('Annuler'),
+                                    ),
+                                    FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                          backgroundColor: p.danger),
+                                      onPressed: () =>
+                                          Navigator.of(ctx).pop(true),
+                                      icon: const Icon(
+                                          Icons.power_settings_new_rounded,
+                                          size: 17),
+                                      label: const Text('Arrêter le PC'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed != true || !mounted) return;
+                              final base = store.printBridgeUrl
+                                  .trim()
+                                  .replaceAll(RegExp(r'/+$'), '');
+                              try {
+                                final r = await httpBridgeRequest(
+                                  'POST',
+                                  '${base.isNotEmpty ? base : 'http://127.0.0.1:19100'}/system/shutdown',
+                                );
+                                if (!mounted) return;
+                                if (r.statusCode >= 200 && r.statusCode < 300) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                          '⏻ Arrêt du PC lancé (extinction dans 3 secondes)...'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                              } catch (_) {}
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                        '⚠️ Lancez le Print Bridge local (Lancer-FullTek-Print-Bridge.bat) pour activer l\'arrêt direct du PC.'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: Icon(
+                              Icons.power_settings_new_rounded,
+                              size: 18,
+                              color: p.danger,
+                            ),
+                            label: Text(
+                              store.lang == 'ar' ? 'إيقاف الجهاز' : 'Arrêter PC',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: p.danger,
                               ),
                             ),
                           ),

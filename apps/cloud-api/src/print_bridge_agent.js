@@ -740,6 +740,35 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === 'POST' && pathname === '/system/minimize') {
+      const addr = String(req.socket?.remoteAddress || '');
+      const isLocal = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+      if (!isLocal) {
+        sendJson(res, 403, { ok: false, error: 'Action locale uniquement.' });
+        return;
+      }
+      if (process.platform === 'win32') {
+        const ps = 'Add-Type -Name W -Namespace N -MemberDefinition "[DllImport(\\"user32.dll\\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\\"user32.dll\\")] public static extern bool ShowWindow(IntPtr h, int n);"; $h = [N.W]::GetForegroundWindow(); [N.W]::ShowWindow($h, 6) | Out-Null';
+        execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], () => {});
+      }
+      sendJson(res, 200, { ok: true, minimized: true });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/system/shutdown') {
+      const addr = String(req.socket?.remoteAddress || '');
+      const isLocal = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+      if (!isLocal) {
+        sendJson(res, 403, { ok: false, error: 'Arrêt autorisé uniquement depuis le PC local.' });
+        return;
+      }
+      if (process.platform === 'win32') {
+        execFile('shutdown', ['/s', '/t', '3', '/c', 'Arrêt demandé depuis Full-Tek Resto POS'], () => {});
+      }
+      sendJson(res, 200, { ok: true, shuttingDown: true });
+      return;
+    }
+
     sendJson(res, 404, { ok: false, error: 'Route inconnue' });
   } catch (err) {
     sendJson(res, 500, { ok: false, error: err?.message || String(err) });

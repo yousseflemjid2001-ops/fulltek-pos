@@ -1148,6 +1148,28 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                         child: Text(
                                             'Régler ${pur.remainingMru.toStringAsFixed(0)} MRU'),
                                       ),
+                                    const SizedBox(height: 4),
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 2),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () => _openPurchaseDialog(
+                                        store,
+                                        initialPurchase: pur,
+                                      ),
+                                      icon: const Icon(Icons.copy_rounded,
+                                          size: 14),
+                                      label: const Text(
+                                        'Copier / Renouveler',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ],
@@ -1917,7 +1939,12 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                     onPressed: () =>
                         _openInvoiceDialog(store, docType: 'DEVIS'),
                     icon: const Icon(Icons.request_quote_outlined, size: 17),
-                    label: const Text('Nouveau Devis Multi-Lignes'),
+                    label: const Text('Nouveau Devis'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _openInvoiceDialog(store, docType: 'BL'),
+                    icon: const Icon(Icons.local_shipping_outlined, size: 17),
+                    label: const Text('Nouveau BL'),
                   ),
                   ElevatedButton.icon(
                     onPressed: () =>
@@ -2025,7 +2052,24 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                   onPressed: () =>
                                       _showA4InvoicePreview(store, inv),
                                 ),
-                                if (isDevis)
+                                IconButton(
+                                  tooltip: 'Copier / Modifier en nouveau document',
+                                  icon: const Icon(Icons.copy_rounded, size: 18),
+                                  onPressed: () => _openInvoiceDialog(
+                                    store,
+                                    docType: inv.docType,
+                                    initialInvoice: inv,
+                                  ),
+                                ),
+                                if (isDevis) ...[
+                                  OutlinedButton(
+                                    onPressed: () => _openInvoiceDialog(
+                                      store,
+                                      docType: 'BL',
+                                      initialInvoice: inv,
+                                    ),
+                                    child: const Text('→ BL'),
+                                  ),
                                   OutlinedButton(
                                     onPressed: () async {
                                       final err = await store
@@ -2037,6 +2081,15 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                             'Devis converti en Facture B2B !');
                                       }
                                     },
+                                    child: const Text('→ Facture'),
+                                  ),
+                                ] else if (inv.docType == 'BL')
+                                  OutlinedButton(
+                                    onPressed: () => _openInvoiceDialog(
+                                      store,
+                                      docType: 'FACTURE',
+                                      initialInvoice: inv,
+                                    ),
                                     child: const Text('Convertir → Facture'),
                                   )
                                 else if (!isPaid)
@@ -6117,18 +6170,29 @@ $words.
     addrCtrl.dispose();
   }
 
-  Future<void> _openPurchaseDialog(PosStore store) async {
-    int? supId = store.restoSuppliers.isNotEmpty
-        ? store.restoSuppliers.first.id
-        : null;
+  Future<void> _openPurchaseDialog(
+    PosStore store, {
+    RestoPurchase? initialPurchase,
+  }) async {
+    int? supId = initialPurchase?.supplierId ??
+        (store.restoSuppliers.isNotEmpty
+            ? store.restoSuppliers.first.id
+            : null);
     final supNameCtrl = TextEditingController(
-        text: store.restoSuppliers.isNotEmpty
-            ? store.restoSuppliers.first.name
+        text: initialPurchase?.supplierName ??
+            (store.restoSuppliers.isNotEmpty
+                ? store.restoSuppliers.first.name
+                : ''));
+    final totalCtrl = TextEditingController(
+        text: initialPurchase != null
+            ? initialPurchase.totalTtcMru.toStringAsFixed(0)
             : '');
-    final totalCtrl = TextEditingController();
     final paidCtrl = TextEditingController(text: '0');
     final freightCtrl = TextEditingController(text: '0');
-    final notesCtrl = TextEditingController();
+    final notesCtrl = TextEditingController(
+        text: initialPurchase != null
+            ? 'Renouvellement de ${initialPurchase.docNumber}'
+            : '');
     final lineQtyCtrl = TextEditingController(text: '10');
     final lineCostCtrl = TextEditingController(text: '150');
     final purScanCtrl = TextEditingController();
@@ -6137,9 +6201,20 @@ $words.
     String? purScanMsg;
     String? selectedIngId =
         store.ingredients.isNotEmpty ? store.ingredients.first.id : null;
-    final lines = <RestoPurchaseLine>[];
-    bool includeTva = true;
-    String payMethod = 'Cash';
+    final lines = <RestoPurchaseLine>[
+      if (initialPurchase != null)
+        ...initialPurchase.items.map(
+          (l) => RestoPurchaseLine(
+            ingredientId: l.ingredientId,
+            name: l.name,
+            unit: l.unit,
+            qty: l.qty,
+            unitCostMru: l.unitCostMru,
+          ),
+        ),
+    ];
+    bool includeTva = initialPurchase != null ? initialPurchase.tvaMru > 0 : true;
+    String payMethod = initialPurchase?.payMethod ?? 'Cash';
     bool isSaving = false;
 
     await showDialog<void>(
@@ -6189,10 +6264,126 @@ $words.
                       ),
                     if (store.ingredients.isNotEmpty) ...[
                       const Divider(height: 20),
-                      const Text(
-                        'Lignes Matières Premières (Entrée en stock + Recalcul PMP)',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w800, fontSize: 12.5),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Lignes Matières Premières (Entrée en stock + Recalcul PMP)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 12.5),
+                            ),
+                          ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.upload_file_rounded, size: 15),
+                            label: const Text('Importer CSV/Excel',
+                                style: TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w800)),
+                            onPressed: () async {
+                              final csvCtrl = TextEditingController();
+                              final imported = await showDialog<List<RestoPurchaseLine>>(
+                                context: ctx,
+                                builder: (c2) => AlertDialog(
+                                  title: const Text(
+                                      '📥 Importer Devis / Bon Fournisseur (CSV / Excel)'),
+                                  content: SizedBox(
+                                    width: 440,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        const Text(
+                                          'Collez vos lignes Excel/CSV (1 ligne par article) :\nFormat : Désignation ou SKU ; Quantité ; Prix Unitaire',
+                                          style: TextStyle(fontSize: 12),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        TextField(
+                                          controller: csvCtrl,
+                                          maxLines: 7,
+                                          decoration: const InputDecoration(
+                                            hintText:
+                                                'EAU MINERAL TIJIRIT;20;150\nLAIT;10;120',
+                                            border: OutlineInputBorder(),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.of(c2).pop(),
+                                      child: const Text('Annuler'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () {
+                                        final parsed = <RestoPurchaseLine>[];
+                                        for (final rawLine in csvCtrl.text
+                                            .split(RegExp(r'\r?\n'))) {
+                                          final trimmed = rawLine.trim();
+                                          if (trimmed.isEmpty) continue;
+                                          final cols = trimmed.split(
+                                              RegExp(r'[;,\t]'));
+                                          if (cols.length < 2) continue;
+                                          final key = cols[0].trim().toLowerCase();
+                                          final qty = double.tryParse(cols[1]
+                                                  .trim()
+                                                  .replaceAll(',', '.')) ??
+                                              0;
+                                          final pu = cols.length >= 3
+                                              ? (double.tryParse(cols[2]
+                                                      .trim()
+                                                      .replaceAll(',', '.')) ??
+                                                  0)
+                                              : 0.0;
+                                          if (qty <= 0) continue;
+                                          final ing = store.ingredients
+                                              .where((i) =>
+                                                  i.sku.toLowerCase() == key ||
+                                                  i.barcode.toLowerCase() ==
+                                                      key ||
+                                                  i.nameFr
+                                                      .toLowerCase()
+                                                      .contains(key))
+                                              .firstOrNull;
+                                          final effPu = pu > 0
+                                              ? pu
+                                              : (ing != null
+                                                  ? (store.lastPurchasePriceByIngId[
+                                                          ing.id] ??
+                                                      ing.pmpCostMru)
+                                                  : 0.0);
+                                          parsed.add(RestoPurchaseLine(
+                                            ingredientId: ing?.id ?? '',
+                                            name: ing?.nameFr ?? cols[0].trim(),
+                                            unit: ing?.unit ?? 'u',
+                                            qty: qty,
+                                            unitCostMru: effPu,
+                                          ));
+                                        }
+                                        Navigator.of(c2).pop(parsed);
+                                      },
+                                      child: const Text('Importer les lignes'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              csvCtrl.dispose();
+                              if (imported != null && imported.isNotEmpty) {
+                                setD(() {
+                                  lines.addAll(imported);
+                                  purScanMsg =
+                                      '✅ ${imported.length} ligne(s) importée(s) depuis CSV/Excel !';
+                                });
+                              }
+                            },
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       TextField(
@@ -6673,20 +6864,41 @@ $words.
     amountCtrl.dispose();
   }
 
-  Future<void> _openInvoiceDialog(PosStore store,
-      {required String docType}) async {
-    final clientCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final nifCtrl = TextEditingController();
-    final totalCtrl = TextEditingController();
+  Future<void> _openInvoiceDialog(
+    PosStore store, {
+    required String docType,
+    RestoB2bInvoice? initialInvoice,
+  }) async {
+    final clientCtrl =
+        TextEditingController(text: initialInvoice?.clientName ?? '');
+    final phoneCtrl =
+        TextEditingController(text: initialInvoice?.clientPhone ?? '');
+    final nifCtrl =
+        TextEditingController(text: initialInvoice?.clientNif ?? '');
+    final totalCtrl = TextEditingController(
+        text: initialInvoice != null
+            ? initialInvoice.totalTtcMru.toStringAsFixed(0)
+            : '');
     final paidCtrl = TextEditingController(text: '0');
-    final notesCtrl = TextEditingController();
+    final notesCtrl = TextEditingController(
+        text: initialInvoice != null
+            ? 'Issu de ${initialInvoice.docType} ${initialInvoice.docNumber}${initialInvoice.notes.isNotEmpty ? ' · ${initialInvoice.notes}' : ''}'
+            : '');
     final lineLabelCtrl = TextEditingController();
     final lineQtyCtrl = TextEditingController(text: '1');
     final linePriceCtrl = TextEditingController(text: '1500');
-    final lines = <RestoInvoiceLine>[];
-    bool includeTva = true;
-    String payMethod = 'Bankily';
+    final lines = <RestoInvoiceLine>[
+      if (initialInvoice != null)
+        ...initialInvoice.items.map(
+          (l) => RestoInvoiceLine(
+            label: l.label,
+            qty: l.qty,
+            unitPriceMru: l.unitPriceMru,
+          ),
+        ),
+    ];
+    bool includeTva = initialInvoice != null ? initialInvoice.tvaMru > 0 : true;
+    String payMethod = initialInvoice?.payMethod ?? 'Bankily';
     bool isSaving = false;
 
     await showDialog<void>(
