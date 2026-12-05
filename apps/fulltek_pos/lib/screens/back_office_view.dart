@@ -6493,11 +6493,32 @@ $words.
                     ? null
                     : () async {
                         setD(() => isSaving = true);
+                        final fr =
+                            double.tryParse(freightCtrl.text.trim()) ?? 0;
+                        // Auto-ajoute la ligne saisie si l'utilisateur a oublié de cliquer sur "+"
+                        if (lines.isEmpty && selectedIngId != null) {
+                          final ing = store.ingredients
+                              .where((i) => i.id == selectedIngId)
+                              .firstOrNull;
+                          final q =
+                              double.tryParse(lineQtyCtrl.text.trim()) ?? 0;
+                          final c =
+                              double.tryParse(lineCostCtrl.text.trim()) ?? 0;
+                          if (ing != null && q > 0 && c > 0) {
+                            lines.add(RestoPurchaseLine(
+                              ingredientId: ing.id,
+                              name: ing.nameFr,
+                              unit: ing.unit,
+                              qty: q,
+                              unitCostMru: c,
+                            ));
+                            totalCtrl.text =
+                                ((q * c) + fr).toStringAsFixed(0);
+                          }
+                        }
                         final total =
                             double.tryParse(totalCtrl.text.trim()) ?? 0;
                         final paid = double.tryParse(paidCtrl.text.trim()) ?? 0;
-                        final fr =
-                            double.tryParse(freightCtrl.text.trim()) ?? 0;
                         final err = await store.createRestoPurchase(
                           supplierId: supId,
                           supplierName: supNameCtrl.text,
