@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/app_updater.dart';
 import '../services/fullscreen_helper.dart';
 import '../services/http_bridge.dart';
 import '../state/pos_store.dart';
@@ -20,6 +21,7 @@ class PinLoginScreen extends StatefulWidget {
 class _PinLoginScreenState extends State<PinLoginScreen> {
   String _pin = '';
   String? _error;
+  bool _checkingUpdate = false;
   final _badgeCtrl = TextEditingController();
 
   @override
@@ -470,6 +472,83 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                               isFullscreenActive()
                                   ? 'Quitter plein écran'
                                   : 'Plein écran',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('pin_check_update_btn'),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: p.surface,
+                              side: BorderSide(
+                                  color: p.primary.withValues(alpha: 0.55)),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: _checkingUpdate
+                                ? null
+                                : () async {
+                                    setState(() => _checkingUpdate = true);
+                                    final status =
+                                        await checkAndApplyAppUpdate();
+                                    if (!mounted) return;
+                                    setState(() => _checkingUpdate = false);
+                                    if (status == 'updating') {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                              '🚀 Connexion OK ! Téléchargement de la dernière mise à jour et redémarrage...'),
+                                        ),
+                                      );
+                                    } else if (status == 'offline') {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                              '⚠️ Pas de connexion Internet — vous restez sur la version hors-ligne (données intactes).'),
+                                        ),
+                                      );
+                                    } else {
+                                      await store.fetchCloudCatalog();
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                              '✅ Catalogue & données synchronisés.'),
+                                        ),
+                                      );
+                                    }
+                                  },
+                            icon: _checkingUpdate
+                                ? SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: p.primary,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.system_update_alt_rounded,
+                                    size: 18,
+                                    color: p.primary,
+                                  ),
+                            label: Text(
+                              _checkingUpdate
+                                  ? 'Vérification...'
+                                  : (store.lang == 'ar'
+                                      ? 'تحديث'
+                                      : 'Mise à jour'),
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
