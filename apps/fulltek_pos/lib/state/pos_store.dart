@@ -272,6 +272,7 @@ class PosStore extends ChangeNotifier {
       // and load strictly from Cloud API (PostgreSQL/SQLite) or local DB.
       _resetTenantOperationalState();
       _restoreFromStorage();
+      _restoreOfflineCatalogCache();
       _restorePrinterConfigDedicated();
       _restoreThirdPartySettlements();
       _restoreKarniCustomers();
@@ -2027,6 +2028,62 @@ class PosStore extends ChangeNotifier {
 
   /// Fetches the live POS catalog from `GET /api/pos/catalog` when online.
   /// Seamlessly retains/falls back to the seeded demo menu if offline or empty.
+  static const _catalogCacheStorageKey = 'fulltek_offline_catalog_v1';
+
+  String get _scopedCatalogCacheKey => tenantCode.trim().isNotEmpty
+      ? '${_catalogCacheStorageKey}_${tenantCode.trim()}'
+      : _catalogCacheStorageKey;
+
+  void _saveOfflineCatalogCache(String rawJson) {
+    if (!_enablePersistence || rawJson.trim().isEmpty) return;
+    try {
+      localStorageWrite(_scopedCatalogCacheKey, rawJson);
+      localStorageWrite(_catalogCacheStorageKey, rawJson);
+    } catch (_) {}
+  }
+
+  /// Hydrate le Menu, Familles, Stock/Ingrédients, Tables & Zones depuis le cache local
+  /// afin que la caisse démarre avec 100% de ses articles même avec 0 Internet.
+  bool _restoreOfflineCatalogCache() {
+    try {
+      final raw = localStorageRead(_scopedCatalogCacheKey) ??
+          localStorageRead(_catalogCacheStorageKey);
+      if (raw == null || raw.trim().isEmpty) return false;
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic>) return false;
+      final parsed = CatalogMapper.fromJson(data);
+      if (parsed.categories.isNotEmpty && categories.isEmpty) {
+        categories = List<MenuCategory>.from(parsed.categories);
+      }
+      if (parsed.menuItems.isNotEmpty && menuItems.isEmpty) {
+        menuItems = List<MenuItem>.from(parsed.menuItems);
+      }
+      if (parsed.zones.isNotEmpty && zones.isEmpty) {
+        zones = List<DiningZone>.from(parsed.zones);
+      }
+      if (parsed.tables.isNotEmpty && tables.isEmpty) {
+        tables = List<DiningTable>.from(parsed.tables);
+      }
+      if (parsed.ingredients.isNotEmpty && ingredients.isEmpty) {
+        ingredients = List<Ingredient>.from(parsed.ingredients);
+      }
+      if (parsed.recipesBom.isNotEmpty && recipesBom.isEmpty) {
+        recipesBom = List<RecipeBomLine>.from(parsed.recipesBom);
+      }
+      if (parsed.deliveryZones.isNotEmpty) {
+        deliveryZones = List<DeliveryZone>.from(parsed.deliveryZones);
+        _selectedDeliveryZone ??= deliveryZones.first;
+      }
+      if (menuItems.isNotEmpty) {
+        catalogSource = 'offline_cache';
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> fetchCloudCatalog() async {
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty) {
       cloudConnected = false;
@@ -2234,6 +2291,7 @@ class PosStore extends ChangeNotifier {
       }
       _mergeCloudKarniCustomers(parsed.karniCustomers);
       _mergeCloudOrdersAndRemakes(data);
+      _saveOfflineCatalogCache(res.body);
 
       cloudConnected = true;
       accountOffline = false;
@@ -2246,7 +2304,10 @@ class PosStore extends ChangeNotifier {
       return parsed.menuItems.isNotEmpty;
     } catch (_) {
       cloudConnected = false;
-      catalogSource = 'offline_demo';
+      if (menuItems.isEmpty) {
+        _restoreOfflineCatalogCache();
+      }
+      catalogSource = menuItems.isNotEmpty ? 'offline_cache' : 'offline_demo';
       if (!_enablePersistence && tenantCode == 'FT-1041' && menuItems.isEmpty) {
         _seedMauritanianRestaurantData();
       }

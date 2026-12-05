@@ -247,6 +247,33 @@ void main() {
         expect(v, 0.0);
       }
     });
+
+    test('Rapport X Caissier: table ouverte par Serveur, encaissée par Caissier -> créditée au Caissier', () {
+      final store = PosStore();
+      // 1. Serveur (2222) ouvre Table T1 et envoie en cuisine
+      expect(store.loginWithPin('2222'), isTrue);
+      final waiterName = store.currentStaff!.name;
+      store.openOrSelectTable('T1');
+      store.addItemToActiveOrder(store.menuItems.first, customPriceMru: 500);
+      store.sendActiveOrderToKitchen();
+
+      // 2. Caissier (1234) se connecte et encaisse Table T1
+      expect(store.loginWithPin('1234'), isTrue);
+      final cashierName = store.currentStaff!.name;
+      expect(cashierName, isNot(waiterName));
+      store.openOrSelectTable('T1');
+      final closed = store.completeCheckout([
+        const PaymentEntry(method: PaymentMethod.cash, amountMru: 500),
+      ]);
+      expect(closed, isNotNull);
+      expect(closed!.cashierName, cashierName);
+
+      // 3. Rapport X du Caissier contient les 500 MRU, pas celui du Serveur
+      final reportCashier = store.generateReportX80mm(staffName: cashierName);
+      final reportWaiter = store.generateReportX80mm(staffName: waiterName);
+      expect(reportCashier, contains('500 MRU'));
+      expect(reportWaiter, isNot(contains('500 MRU')));
+    });
   });
 
   group('FullTekPosApp — Widget Integration (5 Themes, FR/AR RTL, Checkout & Z)', () {
