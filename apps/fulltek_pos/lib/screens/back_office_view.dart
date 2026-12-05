@@ -1405,10 +1405,37 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         },
     ];
 
+    final addRefCtrl = TextEditingController();
+    final addRefFocus = FocusNode();
     final addNameCtrl = TextEditingController();
     final addUnitCtrl = TextEditingController(text: 'kg');
     final addQtyCtrl = TextEditingController(text: '5');
     final addPriceCtrl = TextEditingController(text: '0');
+    String? scanFeedback;
+
+    // Catalogue unifié (Ingrédients + Articles Menu) pour recherche live & scan code-barres/Réf
+    final catalogSuggestions = <Map<String, dynamic>>[
+      for (final ing in store.ingredients)
+        {
+          'sku': ing.sku,
+          'barcode': ing.barcode,
+          'name': ing.nameFr,
+          'unit': ing.unit,
+          'unitPrice': store.lastPurchasePriceByIngId[ing.id] ?? ing.pmpCostMru,
+          'kind': 'Stock',
+        },
+      for (final item in store.menuItems)
+        if (!store.ingredients.any(
+            (i) => i.nameFr.trim().toLowerCase() == item.nameFr.trim().toLowerCase()))
+          {
+            'sku': item.sku,
+            'barcode': '',
+            'name': item.nameFr,
+            'unit': 'u',
+            'unitPrice': item.priceMru,
+            'kind': 'Menu',
+          },
+    ];
 
     String buildWhatsAppText() {
       final supName = customSupNameCtrl.text.trim().isNotEmpty
@@ -1558,11 +1585,15 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                     ...lines.asMap().entries.map((entry) {
                       final i = entry.key;
                       final l = entry.value;
+                      final refTag = '${l['ref'] ?? ''}'.trim();
                       return Card(
                         margin: const EdgeInsets.only(bottom: 4),
                         child: ListTile(
                           dense: true,
-                          title: Text('${l['name']}',
+                          title: Text(
+                              refTag.isNotEmpty
+                                  ? '[$refTag] ${l['name']}'
+                                  : '${l['name']}',
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700)),
                           subtitle: Text(
@@ -1575,14 +1606,82 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                       );
                     }),
                     const SizedBox(height: 8),
+                    // 🔫 Champ Scanner Code-Barres / Référence SKU (ajout direct au scan)
+                    TextField(
+                      controller: addRefCtrl,
+                      focusNode: addRefFocus,
+                      decoration: const InputDecoration(
+                        labelText: '🔫 Scanner Code-barres ou saisir Référence (Entrée)',
+                        hintText: 'Scannez le code-barres ou tapez SKU puis Entrée...',
+                        prefixIcon: Icon(Icons.qr_code_scanner_rounded, size: 18),
+                        isDense: true,
+                      ),
+                      onSubmitted: (raw) {
+                        final q = raw.trim().toLowerCase();
+                        if (q.isEmpty) return;
+                        final found = catalogSuggestions.where((c) {
+                          final bc = '${c['barcode'] ?? ''}'.trim().toLowerCase();
+                          final sku = '${c['sku'] ?? ''}'.trim().toLowerCase();
+                          return (bc.isNotEmpty && bc == q) ||
+                              (sku.isNotEmpty && sku == q);
+                        }).firstOrNull;
+                        if (found != null) {
+                          final qty =
+                              double.tryParse(addQtyCtrl.text.trim()) ?? 1.0;
+                          final refCode = '${found['barcode'] ?? ''}'.trim().isNotEmpty
+                              ? '${found['barcode']}'
+                              : '${found['sku'] ?? ''}';
+                          setD(() {
+                            final existingIdx = lines.indexWhere((l) =>
+                                '${l['name']}'.toLowerCase() ==
+                                '${found['name']}'.toLowerCase());
+                            if (existingIdx != -1) {
+                              lines[existingIdx]['qty'] =
+                                  ((lines[existingIdx]['qty'] as num?)?.toDouble() ?? 0) +
+                                      (qty > 0 ? qty : 1.0);
+                            } else {
+                              lines.add({
+                                'ref': refCode,
+                                'name': found['name'],
+                                'unit': found['unit'],
+                                'qty': qty > 0 ? qty : 1.0,
+                                'unitPrice':
+                                    ((found['unitPrice'] as num?)?.toDouble() ?? 0.0),
+                              });
+                            }
+                            scanFeedback = '✅ Ajouté au scan : ${found['name']}';
+                            addRefCtrl.clear();
+                          });
+                        } else {
+                          setD(() {
+                            scanFeedback =
+                                '⚠️ Aucun article avec le code/réf "$raw" — tapez la désignation ci-dessous.';
+                          });
+                        }
+                        addRefFocus.requestFocus();
+                      },
+                    ),
+                    if (scanFeedback != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        scanFeedback!,
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
                           flex: 3,
                           child: TextField(
                             controller: addNameCtrl,
+                            onChanged: (_) => setD(() {}),
                             decoration: const InputDecoration(
-                                labelText: 'Ajouter article', isDense: true),
+                              labelText: 'Désignation (tapez 1-3 lettres ex: L, LA, LAI...)',
+                              prefixIcon: Icon(Icons.search_rounded, size: 17),
+                              isDense: true,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -1619,6 +1718,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                             if (addNameCtrl.text.trim().isEmpty) return;
                             setD(() {
                               lines.add({
+                                'ref': addRefCtrl.text.trim(),
                                 'name': addNameCtrl.text.trim(),
                                 'unit': addUnitCtrl.text.trim().isEmpty
                                     ? 'u'
@@ -1630,11 +1730,79 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                         0.0,
                               });
                               addNameCtrl.clear();
+                              addRefCtrl.clear();
+                              scanFeedback = null;
                             });
                           },
                         ),
                       ],
                     ),
+                    // 🔍 Liste déroulante live de suggestions dès la 1ère lettre tapée
+                    Builder(builder: (_) {
+                      final q = addNameCtrl.text.trim().toLowerCase();
+                      if (q.isEmpty) return const SizedBox.shrink();
+                      final matches = catalogSuggestions.where((c) {
+                        final nm = '${c['name']}'.toLowerCase();
+                        final sku = '${c['sku'] ?? ''}'.toLowerCase();
+                        final bc = '${c['barcode'] ?? ''}'.toLowerCase();
+                        return nm.contains(q) || sku.contains(q) || bc.contains(q);
+                      }).toList()
+                        ..sort((a, b) {
+                          final aStarts = '${a['name']}'.toLowerCase().startsWith(q) ? 0 : 1;
+                          final bStarts = '${b['name']}'.toLowerCase().startsWith(q) ? 0 : 1;
+                          return aStarts.compareTo(bStarts);
+                        });
+                      if (matches.isEmpty) return const SizedBox.shrink();
+                      return Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        constraints: const BoxConstraints(maxHeight: 165),
+                        decoration: BoxDecoration(
+                          color: Theme.of(ctx).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: Theme.of(ctx).colorScheme.primary.withValues(alpha: 0.4)),
+                        ),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: matches.length > 8 ? 8 : matches.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (_, idx) {
+                            final m = matches[idx];
+                            final sku = '${m['sku'] ?? ''}'.trim();
+                            final bc = '${m['barcode'] ?? ''}'.trim();
+                            final refLabel = [
+                              if (sku.isNotEmpty) 'Réf: $sku',
+                              if (bc.isNotEmpty) 'CB: $bc',
+                            ].join(' · ');
+                            final pu = ((m['unitPrice'] as num?)?.toDouble() ?? 0.0);
+                            return ListTile(
+                              dense: true,
+                              visualDensity: VisualDensity.compact,
+                              title: Text(
+                                '${m['name']}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 12.5),
+                              ),
+                              subtitle: Text(
+                                '${refLabel.isNotEmpty ? '$refLabel · ' : ''}${m['unit']} · ${pu.toStringAsFixed(0)} MRU',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              trailing: const Icon(Icons.touch_app_rounded,
+                                  size: 16, color: Colors.teal),
+                              onTap: () {
+                                setD(() {
+                                  addNameCtrl.text = '${m['name']}';
+                                  addRefCtrl.text = bc.isNotEmpty ? bc : sku;
+                                  addUnitCtrl.text = '${m['unit']}';
+                                  addPriceCtrl.text = pu.toStringAsFixed(0);
+                                  scanFeedback = null;
+                                });
+                              },
+                            );
+                          },
+                        ),
+                      );
+                    }),
                     const SizedBox(height: 10),
                     TextField(
                       controller: noteCtrl,
@@ -5948,6 +6116,10 @@ $words.
     final notesCtrl = TextEditingController();
     final lineQtyCtrl = TextEditingController(text: '10');
     final lineCostCtrl = TextEditingController(text: '150');
+    final purScanCtrl = TextEditingController();
+    final purScanFocus = FocusNode();
+    final purSearchCtrl = TextEditingController();
+    String? purScanMsg;
     String? selectedIngId =
         store.ingredients.isNotEmpty ? store.ingredients.first.id : null;
     final lines = <RestoPurchaseLine>[];
@@ -6006,6 +6178,136 @@ $words.
                         style: TextStyle(
                             fontWeight: FontWeight.w800, fontSize: 12.5),
                       ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: purScanCtrl,
+                        focusNode: purScanFocus,
+                        decoration: const InputDecoration(
+                          labelText:
+                              '🔫 Scanner Code-barres ou Réf SKU (Entrée = ajout direct)',
+                          prefixIcon:
+                              Icon(Icons.qr_code_scanner_rounded, size: 18),
+                          isDense: true,
+                        ),
+                        onSubmitted: (raw) {
+                          final q = raw.trim().toLowerCase();
+                          if (q.isEmpty) return;
+                          final ing = store.ingredients.where((i) {
+                            final bc = i.barcode.trim().toLowerCase();
+                            final sku = i.sku.trim().toLowerCase();
+                            return (bc.isNotEmpty && bc == q) ||
+                                (sku.isNotEmpty && sku == q);
+                          }).firstOrNull;
+                          if (ing != null) {
+                            final qty =
+                                double.tryParse(lineQtyCtrl.text.trim()) ?? 1.0;
+                            final pu = store.lastPurchasePriceByIngId[ing.id] ??
+                                ing.pmpCostMru;
+                            setD(() {
+                              selectedIngId = ing.id;
+                              lineCostCtrl.text =
+                                  (pu > 0 ? pu : 100).toStringAsFixed(0);
+                              lines.add(RestoPurchaseLine(
+                                ingredientId: ing.id,
+                                name: ing.nameFr,
+                                unit: ing.unit,
+                                qty: qty > 0 ? qty : 1.0,
+                                unitCostMru: pu > 0 ? pu : 100,
+                              ));
+                              purScanMsg =
+                                  '✅ Scanné : ${ing.nameFr} (${ing.sku})';
+                              purScanCtrl.clear();
+                            });
+                          } else {
+                            setD(() => purScanMsg =
+                                '⚠️ Code/Réf "$raw" introuvable dans le stock.');
+                          }
+                          purScanFocus.requestFocus();
+                        },
+                      ),
+                      if (purScanMsg != null) ...[
+                        const SizedBox(height: 4),
+                        Text(purScanMsg!,
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w700)),
+                      ],
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: purSearchCtrl,
+                        onChanged: (_) => setD(() {}),
+                        decoration: const InputDecoration(
+                          labelText:
+                              '🔍 Rechercher par Désignation (tapez ex: L, LA, LAI...)',
+                          prefixIcon: Icon(Icons.search_rounded, size: 17),
+                          isDense: true,
+                        ),
+                      ),
+                      Builder(builder: (_) {
+                        final q = purSearchCtrl.text.trim().toLowerCase();
+                        if (q.isEmpty) return const SizedBox.shrink();
+                        final matches = store.ingredients.where((i) {
+                          return i.nameFr.toLowerCase().contains(q) ||
+                              i.sku.toLowerCase().contains(q) ||
+                              i.barcode.toLowerCase().contains(q);
+                        }).toList()
+                          ..sort((a, b) {
+                            final aS =
+                                a.nameFr.toLowerCase().startsWith(q) ? 0 : 1;
+                            final bS =
+                                b.nameFr.toLowerCase().startsWith(q) ? 0 : 1;
+                            return aS.compareTo(bS);
+                          });
+                        if (matches.isEmpty) return const SizedBox.shrink();
+                        return Container(
+                          margin: const EdgeInsets.only(top: 4, bottom: 4),
+                          constraints: const BoxConstraints(maxHeight: 140),
+                          decoration: BoxDecoration(
+                            color: Theme.of(ctx)
+                                .colorScheme
+                                .surfaceContainerHighest
+                                .withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                                color: Theme.of(ctx)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(alpha: 0.4)),
+                          ),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: matches.length > 7 ? 7 : matches.length,
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
+                            itemBuilder: (_, idx) {
+                              final ing = matches[idx];
+                              final pu =
+                                  store.lastPurchasePriceByIngId[ing.id] ??
+                                      ing.pmpCostMru;
+                              return ListTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                title: Text(ing.nameFr,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12)),
+                                subtitle: Text(
+                                  'Réf: ${ing.sku}${ing.barcode.isNotEmpty ? ' · CB: ${ing.barcode}' : ''} · ${ing.unit} · ${pu.toStringAsFixed(0)} MRU',
+                                  style: const TextStyle(fontSize: 10.5),
+                                ),
+                                onTap: () {
+                                  setD(() {
+                                    selectedIngId = ing.id;
+                                    if (pu > 0) {
+                                      lineCostCtrl.text = pu.toStringAsFixed(0);
+                                    }
+                                    purSearchCtrl.clear();
+                                  });
+                                },
+                              );
+                            },
+                          ),
+                        );
+                      }),
                       const SizedBox(height: 8),
                       Row(
                         children: [
