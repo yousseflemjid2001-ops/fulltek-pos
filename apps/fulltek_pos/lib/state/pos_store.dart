@@ -2113,6 +2113,18 @@ class PosStore extends ChangeNotifier {
                       .toList(),
                 })
             .toList(),
+        'flatTables': tables
+            .map((t) => {
+                  'id': t.id,
+                  'zoneId': t.zoneId,
+                  'code': t.code,
+                  'capacity': t.capacity,
+                  'shape': t.shape.name,
+                  'x': t.x,
+                  'y': t.y,
+                  'minSpendMru': t.minSpendMru,
+                })
+            .toList(),
         'deliveryZones': deliveryZones.map((dz) => dz.toJson()).toList(),
         'ingredients': ingredients.map((i) => i.toJson()).toList(),
         'recipes': recipesBom
@@ -2187,6 +2199,46 @@ class PosStore extends ChangeNotifier {
       }
       if (parsed.tables.isNotEmpty && tables.isEmpty) {
         tables = List<DiningTable>.from(parsed.tables);
+      }
+      final rawFlatTables = data['flatTables'];
+      if (rawFlatTables is List && rawFlatTables.isNotEmpty) {
+        final existingTableIds = tables.map((t) => t.id).toSet();
+        for (final rawT in rawFlatTables.whereType<Map>()) {
+          final m = Map<String, dynamic>.from(rawT);
+          final tid = '${m['id'] ?? ''}'.trim();
+          if (tid.isEmpty || existingTableIds.contains(tid)) continue;
+          final zid = '${m['zoneId'] ?? m['zone_id'] ?? 'salle'}'.trim();
+          tables.add(
+            DiningTable(
+              id: tid,
+              zoneId: zid.isNotEmpty ? zid : 'salle',
+              code: '${m['code'] ?? tid}',
+              seats: ((m['capacity'] ?? m['seats'] ?? 4) as num).toInt(),
+              shape: TableShape.fromString(m['shape']?.toString()),
+              x: ((m['x'] ?? 0) as num).toDouble(),
+              y: ((m['y'] ?? 0) as num).toDouble(),
+              minSpendMru: ((m['minSpendMru'] ?? 0) as num).toDouble(),
+            ),
+          );
+          existingTableIds.add(tid);
+        }
+      }
+      if (tables.isNotEmpty && zones.isEmpty) {
+        final zid = tables.first.zoneId.trim().isNotEmpty
+            ? tables.first.zoneId.trim()
+            : 'salle';
+        zones = [
+          DiningZone(
+            id: zid,
+            nameFr: 'Salle Principale',
+            nameAr: 'القاعة الرئيسية',
+            nameEn: 'Main Hall',
+          ),
+        ];
+      }
+      if (parsed.deliveryZones.isNotEmpty) {
+        deliveryZones = List<DeliveryZone>.from(parsed.deliveryZones);
+        _selectedDeliveryZone ??= deliveryZones.first;
       }
       if (parsed.ingredients.isNotEmpty && ingredients.isEmpty) {
         ingredients = List<Ingredient>.from(parsed.ingredients);
