@@ -6019,6 +6019,7 @@ $words.
     final addrCtrl = TextEditingController(text: existing?.address ?? '');
     String cat = existing?.category ?? _supplierCategories.first;
     if (!_supplierCategories.contains(cat)) cat = _supplierCategories.first;
+    bool isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -6064,33 +6065,47 @@ $words.
                     controller: addrCtrl,
                     decoration: const InputDecoration(labelText: 'Adresse'),
                   ),
+                  if (isSaving) ...[
+                    const SizedBox(height: 12),
+                    const LinearProgressIndicator(),
+                  ],
                 ],
               ),
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
               child: const Text('Annuler'),
             ),
             ElevatedButton(
-              onPressed: () async {
-                final err = await store.saveRestoSupplier(
-                  existingId: existing?.id,
-                  name: nameCtrl.text,
-                  phone: phoneCtrl.text,
-                  category: cat,
-                  nif: nifCtrl.text,
-                  address: addrCtrl.text,
-                );
-                if (err != null) {
-                  _toast(err, isError: true);
-                  return;
-                }
-                if (ctx.mounted) Navigator.of(ctx).pop();
-                _toast('Fournisseur enregistré en base de données.');
-              },
-              child: const Text('Enregistrer'),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      setD(() => isSaving = true);
+                      final err = await store.saveRestoSupplier(
+                        existingId: existing?.id,
+                        name: nameCtrl.text,
+                        phone: phoneCtrl.text,
+                        category: cat,
+                        nif: nifCtrl.text,
+                        address: addrCtrl.text,
+                      );
+                      if (err != null) {
+                        if (ctx.mounted) setD(() => isSaving = false);
+                        _toast(err, isError: true);
+                        return;
+                      }
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      _toast('Fournisseur enregistré en base de données.');
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Enregistrer'),
             ),
           ],
         ),
@@ -6125,6 +6140,7 @@ $words.
     final lines = <RestoPurchaseLine>[];
     bool includeTva = true;
     String payMethod = 'Cash';
+    bool isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -6454,41 +6470,62 @@ $words.
                       decoration: const InputDecoration(
                           labelText: 'Notes / N° BL Fournisseur'),
                     ),
+                    if (isSaving) ...[
+                      const SizedBox(height: 12),
+                      const LinearProgressIndicator(),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Enregistrement de la réception en cours...',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
+                onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                 child: const Text('Annuler'),
               ),
               ElevatedButton(
-                onPressed: () async {
-                  final total = double.tryParse(totalCtrl.text.trim()) ?? 0;
-                  final paid = double.tryParse(paidCtrl.text.trim()) ?? 0;
-                  final fr = double.tryParse(freightCtrl.text.trim()) ?? 0;
-                  final err = await store.createRestoPurchase(
-                    supplierId: supId,
-                    supplierName: supNameCtrl.text,
-                    totalTtcMru: total,
-                    paidMru: paid,
-                    freightMru: fr,
-                    includeTva: includeTva,
-                    payMethod: payMethod,
-                    notes: notesCtrl.text,
-                    items: lines,
-                  );
-                  if (err != null) {
-                    _toast(err, isError: true);
-                    return;
-                  }
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  _toast(lines.isNotEmpty
-                      ? 'Achat enregistré + Stock & PMP mis à jour !'
-                      : 'Achat fournisseur enregistré.');
-                },
-                child: const Text('Valider Réception & Achat'),
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        setD(() => isSaving = true);
+                        final total =
+                            double.tryParse(totalCtrl.text.trim()) ?? 0;
+                        final paid = double.tryParse(paidCtrl.text.trim()) ?? 0;
+                        final fr =
+                            double.tryParse(freightCtrl.text.trim()) ?? 0;
+                        final err = await store.createRestoPurchase(
+                          supplierId: supId,
+                          supplierName: supNameCtrl.text,
+                          totalTtcMru: total,
+                          paidMru: paid,
+                          freightMru: fr,
+                          includeTva: includeTva,
+                          payMethod: payMethod,
+                          notes: notesCtrl.text,
+                          items: lines,
+                        );
+                        if (err != null) {
+                          if (ctx.mounted) setD(() => isSaving = false);
+                          _toast(err, isError: true);
+                          return;
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        _toast(lines.isNotEmpty
+                            ? 'Achat enregistré + Stock & PMP mis à jour !'
+                            : 'Achat fournisseur enregistré.');
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Valider Réception & Achat'),
               ),
             ],
           );
@@ -6510,6 +6547,7 @@ $words.
     final amountCtrl = TextEditingController();
     String payMethod = 'Cash';
     bool includeTva = false;
+    bool isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -6563,33 +6601,48 @@ $words.
                     onChanged: (v) => setD(() => includeTva = v),
                     title: const Text('Charge avec TVA 16 % déductible'),
                   ),
+                  if (isSaving) ...[
+                    const SizedBox(height: 10),
+                    const LinearProgressIndicator(),
+                  ],
                 ],
               ),
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
               child: const Text('Annuler'),
             ),
             ElevatedButton(
-              onPressed: () async {
-                final amount = double.tryParse(amountCtrl.text.trim()) ?? 0;
-                final err = await store.addRestoExpense(
-                  category: cat,
-                  label: labelCtrl.text,
-                  amountMru: amount,
-                  includeTva: includeTva,
-                  payMethod: payMethod,
-                );
-                if (err != null) {
-                  _toast(err, isError: true);
-                  return;
-                }
-                if (ctx.mounted) Navigator.of(ctx).pop();
-                _toast('Charge enregistrée en comptabilité.');
-              },
-              child: const Text('Enregistrer'),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      setD(() => isSaving = true);
+                      final amount =
+                          double.tryParse(amountCtrl.text.trim()) ?? 0;
+                      final err = await store.addRestoExpense(
+                        category: cat,
+                        label: labelCtrl.text,
+                        amountMru: amount,
+                        includeTva: includeTva,
+                        payMethod: payMethod,
+                      );
+                      if (err != null) {
+                        if (ctx.mounted) setD(() => isSaving = false);
+                        _toast(err, isError: true);
+                        return;
+                      }
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      _toast('Charge enregistrée en comptabilité.');
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Enregistrer'),
             ),
           ],
         ),
@@ -6613,6 +6666,7 @@ $words.
     final lines = <RestoInvoiceLine>[];
     bool includeTva = true;
     String payMethod = 'Bankily';
+    bool isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -6782,39 +6836,54 @@ $words.
                       decoration: const InputDecoration(
                           labelText: 'Conditions / Notes'),
                     ),
+                    if (isSaving) ...[
+                      const SizedBox(height: 10),
+                      const LinearProgressIndicator(),
+                    ],
                   ],
                 ),
               ),
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
+                onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                 child: const Text('Annuler'),
               ),
               ElevatedButton(
-                onPressed: () async {
-                  final total = double.tryParse(totalCtrl.text.trim()) ?? 0;
-                  final paid = double.tryParse(paidCtrl.text.trim()) ?? 0;
-                  final err = await store.createRestoB2bInvoice(
-                    docType: docType,
-                    clientName: clientCtrl.text,
-                    clientPhone: phoneCtrl.text,
-                    clientNif: nifCtrl.text,
-                    totalTtcMru: total,
-                    paidMru: paid,
-                    includeTva: includeTva,
-                    payMethod: payMethod,
-                    notes: notesCtrl.text,
-                    items: lines,
-                  );
-                  if (err != null) {
-                    _toast(err, isError: true);
-                    return;
-                  }
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  _toast('$docType enregistré en base de données.');
-                },
-                child: const Text('Enregistrer'),
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        setD(() => isSaving = true);
+                        final total =
+                            double.tryParse(totalCtrl.text.trim()) ?? 0;
+                        final paid = double.tryParse(paidCtrl.text.trim()) ?? 0;
+                        final err = await store.createRestoB2bInvoice(
+                          docType: docType,
+                          clientName: clientCtrl.text,
+                          clientPhone: phoneCtrl.text,
+                          clientNif: nifCtrl.text,
+                          totalTtcMru: total,
+                          paidMru: paid,
+                          includeTva: includeTva,
+                          payMethod: payMethod,
+                          notes: notesCtrl.text,
+                          items: lines,
+                        );
+                        if (err != null) {
+                          if (ctx.mounted) setD(() => isSaving = false);
+                          _toast(err, isError: true);
+                          return;
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        _toast('$docType enregistré en base de données.');
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Enregistrer'),
               ),
             ],
           );

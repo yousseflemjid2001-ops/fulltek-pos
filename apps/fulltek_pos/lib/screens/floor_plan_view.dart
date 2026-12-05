@@ -708,6 +708,7 @@ class _FloorPlanViewState extends State<FloorPlanView> {
     }
     TableShape shape = existing?.shape ?? TableShape.square;
     String? err;
+    bool isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -722,6 +723,10 @@ class _FloorPlanViewState extends State<FloorPlanView> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (isSaving) ...[
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 8),
+                  ],
                   if (err != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -829,27 +834,44 @@ class _FloorPlanViewState extends State<FloorPlanView> {
                     style: TextStyle(color: Colors.redAccent)),
               ),
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
               child: Text(store.i18n.t('cancel')),
             ),
             ElevatedButton(
               key: const Key('save_table_btn'),
-              onPressed: () async {
-                final cap = int.tryParse(capCtrl.text.trim()) ?? 4;
-                final res = await store.saveDiningTable(
-                  existingId: existing?.id,
-                  code: codeCtrl.text,
-                  zoneId: zoneId,
-                  capacity: cap,
-                  shape: shape,
-                );
-                if (res != null) {
-                  setD(() => err = res);
-                  return;
-                }
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: Text(store.i18n.t('confirm')),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      setD(() {
+                        isSaving = true;
+                        err = null;
+                      });
+                      final cap = int.tryParse(capCtrl.text.trim()) ?? 4;
+                      final res = await store.saveDiningTable(
+                        existingId: existing?.id,
+                        code: codeCtrl.text,
+                        zoneId: zoneId,
+                        capacity: cap,
+                        shape: shape,
+                      );
+                      if (res != null) {
+                        if (ctx.mounted) {
+                          setD(() {
+                            isSaving = false;
+                            err = res;
+                          });
+                        }
+                        return;
+                      }
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(store.i18n.t('confirm')),
             ),
           ],
         ),

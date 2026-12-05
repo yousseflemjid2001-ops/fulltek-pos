@@ -3420,6 +3420,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
       'Thé/Café': 'assets/images/menu/resto_atay.jpg',
       'Desserts': 'assets/images/menu/resto_dattes.jpg',
     };
+    bool isSaving = false;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -3432,6 +3433,10 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (isSaving) ...[
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 8),
+                  ],
                   Row(
                     children: [
                       SizedBox(
@@ -3485,20 +3490,29 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
               child: const Text('Annuler'),
             ),
             ElevatedButton(
-              onPressed: () async {
-                await store.saveCategory(
-                  existingId: cat.id,
-                  nameFr: nameCtrl.text,
-                  icon: iconCtrl.text,
-                  imageUrl: imgCtrl.text,
-                );
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: const Text('Enregistrer'),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      setD(() => isSaving = true);
+                      await store.saveCategory(
+                        existingId: cat.id,
+                        nameFr: nameCtrl.text,
+                        icon: iconCtrl.text,
+                        imageUrl: imgCtrl.text,
+                      );
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Enregistrer'),
             ),
           ],
         ),

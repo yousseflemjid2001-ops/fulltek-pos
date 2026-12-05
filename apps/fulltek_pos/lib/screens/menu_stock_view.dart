@@ -118,6 +118,7 @@ class _MenuStockViewState extends State<MenuStockView> {
       'Desserts': 'assets/images/menu/resto_dattes.jpg',
     };
     String? err;
+    bool isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -133,6 +134,10 @@ class _MenuStockViewState extends State<MenuStockView> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (isSaving) ...[
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 8),
+                  ],
                   if (err != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -210,32 +215,49 @@ class _MenuStockViewState extends State<MenuStockView> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
               child: Text(store.i18n.t('cancel')),
             ),
             ElevatedButton(
               key: const Key('save_category_btn'),
-              onPressed: () async {
-                if (frCtrl.text.trim().isEmpty) {
-                  setD(() => err = 'Veuillez saisir un nom de famille.');
-                  return;
-                }
-                final res = await store.saveCategory(
-                  existingId: existing?.id,
-                  nameFr: frCtrl.text.trim(),
-                  nameAr: arCtrl.text.trim(),
-                  icon: iconCtrl.text.trim().isEmpty
-                      ? '🍽'
-                      : iconCtrl.text.trim(),
-                  imageUrl: imgCtrl.text.trim(),
-                );
-                if (res != null) {
-                  setD(() => err = res);
-                  return;
-                }
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-              child: Text(store.i18n.t('confirm')),
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      if (frCtrl.text.trim().isEmpty) {
+                        setD(() => err = 'Veuillez saisir un nom de famille.');
+                        return;
+                      }
+                      setD(() {
+                        isSaving = true;
+                        err = null;
+                      });
+                      final res = await store.saveCategory(
+                        existingId: existing?.id,
+                        nameFr: frCtrl.text.trim(),
+                        nameAr: arCtrl.text.trim(),
+                        icon: iconCtrl.text.trim().isEmpty
+                            ? '🍽'
+                            : iconCtrl.text.trim(),
+                        imageUrl: imgCtrl.text.trim(),
+                      );
+                      if (res != null) {
+                        if (ctx.mounted) {
+                          setD(() {
+                            isSaving = false;
+                            err = res;
+                          });
+                        }
+                        return;
+                      }
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(store.i18n.t('confirm')),
             ),
           ],
         ),
