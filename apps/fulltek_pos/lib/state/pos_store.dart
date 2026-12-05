@@ -2089,25 +2089,31 @@ class PosStore extends ChangeNotifier {
                   'active': !m.isOutOfStock,
                 })
             .toList(),
-        'zones': zones
+        'diningZones': zones
             .map((z) => {
                   'id': z.id,
                   'name_fr': z.nameFr,
                   'name_ar': z.nameAr,
+                  'name_en': z.nameEn,
                   'is_vip': z.isVip,
+                  'zone_type': z.zoneType,
+                  'min_spend_mru': z.minSpendMru,
+                  'tables': tables
+                      .where((t) => t.zoneId == z.id)
+                      .map((t) => {
+                            'id': t.id,
+                            'code': t.code,
+                            'seats': t.capacity,
+                            'capacity': t.capacity,
+                            'shape': t.shape.name,
+                            'x': t.x,
+                            'y': t.y,
+                            'min_spend_mru': t.minSpendMru,
+                          })
+                      .toList(),
                 })
             .toList(),
-        'tables': tables
-            .map((t) => {
-                  'id': t.id,
-                  'zone_id': t.zoneId,
-                  'code': t.code,
-                  'capacity': t.capacity,
-                  'shape': t.shape.name,
-                  'x': t.x,
-                  'y': t.y,
-                })
-            .toList(),
+        'deliveryZones': deliveryZones.map((dz) => dz.toJson()).toList(),
         'ingredients': ingredients.map((i) => i.toJson()).toList(),
         'recipes': recipesBom
             .map((r) => {
