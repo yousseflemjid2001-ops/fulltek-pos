@@ -29,6 +29,7 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
   late final TextEditingController _waCtrl;
   late final TextEditingController _welcomeFrCtrl;
   late final TextEditingController _welcomeArCtrl;
+  late final TextEditingController _pauseReasonCtrl;
   bool _savingSettings = false;
 
   @override
@@ -42,6 +43,7 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
     );
     _welcomeFrCtrl = TextEditingController(text: widget.store.qrWelcomeFr);
     _welcomeArCtrl = TextEditingController(text: widget.store.qrWelcomeAr);
+    _pauseReasonCtrl = TextEditingController(text: widget.store.qrPauseReason);
     Future.microtask(() async {
       await widget.store.fetchQrMenuSettings();
       await widget.store.fetchIncomingQrActivity();
@@ -51,6 +53,7 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
             : widget.store.storePhone;
         _welcomeFrCtrl.text = widget.store.qrWelcomeFr;
         _welcomeArCtrl.text = widget.store.qrWelcomeAr;
+        _pauseReasonCtrl.text = widget.store.qrPauseReason;
       }
     });
   }
@@ -60,6 +63,7 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
     _waCtrl.dispose();
     _welcomeFrCtrl.dispose();
     _welcomeArCtrl.dispose();
+    _pauseReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -1126,6 +1130,188 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                 onChanged: (v) =>
                     store.saveQrMenuSettings(requirePosValidation: v),
               ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: (!store.qrAllowDelivery || !store.qrAllowTakeaway)
+                      ? p.danger.withValues(alpha: 0.08)
+                      : p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: (!store.qrAllowDelivery || !store.qrAllowTakeaway)
+                        ? p.danger.withValues(alpha: 0.45)
+                        : p.border,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          (!store.qrAllowDelivery && !store.qrAllowTakeaway)
+                              ? Icons.pause_circle_filled_rounded
+                              : Icons.delivery_dining_rounded,
+                          color: (!store.qrAllowDelivery || !store.qrAllowTakeaway)
+                              ? p.danger
+                              : p.primary,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '🛑 Arrêt / Pause Commandes en Ligne (Nuit, Rush ou Panne)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 13.5,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        store.qrAllowDelivery
+                            ? '🛵 Livraison en ligne : OUVERTE'
+                            : '🛵 Livraison en ligne : EN PAUSE (Bloquée)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: store.qrAllowDelivery ? p.success : p.danger,
+                        ),
+                      ),
+                      value: store.qrAllowDelivery,
+                      onChanged: (v) async {
+                        final ok = await store.saveQrMenuSettings(
+                          allowDelivery: v,
+                          pauseReason: _pauseReasonCtrl.text,
+                        );
+                        _toast(ok
+                            ? (v
+                                ? '✅ Livraison en ligne réouverte.'
+                                : '🛑 Livraison en ligne mise en pause.')
+                            : '⚠️ Enregistré en local (hors-ligne).');
+                      },
+                    ),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        store.qrAllowTakeaway
+                            ? '🛍️ À emporter en ligne : OUVERT'
+                            : '🛍️ À emporter en ligne : EN PAUSE (Bloqué)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: store.qrAllowTakeaway ? p.success : p.danger,
+                        ),
+                      ),
+                      value: store.qrAllowTakeaway,
+                      onChanged: (v) async {
+                        final ok = await store.saveQrMenuSettings(
+                          allowTakeaway: v,
+                          pauseReason: _pauseReasonCtrl.text,
+                        );
+                        _toast(ok
+                            ? (v
+                                ? '✅ Commandes À emporter réouvertes.'
+                                : '🛑 Commandes À emporter mises en pause.')
+                            : '⚠️ Enregistré en local (hors-ligne).');
+                      },
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor:
+                                  (!store.qrAllowDelivery && !store.qrAllowTakeaway)
+                                      ? p.success
+                                      : p.danger,
+                            ),
+                            onPressed: () async {
+                              final reopen = !store.qrAllowDelivery &&
+                                  !store.qrAllowTakeaway;
+                              final ok = await store.saveQrMenuSettings(
+                                allowDelivery: reopen,
+                                allowTakeaway: reopen,
+                                pauseReason: _pauseReasonCtrl.text,
+                              );
+                              _toast(ok
+                                  ? (reopen
+                                      ? '▶️ Livraison & Emporter réouverts !'
+                                      : '🛑 Livraison & Emporter STOPPÉS (clients bloqués).')
+                                  : '⚠️ Enregistré en local.');
+                            },
+                            icon: Icon(
+                              (!store.qrAllowDelivery && !store.qrAllowTakeaway)
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.stop_circle_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              (!store.qrAllowDelivery && !store.qrAllowTakeaway)
+                                  ? '▶️ RÉOUVRIR LIVRAISON & EMPORTER'
+                                  : '🛑 STOPPER LIVRAISON & EMPORTER',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w900, fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _pauseReasonCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Message affiché au client en cas de pause',
+                        hintText:
+                            'Ex: Fermé pour la nuit (réouverture à 11h) ou coupure réseau',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int>(
+                      initialValue: const [0, 3, 5, 10, 15]
+                              .contains(store.qrAutoPauseOfflineMin)
+                          ? store.qrAutoPauseOfflineMin
+                          : 0,
+                      decoration: const InputDecoration(
+                        labelText:
+                            '📡 Auto-Pause si la caisse perd Internet (anti-paiement sans réception)',
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 0, child: Text('Désactivé (manuel uniquement)')),
+                        DropdownMenuItem(
+                            value: 3,
+                            child: Text('Bloquer après 3 min sans signal caisse')),
+                        DropdownMenuItem(
+                            value: 5,
+                            child: Text('Bloquer après 5 min sans signal caisse (Recommandé)')),
+                        DropdownMenuItem(
+                            value: 10,
+                            child: Text('Bloquer après 10 min sans signal caisse')),
+                        DropdownMenuItem(
+                            value: 15,
+                            child: Text('Bloquer après 15 min sans signal caisse')),
+                      ],
+                      onChanged: (val) async {
+                        if (val == null) return;
+                        await store.saveQrMenuSettings(autoPauseOfflineMin: val);
+                        _toast(val > 0
+                            ? '📡 Auto-Pause activée ($val min sans connexion caisse).'
+                            : 'Auto-Pause désactivée.');
+                      },
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 10),
               TextField(
                 controller: _waCtrl,
@@ -1159,6 +1345,7 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                           whatsappNumber: _waCtrl.text,
                           welcomeFr: _welcomeFrCtrl.text,
                           welcomeAr: _welcomeArCtrl.text,
+                          pauseReason: _pauseReasonCtrl.text,
                         );
                         if (mounted) {
                           setState(() => _savingSettings = false);

@@ -279,6 +279,7 @@ class PosStore extends ChangeNotifier {
       _restoreTreasuryMovements();
       _restorePayrollEmployees();
       _restorePayrollTransactions();
+      _restoreDeliveryDrivers();
       _startCloudAutoSyncTimer();
       if (cloudJwtToken != null &&
           cloudJwtToken!.isNotEmpty &&
@@ -676,6 +677,7 @@ class PosStore extends ChangeNotifier {
           treasuryMovements.take(500).map((m) => m.toJson()).toList(),
       'thirdPartySettlements':
           thirdPartySettlements.take(400).map((s) => s.toJson()).toList(),
+      'deliveryDrivers': deliveryDrivers.map((d) => d.toJson()).toList(),
       'stationPrinters': stationPrinters,
       'onlinePaymentProofsByKey': {
         for (final e in onlinePaymentProofsByKey.entries)
@@ -1195,7 +1197,8 @@ class PosStore extends ChangeNotifier {
       if (map['payrollEmployees'] is List ||
           map['payrollTransactions'] is List ||
           map['treasuryMovements'] is List ||
-          map['thirdPartySettlements'] is List) {
+          map['thirdPartySettlements'] is List ||
+          map['deliveryDrivers'] is List) {
         _applyErpFinancialStateMap(map, persistLocal: false, notify: false);
       }
       final rawPrinters = map['stationPrinters'] as Map?;
@@ -1988,6 +1991,7 @@ class PosStore extends ChangeNotifier {
       _restoreTreasuryMovements();
       _restorePayrollEmployees();
       _restorePayrollTransactions();
+      _restoreDeliveryDrivers();
       await fetchCloudCatalog();
       notifyListeners();
       return null;
@@ -6662,10 +6666,13 @@ class PosStore extends ChangeNotifier {
   static const _treasuryStorageKey = 'fulltek_treasury_movements_v1';
   static const _payrollEmpStorageKey = 'fulltek_payroll_employees_v1';
   static const _payrollTxStorageKey = 'fulltek_payroll_tx_v1';
+  static const _driversStorageKey = 'fulltek_delivery_drivers_v1';
 
   final List<TreasuryMovement> treasuryMovements = [];
   final List<PayrollEmployee> payrollEmployees = [];
   final List<PayrollTransaction> payrollTransactions = [];
+  final List<DeliveryDriver> deliveryDrivers = [];
+  final Set<String> _deletedDriverIds = {};
 
   String get _scopedTreasuryKey => tenantCode.trim().isNotEmpty
       ? '${_treasuryStorageKey}_${tenantCode.trim()}'
@@ -6678,6 +6685,128 @@ class PosStore extends ChangeNotifier {
   String get _scopedPayrollTxKey => tenantCode.trim().isNotEmpty
       ? '${_payrollTxStorageKey}_${tenantCode.trim()}'
       : _payrollTxStorageKey;
+
+  String get _scopedDriversKey => tenantCode.trim().isNotEmpty
+      ? '${_driversStorageKey}_${tenantCode.trim()}'
+      : _driversStorageKey;
+
+  void _saveDeliveryDrivers() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _scopedDriversKey,
+        jsonEncode(deliveryDrivers.map((d) => d.toJson()).toList()),
+      );
+      _scheduleErpFinancialCloudSync();
+    } catch (_) {}
+  }
+
+  void _restoreDeliveryDrivers() {
+    try {
+      final raw = localStorageRead(_scopedDriversKey) ??
+          localStorageRead(_driversStorageKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      for (final item in list.whereType<Map>()) {
+        final d = DeliveryDriver.fromJson(Map<String, dynamic>.from(item));
+        if (d.id.isNotEmpty &&
+            !_deletedDriverIds.contains(d.id) &&
+            !deliveryDrivers.any((x) => x.id == d.id)) {
+          deliveryDrivers.add(d);
+        }
+      }
+    } catch (_) {}
+  }
+
+  DeliveryDriver upsertDeliveryDriver({
+    String? existingId,
+    required String name,
+    String phone = '',
+    String vehicle = 'Moto',
+    bool isActive = true,
+  }) {
+    final cleanName = name.trim();
+    final cleanPhone = phone.trim();
+    final cleanVeh = vehicle.trim().isEmpty ? 'Moto' : vehicle.trim();
+    if (existingId != null) {
+      final idx = deliveryDrivers.indexWhere((d) => d.id == existingId);
+      if (idx != -1) {
+        final updated = deliveryDrivers[idx].copyWith(
+          name: cleanName,
+          phone: cleanPhone,
+          vehicle: cleanVeh,
+          isActive: isActive,
+        );
+        deliveryDrivers[idx] = updated;
+        _saveDeliveryDrivers();
+        notifyListeners();
+        return updated;
+      }
+    }
+    final created = DeliveryDriver(
+      id: 'DRV-${DateTime.now().millisecondsSinceEpoch % 100000}-${math.Random().nextInt(999)}',
+      name: cleanName,
+      phone: cleanPhone,
+      vehicle: cleanVeh,
+      isActive: isActive,
+    );
+    deliveryDrivers.add(created);
+    _saveDeliveryDrivers();
+    notifyListeners();
+    return created;
+  }
+
+  void deleteDeliveryDriver(String id) {
+    deliveryDrivers.removeWhere((d) => d.id == id);
+    _deletedDriverIds.add(id);
+    _saveDeliveryDrivers();
+    notifyListeners();
+  }
+
+  /// Répartition des ventes non clôturées par Vendeur / Caissier / Tablette
+  /// pour contrôle dans Rapport X et avant Clôture Z.
+  Map<String, ({int count, double totalMru})> get unclosedSalesByStaff {
+    final map = <String, ({int count, double totalMru})>{};
+    for (final o in _completedOrders) {
+      if (o.isTraining) continue;
+      if (_lastZClosedAt != null &&
+          o.paidAt != null &&
+          !o.paidAt!.isAfter(_lastZClosedAt!)) {
+        continue;
+      }
+      final label =
+          (o.cashierName ?? o.serverName ?? o.staffName).trim().isNotEmpty
+              ? (o.cashierName ?? o.serverName ?? o.staffName).trim()
+              : 'Caisse';
+      final prev = map[label] ?? (count: 0, totalMru: 0.0);
+      map[label] = (
+        count: prev.count + 1,
+        totalMru: prev.totalMru + o.netTotal,
+      );
+    }
+    return map;
+  }
+
+  /// Synchronisation complète multi-caisses & tablettes avant Clôture Z :
+  /// 1) pousse la file locale en attente vers le Cloud
+  /// 2) récupère toutes les ventes & tables ouvertes des autres caisses/tablettes
+  Future<String> syncAllDevicesBeforeZ() async {
+    int pushed = 0;
+    if (pendingSyncCount > 0 || _erpFinancialDirty) {
+      pushed = await syncPendingToCloud();
+    }
+    final catalogOk = await fetchCloudCatalog();
+    await pullCloudLiveState();
+    await fetchIncomingQrActivity();
+    final byStaff = unclosedSalesByStaff;
+    final totalTickets = byStaff.values.fold<int>(0, (s, v) => s + v.count);
+    final totalMru = byStaff.values.fold<double>(0.0, (s, v) => s + v.totalMru);
+    if (!catalogOk && accountOffline) {
+      return '⚠️ Mode hors-ligne : $totalTickets ticket(s) locaux (${totalMru.toStringAsFixed(0)} MRU) · $pendingSyncCount en attente.';
+    }
+    return '✅ Synchro multi-caisses terminée : $totalTickets ticket(s) (${totalMru.toStringAsFixed(0)} MRU) sur ${byStaff.length} vendeur(s) · $pushed poussé(s), $pendingSyncCount en attente.';
+  }
 
   bool _erpSyncScheduled = false;
   bool _erpFinancialDirty = false;
@@ -6744,6 +6873,10 @@ class PosStore extends ChangeNotifier {
         _scopedPayrollTxKey,
         jsonEncode(
             payrollTransactions.take(600).map((e) => e.toJson()).toList()),
+      );
+      localStorageWrite(
+        _scopedDriversKey,
+        jsonEncode(deliveryDrivers.map((d) => d.toJson()).toList()),
       );
     } catch (_) {}
   }
@@ -6826,6 +6959,28 @@ class PosStore extends ChangeNotifier {
     }
     payrollTransactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
+    // Merge delivery drivers by id
+    final rawDrivers = (data['deliveryDrivers'] as List?) ?? const [];
+    for (final raw in rawDrivers) {
+      if (raw is! Map) continue;
+      final drv = DeliveryDriver.fromJson(Map<String, dynamic>.from(raw));
+      if (drv.id.isEmpty || _deletedDriverIds.contains(drv.id)) continue;
+      final idx = deliveryDrivers.indexWhere((d) => d.id == drv.id);
+      if (idx == -1) {
+        deliveryDrivers.add(drv);
+        updated = true;
+      } else {
+        final cur = deliveryDrivers[idx];
+        if (cur.name != drv.name ||
+            cur.phone != drv.phone ||
+            cur.vehicle != drv.vehicle ||
+            cur.isActive != drv.isActive) {
+          deliveryDrivers[idx] = drv;
+          updated = true;
+        }
+      }
+    }
+
     if (updated) {
       if (persistLocal) _persistErpFinancialLocalOnly();
       if (notify) notifyListeners();
@@ -6870,6 +7025,10 @@ class PosStore extends ChangeNotifier {
               payrollEmployees.map((e) => e.toJson()).toList(),
           'payrollTransactions':
               payrollTransactions.take(600).map((t) => t.toJson()).toList(),
+          'deliveryDrivers':
+              deliveryDrivers.map((d) => d.toJson()).toList(),
+          if (_deletedDriverIds.isNotEmpty)
+            'deletedDeliveryDriverIds': _deletedDriverIds.toList(),
         }),
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -11186,6 +11345,10 @@ TOTAL TEST :                     250 MRU
   bool qrMenuEnabled = true;
   bool qrAllowOrdering = true;
   bool qrRequirePosValidation = true;
+  bool qrAllowDelivery = true;
+  bool qrAllowTakeaway = true;
+  String qrPauseReason = '';
+  int qrAutoPauseOfflineMin = 0;
   String qrWhatsappNumber = '';
   String qrWelcomeFr =
       'Bienvenue ! Scannez, choisissez et commandez en un clic.';
@@ -11233,6 +11396,10 @@ TOTAL TEST :                     250 MRU
           qrMenuEnabled = s['enabled'] != false;
           qrAllowOrdering = s['allowOrdering'] != false;
           qrRequirePosValidation = s['requirePosValidation'] != false;
+          qrAllowDelivery = s['allowDelivery'] != false;
+          qrAllowTakeaway = s['allowTakeaway'] != false;
+          qrPauseReason = '${s['pauseReason'] ?? ''}';
+          qrAutoPauseOfflineMin = ((s['autoPauseOfflineMin'] ?? 0) as num).toInt();
           qrWhatsappNumber = '${s['whatsappNumber'] ?? ''}';
           qrWelcomeFr = '${s['welcomeFr'] ?? qrWelcomeFr}';
           qrWelcomeAr = '${s['welcomeAr'] ?? qrWelcomeAr}';
@@ -11246,6 +11413,10 @@ TOTAL TEST :                     250 MRU
     bool? enabled,
     bool? allowOrdering,
     bool? requirePosValidation,
+    bool? allowDelivery,
+    bool? allowTakeaway,
+    String? pauseReason,
+    int? autoPauseOfflineMin,
     String? whatsappNumber,
     String? welcomeFr,
     String? welcomeAr,
@@ -11254,6 +11425,12 @@ TOTAL TEST :                     250 MRU
     if (allowOrdering != null) qrAllowOrdering = allowOrdering;
     if (requirePosValidation != null) {
       qrRequirePosValidation = requirePosValidation;
+    }
+    if (allowDelivery != null) qrAllowDelivery = allowDelivery;
+    if (allowTakeaway != null) qrAllowTakeaway = allowTakeaway;
+    if (pauseReason != null) qrPauseReason = pauseReason.trim();
+    if (autoPauseOfflineMin != null) {
+      qrAutoPauseOfflineMin = autoPauseOfflineMin.clamp(0, 120);
     }
     if (whatsappNumber != null) qrWhatsappNumber = whatsappNumber.trim();
     if (welcomeFr != null) qrWelcomeFr = welcomeFr.trim();
@@ -11273,6 +11450,10 @@ TOTAL TEST :                     250 MRU
           'enabled': qrMenuEnabled,
           'allowOrdering': qrAllowOrdering,
           'requirePosValidation': qrRequirePosValidation,
+          'allowDelivery': qrAllowDelivery,
+          'allowTakeaway': qrAllowTakeaway,
+          'pauseReason': qrPauseReason,
+          'autoPauseOfflineMin': qrAutoPauseOfflineMin,
           'whatsappNumber': qrWhatsappNumber,
           'welcomeFr': qrWelcomeFr,
           'welcomeAr': qrWelcomeAr,

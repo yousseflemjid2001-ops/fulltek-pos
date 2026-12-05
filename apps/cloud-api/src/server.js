@@ -28,7 +28,7 @@ const {
 } = require('./auth');
 const { importCatalog } = require('./catalogImport');
 const { handleCommercialRoute, ensureCommercialDefaults } = require('./commercial');
-const { ensureQrMenuSchema, handlePublicQrRoute, handlePosQrRoute } = require('./qrMenu');
+const { ensureQrMenuSchema, touchPosHeartbeat, handlePublicQrRoute, handlePosQrRoute } = require('./qrMenu');
 
 const DEFAULT_ENABLED_THEMES = ['01', '04', '06', '07', '11'];
 const DEFAULT_PAY_METHODS = ['Cash', 'Bankily', 'Masrivi', 'Sedad', 'Bimbank', 'Click', 'Karni'];
@@ -1750,6 +1750,7 @@ function createApp(options = {}) {
       // 2b-live. Real-Time Multi-Device Sync (Tables, Open Orders & KDS) over Cloud API
       if (req.method === 'GET' && p === '/api/pos/live-state') {
         const tenantId = currentTenant.id;
+        touchPosHeartbeat(database, tenantId);
         const sinceRaw = url.searchParams.get('since');
         const since = sinceRaw != null ? Number(sinceRaw) : -1;
         const bucket = getLiveTenantBucket(tenantId);
@@ -3141,6 +3142,7 @@ function createApp(options = {}) {
           treasuryMovements: Array.isArray(parsed.treasuryMovements) ? parsed.treasuryMovements : [],
           payrollEmployees: Array.isArray(parsed.payrollEmployees) ? parsed.payrollEmployees : [],
           payrollTransactions: Array.isArray(parsed.payrollTransactions) ? parsed.payrollTransactions : [],
+          deliveryDrivers: Array.isArray(parsed.deliveryDrivers) ? parsed.deliveryDrivers : [],
           updatedAt: parsed.updatedAt || null,
         });
       }
@@ -3198,6 +3200,16 @@ function createApp(options = {}) {
           sortByDate: false,
         }).filter((e) => !deletedEmpIds.has(String(e.id)));
 
+        const deletedDriverIds = new Set(
+          Array.isArray(b.deletedDeliveryDriverIds)
+            ? b.deletedDeliveryDriverIds.map((x) => String(x))
+            : [],
+        );
+        const mergedDrivers = mergeById(cur.deliveryDrivers, b.deliveryDrivers, {
+          maxItems: 200,
+          sortByDate: false,
+        }).filter((d) => !deletedDriverIds.has(String(d.id)));
+
         const nextState = {
           thirdPartySettlements: mergeById(cur.thirdPartySettlements, b.thirdPartySettlements, {
             maxItems: 500,
@@ -3213,6 +3225,7 @@ function createApp(options = {}) {
             maxItems: 600,
             sortByDate: true,
           }),
+          deliveryDrivers: mergedDrivers,
           updatedAt: new Date().toISOString(),
         };
         database

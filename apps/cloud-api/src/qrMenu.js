@@ -79,6 +79,34 @@ function ensureQrMenuSchema(database) {
     CREATE INDEX IF NOT EXISTS idx_qr_alerts_tenant_status
       ON qr_alerts (tenant_id, status, created_at DESC);
   `);
+  // Safe additive migrations for online delivery/takeaway pause & offline watchdog
+  const qrCols = database.prepare('PRAGMA table_info(qr_settings)').all().map((c) => c.name);
+  const addCol = (name, defSql) => {
+    if (!qrCols.includes(name)) {
+      database.exec(`ALTER TABLE qr_settings ADD COLUMN ${name} ${defSql}`);
+    }
+  };
+  addCol('allow_delivery', 'INTEGER NOT NULL DEFAULT 1');
+  addCol('allow_takeaway', 'INTEGER NOT NULL DEFAULT 1');
+  addCol('pause_reason', "TEXT NOT NULL DEFAULT ''");
+  addCol('auto_pause_offline_min', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('last_pos_heartbeat_at', "TEXT NOT NULL DEFAULT ''");
+}
+
+const _lastHeartbeatWriteMs = new Map();
+function touchPosHeartbeat(database, tenantId) {
+  if (!tenantId) return;
+  const now = Date.now();
+  const prev = _lastHeartbeatWriteMs.get(tenantId) || 0;
+  if (now - prev < 30000) return;
+  _lastHeartbeatWriteMs.set(tenantId, now);
+  try {
+    ensureQrMenuSchema(database);
+    const nowIso = new Date(now).toISOString();
+    database
+      .prepare('UPDATE qr_settings SET last_pos_heartbeat_at = ? WHERE tenant_id = ?')
+      .run(nowIso, tenantId);
+  } catch (_) {}
 }
 
 function getOrCreateQrSettings(database, tenant) {
@@ -87,6 +115,18 @@ function getOrCreateQrSettings(database, tenant) {
     .prepare('SELECT * FROM qr_settings WHERE tenant_id = ?')
     .get(tenant.id);
   if (row) {
+    const allowDelivery = row.allow_delivery == null ? true : Number(row.allow_delivery) === 1;
+    const allowTakeaway = row.allow_takeaway == null ? true : Number(row.allow_takeaway) === 1;
+    const pauseReason = String(row.pause_reason || '');
+    const autoPauseOfflineMin = Math.max(0, Number(row.auto_pause_offline_min || 0));
+    const lastPosHeartbeatAt = String(row.last_pos_heartbeat_at || '');
+    let posOfflineAutoPaused = false;
+    if (autoPauseOfflineMin > 0) {
+      const hbTs = Date.parse(lastPosHeartbeatAt || '') || 0;
+      if (!hbTs || (Date.now() - hbTs) > autoPauseOfflineMin * 60 * 1000) {
+        posOfflineAutoPaused = true;
+      }
+    }
     return {
       enabled: Number(row.enabled) === 1,
       allowOrdering: Number(row.allow_ordering) === 1,
@@ -94,6 +134,14 @@ function getOrCreateQrSettings(database, tenant) {
       whatsappNumber: String(row.whatsapp_number || tenant.phone || ''),
       welcomeFr: String(row.welcome_fr || ''),
       welcomeAr: String(row.welcome_ar || ''),
+      allowDelivery,
+      allowTakeaway,
+      pauseReason,
+      autoPauseOfflineMin,
+      lastPosHeartbeatAt,
+      posOfflineAutoPaused,
+      effectiveAllowDelivery: allowDelivery && !posOfflineAutoPaused,
+      effectiveAllowTakeaway: allowTakeaway && !posOfflineAutoPaused,
     };
   }
   const nowIso = new Date().toISOString();
@@ -110,6 +158,14 @@ function getOrCreateQrSettings(database, tenant) {
     whatsappNumber: String(tenant.phone || ''),
     welcomeFr: 'Bienvenue ! Scannez, choisissez et commandez en un clic.',
     welcomeAr: 'مرحباً بكم! تصفحوا القائمة واطلبوا بضغطة زر.',
+    allowDelivery: true,
+    allowTakeaway: true,
+    pauseReason: '',
+    autoPauseOfflineMin: 0,
+    lastPosHeartbeatAt: '',
+    posOfflineAutoPaused: false,
+    effectiveAllowDelivery: true,
+    effectiveAllowTakeaway: true,
   };
 }
 
@@ -768,6 +824,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       </div>
     </section>
 
+    <div id="pauseBanner" class="hidden" style="margin:10px 0;padding:12px 14px;border-radius:12px;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.5);color:#fecaca;font-size:13px;font-weight:800;line-height:1.4;"></div>
     <div id="trackerBox" class="tracker hidden"></div>
 
     <div class="sticky-nav">
@@ -1094,6 +1151,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         renderTableQuickChips();
         renderCats();
         renderGrid();
+        applyOnlineChannelGuards();
         setMode(serviceMode);
         if (activeOrderCode) pollOrderStatus();
       } catch (e) {
@@ -1256,7 +1314,43 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       document.getElementById('cartTotalLabel').textContent = cartSubtotal().toFixed(0) + ' MRU →';
     }
 
+    function applyOnlineChannelGuards() {
+      const s = menuData?.settings || {};
+      const canDeliv = s.effectiveAllowDelivery !== false;
+      const canTake = s.effectiveAllowTakeaway !== false;
+      document.querySelectorAll('[data-mode="delivery"]').forEach(b => {
+        b.style.display = canDeliv ? '' : 'none';
+      });
+      document.querySelectorAll('[data-mode="takeaway"]').forEach(b => {
+        b.style.display = canTake ? '' : 'none';
+      });
+      if (serviceMode === 'delivery' && !canDeliv) {
+        serviceMode = canTake ? 'takeaway' : 'dine_in';
+      } else if (serviceMode === 'takeaway' && !canTake) {
+        serviceMode = canDeliv ? 'delivery' : 'dine_in';
+      }
+      const banner = document.getElementById('pauseBanner');
+      if (banner) {
+        const pausedParts = [];
+        if (!canDeliv) pausedParts.push('🛵 Livraison');
+        if (!canTake) pausedParts.push('🛍 Emporter');
+        if (pausedParts.length > 0) {
+          const customReason = (s.pauseReason || '').trim();
+          const defaultReason = s.posOfflineAutoPaused
+            ? 'Restaurant momentanément hors-ligne (connexion interrompue). Merci de réessayer dans quelques instants.'
+            : (pausedParts.join(' & ') + ' momentanément suspendu(s).');
+          banner.textContent = '⏸️ ' + (customReason || defaultReason);
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+      }
+    }
+
     function setMode(m) {
+      const s = menuData?.settings || {};
+      if (m === 'delivery' && s.effectiveAllowDelivery === false) return;
+      if (m === 'takeaway' && s.effectiveAllowTakeaway === false) return;
       serviceMode = m;
       document.querySelectorAll('.mode-btn, .qmode').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
       document.getElementById('tableInputWrap').classList.toggle('hidden', m !== 'dine_in');
@@ -1606,6 +1700,26 @@ async function handlePublicQrRoute({
     const serviceMode = ['dine_in', 'takeaway', 'delivery'].includes(b.serviceMode)
       ? b.serviceMode
       : 'dine_in';
+    if (serviceMode === 'delivery' && !settings.effectiveAllowDelivery) {
+      sendJson(res, 403, {
+        error:
+          settings.pauseReason ||
+          (settings.posOfflineAutoPaused
+            ? 'Le restaurant est momentanément hors-ligne : livraison suspendue par sécurité.'
+            : 'La livraison en ligne est momentanément suspendue.'),
+      });
+      return true;
+    }
+    if (serviceMode === 'takeaway' && !settings.effectiveAllowTakeaway) {
+      sendJson(res, 403, {
+        error:
+          settings.pauseReason ||
+          (settings.posOfflineAutoPaused
+            ? 'Le restaurant est momentanément hors-ligne : commandes À emporter suspendues par sécurité.'
+            : 'Les commandes À emporter en ligne sont momentanément suspendues.'),
+      });
+      return true;
+    }
     const rawTableName = String(b.tableName || '').trim();
     const tableName = (serviceMode === 'dine_in' && !rawTableName) ? '1' : rawTableName;
     const customerName = String(b.customerName || '').trim();
@@ -1841,6 +1955,7 @@ async function handlePosQrRoute({
 
   // GET /api/pos/qr/settings
   if (req.method === 'GET' && pathname === '/api/pos/qr/settings') {
+    touchPosHeartbeat(database, currentTenant.id);
     const settings = getOrCreateQrSettings(database, currentTenant);
     sendJson(res, 200, { ok: true, settings });
     return true;
@@ -1848,6 +1963,7 @@ async function handlePosQrRoute({
 
   // PUT /api/pos/qr/settings
   if (req.method === 'PUT' && pathname === '/api/pos/qr/settings') {
+    touchPosHeartbeat(database, currentTenant.id);
     const cur = getOrCreateQrSettings(database, currentTenant);
     const b = (await readJsonBody(req, standardLimit)) || {};
     const enabled = typeof b.enabled === 'boolean' ? b.enabled : cur.enabled;
@@ -1861,14 +1977,26 @@ async function handlePosQrRoute({
       typeof b.whatsappNumber === 'string' ? b.whatsappNumber.trim() : cur.whatsappNumber;
     const welcomeFr = typeof b.welcomeFr === 'string' ? b.welcomeFr.trim() : cur.welcomeFr;
     const welcomeAr = typeof b.welcomeAr === 'string' ? b.welcomeAr.trim() : cur.welcomeAr;
+    const allowDelivery =
+      typeof b.allowDelivery === 'boolean' ? b.allowDelivery : cur.allowDelivery;
+    const allowTakeaway =
+      typeof b.allowTakeaway === 'boolean' ? b.allowTakeaway : cur.allowTakeaway;
+    const pauseReason =
+      typeof b.pauseReason === 'string' ? b.pauseReason.trim().slice(0, 240) : cur.pauseReason;
+    const autoPauseOfflineMin =
+      b.autoPauseOfflineMin != null && Number.isFinite(Number(b.autoPauseOfflineMin))
+        ? Math.max(0, Math.min(120, Math.round(Number(b.autoPauseOfflineMin))))
+        : cur.autoPauseOfflineMin;
     const nowIso = new Date().toISOString();
 
     database
       .prepare(`
         INSERT INTO qr_settings (
           tenant_id, enabled, allow_ordering, require_pos_validation,
-          whatsapp_number, welcome_fr, welcome_ar, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          whatsapp_number, welcome_fr, welcome_ar,
+          allow_delivery, allow_takeaway, pause_reason, auto_pause_offline_min,
+          last_pos_heartbeat_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(tenant_id) DO UPDATE SET
           enabled = excluded.enabled,
           allow_ordering = excluded.allow_ordering,
@@ -1876,6 +2004,11 @@ async function handlePosQrRoute({
           whatsapp_number = excluded.whatsapp_number,
           welcome_fr = excluded.welcome_fr,
           welcome_ar = excluded.welcome_ar,
+          allow_delivery = excluded.allow_delivery,
+          allow_takeaway = excluded.allow_takeaway,
+          pause_reason = excluded.pause_reason,
+          auto_pause_offline_min = excluded.auto_pause_offline_min,
+          last_pos_heartbeat_at = excluded.last_pos_heartbeat_at,
           updated_at = excluded.updated_at
       `)
       .run(
@@ -1886,6 +2019,11 @@ async function handlePosQrRoute({
         whatsappNumber,
         welcomeFr,
         welcomeAr,
+        allowDelivery ? 1 : 0,
+        allowTakeaway ? 1 : 0,
+        pauseReason,
+        autoPauseOfflineMin,
+        nowIso,
         nowIso
       );
 
@@ -2279,6 +2417,7 @@ async function handlePosQrRoute({
 
 module.exports = {
   ensureQrMenuSchema,
+  touchPosHeartbeat,
   handlePublicQrRoute,
   handlePosQrRoute,
 };

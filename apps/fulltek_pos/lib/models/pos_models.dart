@@ -2544,3 +2544,50 @@ class PayrollTransaction {
             DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
       );
 }
+
+
+class DeliveryDriver {
+  final String id;
+  final String name;
+  final String phone;
+  final String vehicle;
+  final bool isActive;
+
+  const DeliveryDriver({
+    required this.id,
+    required this.name,
+    this.phone = '',
+    this.vehicle = 'Moto',
+    this.isActive = true,
+  });
+
+  DeliveryDriver copyWith({
+    String? name,
+    String? phone,
+    String? vehicle,
+    bool? isActive,
+  }) =>
+      DeliveryDriver(
+        id: id,
+        name: name ?? this.name,
+        phone: phone ?? this.phone,
+        vehicle: vehicle ?? this.vehicle,
+        isActive: isActive ?? this.isActive,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'phone': phone,
+        'vehicle': vehicle,
+        'isActive': isActive,
+      };
+
+  factory DeliveryDriver.fromJson(Map<String, dynamic> j) => DeliveryDriver(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        phone: '${j['phone'] ?? ''}',
+        vehicle: '${j['vehicle'] ?? 'Moto'}',
+        isActive: j['isActive'] != false,
+      );
+}

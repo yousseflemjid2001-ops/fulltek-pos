@@ -520,6 +520,156 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
   }
 
+  Future<void> _showManageDriversDialog(
+    BuildContext parentCtx,
+    PosStore store,
+  ) async {
+    final p = FullTekThemes.paletteOf(parentCtx);
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController(text: '+222 ');
+    final vehCtrl = TextEditingController(text: 'Moto');
+    await showDialog<void>(
+      context: parentCtx,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          title: Row(
+            children: [
+              Icon(Icons.two_wheeler_rounded, color: p.primary, size: 22),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '🏍️ Liste des Livreurs (Nom & Tél)',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: nameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Nom du livreur *',
+                            hintText: 'Ex: Moussa, Sidi...',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: phoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Téléphone *',
+                            hintText: '+222 36...',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: vehCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Véhicule / Note',
+                            hintText: 'Moto 1, Voiture...',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () {
+                          final n = nameCtrl.text.trim();
+                          if (n.isEmpty) return;
+                          store.upsertDeliveryDriver(
+                            name: n,
+                            phone: phoneCtrl.text.trim(),
+                            vehicle: vehCtrl.text.trim(),
+                          );
+                          nameCtrl.clear();
+                          phoneCtrl.text = '+222 ';
+                          setD(() {});
+                        },
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Ajouter'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 8),
+                  if (store.deliveryDrivers.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Text(
+                        'Aucun livreur enregistré. Ajoutez vos livreurs ci-dessus pour les sélectionner en 1 clic.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                    )
+                  else
+                    ...store.deliveryDrivers.map(
+                      (d) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: p.primary.withValues(alpha: 0.16),
+                          child: Icon(Icons.two_wheeler_rounded,
+                              size: 16, color: p.primary),
+                        ),
+                        title: Text(
+                          d.name,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 13),
+                        ),
+                        subtitle: Text(
+                          '${d.phone.isNotEmpty ? d.phone : 'Sans numéro'} · ${d.vehicle}',
+                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Supprimer',
+                          icon: Icon(Icons.delete_outline_rounded,
+                              color: p.danger, size: 19),
+                          onPressed: () {
+                            store.deleteDeliveryDriver(d.id);
+                            setD(() {});
+                          },
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Fermer'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<bool> _openDeliveryClientDriverDialog({
     bool isBeforeKitchen = false,
   }) async {
@@ -791,28 +941,92 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     ],
                   ),
                   const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '🏍️ Livreurs enregistrés (${store.deliveryDrivers.where((d) => d.isActive).length})',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: p.textMuted,
+                        ),
+                      ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.person_add_alt_1_rounded,
+                            size: 15),
+                        label: const Text(
+                          '+ Gérer livreurs',
+                          style: TextStyle(
+                              fontSize: 11.5, fontWeight: FontWeight.w800),
+                        ),
+                        onPressed: () async {
+                          await _showManageDriversDialog(ctx, store);
+                          setD(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: driverSuggestions.take(6).map((d) {
-                      final sel = driverCtrl.text.trim() == d;
-                      return ActionChip(
-                        visualDensity: VisualDensity.compact,
-                        backgroundColor: sel
-                            ? p.primary.withValues(alpha: 0.2)
-                            : p.surfaceAlt,
-                        side: BorderSide(color: sel ? p.primary : p.border),
-                        label: Text(
-                          '🏍️ $d',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
+                    children: [
+                      ...store.deliveryDrivers
+                          .where((d) => d.isActive)
+                          .map((drv) {
+                        final sel = driverCtrl.text.trim() == drv.name;
+                        return ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          backgroundColor: sel
+                              ? p.primary.withValues(alpha: 0.22)
+                              : p.surfaceAlt,
+                          side: BorderSide(color: sel ? p.primary : p.border),
+                          label: Text(
+                            drv.phone.isNotEmpty
+                                ? '🏍️ ${drv.name} · ${drv.phone}'
+                                : '🏍️ ${drv.name}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: p.textPrimary,
+                            ),
                           ),
-                        ),
-                        onPressed: () => setD(() => driverCtrl.text = d),
-                      );
-                    }).toList(),
+                          onPressed: () => setD(() {
+                            driverCtrl.text = drv.name;
+                            driverPhoneCtrl.text = drv.phone;
+                          }),
+                        );
+                      }),
+                      if (store.deliveryDrivers
+                          .where((d) => d.isActive)
+                          .isEmpty)
+                        ...driverSuggestions.take(4).map((d) {
+                          final sel = driverCtrl.text.trim() == d;
+                          return ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: sel
+                                ? p.primary.withValues(alpha: 0.2)
+                                : p.surfaceAlt,
+                            side: BorderSide(color: sel ? p.primary : p.border),
+                            label: Text(
+                              '🏍️ $d',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            onPressed: () => setD(() => driverCtrl.text = d),
+                          );
+                        }),
+                    ],
                   ),
                 ],
               ),

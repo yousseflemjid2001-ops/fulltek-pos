@@ -24,6 +24,8 @@ class _ClosingZViewState extends State<ClosingZView> {
   final _bimbankCtrl = TextEditingController(text: '0');
   final _clickCtrl = TextEditingController(text: '0');
   final Map<String, TextEditingController> _otherWalletCtrls = {};
+  bool _syncingBeforeZ = false;
+  String? _lastPreZSyncMsg;
 
   // Period filter for Rapport Z / X consultation (today | yesterday | week | month | year | all | custom)
   String _zPeriod = 'today';
@@ -702,6 +704,125 @@ class _ClosingZViewState extends State<ClosingZView> {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Builder(builder: (_) {
+              final byStaff = store.unclosedSalesByStaff;
+              final pendingCnt = store.pendingSyncCount;
+              return Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: pendingCnt > 0
+                      ? p.warning.withValues(alpha: 0.1)
+                      : p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: pendingCnt > 0
+                        ? p.warning.withValues(alpha: 0.55)
+                        : p.border,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          pendingCnt > 0
+                              ? Icons.sync_problem_rounded
+                              : Icons.devices_rounded,
+                          size: 16,
+                          color: pendingCnt > 0 ? p.warning : p.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            pendingCnt > 0
+                                ? '⚠️ $pendingCnt opération(s) locale(s) non synchronisée(s)'
+                                : '📡 Contrôle Multi-Caisses & Tablettes (inclus dans X / Z)',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900,
+                              color: pendingCnt > 0 ? p.warning : p.textPrimary,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: _syncingBeforeZ
+                              ? null
+                              : () async {
+                                  setState(() => _syncingBeforeZ = true);
+                                  final msg =
+                                      await store.syncAllDevicesBeforeZ();
+                                  if (mounted) {
+                                    setState(() {
+                                      _syncingBeforeZ = false;
+                                      _lastPreZSyncMsg = msg;
+                                    });
+                                  }
+                                },
+                          icon: _syncingBeforeZ
+                              ? const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.sync_rounded, size: 15),
+                          label: Text(
+                            _syncingBeforeZ ? 'Synchro...' : 'Synchro avant Z',
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (byStaff.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: byStaff.entries.map((e) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Text(
+                              '👤 ${e.key} : ${e.value.count} tick. · ${e.value.totalMru.toStringAsFixed(0)} MRU',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                    if (_lastPreZSyncMsg != null) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        _lastPreZSyncMsg!,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: p.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
             const SizedBox(height: 12),
             _zNumericField(
               fieldKey: const Key('z_counted_cash_input'),
