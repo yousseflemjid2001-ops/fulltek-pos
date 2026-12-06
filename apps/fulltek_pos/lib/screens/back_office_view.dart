@@ -6186,40 +6186,59 @@ $words.
     addrCtrl.dispose();
   }
 
-  Future<void> _openQuickArticlePriceDialog(
+  Future<void> _openQuickMerchandiseDialog(
     BuildContext parentCtx,
     PosStore store,
   ) async {
-    if (store.menuItems.isEmpty) return;
-    MenuItem selected = store.menuItems.first;
+    bool isNew = store.ingredients.isEmpty;
+    Ingredient? selected =
+        store.ingredients.isNotEmpty ? store.ingredients.first : null;
     final searchCtrl = TextEditingController();
-    final frCtrl = TextEditingController(text: selected.nameFr);
-    final arCtrl = TextEditingController(text: selected.nameAr);
-    final priceCtrl =
-        TextEditingController(text: selected.priceMru.toStringAsFixed(0));
-    final tkCtrl = TextEditingController(
-        text: selected.takeawayPriceMru != null
-            ? selected.takeawayPriceMru!.toStringAsFixed(0)
-            : '');
-    final dlCtrl = TextEditingController(
-        text: selected.deliveryPriceMru != null
-            ? selected.deliveryPriceMru!.toStringAsFixed(0)
-            : '');
+    final frCtrl = TextEditingController(text: selected?.nameFr ?? '');
+    final arCtrl = TextEditingController(text: selected?.nameAr ?? '');
+    final barcodeCtrl = TextEditingController(text: selected?.barcode ?? '');
+    final costCtrl = TextEditingController(
+        text: selected != null ? selected.pmpCostMru.toStringAsFixed(0) : '');
+    final minCtrl = TextEditingController(
+        text: selected != null ? selected.minStock.toStringAsFixed(0) : '5');
+    String unit = selected?.unit.isNotEmpty == true ? selected!.unit : 'kg';
+    const unitOptions = [
+      'kg',
+      'g',
+      'L',
+      'ml',
+      'pièce',
+      'carton',
+      'bouteille',
+      'pack',
+      'sac',
+    ];
+    if (!unitOptions.contains(unit)) unit = 'kg';
     bool isSaving = false;
     bool isTranslating = false;
     String? err;
 
-    void bindItem(MenuItem it) {
-      selected = it;
-      frCtrl.text = it.nameFr;
-      arCtrl.text = it.nameAr;
-      priceCtrl.text = it.priceMru.toStringAsFixed(0);
-      tkCtrl.text = it.takeawayPriceMru != null
-          ? it.takeawayPriceMru!.toStringAsFixed(0)
-          : '';
-      dlCtrl.text = it.deliveryPriceMru != null
-          ? it.deliveryPriceMru!.toStringAsFixed(0)
-          : '';
+    void bindIng(Ingredient ing) {
+      isNew = false;
+      selected = ing;
+      frCtrl.text = ing.nameFr;
+      arCtrl.text = ing.nameAr;
+      barcodeCtrl.text = ing.barcode;
+      costCtrl.text = ing.pmpCostMru.toStringAsFixed(0);
+      minCtrl.text = ing.minStock.toStringAsFixed(0);
+      unit = unitOptions.contains(ing.unit) ? ing.unit : 'kg';
+    }
+
+    void resetForNew() {
+      isNew = true;
+      selected = null;
+      frCtrl.clear();
+      arCtrl.clear();
+      barcodeCtrl.clear();
+      costCtrl.clear();
+      minCtrl.text = '5';
+      unit = 'kg';
+      err = null;
     }
 
     await showDialog<void>(
@@ -6229,15 +6248,18 @@ $words.
         builder: (ctx, setD) {
           final q = searchCtrl.text.trim().toLowerCase();
           final filtered = q.isEmpty
-              ? store.menuItems
-              : store.menuItems
+              ? store.ingredients
+              : store.ingredients
                   .where((m) =>
                       m.nameFr.toLowerCase().contains(q) ||
                       m.nameAr.toLowerCase().contains(q) ||
-                      m.sku.toLowerCase().contains(q))
+                      m.sku.toLowerCase().contains(q) ||
+                      m.barcode.toLowerCase().contains(q))
                   .toList();
-          if (filtered.isNotEmpty && !filtered.any((m) => m.id == selected.id)) {
-            bindItem(filtered.first);
+          if (!isNew &&
+              filtered.isNotEmpty &&
+              (selected == null || !filtered.any((m) => m.id == selected!.id))) {
+            bindIng(filtered.first);
           }
 
           Future<void> translate(String from, String to, bool force) async {
@@ -6262,9 +6284,35 @@ $words.
           }
 
           return AlertDialog(
-            title: const Text('✏️ Fiche Article & Prix Rapide (sans quitter le bon)'),
+            title: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                      '📦 Fiche Marchandise & Prix Achat (sans quitter le bon)'),
+                ),
+                TextButton.icon(
+                  icon: Icon(
+                      isNew ? Icons.edit_rounded : Icons.add_circle_outline,
+                      size: 16),
+                  label: Text(
+                    isNew ? 'Modifier existante' : '+ Nouvelle',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+                  onPressed: () {
+                    setD(() {
+                      if (isNew && store.ingredients.isNotEmpty) {
+                        bindIng(store.ingredients.first);
+                      } else {
+                        resetForNew();
+                      }
+                    });
+                  },
+                ),
+              ],
+            ),
             content: SizedBox(
-              width: 440,
+              width: 460,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -6276,51 +6324,54 @@ $words.
                         child: Text(err!,
                             style: const TextStyle(color: Colors.redAccent)),
                       ),
-                    TextField(
-                      controller: searchCtrl,
-                      onChanged: (_) => setD(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Rechercher un article du menu',
-                        prefixIcon: Icon(Icons.search_rounded, size: 18),
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (filtered.isNotEmpty)
-                      DropdownButtonFormField<String>(
-                        initialValue: selected.id,
-                        isExpanded: true,
+                    if (!isNew && store.ingredients.isNotEmpty) ...[
+                      TextField(
+                        controller: searchCtrl,
+                        onChanged: (_) => setD(() {}),
                         decoration: const InputDecoration(
-                          labelText: 'Article à modifier',
+                          labelText: 'Rechercher une marchandise / matière première',
+                          prefixIcon: Icon(Icons.search_rounded, size: 18),
                           isDense: true,
                         ),
-                        items: filtered
-                            .map((m) => DropdownMenuItem(
-                                  value: m.id,
-                                  child: Text(
-                                    '${m.nameFr} (${m.priceMru.toStringAsFixed(0)} MRU)',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ))
-                            .toList(),
-                        onChanged: (id) {
-                          final found = filtered
-                              .where((m) => m.id == id)
-                              .firstOrNull;
-                          if (found != null) {
-                            setD(() => bindItem(found));
-                          }
-                        },
                       ),
-                    const SizedBox(height: 10),
+                      const SizedBox(height: 8),
+                      if (filtered.isNotEmpty)
+                        DropdownButtonFormField<String>(
+                          initialValue: selected?.id,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Marchandise à modifier',
+                            isDense: true,
+                          ),
+                          items: filtered
+                              .map((m) => DropdownMenuItem(
+                                    value: m.id,
+                                    child: Text(
+                                      '${m.nameFr} (${m.pmpCostMru.toStringAsFixed(0)} MRU / ${m.unit})',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ))
+                              .toList(),
+                          onChanged: (id) {
+                            final found = filtered
+                                .where((m) => m.id == id)
+                                .firstOrNull;
+                            if (found != null) {
+                              setD(() => bindIng(found));
+                            }
+                          },
+                        ),
+                      const SizedBox(height: 10),
+                    ],
                     TextField(
                       controller: frCtrl,
                       onSubmitted: (_) => translate('fr', 'ar', false),
                       decoration: InputDecoration(
-                        labelText: 'Nom (Français) *',
+                        labelText: 'Nom Marchandise (Français) *',
                         suffixIcon: IconButton(
                           tooltip: 'Traduire IA → Arabe',
-                          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                          icon:
+                              const Icon(Icons.auto_awesome_rounded, size: 18),
                           onPressed: isTranslating
                               ? null
                               : () => translate('fr', 'ar', true),
@@ -6333,7 +6384,7 @@ $words.
                       textDirection: TextDirection.rtl,
                       onSubmitted: (_) => translate('ar', 'fr', false),
                       decoration: InputDecoration(
-                        labelText: 'Nom (Arabe / عربي)',
+                        labelText: 'Nom Marchandise (Arabe / عربي)',
                         suffixIcon: IconButton(
                           tooltip: 'Traduire IA → Français',
                           icon: const Icon(Icons.translate_rounded, size: 18),
@@ -6348,10 +6399,42 @@ $words.
                       children: [
                         Expanded(
                           child: TextField(
-                            controller: priceCtrl,
+                            controller: costCtrl,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
-                              labelText: 'Prix Vente (MRU) *',
+                              labelText: 'Prix d\'achat / PMP (MRU) *',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: unit,
+                            decoration: const InputDecoration(
+                              labelText: 'Unité',
+                              isDense: true,
+                            ),
+                            items: unitOptions
+                                .map((u) =>
+                                    DropdownMenuItem(value: u, child: Text(u)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => unit = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: minCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Seuil alerte stock min',
                               isDense: true,
                             ),
                           ),
@@ -6359,21 +6442,9 @@ $words.
                         const SizedBox(width: 8),
                         Expanded(
                           child: TextField(
-                            controller: tkCtrl,
-                            keyboardType: TextInputType.number,
+                            controller: barcodeCtrl,
                             decoration: const InputDecoration(
-                              labelText: 'Emporter',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: dlCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Livraison',
+                              labelText: 'Code-barres / Réf',
                               isDense: true,
                             ),
                           ),
@@ -6397,41 +6468,46 @@ $words.
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.save_rounded, size: 16),
-                label: const Text('Enregistrer Prix'),
+                label: Text(isNew
+                    ? 'Créer Marchandise'
+                    : 'Enregistrer Marchandise'),
                 onPressed: isSaving
                     ? null
                     : () async {
-                        final p = double.tryParse(priceCtrl.text.trim()) ?? -1;
-                        if (frCtrl.text.trim().isEmpty || p < 0) {
-                          setD(() => err = 'Nom et prix valides requis.');
+                        final cost = double.tryParse(costCtrl.text.trim()) ?? 0;
+                        final minT = double.tryParse(minCtrl.text.trim()) ?? 0;
+                        if (frCtrl.text.trim().isEmpty || cost < 0) {
+                          setD(() =>
+                              err = 'Nom et prix d\'achat valides requis.');
                           return;
                         }
                         setD(() {
                           isSaving = true;
                           err = null;
                         });
-                        final res = await store.saveMenuItem(
-                          existingId: selected.id,
-                          nameFr: frCtrl.text.trim(),
-                          nameAr: arCtrl.text.trim(),
-                          nameEn: selected.nameEn,
-                          categoryId: selected.categoryId,
-                          priceMru: p,
-                          kitchenStation: selected.kitchenStation,
-                          iconEmoji: selected.icon,
-                          imageUrl: selected.imageUrl,
-                          isTop: selected.isTop,
-                          available: selected.available,
-                          manualPrice: selected.manualPrice,
-                          modifiers: selected.modifiers,
-                          isCombo: selected.isCombo,
-                          remainingPortions: selected.remainingPortions,
-                          takeawayPriceMru: double.tryParse(tkCtrl.text.trim()),
-                          clearTakeawayPrice: tkCtrl.text.trim().isEmpty,
-                          deliveryPriceMru: double.tryParse(dlCtrl.text.trim()),
-                          clearDeliveryPrice: dlCtrl.text.trim().isEmpty,
-                          vipPriceMru: selected.vipPriceMru,
-                        );
+                        String? res;
+                        if (isNew || selected == null) {
+                          res = await store.addIngredient(
+                            nameFr: frCtrl.text.trim(),
+                            nameAr: arCtrl.text.trim(),
+                            barcode: barcodeCtrl.text.trim(),
+                            unit: unit,
+                            currentStock: 0,
+                            minThreshold: minT,
+                            pmpCostMru: cost,
+                          );
+                        } else {
+                          res = await store.updateIngredient(
+                            id: selected!.id,
+                            nameFr: frCtrl.text.trim(),
+                            nameAr: arCtrl.text.trim(),
+                            barcode: barcodeCtrl.text.trim(),
+                            unit: unit,
+                            currentStock: selected!.currentStock,
+                            minThreshold: minT,
+                            pmpCostMru: cost,
+                          );
+                        }
                         if (!ctx.mounted) return;
                         if (res != null) {
                           setD(() {
@@ -6451,9 +6527,9 @@ $words.
     searchCtrl.dispose();
     frCtrl.dispose();
     arCtrl.dispose();
-    priceCtrl.dispose();
-    tkCtrl.dispose();
-    dlCtrl.dispose();
+    barcodeCtrl.dispose();
+    costCtrl.dispose();
+    minCtrl.dispose();
   }
 
   Future<void> _openPurchaseDialog(
@@ -6521,20 +6597,22 @@ $words.
                   child: Text(
                       'Réception Marchandises / Facture Fournisseur (PMP Auto)'),
                 ),
-                if (store.menuItems.isNotEmpty)
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    icon: const Icon(Icons.edit_note_rounded, size: 16),
-                    label: const Text('Fiche Article / Prix',
-                        style: TextStyle(
-                            fontSize: 11.5, fontWeight: FontWeight.w800)),
-                    onPressed: () => _openQuickArticlePriceDialog(ctx, store),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
+                  icon: const Icon(Icons.inventory_2_outlined, size: 16),
+                  label: const Text('Fiche Marchandise',
+                      style: TextStyle(
+                          fontSize: 11.5, fontWeight: FontWeight.w800)),
+                  onPressed: () async {
+                    await _openQuickMerchandiseDialog(ctx, store);
+                    setD(() {});
+                  },
+                ),
               ],
             ),
             content: SizedBox(

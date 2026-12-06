@@ -546,8 +546,8 @@ class _MenuStockViewState extends State<MenuStockView> {
             children: [
               Expanded(
                 child: Text(existing == null
-                    ? (isCombo ? 'Nouvelle Formule / Menu Combo' : 'Nouveau plat')
-                    : (isCombo ? 'Modifier la Formule Combo' : 'Modifier le plat')),
+                    ? (isCombo ? 'Nouvelle Formule / Menu Combo' : 'Nouvel article')
+                    : (isCombo ? 'Modifier la Formule Combo' : 'Modifier l’article')),
               ),
               if (isTranslating)
                 const Padding(
@@ -664,7 +664,7 @@ class _MenuStockViewState extends State<MenuStockView> {
                           onTap: () => showTouchNumpad(
                             context: ctx,
                             controller: priceCtrl,
-                            title: 'Prix du plat (MRU)',
+                            title: 'Prix de l’article (MRU)',
                             showQuickBills: true,
                           ),
                           decoration: const InputDecoration(
@@ -800,7 +800,7 @@ class _MenuStockViewState extends State<MenuStockView> {
                           controller: imageCtrl,
                           onChanged: (_) => setD(() {}),
                           decoration: const InputDecoration(
-                            labelText: 'Photo du plat (URL ou asset)',
+                            labelText: 'Photo de l’article (URL ou asset)',
                             hintText: 'https://... ou assets/images/menu/...',
                           ),
                         ),
@@ -849,7 +849,7 @@ class _MenuStockViewState extends State<MenuStockView> {
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Plat vedette (Badge TOP)'),
+                    title: const Text('Article vedette (Badge TOP)'),
                     value: isTop,
                     onChanged: (v) => setD(() => isTop = v),
                   ),
@@ -1659,7 +1659,7 @@ class _MenuStockViewState extends State<MenuStockView> {
                             : () => _openCategoryDialog(),
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: Text(_subTab == 0
-                        ? 'Nouveau plat'
+                        ? 'Nouvel article'
                         : _subTab == 1
                             ? 'Nouvel ingrédient'
                             : 'Nouvelle famille'),
