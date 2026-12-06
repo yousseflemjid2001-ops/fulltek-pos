@@ -28,6 +28,7 @@ class _MenuStockViewState extends State<MenuStockView> {
   }) async {
     final res = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
@@ -62,6 +63,7 @@ class _MenuStockViewState extends State<MenuStockView> {
     String? err;
     final ok = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: const Text('Autorisation Gérant / Propriétaire'),
@@ -122,6 +124,7 @@ class _MenuStockViewState extends State<MenuStockView> {
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: Text(existing == null
@@ -273,6 +276,7 @@ class _MenuStockViewState extends State<MenuStockView> {
     final store = widget.store;
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: const Text('Familles / Catégories'),
@@ -359,6 +363,7 @@ class _MenuStockViewState extends State<MenuStockView> {
     );
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text('Mode 86 · Portions (${item.nameFr})'),
         content: SizedBox(
@@ -486,17 +491,78 @@ class _MenuStockViewState extends State<MenuStockView> {
     String modLinkedItemId = '';
     String modStation = '';
     String? err;
+    bool isTranslating = false;
+    final frFocus = FocusNode();
+    final arFocus = FocusNode();
+    String lastAutoTranslatedFr = frCtrl.text.trim();
+    String lastAutoTranslatedAr = arCtrl.text.trim();
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: Text(existing == null
-              ? (isCombo ? 'Nouvelle Formule / Menu Combo' : 'Nouveau plat')
-              : (isCombo ? 'Modifier la Formule Combo' : 'Modifier le plat')),
+        builder: (ctx, setD) {
+          Future<void> runTranslate({
+            required String from,
+            required String to,
+            required bool force,
+          }) async {
+            if (isTranslating) return;
+            final srcText =
+                (from == 'fr' ? frCtrl.text : arCtrl.text).trim();
+            final dstCtrl = to == 'ar' ? arCtrl : frCtrl;
+            if (srcText.isEmpty) return;
+            if (!force && dstCtrl.text.trim().isNotEmpty) return;
+            if (from == 'fr' && !force && srcText == lastAutoTranslatedFr) {
+              return;
+            }
+            if (from == 'ar' && !force && srcText == lastAutoTranslatedAr) {
+              return;
+            }
+            setD(() => isTranslating = true);
+            final translated = await store.translateMenuText(
+              srcText,
+              sourceLang: from,
+              targetLang: to,
+            );
+            if (!ctx.mounted) return;
+            setD(() {
+              isTranslating = false;
+              if (translated != null && translated.trim().isNotEmpty) {
+                dstCtrl.text = translated.trim();
+                if (from == 'fr') {
+                  lastAutoTranslatedFr = srcText;
+                  lastAutoTranslatedAr = translated.trim();
+                } else {
+                  lastAutoTranslatedAr = srcText;
+                  lastAutoTranslatedFr = translated.trim();
+                }
+              }
+            });
+          }
+
+          return AlertDialog(
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(existing == null
+                    ? (isCombo ? 'Nouvelle Formule / Menu Combo' : 'Nouveau plat')
+                    : (isCombo ? 'Modifier la Formule Combo' : 'Modifier le plat')),
+              ),
+              if (isTranslating)
+                const Padding(
+                  padding: EdgeInsets.only(right: 6),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+            ],
+          ),
           content: SingleChildScrollView(
             child: SizedBox(
-              width: 420,
+              width: 440,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -518,21 +584,74 @@ class _MenuStockViewState extends State<MenuStockView> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: TextField(
-                          key: const Key('dish_name_fr_input'),
-                          controller: frCtrl,
-                          decoration: const InputDecoration(
-                              labelText: 'Nom (Français) *'),
+                        child: Focus(
+                          onFocusChange: (hasFocus) {
+                            if (!hasFocus &&
+                                frCtrl.text.trim().isNotEmpty &&
+                                arCtrl.text.trim().isEmpty) {
+                              runTranslate(from: 'fr', to: 'ar', force: false);
+                            }
+                          },
+                          child: TextField(
+                            key: const Key('dish_name_fr_input'),
+                            controller: frCtrl,
+                            focusNode: frFocus,
+                            textInputAction: TextInputAction.next,
+                            onSubmitted: (_) {
+                              runTranslate(from: 'fr', to: 'ar', force: false);
+                              arFocus.requestFocus();
+                            },
+                            decoration: InputDecoration(
+                              labelText: 'Nom (Français) *',
+                              suffixIcon: Tooltip(
+                                message: 'Traduire IA → Arabe',
+                                child: IconButton(
+                                  icon: const Icon(Icons.auto_awesome_rounded,
+                                      size: 18),
+                                  onPressed: isTranslating
+                                      ? null
+                                      : () => runTranslate(
+                                          from: 'fr', to: 'ar', force: true),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    key: const Key('dish_name_ar_input'),
-                    controller: arCtrl,
-                    decoration:
-                        const InputDecoration(labelText: 'Nom (Arabe / عربي)'),
+                  Focus(
+                    onFocusChange: (hasFocus) {
+                      if (!hasFocus &&
+                          arCtrl.text.trim().isNotEmpty &&
+                          frCtrl.text.trim().isEmpty) {
+                        runTranslate(from: 'ar', to: 'fr', force: false);
+                      }
+                    },
+                    child: TextField(
+                      key: const Key('dish_name_ar_input'),
+                      controller: arCtrl,
+                      focusNode: arFocus,
+                      textDirection: TextDirection.rtl,
+                      textInputAction: TextInputAction.next,
+                      onSubmitted: (_) {
+                        runTranslate(from: 'ar', to: 'fr', force: false);
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Nom (Arabe / عربي) — Auto-traduction IA',
+                        suffixIcon: Tooltip(
+                          message: 'Traduire IA → Français',
+                          child: IconButton(
+                            icon: const Icon(Icons.translate_rounded, size: 18),
+                            onPressed: isTranslating
+                                ? null
+                                : () => runTranslate(
+                                    from: 'ar', to: 'fr', force: true),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -1125,9 +1244,12 @@ class _MenuStockViewState extends State<MenuStockView> {
               child: Text(store.i18n.t('confirm')),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
+    frFocus.dispose();
+    arFocus.dispose();
     frCtrl.dispose();
     arCtrl.dispose();
     priceCtrl.dispose();
@@ -1152,6 +1274,7 @@ class _MenuStockViewState extends State<MenuStockView> {
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: const Text('Nouvel ingrédient (Stock)'),
@@ -1296,6 +1419,7 @@ class _MenuStockViewState extends State<MenuStockView> {
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text(adjustMode
             ? 'Ajuster inventaire · ${ing.nameFr}'
@@ -1915,6 +2039,7 @@ Future<void> showPurgeDatabaseDialog(
 
   await showDialog<void>(
     context: context,
+      barrierDismissible: false,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setD) => AlertDialog(
         backgroundColor: p.surface,

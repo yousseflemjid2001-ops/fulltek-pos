@@ -488,6 +488,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final client = store.karniCustomers.firstWhere(
@@ -1538,6 +1539,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final totalEst = lines.fold<double>(
@@ -2277,6 +2279,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: Text('Étapes & Allergènes · ${dish.nameFr}'),
@@ -2411,6 +2414,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final pickedIng = baseIngredients
@@ -2651,6 +2655,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: Text(existing == null
@@ -2838,6 +2843,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     int horizonDays = 7;
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final p = FullTekThemes.paletteOf(ctx);
@@ -3267,6 +3273,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                         }
                                         final confirmed = await showDialog<bool>(
                                           context: context,
+      barrierDismissible: false,
                                           builder: (ctx) => AlertDialog(
                                             title: const Text(
                                                 'Supprimer la marchandise'),
@@ -4384,6 +4391,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           backgroundColor: p.surface,
@@ -4500,6 +4508,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final theo = balances[selectedAcc] ?? 0.0;
@@ -4728,6 +4737,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
 
     showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         backgroundColor: p.surface,
         title: Row(
@@ -4842,6 +4852,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final live = store.treasuryMovements
@@ -5545,6 +5556,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
 
     showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text('Relevé Fournisseur · ${sup.name}'),
         content: SizedBox(
@@ -5622,6 +5634,7 @@ $words.
 
     showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: Text('Aperçu Officiel A4 · ${inv.docNumber}'),
         content: SizedBox(
@@ -5696,6 +5709,7 @@ $words.
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final selIng = store.ingredients
@@ -5955,6 +5969,7 @@ $words.
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final entered =
@@ -6076,6 +6091,7 @@ $words.
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: Text(existing == null
@@ -6170,6 +6186,276 @@ $words.
     addrCtrl.dispose();
   }
 
+  Future<void> _openQuickArticlePriceDialog(
+    BuildContext parentCtx,
+    PosStore store,
+  ) async {
+    if (store.menuItems.isEmpty) return;
+    MenuItem selected = store.menuItems.first;
+    final searchCtrl = TextEditingController();
+    final frCtrl = TextEditingController(text: selected.nameFr);
+    final arCtrl = TextEditingController(text: selected.nameAr);
+    final priceCtrl =
+        TextEditingController(text: selected.priceMru.toStringAsFixed(0));
+    final tkCtrl = TextEditingController(
+        text: selected.takeawayPriceMru != null
+            ? selected.takeawayPriceMru!.toStringAsFixed(0)
+            : '');
+    final dlCtrl = TextEditingController(
+        text: selected.deliveryPriceMru != null
+            ? selected.deliveryPriceMru!.toStringAsFixed(0)
+            : '');
+    bool isSaving = false;
+    bool isTranslating = false;
+    String? err;
+
+    void bindItem(MenuItem it) {
+      selected = it;
+      frCtrl.text = it.nameFr;
+      arCtrl.text = it.nameAr;
+      priceCtrl.text = it.priceMru.toStringAsFixed(0);
+      tkCtrl.text = it.takeawayPriceMru != null
+          ? it.takeawayPriceMru!.toStringAsFixed(0)
+          : '';
+      dlCtrl.text = it.deliveryPriceMru != null
+          ? it.deliveryPriceMru!.toStringAsFixed(0)
+          : '';
+    }
+
+    await showDialog<void>(
+      context: parentCtx,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final q = searchCtrl.text.trim().toLowerCase();
+          final filtered = q.isEmpty
+              ? store.menuItems
+              : store.menuItems
+                  .where((m) =>
+                      m.nameFr.toLowerCase().contains(q) ||
+                      m.nameAr.toLowerCase().contains(q) ||
+                      m.sku.toLowerCase().contains(q))
+                  .toList();
+          if (filtered.isNotEmpty && !filtered.any((m) => m.id == selected.id)) {
+            bindItem(filtered.first);
+          }
+
+          Future<void> translate(String from, String to, bool force) async {
+            if (isTranslating) return;
+            final src = (from == 'fr' ? frCtrl.text : arCtrl.text).trim();
+            final dst = to == 'ar' ? arCtrl : frCtrl;
+            if (src.isEmpty) return;
+            if (!force && dst.text.trim().isNotEmpty) return;
+            setD(() => isTranslating = true);
+            final tr = await store.translateMenuText(
+              src,
+              sourceLang: from,
+              targetLang: to,
+            );
+            if (!ctx.mounted) return;
+            setD(() {
+              isTranslating = false;
+              if (tr != null && tr.trim().isNotEmpty) {
+                dst.text = tr.trim();
+              }
+            });
+          }
+
+          return AlertDialog(
+            title: const Text('✏️ Fiche Article & Prix Rapide (sans quitter le bon)'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (err != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(err!,
+                            style: const TextStyle(color: Colors.redAccent)),
+                      ),
+                    TextField(
+                      controller: searchCtrl,
+                      onChanged: (_) => setD(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Rechercher un article du menu',
+                        prefixIcon: Icon(Icons.search_rounded, size: 18),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (filtered.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: selected.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Article à modifier',
+                          isDense: true,
+                        ),
+                        items: filtered
+                            .map((m) => DropdownMenuItem(
+                                  value: m.id,
+                                  child: Text(
+                                    '${m.nameFr} (${m.priceMru.toStringAsFixed(0)} MRU)',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ))
+                            .toList(),
+                        onChanged: (id) {
+                          final found = filtered
+                              .where((m) => m.id == id)
+                              .firstOrNull;
+                          if (found != null) {
+                            setD(() => bindItem(found));
+                          }
+                        },
+                      ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: frCtrl,
+                      onSubmitted: (_) => translate('fr', 'ar', false),
+                      decoration: InputDecoration(
+                        labelText: 'Nom (Français) *',
+                        suffixIcon: IconButton(
+                          tooltip: 'Traduire IA → Arabe',
+                          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                          onPressed: isTranslating
+                              ? null
+                              : () => translate('fr', 'ar', true),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: arCtrl,
+                      textDirection: TextDirection.rtl,
+                      onSubmitted: (_) => translate('ar', 'fr', false),
+                      decoration: InputDecoration(
+                        labelText: 'Nom (Arabe / عربي)',
+                        suffixIcon: IconButton(
+                          tooltip: 'Traduire IA → Français',
+                          icon: const Icon(Icons.translate_rounded, size: 18),
+                          onPressed: isTranslating
+                              ? null
+                              : () => translate('ar', 'fr', true),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: priceCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Prix Vente (MRU) *',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: tkCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Emporter',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: dlCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Livraison',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+              FilledButton.icon(
+                icon: isSaving
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_rounded, size: 16),
+                label: const Text('Enregistrer Prix'),
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        final p = double.tryParse(priceCtrl.text.trim()) ?? -1;
+                        if (frCtrl.text.trim().isEmpty || p < 0) {
+                          setD(() => err = 'Nom et prix valides requis.');
+                          return;
+                        }
+                        setD(() {
+                          isSaving = true;
+                          err = null;
+                        });
+                        final res = await store.saveMenuItem(
+                          existingId: selected.id,
+                          nameFr: frCtrl.text.trim(),
+                          nameAr: arCtrl.text.trim(),
+                          nameEn: selected.nameEn,
+                          categoryId: selected.categoryId,
+                          priceMru: p,
+                          kitchenStation: selected.kitchenStation,
+                          iconEmoji: selected.icon,
+                          imageUrl: selected.imageUrl,
+                          isTop: selected.isTop,
+                          available: selected.available,
+                          manualPrice: selected.manualPrice,
+                          modifiers: selected.modifiers,
+                          isCombo: selected.isCombo,
+                          remainingPortions: selected.remainingPortions,
+                          takeawayPriceMru: double.tryParse(tkCtrl.text.trim()),
+                          clearTakeawayPrice: tkCtrl.text.trim().isEmpty,
+                          deliveryPriceMru: double.tryParse(dlCtrl.text.trim()),
+                          clearDeliveryPrice: dlCtrl.text.trim().isEmpty,
+                          vipPriceMru: selected.vipPriceMru,
+                        );
+                        if (!ctx.mounted) return;
+                        if (res != null) {
+                          setD(() {
+                            isSaving = false;
+                            err = res;
+                          });
+                          return;
+                        }
+                        Navigator.of(ctx).pop();
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
+    frCtrl.dispose();
+    arCtrl.dispose();
+    priceCtrl.dispose();
+    tkCtrl.dispose();
+    dlCtrl.dispose();
+  }
+
   Future<void> _openPurchaseDialog(
     PosStore store, {
     RestoPurchase? initialPurchase,
@@ -6219,6 +6505,7 @@ $words.
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final linesSum =
@@ -6228,8 +6515,28 @@ $words.
             totalCtrl.text = (linesSum + freight).toStringAsFixed(0);
           }
           return AlertDialog(
-            title: const Text(
-                'Réception Marchandises / Facture Fournisseur (PMP Auto)'),
+            title: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                      'Réception Marchandises / Facture Fournisseur (PMP Auto)'),
+                ),
+                if (store.menuItems.isNotEmpty)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.edit_note_rounded, size: 16),
+                    label: const Text('Fiche Article / Prix',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                    onPressed: () => _openQuickArticlePriceDialog(ctx, store),
+                  ),
+              ],
+            ),
             content: SizedBox(
               width: 480,
               child: SingleChildScrollView(
@@ -6763,6 +7070,7 @@ $words.
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: const Text('Nouvelle Charge d\'Exploitation'),
@@ -6903,6 +7211,7 @@ $words.
 
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           final linesSum =

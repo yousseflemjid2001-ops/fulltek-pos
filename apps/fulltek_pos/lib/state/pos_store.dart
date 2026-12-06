@@ -4838,6 +4838,153 @@ class PosStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const Map<String, String> _offlineCulinaryFrToAr = {
+    'shawarma': 'شاورما',
+    'chawarma': 'شاورما',
+    'poulet': 'دجاج',
+    'viande': 'لحم',
+    'agneau': 'خروف',
+    'boeuf': 'بقري',
+    'bœuf': 'بقري',
+    'poisson': 'سمك',
+    'crevette': 'جمبري',
+    'crevettes': 'جمبري',
+    'burger': 'برغر',
+    'pizza': 'بيتزا',
+    'tacos': 'تاكوس',
+    'sandwich': 'ساندويتش',
+    'tajine': 'طاجين',
+    'couscous': 'كسكس',
+    'riz': 'أرز',
+    'frites': 'بطاطس مقلية',
+    'salade': 'سلطة',
+    'soupe': 'شوربة',
+    'brochettes': 'أسياخ',
+    'brochette': 'سيخ',
+    'grillades': 'مشويات',
+    'grille': 'مشوي',
+    'grillé': 'مشوي',
+    'roti': 'محمر',
+    'rôti': 'محمر',
+    'mechoui': 'مشوي',
+    'méchoui': 'مشوي',
+    'fromage': 'جبن',
+    'jus': 'عصير',
+    'bissap': 'كركديه',
+    'bouye': 'بوي',
+    'orange': 'برتقال',
+    'citron': 'ليمون',
+    'mangue': 'مانجو',
+    'fraise': 'فراولة',
+    'frais': 'طازج',
+    'fraiche': 'طازجة',
+    'fraîche': 'طازجة',
+    'eau': 'ماء',
+    'cafe': 'قهوة',
+    'café': 'قهوة',
+    'the': 'شاي',
+    'thé': 'شاي',
+    'ataya': 'أتاي',
+    'lait': 'حليب',
+    'dessert': 'تحلية',
+    'gateau': 'كيك',
+    'gâteau': 'كيك',
+    'tiramisu': 'تيراميسو',
+    'pain': 'خبز',
+    'plat': 'طبق',
+    'assiette': 'صحن',
+    'menu': 'وجبة',
+    'royal': 'ملكي',
+    'special': 'خاص',
+    'spécial': 'خاص',
+    'classique': 'كلاسيك',
+    'classic': 'كلاسيك',
+    'double': 'مزدوج',
+    'grand': 'كبير',
+    'petit': 'صغير',
+    'moyen': 'متوسط',
+    'chaud': 'ساخن',
+    'froid': 'بارد',
+    'glace': 'مثلج',
+    'glacé': 'مثلج',
+    'menthe': 'نعناع',
+    'chocolat': 'شوكولاتة',
+    'vanille': 'فانيليا',
+  };
+
+  /// Translates a menu item or category name automatically (FR <-> AR <-> EN)
+  /// using Cloud API (/api/pos/translate) with instant offline culinary fallback.
+  Future<String?> translateMenuText(
+    String text, {
+    required String sourceLang,
+    required String targetLang,
+  }) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return null;
+
+    // 1. Try Cloud AI/NMT endpoint if connected
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/translate',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({
+            'text': clean,
+            'sourceLang': sourceLang,
+            'targetLang': targetLang,
+          }),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final parsed = jsonDecode(res.body);
+          if (parsed is Map && parsed['translatedText'] is String) {
+            final t = (parsed['translatedText'] as String).trim();
+            if (t.isNotEmpty) return t;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. Instant offline culinary word-by-word fallback
+    final words = clean.split(RegExp(r'\s+'));
+    if (sourceLang == 'fr' && targetLang == 'ar') {
+      final out = <String>[];
+      int hits = 0;
+      for (final w in words) {
+        final key = w.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+        final tr = _offlineCulinaryFrToAr[key];
+        if (tr != null) {
+          out.add(tr);
+          hits++;
+        } else if (w.isNotEmpty) {
+          out.add(w);
+        }
+      }
+      if (hits > 0) return out.join(' ');
+    } else if (sourceLang == 'ar' && targetLang == 'fr') {
+      final arToFr = <String, String>{
+        for (final e in _offlineCulinaryFrToAr.entries) e.value: e.key,
+      };
+      final out = <String>[];
+      int hits = 0;
+      for (final w in words) {
+        final key = w.trim();
+        final tr = arToFr[key];
+        if (tr != null) {
+          out.add(tr[0].toUpperCase() + tr.substring(1));
+          hits++;
+        } else if (w.isNotEmpty) {
+          out.add(w);
+        }
+      }
+      if (hits > 0) return out.join(' ');
+    }
+    return null;
+  }
+
   /// Creates or updates a menu dish locally and on Cloud API (/api/pos/products).
   Future<String?> saveMenuItem({
     String? existingId,

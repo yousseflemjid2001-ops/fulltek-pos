@@ -1798,6 +1798,74 @@ function createApp(options = {}) {
         }
       }
 
+      // 2b-ai-translate. POST /api/pos/translate — Instant FR <-> AR <-> EN Menu Translation
+      if (req.method === 'POST' && p === '/api/pos/translate') {
+        const body = await readJsonBody(req, 16 * 1024);
+        const text = String(body.text || '').trim();
+        const sl = ['fr', 'ar', 'en', 'auto'].includes(String(body.sourceLang || '').toLowerCase())
+          ? String(body.sourceLang).toLowerCase()
+          : 'auto';
+        const tl = ['fr', 'ar', 'en'].includes(String(body.targetLang || '').toLowerCase())
+          ? String(body.targetLang).toLowerCase()
+          : 'ar';
+        if (!text) return sendJson(res, 400, { error: 'Texte vide.' });
+        if (text.length > 240) return sendJson(res, 400, { error: 'Texte trop long.' });
+
+        global.__ftTranslateCache = global.__ftTranslateCache || new Map();
+        const cacheKey = `${sl}|${tl}|${text.toLowerCase()}`;
+        if (global.__ftTranslateCache.has(cacheKey)) {
+          return sendJson(res, 200, {
+            ok: true,
+            translatedText: global.__ftTranslateCache.get(cacheKey),
+            sourceLang: sl,
+            targetLang: tl,
+            cached: true,
+          });
+        }
+
+        let translated = '';
+        // Provider 1: Google Translate public gtx endpoint (fast, accurate for Arabic/French dishes)
+        try {
+          const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(text)}`;
+          const gRes = await fetch(gUrl, { signal: AbortSignal.timeout(3500) });
+          if (gRes.ok) {
+            const gJson = await gRes.json();
+            if (Array.isArray(gJson) && Array.isArray(gJson[0])) {
+              translated = gJson[0].map((seg) => (Array.isArray(seg) ? String(seg[0] || '') : '')).join('').trim();
+            }
+          }
+        } catch (_) {}
+
+        // Provider 2: MyMemory fallback
+        if (!translated) {
+          try {
+            const pairSl = sl === 'auto' ? (/[\u0600-\u06FF]/.test(text) ? 'ar' : 'fr') : sl;
+            const mUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${pairSl}|${tl}`;
+            const mRes = await fetch(mUrl, { signal: AbortSignal.timeout(3500) });
+            if (mRes.ok) {
+              const mJson = await mRes.json();
+              const cand = String(mJson?.responseData?.translatedText || '').trim();
+              if (cand && cand.toLowerCase() !== text.toLowerCase()) translated = cand;
+            }
+          } catch (_) {}
+        }
+
+        if (!translated) {
+          return sendJson(res, 502, { ok: false, error: 'Service de traduction indisponible.' });
+        }
+        if (global.__ftTranslateCache.size > 1000) {
+          const firstKey = global.__ftTranslateCache.keys().next().value;
+          if (firstKey) global.__ftTranslateCache.delete(firstKey);
+        }
+        global.__ftTranslateCache.set(cacheKey, translated);
+        return sendJson(res, 200, {
+          ok: true,
+          translatedText: translated,
+          sourceLang: sl,
+          targetLang: tl,
+        });
+      }
+
       // 2b-notif. GET /api/pos/notifications & POST /api/pos/notifications/:id/read
       if (req.method === 'GET' && p === '/api/pos/notifications') {
         const tenantId = currentTenant.id;
