@@ -2032,6 +2032,8 @@ Future<void> showPurgeDatabaseDialog(
   bool purgePurchasesExpenses = false;
   bool purgeTreasury = true;
   bool purgePayroll = false;
+  bool purgeAccounting = false;
+  bool purgeParkingKids = false;
   bool purgeClients = false;
   bool purgeSuppliers = false;
   bool purgeCatalog = false;
@@ -2093,6 +2095,8 @@ Future<void> showPurgeDatabaseDialog(
                         purgePurchasesExpenses = false;
                         purgeTreasury = true;
                         purgePayroll = false;
+                        purgeAccounting = false;
+                        purgeParkingKids = true;
                         purgeClients = false;
                         purgeSuppliers = false;
                         purgeCatalog = false;
@@ -2117,6 +2121,8 @@ Future<void> showPurgeDatabaseDialog(
                         purgePurchasesExpenses = true;
                         purgeTreasury = true;
                         purgePayroll = true;
+                        purgeAccounting = true;
+                        purgeParkingKids = true;
                         purgeClients = true;
                         purgeSuppliers = true;
                         purgeCatalog = true;
@@ -2176,9 +2182,40 @@ Future<void> showPurgeDatabaseDialog(
                   contentPadding: EdgeInsets.zero,
                   value: purgePayroll,
                   onChanged: (v) => setD(() => purgePayroll = v ?? false),
-                  title: const Text(
-                    'Paie, Avances & Prêts Employés (421) — conserve les fiches employés',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  title: Text(
+                    store.lang == 'ar'
+                        ? 'الأجور والسلفات والقروض (421) — الاحتفاظ ببطاقات الموظفين'
+                        : 'Paie, Avances & Prêts Employés (421) — conserve les fiches employés',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_accounting'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgeAccounting,
+                  onChanged: (v) => setD(() => purgeAccounting = v ?? false),
+                  title: Text(
+                    store.lang == 'ar'
+                        ? 'المحاسبة (رأس المال، الأصول والإهلاك، ومرتجعات الموردين)'
+                        : 'Comptabilité (Capital, Immobilisations/Amortissements & Retours)',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_parking_kids'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgeParkingKids,
+                  onChanged: (v) => setD(() => purgeParkingKids = v ?? false),
+                  title: Text(
+                    store.lang == 'ar'
+                        ? 'موقف السيارات والألعاب (التذاكر والجلسات)'
+                        : 'Parking & Parc d’Attractions (Tickets & Sessions)',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w800),
                   ),
                 ),
                 CheckboxListTile(
@@ -2263,6 +2300,8 @@ Future<void> showPurgeDatabaseDialog(
                       purgePurchasesExpenses: purgePurchasesExpenses,
                       purgeTreasury: purgeTreasury,
                       purgePayroll: purgePayroll,
+                      purgeAccounting: purgeAccounting,
+                      purgeParkingKids: purgeParkingKids,
                       purgeClients: purgeClients,
                       purgeSuppliers: purgeSuppliers,
                       purgeCatalog: purgeCatalog,

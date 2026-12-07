@@ -9,6 +9,7 @@ import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
 import '../widgets/owner_notifications_widget.dart';
 import '../widgets/pricing_assistants.dart';
+import 'accounting_capital_panel.dart';
 import 'closing_z_view.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
@@ -16,6 +17,7 @@ import 'payroll_hr_view.dart';
 import 'printers_settings_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
+import 'stock_movements_panel.dart';
 import 'team_profiles_view.dart';
 import 'tiers_accounts_view.dart';
 import 'unified_crm_view.dart';
@@ -49,7 +51,8 @@ class BackOfficeScreen extends StatefulWidget {
 class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _sectionIndex = 0;
   String _salesQuery = '';
-  int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto
+  int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto, 3 = Mouvements & Retours Stock
+  int _financeSubTab = 0; // 0 = Comptes Tiers (411/401), 1 = Paie & Prêts (421)
   int _recipesSubTab = 0; // 0 = Fiches Articles, 1 = Sous-Recettes, 2 = Marchandises, 3 = Menu Engineering
   final Map<String, double> _restockQtyByIngId = {};
   final Set<String> _restockSelectedIds = {};
@@ -127,6 +130,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           return RbacMatrix.can(actor.role, perm);
         }
 
+        final isAr = store.lang == 'ar';
         final allSections = <({
           String id,
           String label,
@@ -136,84 +140,117 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         })>[
           (
             id: 'dashboard',
-            label: 'Tableau de Bord',
+            label: isAr ? 'لوحة القيادة' : 'Tableau de Bord',
             icon: Icons.dashboard_rounded,
             permission: PosPermission.boDashboard,
             view: OwnerDashboardView(store: store),
           ),
           (
             id: 'reports_audit',
-            label: 'Rapports, Graphiques & Audit',
+            label: isAr ? 'التقارير والتدقيق' : 'Rapports, Graphiques & Audit',
             icon: Icons.analytics_rounded,
             permission: PosPermission.boSalesJournal,
             view: ReportsAuditView(store: store),
           ),
           (
             id: 'suppliers_purchases',
-            label: 'Fournisseurs & Achats',
+            label: isAr ? 'المخزون والمشتريات' : 'Stock & Achats',
             icon: Icons.local_shipping_rounded,
             permission: PosPermission.boSuppliersPurchases,
             view: _buildSuppliersAndPurchases(store, p),
           ),
           (
-            id: 'tiers_accounts',
-            label: 'Comptes Tiers (411 / 401)',
+            id: 'finance',
+            label: isAr ? 'المالية (الغير والأجور)' : 'Finance (Tiers & Paie)',
             icon: Icons.account_box_rounded,
             permission: PosPermission.boAccounting,
-            view: TiersAccountsView(store: store),
-          ),
-          (
-            id: 'payroll_hr',
-            label: 'Paie, Avances & Prêts (421)',
-            icon: Icons.badge_rounded,
-            permission: PosPermission.boAccounting,
-            view: PayrollHrView(store: store),
+            view: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: Text(
+                          isAr
+                              ? 'حسابات الغير (زبناء 411 / موردون 401)'
+                              : '💼 Comptes Tiers (411 / 401) & Règlements',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        selected: _financeSubTab == 0,
+                        onSelected: (_) => setState(() => _financeSubTab = 0),
+                      ),
+                      ChoiceChip(
+                        label: Text(
+                          isAr
+                              ? 'الأجور والسلفات والقروض (421)'
+                              : '👥 Paie, Avances & Prêts Employés (421)',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        selected: _financeSubTab == 1,
+                        onSelected: (_) => setState(() => _financeSubTab = 1),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: _financeSubTab == 0
+                      ? TiersAccountsView(store: store)
+                      : PayrollHrView(store: store),
+                ),
+              ],
+            ),
           ),
           (
             id: 'b2b_invoices',
-            label: 'Facturation B2B / Traiteur',
+            label: isAr
+                ? 'فواتير المبيعات (عرض · تسليم · فاتورة)'
+                : 'Facturation Ventes (Devis · BL · Facture)',
             icon: Icons.description_rounded,
             permission: PosPermission.boB2bInvoices,
             view: _buildB2bInvoices(store, p),
           ),
           (
             id: 'recipes_foodcost',
-            label: 'Fiches Techniques & Marges',
+            label: isAr ? 'البطاقات التقنية والهوامش' : 'Fiches Techniques & Marges',
             icon: Icons.restaurant_menu_rounded,
             permission: PosPermission.boRecipesFoodCost,
             view: _buildRecipesAndFoodCost(store, p),
           ),
           (
             id: 'inventory_waste',
-            label: 'Inventaire & Pertes Stock',
+            label: isAr ? 'الجرد وخسائر المخزون' : 'Inventaire & Pertes Stock',
             icon: Icons.fact_check_rounded,
             permission: PosPermission.boInventoryWaste,
             view: _buildInventoryAndWaste(store, p),
           ),
           (
             id: 'accounting',
-            label: 'Comptabilité, TVA & Grand Livre',
+            label: isAr ? 'المحاسبة' : 'Comptabilité',
             icon: Icons.account_balance_rounded,
             permission: PosPermission.boAccounting,
             view: _buildAccountingAndExpenses(store, p),
           ),
           (
             id: 'treasury_z',
-            label: 'Trésorerie Multi-Comptes & Z',
+            label: isAr ? 'الخزينة وإغلاق Z' : 'Trésorerie & Clôtures Z',
             icon: Icons.account_balance_wallet_rounded,
             permission: PosPermission.boTreasuryZ,
             view: _buildTreasuryAndClosings(store, p),
           ),
           (
             id: 'menu_stock',
-            label: 'Menu, Familles & Suppléments',
+            label: isAr ? 'القائمة والأصناف' : 'Menu, Familles & Suppléments',
             icon: Icons.inventory_2_rounded,
             permission: PosPermission.boMenuStock,
             view: MenuStockView(store: store),
           ),
           (
             id: 'qr_menu',
-            label: 'Menu QR & Commande en Ligne',
+            label: isAr ? 'قائمة QR والطلب أونلاين' : 'Menu QR & Commande en Ligne',
             icon: Icons.qr_code_2_rounded,
             permission: PosPermission.boMenuStock,
             view: QrMenuManagerView(
@@ -225,28 +262,28 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           ),
           (
             id: 'sales',
-            label: 'Journal des Ventes Caisse',
+            label: isAr ? 'سجل مبيعات الصندوق' : 'Journal des Ventes Caisse',
             icon: Icons.receipt_long_rounded,
             permission: PosPermission.boSalesJournal,
             view: _buildSalesJournal(store, p),
           ),
           (
             id: 'karni',
-            label: 'Clients (CRM) & Karni',
+            label: isAr ? 'الزبناء والكرني' : 'Clients (CRM) & Karni',
             icon: Icons.people_alt_rounded,
             permission: PosPermission.boKarni,
             view: UnifiedCrmView(store: store),
           ),
           (
             id: 'printers',
-            label: 'Imprimantes (Sans Aperçu)',
+            label: isAr ? 'الطابعات' : 'Imprimantes (Sans Aperçu)',
             icon: Icons.print_rounded,
             permission: PosPermission.boMenuStock,
             view: PrintersSettingsView(store: store),
           ),
           (
             id: 'team_fiscal',
-            label: 'Profils & Utilisateurs Back-Office',
+            label: isAr ? 'المستخدمون والصلاحيات' : 'Profils & Utilisateurs',
             icon: Icons.manage_accounts_rounded,
             permission: PosPermission.boProfilesUsers,
             view: _buildTeamAndFiscalSettings(store, p),
@@ -385,7 +422,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     ),
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.point_of_sale_rounded, size: 17),
-                    label: const Text('Retour à la Caisse'),
+                    label: Text(isAr ? 'العودة إلى الصندوق' : 'Retour à la Caisse'),
                   ),
                 ),
               ],
@@ -393,7 +430,11 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           );
         }
 
-        return Scaffold(
+        return Theme(
+          data: Theme.of(context).copyWith(
+            visualDensity: VisualDensity.compact,
+          ),
+          child: Scaffold(
           appBar: AppBar(
             backgroundColor: p.headerBg,
             surfaceTintColor: Colors.transparent,
@@ -447,6 +488,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
               ),
             ],
           ),
+        ),
         );
       },
     );
@@ -878,6 +920,11 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     label: Text(
                         '⚠️ Réassortiment Auto (${lowStockItems.length})'),
                   ),
+                  ChoiceChip(
+                    selected: _supplierSubTab == 3,
+                    onSelected: (_) => setState(() => _supplierSubTab = 3),
+                    label: const Text('📊 Mouvements & Retours Stock'),
+                  ),
                 ],
               ),
               Wrap(
@@ -931,9 +978,11 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           ),
           const SizedBox(height: 14),
           Expanded(
-            child: _supplierSubTab == 2
-                ? _buildAutoRestockSuggestions(store, lowStockItems, p)
-                : (_supplierSubTab == 0
+            child: _supplierSubTab == 3
+                ? StockMovementsPanel(store: store)
+                : _supplierSubTab == 2
+                    ? _buildAutoRestockSuggestions(store, lowStockItems, p)
+                    : (_supplierSubTab == 0
                 ? (store.restoSuppliers.isEmpty
                     ? Center(
                         child: Text(
@@ -4038,6 +4087,11 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     onSelected: (_) => setState(() => _accountingSubTab = 2),
                     label: const Text('Grand Livre & Export CSV'),
                   ),
+                  ChoiceChip(
+                    selected: _accountingSubTab == 3,
+                    onSelected: (_) => setState(() => _accountingSubTab = 3),
+                    label: const Text('🏦 Capital & Amortissements'),
+                  ),
                 ],
               ),
               Wrap(
@@ -4059,7 +4113,11 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
           ),
           const SizedBox(height: 14),
           Expanded(
-            child: _accountingSubTab == 0
+            child: _accountingSubTab == 3
+                ? SingleChildScrollView(
+                    child: AccountingCapitalPanel(store: store),
+                  )
+                : _accountingSubTab == 0
                 ? ListView(
                     children: [
                       _accountingCard(
@@ -7579,10 +7637,24 @@ $words.
           if (lines.isNotEmpty) {
             totalCtrl.text = linesSum.toStringAsFixed(0);
           }
+          final savedClients = <({String key, String name, String phone})>[
+            ...store.karniCustomers.map((k) => (
+                  key: 'K:${k.id}',
+                  name: k.name,
+                  phone: k.phone,
+                )),
+            ...store.privilegeCards.map((v) => (
+                  key: 'V:${v.id}',
+                  name: v.name,
+                  phone: v.phone,
+                )),
+          ];
           return AlertDialog(
             title: Text(docType == 'DEVIS'
-                ? 'Nouveau Devis Multi-Lignes (Traiteur / B2B)'
-                : 'Nouvelle Facture Client B2B Multi-Lignes'),
+                ? 'Nouveau Devis Client (A4)'
+                : (docType == 'BL'
+                    ? 'Nouveau Bon de Livraison (BL)'
+                    : 'Nouvelle Facture de Vente (A4)')),
             content: SizedBox(
               width: 480,
               child: SingleChildScrollView(
@@ -7590,6 +7662,35 @@ $words.
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (savedClients.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: '👤 Choisir un client déjà enregistré (optionnel)',
+                          isDense: true,
+                        ),
+                        items: savedClients
+                            .map((c) => DropdownMenuItem(
+                                  value: c.key,
+                                  child: Text(
+                                    '${c.name}${c.phone.isNotEmpty ? ' · ${c.phone}' : ''}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ))
+                            .toList(),
+                        onChanged: (k) {
+                          final found =
+                              savedClients.where((c) => c.key == k).firstOrNull;
+                          if (found != null) {
+                            setD(() {
+                              clientCtrl.text = found.name;
+                              phoneCtrl.text = found.phone;
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     TextField(
                       controller: clientCtrl,
                       decoration: const InputDecoration(

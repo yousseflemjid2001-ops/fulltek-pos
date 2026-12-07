@@ -13066,6 +13066,8 @@ TOTAL TEST :                     250 MRU
     bool purgePurchasesExpenses = false,
     bool purgeTreasury = false,
     bool purgePayroll = false,
+    bool purgeAccounting = false,
+    bool purgeParkingKids = false,
     bool purgeClients = false,
     bool purgeSuppliers = false,
     bool purgeCatalog = false,
@@ -13075,6 +13077,8 @@ TOTAL TEST :                     250 MRU
         !purgePurchasesExpenses &&
         !purgeTreasury &&
         !purgePayroll &&
+        !purgeAccounting &&
+        !purgeParkingKids &&
         !purgeClients &&
         !purgeSuppliers &&
         !purgeCatalog) {
@@ -13196,6 +13200,22 @@ TOTAL TEST :                     250 MRU
       }
       _savePayrollEmployees();
     }
+    if (purgeAccounting) {
+      final tc = tenantCode.trim();
+      localStorageWrite(
+          tc.isNotEmpty
+              ? 'fulltek_accounting_capital_v1_$tc'
+              : 'fulltek_accounting_capital_v1',
+          '');
+      localStorageWrite(
+          tc.isNotEmpty
+              ? 'fulltek_supplier_returns_v1_$tc'
+              : 'fulltek_supplier_returns_v1',
+          '');
+    }
+    if (purgeParkingKids) {
+      localStorageWrite('fulltek_parking_kids_v1', '');
+    }
     if (purgeCatalog) {
       menuItems.clear();
       categories.clear();
@@ -13209,6 +13229,8 @@ TOTAL TEST :                     250 MRU
         if (purgePurchasesExpenses) 'Achats/Charges/B2B',
         if (purgeTreasury) 'Trésorerie/Portefeuilles/Règlements',
         if (purgePayroll) 'Paie/Avances/Prêts (421)',
+        if (purgeAccounting) 'Comptabilité (Capital/Amort.)',
+        if (purgeParkingKids) 'Parking & Attractions',
         if (purgeClients) 'Clients/Karni',
         if (purgeSuppliers) 'Fournisseurs',
         if (purgeCatalog) 'Catalogue',
