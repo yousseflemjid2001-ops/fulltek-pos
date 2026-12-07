@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
@@ -238,6 +239,112 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
         '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year} · '
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
+    void exportExecutivePdf() {
+      final periodLabel = _periodLabel(_period);
+      final payRows = breakdown.entries
+          .where((e) => e.value > 0)
+          .map((e) =>
+              '<tr><td>${_paymentLabels[e.key] ?? e.key.name}</td><td style="text-align:right;font-weight:700;">${e.value.toStringAsFixed(0)} MRU</td></tr>')
+          .join('');
+      final dishRows = rankedDishes
+          .take(12)
+          .map((e) =>
+              '<tr><td>${e.key}</td><td style="text-align:center;">${e.value.qty}</td><td style="text-align:right;font-weight:700;">${e.value.rev.toStringAsFixed(0)} MRU</td></tr>')
+          .join('');
+      final staffRows = rankedStaff
+          .take(10)
+          .map((e) =>
+              '<tr><td>${e.key}</td><td style="text-align:center;">${e.value.tickets}</td><td style="text-align:right;font-weight:700;">${e.value.rev.toStringAsFixed(0)} MRU</td></tr>')
+          .join('');
+      final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:8px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #1e3a8a;padding-bottom:10px;margin-bottom:16px;">
+    <div>
+      <h1 style="margin:0;font-size:22px;color:#1e3a8a;">Tableau de Bord Exécutif — ${store.tenantName}</h1>
+      <div style="font-size:12px;color:#475569;margin-top:4px;">Période : <b>$periodLabel</b> · Généré le $dateHeader</div>
+    </div>
+    <div style="text-align:right;font-size:12px;color:#475569;">Full·Tek Resto POS</div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px;">
+    <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;">
+      <div style="font-size:11px;color:#64748b;font-weight:700;">CHIFFRE D'AFFAIRES TTC</div>
+      <div style="font-size:20px;font-weight:900;color:#0f172a;margin-top:4px;">${revenueTtc.toStringAsFixed(0)} MRU</div>
+      <div style="font-size:11px;color:#64748b;">HT : ${revenueHt.toStringAsFixed(0)} · TVA : ${totalTva.toStringAsFixed(0)}</div>
+    </div>
+    <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;">
+      <div style="font-size:11px;color:#64748b;font-weight:700;">TICKETS & ARTICLES</div>
+      <div style="font-size:20px;font-weight:900;color:#0f172a;margin-top:4px;">$ticketsCount tickets</div>
+      <div style="font-size:11px;color:#64748b;">$itemsSoldCount article(s) vendu(s)</div>
+    </div>
+    <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;">
+      <div style="font-size:11px;color:#64748b;font-weight:700;">PANIER MOYEN</div>
+      <div style="font-size:20px;font-weight:900;color:#059669;margin-top:4px;">${avgBasket.toStringAsFixed(0)} MRU</div>
+      <div style="font-size:11px;color:#64748b;">Ticket max : ${maxTicket.toStringAsFixed(0)} MRU</div>
+    </div>
+    <div style="border:1px solid #fecaca;border-radius:10px;padding:12px;background:#fef2f2;">
+      <div style="font-size:11px;color:#b91c1c;font-weight:700;">ANNULATIONS / OFFERTS</div>
+      <div style="font-size:20px;font-weight:900;color:#b91c1c;margin-top:4px;">${voidsTotalMru.toStringAsFixed(0)} MRU</div>
+      <div style="font-size:11px;color:#991b1b;">${remakes.length} opération(s) tracée(s)</div>
+    </div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+    <div>
+      <h3 style="margin:0 0 8px;font-size:14px;color:#1e3a8a;">Répartition des Paiements</h3>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;">
+        <thead><tr style="background:#e2e8f0;"><th style="text-align:left;padding:6px;">Mode</th><th style="text-align:right;padding:6px;">Montant</th></tr></thead>
+        <tbody>${payRows.isEmpty ? '<tr><td colspan="2" style="padding:6px;color:#64748b;">Aucun encaissement</td></tr>' : payRows}</tbody>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin:0 0 8px;font-size:14px;color:#1e3a8a;">Performance Équipe</h3>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;">
+        <thead><tr style="background:#e2e8f0;"><th style="text-align:left;padding:6px;">Employé</th><th style="text-align:center;padding:6px;">Tickets</th><th style="text-align:right;padding:6px;">CA</th></tr></thead>
+        <tbody>${staffRows.isEmpty ? '<tr><td colspan="3" style="padding:6px;color:#64748b;">Aucune vente</td></tr>' : staffRows}</tbody>
+      </table>
+    </div>
+  </div>
+  <h3 style="margin:0 0 8px;font-size:14px;color:#1e3a8a;">Top Articles Vendus</h3>
+  <table style="width:100%;border-collapse:collapse;font-size:12px;">
+    <thead><tr style="background:#e2e8f0;"><th style="text-align:left;padding:6px;">Article</th><th style="text-align:center;padding:6px;">Qté</th><th style="text-align:right;padding:6px;">CA</th></tr></thead>
+    <tbody>${dishRows.isEmpty ? '<tr><td colspan="3" style="padding:6px;color:#64748b;">Aucun article</td></tr>' : dishRows}</tbody>
+  </table>
+</div>
+''';
+      printReportA4Html('Tableau de Bord — ${store.tenantName}', html);
+    }
+
+    void shareExecutiveWhatsapp() {
+      final periodLabel = _periodLabel(_period);
+      final buf = StringBuffer()
+        ..writeln('📊 *Tableau de Bord — ${store.tenantName}*')
+        ..writeln('🗓️ Période : *$periodLabel* ($dateHeader)')
+        ..writeln('')
+        ..writeln('💰 *CA TTC :* ${revenueTtc.toStringAsFixed(0)} MRU')
+        ..writeln('🧾 *Tickets :* $ticketsCount ($itemsSoldCount articles)')
+        ..writeln('🛒 *Panier moyen :* ${avgBasket.toStringAsFixed(0)} MRU')
+        ..writeln('🛡️ *Annulations / Offerts :* ${voidsTotalMru.toStringAsFixed(0)} MRU (${remakes.length})')
+        ..writeln('');
+      final nonZeroPay = breakdown.entries.where((e) => e.value > 0).toList();
+      if (nonZeroPay.isNotEmpty) {
+        buf.writeln('💳 *Paiements :*');
+        for (final e in nonZeroPay) {
+          buf.writeln('  • ${_paymentLabels[e.key] ?? e.key.name} : ${e.value.toStringAsFixed(0)} MRU');
+        }
+        buf.writeln('');
+      }
+      if (rankedDishes.isNotEmpty) {
+        buf.writeln('🏆 *Top 5 Articles :*');
+        for (final d in rankedDishes.take(5)) {
+          buf.writeln('  • ${d.key} (${d.value.qty}x) : ${d.value.rev.toStringAsFixed(0)} MRU');
+        }
+      }
+      if (lowStock.isNotEmpty) {
+        buf.writeln('');
+        buf.writeln('⚠️ *Alertes Stock Bas :* ${lowStock.length} article(s)');
+      }
+      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(buf.toString())}');
+    }
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(18),
       child: Column(
@@ -392,6 +499,47 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
                       );
                     }).toList(),
                   ),
+                ),
+                // Export PDF A4 + Partage WhatsApp
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('dashboard_export_pdf_btn'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                      label: Text(
+                        store.lang == 'ar' ? 'تصدير PDF' : 'Export PDF',
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: exportExecutivePdf,
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton.icon(
+                      key: const Key('dashboard_share_whatsapp_btn'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.share_rounded, size: 16),
+                      label: Text(
+                        store.lang == 'ar' ? 'واتساب' : 'WhatsApp',
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: shareExecutiveWhatsapp,
+                    ),
+                  ],
                 ),
                 // Training Mode toggle
                 Container(

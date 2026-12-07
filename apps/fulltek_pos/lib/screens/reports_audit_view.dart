@@ -1997,6 +1997,29 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                     icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
                     label: const Text('Exporter / Imprimer PDF (A4)'),
                   ),
+                  ElevatedButton.icon(
+                    key: const Key('export_reports_whatsapp_btn'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF16A34A),
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () {
+                      final totalCa =
+                          orders.fold<double>(0, (s, o) => s + o.grossTotal);
+                      final msg =
+                          '📊 *Rapports & Audit — ${store.tenantName}*\n'
+                          '🗓️ Période : ${_fmtDate(_fromDate)} → ${_fmtDate(_toDate)}\n'
+                          '💰 *CA TTC :* ${totalCa.toStringAsFixed(0)} MRU\n'
+                          '🧾 *Tickets :* ${orders.length}\n'
+                          '🛒 *Panier moyen :* ${(orders.isNotEmpty ? totalCa / orders.length : 0).toStringAsFixed(0)} MRU';
+                      openExternalUrl(
+                          'https://wa.me/?text=${Uri.encodeComponent(msg)}');
+                    },
+                    icon: const Icon(Icons.share_rounded, size: 18),
+                    label: Text(store.lang == 'ar'
+                        ? 'مشاركة واتساب'
+                        : 'Partager WhatsApp'),
+                  ),
                 ],
               ),
             ],
