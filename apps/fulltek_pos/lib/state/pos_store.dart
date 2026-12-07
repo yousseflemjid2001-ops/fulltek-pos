@@ -5660,6 +5660,24 @@ class PosStore extends ChangeNotifier {
   }
 
   Future<String?> deleteRestoSupplier(int id) async {
+    final sup = restoSuppliers.where((s) => s.id == id).firstOrNull;
+    if (sup != null) {
+      final invCount = restoPurchases
+          .where((p) =>
+              p.supplierId == sup.id ||
+              (sup.name.trim().isNotEmpty &&
+                  p.supplierName.trim().toLowerCase() ==
+                      sup.name.trim().toLowerCase()))
+          .length;
+      final hasSettlements = thirdPartySettlements.any((st) =>
+          st.tierType == 'SUPPLIER_401' &&
+          (st.tierRef == '${sup.id}' ||
+              st.tierName.trim().toLowerCase() ==
+                  sup.name.trim().toLowerCase()));
+      if (invCount > 0 || sup.balanceDueMru.abs() > 0.01 || hasSettlements) {
+        return '🚫 Impossible de supprimer « ${sup.name} » : fournisseur déjà mouvementé ($invCount facture(s), solde ${sup.balanceDueMru.toStringAsFixed(0)} MRU). Intégrité comptable protégée.';
+      }
+    }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
         final res = await _httpRequest(
@@ -5667,7 +5685,15 @@ class PosStore extends ChangeNotifier {
           '$apiBaseUrl/api/pos/backoffice/suppliers/$id',
           headers: {'Authorization': 'Bearer $cloudJwtToken'},
         );
-        if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
+        if (res.statusCode >= 400) {
+          try {
+            final parsed = jsonDecode(res.body);
+            if (parsed is Map && parsed['error'] is String && (parsed['error'] as String).trim().isNotEmpty) {
+              return (parsed['error'] as String).trim();
+            }
+          } catch (_) {}
+          return 'Erreur serveur (HTTP ${res.statusCode})';
+        }
         await fetchBackOfficeData();
         return null;
       } catch (_) {

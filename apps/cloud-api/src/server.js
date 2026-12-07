@@ -3545,7 +3545,16 @@ function createApp(options = {}) {
       if (req.method === 'DELETE' && (m = p.match(/^\/api\/pos\/backoffice\/suppliers\/(\d+)$/))) {
         const sid = Number(m[1]);
         const cur = database.prepare('SELECT * FROM resto_suppliers WHERE id = ? AND tenant_id = ? AND active = 1').get(sid, currentTenant.id);
-        if (!cur) return sendJson(res, 404, { error: 'Fournisseur introuvable' });
+        if (!cur) return sendJson(res, 404, { error: 'Fournisseur introuvable ou déjà supprimé.' });
+        const invCnt = database
+          .prepare('SELECT COUNT(*) AS c FROM resto_purchases WHERE tenant_id = ? AND supplier_id = ?')
+          .get(currentTenant.id, sid)?.c || 0;
+        const bal = Number(cur.balance_due_mru || 0);
+        if (invCnt > 0 || Math.abs(bal) > 0.01) {
+          return sendJson(res, 409, {
+            error: `Impossible de supprimer « ${cur.name} » : fournisseur déjà mouvementé (${invCnt} facture(s), solde ${Math.round(bal)} MRU). Intégrité comptable protégée.`,
+          });
+        }
         database.prepare('UPDATE resto_suppliers SET active = 0 WHERE id = ? AND tenant_id = ?').run(sid, currentTenant.id);
         return sendJson(res, 200, { ok: true, id: sid });
       }
