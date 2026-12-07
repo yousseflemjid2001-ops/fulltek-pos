@@ -5550,46 +5550,328 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             pur.supplierId == sup.id ||
             pur.supplierName.toLowerCase() == sup.name.toLowerCase())
         .toList();
-    final totalBought =
-        purchases.fold<double>(0, (s, pur) => s + pur.totalTtcMru);
-    final totalPaid = purchases.fold<double>(0, (s, pur) => s + pur.paidMru);
+    final settlements = store.thirdPartySettlements
+        .where((st) =>
+            st.tierType == 'SUPPLIER_401' &&
+            (st.tierRef == '${sup.id}' ||
+                st.tierName.trim().toLowerCase() ==
+                    sup.name.trim().toLowerCase()))
+        .toList();
+
+    final rawMoves =
+        <({String date, String ref, String label, double debit, double credit})>[];
+    for (final pur in purchases) {
+      rawMoves.add((
+        date: pur.docDate,
+        ref: pur.docNumber,
+        label: 'Facture / Réception Achat',
+        debit: 0.0,
+        credit: pur.totalTtcMru,
+      ));
+      if (pur.paidMru > 0.01) {
+        rawMoves.add((
+          date: pur.docDate,
+          ref: pur.docNumber,
+          label: 'Règlement (${pur.payMethod})',
+          debit: pur.paidMru,
+          credit: 0.0,
+        ));
+      }
+    }
+    for (final st in settlements) {
+      final dt = st.createdAt;
+      final dStr =
+          '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      rawMoves.add((
+        date: dStr,
+        ref: st.id,
+        label:
+            'Règlement ${st.paymentMethod}${st.note.trim().isNotEmpty ? ' · ${st.note.trim()}' : ''}',
+        debit: st.amountMru,
+        credit: 0.0,
+      ));
+    }
+    rawMoves.sort((a, b) => a.date.compareTo(b.date));
+
+    double running = 0;
+    double totalDebit = 0;
+    double totalCredit = 0;
+    final ledger = <({
+      String date,
+      String ref,
+      String label,
+      double debit,
+      double credit,
+      double solde,
+    })>[];
+    for (final mv in rawMoves) {
+      totalDebit += mv.debit;
+      totalCredit += mv.credit;
+      running += (mv.credit - mv.debit);
+      ledger.add((
+        date: mv.date,
+        ref: mv.ref,
+        label: mv.label,
+        debit: mv.debit,
+        credit: mv.credit,
+        solde: running,
+      ));
+    }
+
+    void exportCsv() {
+      final sb = StringBuffer()
+        ..writeln(
+            '\uFEFFDate;Piece;Libelle;Debit (Regle MRU);Credit (Facture MRU);Solde (MRU)');
+      for (final r in ledger) {
+        sb.writeln(
+            '"${r.date}";"${r.ref}";"${r.label.replaceAll('"', '""')}";${r.debit.toStringAsFixed(0)};${r.credit.toStringAsFixed(0)};${r.solde.toStringAsFixed(0)}');
+      }
+      sb.writeln(
+          '"";"";"TOTAUX";${totalDebit.toStringAsFixed(0)};${totalCredit.toStringAsFixed(0)};${running.toStringAsFixed(0)}');
+      final safeName = sup.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      downloadTextFile('releve_fournisseur_$safeName.csv', sb.toString());
+    }
+
+    void exportPdf() {
+      final rowsHtml = ledger
+          .map((r) => '<tr>'
+              '<td style="padding:6px;border-bottom:1px solid #e2e8f0;">${r.date}</td>'
+              '<td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:700;">${r.ref}</td>'
+              '<td style="padding:6px;border-bottom:1px solid #e2e8f0;">${r.label}</td>'
+              '<td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;color:#059669;">${r.debit > 0 ? r.debit.toStringAsFixed(0) : '—'}</td>'
+              '<td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;color:#dc2626;">${r.credit > 0 ? r.credit.toStringAsFixed(0) : '—'}</td>'
+              '<td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${r.solde.toStringAsFixed(0)} MRU</td>'
+              '</tr>')
+          .join('');
+      final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:8px;">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
+    <div>
+      <h2 style="margin:0;">Relevé Compte Fournisseur (401) — ${sup.name}</h2>
+      <div style="font-size:11px;color:#475569;margin-top:3px;">${store.tenantName} · Tél: ${sup.phone}</div>
+    </div>
+    <div style="text-align:right;font-size:12px;">
+      <div>Total Crédit (Facturé) : <b>${totalCredit.toStringAsFixed(0)} MRU</b></div>
+      <div>Total Débit (Réglé) : <b>${totalDebit.toStringAsFixed(0)} MRU</b></div>
+      <div>Solde Dû : <b style="color:#dc2626;">${running.toStringAsFixed(0)} MRU</b></div>
+    </div>
+  </div>
+  <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+    <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
+      <tr>
+        <th style="text-align:left;">Date</th>
+        <th style="text-align:left;">Pièce</th>
+        <th style="text-align:left;">Libellé</th>
+        <th style="text-align:right;">Débit (Réglé)</th>
+        <th style="text-align:right;">Crédit (Facturé)</th>
+        <th style="text-align:right;">Solde</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml.isEmpty ? '<tr><td colspan="6" style="text-align:center;padding:10px;color:#64748b;">Aucun mouvement enregistré</td></tr>' : rowsHtml}</tbody>
+    <tfoot style="background:#f1f5f9;font-weight:900;">
+      <tr>
+        <td colspan="3">TOTAUX GÉNÉRAUX</td>
+        <td style="text-align:right;color:#059669;">${totalDebit.toStringAsFixed(0)} MRU</td>
+        <td style="text-align:right;color:#dc2626;">${totalCredit.toStringAsFixed(0)} MRU</td>
+        <td style="text-align:right;">${running.toStringAsFixed(0)} MRU</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>''';
+      printReportA4Html('Relevé Fournisseur — ${sup.name}', html);
+    }
+
+    void shareWhatsapp() {
+      final sb = StringBuffer()
+        ..writeln('📑 *Relevé Fournisseur (401) — ${sup.name}*')
+        ..writeln('🏢 ${store.tenantName}')
+        ..writeln('')
+        ..writeln('• Total Crédit (Facturé) : ${totalCredit.toStringAsFixed(0)} MRU')
+        ..writeln('• Total Débit (Réglé) : ${totalDebit.toStringAsFixed(0)} MRU')
+        ..writeln('• *Solde Dû : ${running.toStringAsFixed(0)} MRU*');
+      final digits = sup.phone.replaceAll(RegExp(r'[^0-9]'), '');
+      final fullPhone = digits.length == 8 ? '222$digits' : digits;
+      final url = fullPhone.isNotEmpty
+          ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(sb.toString())}'
+          : 'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}';
+      openExternalUrl(url);
+    }
 
     showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: Text('Relevé Fournisseur · ${sup.name}'),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text('📑 Relevé Fournisseur (401) · ${sup.name}'),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.table_chart_rounded, size: 15),
+              label: const Text('Excel/CSV',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+              onPressed: exportCsv,
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
+              label: const Text('PDF',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+              onPressed: exportPdf,
+            ),
+            const SizedBox(width: 6),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF16A34A),
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.share_rounded, size: 15),
+              label: const Text('WhatsApp',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+              onPressed: shareWhatsapp,
+            ),
+          ],
+        ),
         content: SizedBox(
-          width: 480,
+          width: 680,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'Total facturé: ${totalBought.toStringAsFixed(0)} MRU · Total réglé: ${totalPaid.toStringAsFixed(0)} MRU · Solde dû: ${sup.balanceDueMru.toStringAsFixed(0)} MRU',
-                style: const TextStyle(fontWeight: FontWeight.w800),
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    'Total Crédit (Facturé) : ${totalCredit.toStringAsFixed(0)} MRU',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, color: Colors.redAccent),
+                  ),
+                  Text(
+                    'Total Débit (Réglé) : ${totalDebit.toStringAsFixed(0)} MRU',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, color: Colors.green),
+                  ),
+                  Text(
+                    'Solde Dû : ${running.toStringAsFixed(0)} MRU',
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ],
               ),
-              const Divider(height: 18),
-              if (purchases.isEmpty)
-                const Text('Aucun achat enregistré pour ce fournisseur.')
+              const Divider(height: 16),
+              if (ledger.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 18),
+                  child: Text('Aucun mouvement enregistré pour ce fournisseur.'),
+                )
               else
-                SizedBox(
-                  height: 240,
-                  child: ListView.builder(
-                    itemCount: purchases.length,
-                    itemBuilder: (_, i) {
-                      final pur = purchases[i];
-                      return ListTile(
-                        dense: true,
-                        title: Text('${pur.docNumber} · ${pur.docDate}'),
-                        subtitle: Text(
-                            'Payé: ${pur.paidMru.toStringAsFixed(0)} / ${pur.totalTtcMru.toStringAsFixed(0)} MRU'),
-                        trailing: Text(
-                          'Reste: ${pur.remainingMru.toStringAsFixed(0)} MRU',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                      );
-                    },
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 340),
+                  child: SingleChildScrollView(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: DataTable(
+                        headingRowHeight: 34,
+                        dataRowMinHeight: 34,
+                        dataRowMaxHeight: 42,
+                        columnSpacing: 16,
+                        columns: const [
+                          DataColumn(
+                              label: Text('Date',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w800))),
+                          DataColumn(
+                              label: Text('Pièce / Libellé',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w800))),
+                          DataColumn(
+                              numeric: true,
+                              label: Text('Débit (Réglé)',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w800))),
+                          DataColumn(
+                              numeric: true,
+                              label: Text('Crédit (Facturé)',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w800))),
+                          DataColumn(
+                              numeric: true,
+                              label: Text('Solde',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w800))),
+                        ],
+                        rows: [
+                          ...ledger.map((r) => DataRow(cells: [
+                                DataCell(Text(r.date,
+                                    style: const TextStyle(fontSize: 12))),
+                                DataCell(Text('${r.ref} · ${r.label}',
+                                    style: const TextStyle(fontSize: 12))),
+                                DataCell(Text(
+                                  r.debit > 0
+                                      ? '${r.debit.toStringAsFixed(0)} MRU'
+                                      : '—',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.green,
+                                      fontWeight: FontWeight.w700),
+                                )),
+                                DataCell(Text(
+                                  r.credit > 0
+                                      ? '${r.credit.toStringAsFixed(0)} MRU'
+                                      : '—',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.redAccent,
+                                      fontWeight: FontWeight.w700),
+                                )),
+                                DataCell(Text(
+                                  '${r.solde.toStringAsFixed(0)} MRU',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900),
+                                )),
+                              ])),
+                          DataRow(cells: [
+                            const DataCell(Text('TOTAUX',
+                                style: TextStyle(fontWeight: FontWeight.w900))),
+                            const DataCell(Text('')),
+                            DataCell(Text(
+                              '${totalDebit.toStringAsFixed(0)} MRU',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.green),
+                            )),
+                            DataCell(Text(
+                              '${totalCredit.toStringAsFixed(0)} MRU',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.redAccent),
+                            )),
+                            DataCell(Text(
+                              '${running.toStringAsFixed(0)} MRU',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w900),
+                            )),
+                          ]),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
             ],
