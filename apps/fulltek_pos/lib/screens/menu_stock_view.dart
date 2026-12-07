@@ -2030,6 +2030,8 @@ Future<void> showPurgeDatabaseDialog(
   bool purgeSales = true;
   bool zeroStock = true;
   bool purgePurchasesExpenses = false;
+  bool purgeTreasury = true;
+  bool purgePayroll = false;
   bool purgeClients = false;
   bool purgeSuppliers = false;
   bool purgeCatalog = false;
@@ -2089,6 +2091,8 @@ Future<void> showPurgeDatabaseDialog(
                         purgeSales = true;
                         zeroStock = true;
                         purgePurchasesExpenses = false;
+                        purgeTreasury = true;
+                        purgePayroll = false;
                         purgeClients = false;
                         purgeSuppliers = false;
                         purgeCatalog = false;
@@ -2111,6 +2115,8 @@ Future<void> showPurgeDatabaseDialog(
                         purgeSales = true;
                         zeroStock = true;
                         purgePurchasesExpenses = true;
+                        purgeTreasury = true;
+                        purgePayroll = true;
                         purgeClients = true;
                         purgeSuppliers = true;
                         purgeCatalog = true;
@@ -2150,6 +2156,28 @@ Future<void> showPurgeDatabaseDialog(
                       setD(() => purgePurchasesExpenses = v ?? false),
                   title: const Text(
                     'Achats, Charges, Factures B2B & Pertes Stock',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_treasury'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgeTreasury,
+                  onChanged: (v) => setD(() => purgeTreasury = v ?? false),
+                  title: const Text(
+                    'Trésorerie, Portefeuilles & Règlements Tiers (411 / 401)',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_payroll'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgePayroll,
+                  onChanged: (v) => setD(() => purgePayroll = v ?? false),
+                  title: const Text(
+                    'Paie, Avances & Prêts Employés (421) — conserve les fiches employés',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -2233,6 +2261,8 @@ Future<void> showPurgeDatabaseDialog(
                       purgeSales: purgeSales,
                       zeroStock: zeroStock,
                       purgePurchasesExpenses: purgePurchasesExpenses,
+                      purgeTreasury: purgeTreasury,
+                      purgePayroll: purgePayroll,
                       purgeClients: purgeClients,
                       purgeSuppliers: purgeSuppliers,
                       purgeCatalog: purgeCatalog,

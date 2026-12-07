@@ -3447,6 +3447,8 @@ function createApp(options = {}) {
         const purgeSales = b.purgeSales === true;
         const zeroStock = b.zeroStock === true;
         const purgePurchasesExpenses = b.purgePurchasesExpenses === true;
+        const purgeTreasury = b.purgeTreasury === true;
+        const purgePayroll = b.purgePayroll === true;
         const purgeClients = b.purgeClients === true;
         const purgeSuppliers = b.purgeSuppliers === true;
         const purgeCatalog = b.purgeCatalog === true;
@@ -3488,6 +3490,40 @@ function createApp(options = {}) {
             database.prepare('DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE tenant_id = ?)').run(tenantId);
             database.prepare('DELETE FROM products WHERE tenant_id = ?').run(tenantId);
             database.prepare('DELETE FROM categories WHERE tenant_id = ?').run(tenantId);
+          }
+          if (purgeTreasury || purgePayroll) {
+            const tRow = database
+              .prepare('SELECT erp_financial_state_json FROM tenants WHERE id = ?')
+              .get(tenantId);
+            let erp = {};
+            try {
+              erp = JSON.parse((tRow && tRow.erp_financial_state_json) || '{}') || {};
+            } catch (_) {
+              erp = {};
+            }
+            if (purgeTreasury) {
+              erp.treasuryMovements = [];
+              erp.thirdPartySettlements = [];
+            }
+            if (purgePayroll) {
+              erp.payrollTransactions = [];
+              if (Array.isArray(erp.payrollEmployees)) {
+                erp.payrollEmployees = erp.payrollEmployees.map((emp) => ({
+                  ...emp,
+                  monthlyBonusMru: 0,
+                  monthlyDeductionMru: 0,
+                  currentMonthAdvancesMru: 0,
+                  activeLoanBalanceMru: 0,
+                  monthlyLoanInstallmentMru: 0,
+                  parallelLoans: [],
+                  lastPaidMonth: '',
+                }));
+              }
+            }
+            erp.updatedAt = new Date().toISOString();
+            database
+              .prepare('UPDATE tenants SET erp_financial_state_json = ? WHERE id = ?')
+              .run(JSON.stringify(erp), tenantId);
           }
           database.exec('COMMIT');
         } catch (err) {

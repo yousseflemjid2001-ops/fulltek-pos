@@ -13048,6 +13048,8 @@ TOTAL TEST :                     250 MRU
     bool purgeSales = false,
     bool zeroStock = false,
     bool purgePurchasesExpenses = false,
+    bool purgeTreasury = false,
+    bool purgePayroll = false,
     bool purgeClients = false,
     bool purgeSuppliers = false,
     bool purgeCatalog = false,
@@ -13055,6 +13057,8 @@ TOTAL TEST :                     250 MRU
     if (!purgeSales &&
         !zeroStock &&
         !purgePurchasesExpenses &&
+        !purgeTreasury &&
+        !purgePayroll &&
         !purgeClients &&
         !purgeSuppliers &&
         !purgeCatalog) {
@@ -13074,6 +13078,8 @@ TOTAL TEST :                     250 MRU
             'purgeSales': purgeSales,
             'zeroStock': zeroStock,
             'purgePurchasesExpenses': purgePurchasesExpenses,
+            'purgeTreasury': purgeTreasury,
+            'purgePayroll': purgePayroll,
             'purgeClients': purgeClients,
             'purgeSuppliers': purgeSuppliers,
             'purgeCatalog': purgeCatalog,
@@ -13152,6 +13158,28 @@ TOTAL TEST :                     250 MRU
       restoSuppliers.clear();
       _saveRestoSuppliers();
     }
+    if (purgeTreasury) {
+      treasuryMovements.clear();
+      _saveTreasuryMovements();
+      thirdPartySettlements.clear();
+      _saveThirdPartySettlements();
+    }
+    if (purgePayroll) {
+      payrollTransactions.clear();
+      _savePayrollTransactions();
+      for (int i = 0; i < payrollEmployees.length; i++) {
+        payrollEmployees[i] = payrollEmployees[i].copyWith(
+          monthlyBonusMru: 0,
+          monthlyDeductionMru: 0,
+          currentMonthAdvancesMru: 0,
+          activeLoanBalanceMru: 0,
+          monthlyLoanInstallmentMru: 0,
+          parallelLoans: const [],
+          lastPaidMonth: '',
+        );
+      }
+      _savePayrollEmployees();
+    }
     if (purgeCatalog) {
       menuItems.clear();
       categories.clear();
@@ -13163,6 +13191,8 @@ TOTAL TEST :                     250 MRU
         if (purgeSales) 'Ventes/Z/Audit',
         if (zeroStock) 'Stock à zéro',
         if (purgePurchasesExpenses) 'Achats/Charges/B2B',
+        if (purgeTreasury) 'Trésorerie/Portefeuilles/Règlements',
+        if (purgePayroll) 'Paie/Avances/Prêts (421)',
         if (purgeClients) 'Clients/Karni',
         if (purgeSuppliers) 'Fournisseurs',
         if (purgeCatalog) 'Catalogue',

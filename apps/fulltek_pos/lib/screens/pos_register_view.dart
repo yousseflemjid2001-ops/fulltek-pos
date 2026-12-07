@@ -12,6 +12,7 @@ import '../widgets/touch_keyboard.dart';
 import '../widgets/touch_numpad.dart';
 import 'checkout_dialog.dart';
 import 'modifiers_dialog.dart';
+import 'parking_kids_view.dart';
 import 'remake_comp_dialog.dart';
 import 'shift_handover_dialog.dart';
 import 'split_bill_dialog.dart';
@@ -6518,6 +6519,29 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       content: Text(isAr
                           ? '🖥️ تم فتح شاشة الزبون! اسحب النافذة إلى الشاشة الثانية ثم اضغط ملء الشاشة.'
                           : '🖥️ Écran Client ouvert ! Glissez la fenêtre sur votre 2e écran puis cliquez sur Plein Écran.'),
+                    ),
+                  );
+                },
+              ),
+              _quickFuncTile(
+                key: const Key('quick_parking_kids_btn'),
+                icon: Icons.local_parking_rounded,
+                label: isAr
+                    ? 'موقف السيارات والألعاب\n(Parking & Attractions)'
+                    : 'Parking & Parc\nAttractions Enfants',
+                color: const Color(0xFF8B5CF6),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (routeCtx) => Scaffold(
+                        appBar: AppBar(
+                          title: Text(isAr
+                              ? '🅿️ موقف السيارات والألعاب'
+                              : '🅿️ Parking & Parc d’Attractions'),
+                        ),
+                        body: ParkingKidsView(store: store),
+                      ),
                     ),
                   );
                 },
