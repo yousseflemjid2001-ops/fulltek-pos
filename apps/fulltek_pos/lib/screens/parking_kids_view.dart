@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../services/export_helper.dart';
 import '../services/local_storage.dart';
 import '../services/receipt_formatter.dart';
 import '../state/pos_store.dart';
@@ -250,11 +251,9 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
   Future<void> _printTicket80mm(String title, String bodyText) async {
     final store = widget.store;
     final caisseCfg = store.stationPrinters['CAISSE'];
-    final enabled = store.silentDirectPrintEnabled &&
-        caisseCfg != null &&
-        caisseCfg['enabled'] == true &&
+    final hasCaisseTarget = caisseCfg != null &&
         '${caisseCfg['target'] ?? ''}'.trim().isNotEmpty;
-    if (enabled) {
+    if (hasCaisseTarget) {
       final err = await store.sendDirectPrintJob(
         stationKey: 'CAISSE',
         text: bodyText,
@@ -262,12 +261,24 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
       if (!mounted) return;
       if (err == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('🖨️ $title imprimé !')),
+          SnackBar(content: Text('🖨️ $title imprimé directement !')),
         );
         return;
       }
     }
+    // Instant browser print fallback (no dead preview modal)
+    final safeText = const HtmlEscape().convert(bodyText);
+    final printed = printReportA4Html(
+      title,
+      '<pre style="font-family:Consolas,monospace;font-size:13px;line-height:1.35;max-width:80mm;margin:0 auto;white-space:pre-wrap;">$safeText</pre>',
+    );
     if (!mounted) return;
+    if (printed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('🖨️ Impression lancée pour $title')),
+      );
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
