@@ -632,21 +632,26 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
     final refCtrl = TextEditingController(text: store.nextCustomerAccountRef);
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
+    final addressCtrl = TextEditingController();
     final cardCtrl = TextEditingController();
     final limitCtrl = TextEditingController(text: '50000');
     final depositCtrl = TextEditingController(text: '5000');
-    String accType = 'POSTPAID';
+    final discountCtrl = TextEditingController(text: '0');
+    String accType = 'POSTPAID'; // PREPAID | POSTPAID | PRIVILEGE
+    String privTier = 'NONE'; // NONE | Standard | Light | Pro
     int termDays = 30;
     String? err;
+    PrivilegeCardCustomer? createdPrivilegeOnly;
 
     final created = await showDialog<KarniCustomer>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           backgroundColor: p.surface,
-          title: const Text('Nouveau Client (Compte 411xxx)'),
+          title: const Text('Nouveau Client (Compte 411xxx / Privilège)'),
           content: SizedBox(
-            width: 440,
+            width: 480,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -663,7 +668,7 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                     runSpacing: 6,
                     children: [
                       ChoiceChip(
-                        label: const Text('💳 Prépayé (Dépôt d\'avance)'),
+                        label: const Text('💳 Prépayé (Dépôt)'),
                         selected: accType == 'PREPAID',
                         onSelected: (_) => setD(() => accType = 'PREPAID'),
                       ),
@@ -672,22 +677,35 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                         selected: accType == 'POSTPAID',
                         onSelected: (_) => setD(() => accType = 'POSTPAID'),
                       ),
+                      ChoiceChip(
+                        label: const Text('🌟 Privilège (Remise VIP)'),
+                        selected: accType == 'PRIVILEGE',
+                        onSelected: (_) => setD(() {
+                          accType = 'PRIVILEGE';
+                          if (privTier == 'NONE') {
+                            privTier = 'Standard';
+                            discountCtrl.text = '5';
+                          }
+                        }),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
-                      SizedBox(
-                        width: 135,
-                        child: TextField(
-                          controller: refCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Réf. Compte (411)',
-                            isDense: true,
+                      if (accType != 'PRIVILEGE') ...[
+                        SizedBox(
+                          width: 130,
+                          child: TextField(
+                            controller: refCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Réf. Compte (411)',
+                              isDense: true,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
+                        const SizedBox(width: 10),
+                      ],
                       Expanded(
                         child: TextField(
                           controller: nameCtrl,
@@ -727,6 +745,15 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                     ],
                   ),
                   const SizedBox(height: 10),
+                  TextField(
+                    controller: addressCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Adresse / Quartier (optionnel)',
+                      prefixIcon: Icon(Icons.location_on_outlined, size: 17),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   if (accType == 'PREPAID')
                     TextField(
                       controller: depositCtrl,
@@ -737,7 +764,7 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                         isDense: true,
                       ),
                     )
-                  else ...[
+                  else if (accType == 'POSTPAID') ...[
                     TextField(
                       controller: limitCtrl,
                       keyboardType: TextInputType.number,
@@ -763,6 +790,71 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                       ],
                     ),
                   ],
+                  const Divider(height: 20),
+                  Text(
+                    '🌟 Carte Privilège & Remise Client (Standard · Light · Pro)',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: p.vipGold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (accType != 'PRIVILEGE')
+                        ChoiceChip(
+                          label: const Text('Aucune (0%)',
+                              style: TextStyle(fontSize: 11.5)),
+                          selected: privTier == 'NONE',
+                          onSelected: (_) => setD(() {
+                            privTier = 'NONE';
+                            discountCtrl.text = '0';
+                          }),
+                        ),
+                      ChoiceChip(
+                        label: const Text('Standard (5%)',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: privTier == 'Standard',
+                        onSelected: (_) => setD(() {
+                          privTier = 'Standard';
+                          discountCtrl.text = '5';
+                        }),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Light (10%)',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: privTier == 'Light',
+                        onSelected: (_) => setD(() {
+                          privTier = 'Light';
+                          discountCtrl.text = '10';
+                        }),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Pro (15%)',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: privTier == 'Pro',
+                        onSelected: (_) => setD(() {
+                          privTier = 'Pro';
+                          discountCtrl.text = '15';
+                        }),
+                      ),
+                    ],
+                  ),
+                  if (privTier != 'NONE') ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: discountCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'Remise Privilège $privTier (%) — Paramétrable',
+                        suffixText: '%',
+                        isDense: true,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -779,6 +871,26 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                   setD(() => err = 'Veuillez saisir le nom du client.');
                   return;
                 }
+                final discPct = privTier == 'NONE'
+                    ? 0.0
+                    : (double.tryParse(discountCtrl.text.trim()) ?? 0.0)
+                        .clamp(0.0, 50.0);
+                if (accType == 'PRIVILEGE') {
+                  if (discPct <= 0) {
+                    setD(() => err =
+                        'Veuillez saisir un pourcentage de remise valide (> 0%).');
+                    return;
+                  }
+                  createdPrivilegeOnly = store.savePrivilegeCard(
+                    name: nameCtrl.text.trim(),
+                    phone: phoneCtrl.text.trim(),
+                    cardCode: cardCtrl.text.trim(),
+                    tier: privTier == 'NONE' ? 'Standard' : privTier,
+                    discountPercent: discPct,
+                  );
+                  Navigator.of(ctx).pop(null);
+                  return;
+                }
                 final c = store.addQuickKarniCustomer(
                   name: nameCtrl.text.trim(),
                   phone: phoneCtrl.text.trim(),
@@ -792,9 +904,22 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                   creditLimitMru:
                       double.tryParse(limitCtrl.text.trim()) ?? 50000,
                 );
+                if (discPct > 0) {
+                  store.savePrivilegeCard(
+                    name: c.name,
+                    phone: c.phone,
+                    cardCode: cardCtrl.text.trim().isNotEmpty
+                        ? cardCtrl.text.trim()
+                        : c.accountRef,
+                    tier: privTier == 'NONE' ? 'Standard' : privTier,
+                    discountPercent: discPct,
+                  );
+                }
                 Navigator.of(ctx).pop(c);
               },
-              label: const Text('Créer le Client'),
+              label: Text(accType == 'PRIVILEGE'
+                  ? 'Créer Carte Privilège'
+                  : 'Créer le Client'),
             ),
           ],
         ),
@@ -803,18 +928,34 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
     refCtrl.dispose();
     nameCtrl.dispose();
     phoneCtrl.dispose();
+    addressCtrl.dispose();
     cardCtrl.dispose();
     limitCtrl.dispose();
     depositCtrl.dispose();
+    discountCtrl.dispose();
+    if (createdPrivilegeOnly != null && mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '🌟 Client Privilège ${createdPrivilegeOnly!.name} · Carte ${createdPrivilegeOnly!.cardCode} (${createdPrivilegeOnly!.tier} -${createdPrivilegeOnly!.discountPercent.toStringAsFixed(0)}%) créé !',
+          ),
+        ),
+      );
+      return;
+    }
     if (created != null && mounted) {
       setState(() {});
       final cloudErr = await store.syncKarniCustomerNow(created);
       if (!mounted) return;
+      final discNote = (privTier != 'NONE')
+          ? ' · Carte $privTier'
+          : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             cloudErr == null
-                ? '✅ Client ${created.accountRef} · ${created.name} enregistré (Local + Cloud SQLite) · ${created.isPrepaid ? 'Prépayé ${created.prepaidBalanceMru.toStringAsFixed(0)} MRU' : 'Post-Payé ${created.paymentTermDays}j'}.'
+                ? '✅ Client ${created.accountRef} · ${created.name} enregistré (Local + Cloud SQLite) · ${created.isPrepaid ? 'Prépayé ${created.prepaidBalanceMru.toStringAsFixed(0)} MRU' : 'Post-Payé ${created.paymentTermDays}j'}$discNote.'
                 : '⚠️ Client ${created.accountRef} · ${created.name} enregistré en local (Sync Cloud: $cloudErr).',
           ),
         ),
