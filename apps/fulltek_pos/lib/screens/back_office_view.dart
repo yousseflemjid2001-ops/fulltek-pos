@@ -10,6 +10,7 @@ import '../widgets/fulltek_logo.dart';
 import '../widgets/owner_notifications_widget.dart';
 import '../widgets/pricing_assistants.dart';
 import 'accounting_capital_panel.dart';
+import 'accounting_suite_panel.dart';
 import 'closing_z_view.dart';
 import 'menu_stock_view.dart';
 import 'owner_dashboard_view.dart';
@@ -4068,29 +4069,57 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Wrap(
-                spacing: 8,
+                spacing: 6,
                 runSpacing: 6,
                 children: [
                   ChoiceChip(
                     selected: _accountingSubTab == 0,
                     onSelected: (_) => setState(() => _accountingSubTab = 0),
-                    label: const Text('Compte de Résultat & TVA DGI 16 %'),
+                    label: Text(store.lang == 'ar'
+                        ? '📈 حساب النتائج و TVA'
+                        : '📈 Résultat & TVA 16 %'),
                   ),
                   ChoiceChip(
-                    selected: _accountingSubTab == 1,
-                    onSelected: (_) => setState(() => _accountingSubTab = 1),
-                    label: Text(
-                        'Charges d\'exploitation (${store.restoExpenses.length})'),
+                    selected: _accountingSubTab == 4,
+                    onSelected: (_) => setState(() => _accountingSubTab = 4),
+                    label: Text(store.lang == 'ar'
+                        ? '📊 الميزانية (أصول/خصوم)'
+                        : '📊 Bilan (Actif / Passif)'),
+                  ),
+                  ChoiceChip(
+                    selected: _accountingSubTab == 5,
+                    onSelected: (_) => setState(() => _accountingSubTab = 5),
+                    label: Text(store.lang == 'ar'
+                        ? '📖 اليومية والقيود (OD)'
+                        : '📖 Journal & OD'),
+                  ),
+                  ChoiceChip(
+                    selected: _accountingSubTab == 6,
+                    onSelected: (_) => setState(() => _accountingSubTab = 6),
+                    label: Text(store.lang == 'ar'
+                        ? '⚖️ ميزان المراجعة'
+                        : '⚖️ Balance Générale'),
                   ),
                   ChoiceChip(
                     selected: _accountingSubTab == 2,
                     onSelected: (_) => setState(() => _accountingSubTab = 2),
-                    label: const Text('Grand Livre & Export CSV'),
+                    label: Text(store.lang == 'ar'
+                        ? '📚 الأستاذ والدليل المحاسبي'
+                        : '📚 Grand Livre & Plan'),
+                  ),
+                  ChoiceChip(
+                    selected: _accountingSubTab == 1,
+                    onSelected: (_) => setState(() => _accountingSubTab = 1),
+                    label: Text(store.lang == 'ar'
+                        ? '💸 المصاريف (${store.restoExpenses.length})'
+                        : '💸 Charges (${store.restoExpenses.length})'),
                   ),
                   ChoiceChip(
                     selected: _accountingSubTab == 3,
                     onSelected: (_) => setState(() => _accountingSubTab = 3),
-                    label: const Text('🏦 Capital & Amortissements'),
+                    label: Text(store.lang == 'ar'
+                        ? '🏦 رأس المال والإهلاك'
+                        : '🏦 Capital & Immobilisations'),
                   ),
                 ],
               ),
@@ -4100,7 +4129,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                   OutlinedButton.icon(
                     onPressed: () => _exportAccountingCsv(store),
                     icon: const Icon(Icons.download_rounded, size: 17),
-                    label: const Text('Exporter Grand Livre CSV'),
+                    label: const Text('Exporter CSV'),
                   ),
                   ElevatedButton.icon(
                     onPressed: () => _openExpenseDialog(store),
@@ -4113,12 +4142,22 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
           ),
           const SizedBox(height: 14),
           Expanded(
-            child: _accountingSubTab == 3
-                ? SingleChildScrollView(
-                    child: AccountingCapitalPanel(store: store),
-                  )
-                : _accountingSubTab == 0
-                ? ListView(
+            child: _accountingSubTab == 0
+                ? AccountingSuitePanel(store: store, mode: 0)
+                : _accountingSubTab == 4
+                    ? AccountingSuitePanel(store: store, mode: 1)
+                    : _accountingSubTab == 5
+                        ? AccountingSuitePanel(store: store, mode: 2)
+                        : _accountingSubTab == 6
+                            ? AccountingSuitePanel(store: store, mode: 3)
+                            : _accountingSubTab == 2
+                                ? AccountingSuitePanel(store: store, mode: 4)
+                                : _accountingSubTab == 3
+                                    ? SingleChildScrollView(
+                                        child: AccountingCapitalPanel(store: store),
+                                      )
+                                    : _accountingSubTab == 99
+                                        ? ListView(
                     children: [
                       _accountingCard(
                         title: 'Compte de Résultat Synthétique (MRU)',
