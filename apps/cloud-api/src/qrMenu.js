@@ -1351,10 +1351,9 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         serviceMode = canDeliv ? 'delivery' : 'dine_in';
       }
       const overlay = document.getElementById('servicePausedOverlay');
-      const isTableQr = Boolean(TABLE_CODE && String(TABLE_CODE).trim().length > 0);
       const fullServiceSuspended = (!canDeliv && !canTake) || s.enabled === false;
       if (overlay) {
-        if (fullServiceSuspended && !isTableQr) {
+        if (fullServiceSuspended) {
           const rn = document.getElementById('pausedRestoName');
           if (rn) rn.textContent = (menuData?.tenant?.name || 'Full·Tek Resto');
           const cm = document.getElementById('pausedCustomMsg');
@@ -1747,6 +1746,14 @@ async function handlePublicQrRoute({
     const serviceMode = ['dine_in', 'takeaway', 'delivery'].includes(b.serviceMode)
       ? b.serviceMode
       : 'dine_in';
+    if (!settings.effectiveAllowDelivery && !settings.effectiveAllowTakeaway) {
+      sendJson(res, 403, {
+        error:
+          settings.pauseReason ||
+          'Le service de commande en ligne est momentanément suspendu. / خدمة الطلب متوقفة مؤقتاً الآن. / Online ordering is temporarily paused.',
+      });
+      return true;
+    }
     if (serviceMode === 'delivery' && !settings.effectiveAllowDelivery) {
       sendJson(res, 403, {
         error:
