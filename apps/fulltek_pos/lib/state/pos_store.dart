@@ -97,6 +97,7 @@ class PosStore extends ChangeNotifier {
   String printBridgeUrl = 'http://127.0.0.1:19100';
   bool silentDirectPrintEnabled = true;
   bool showReduceFullscreenButton = true;
+  bool kdsScreensEnabled = true;
   String ticketLanguageMode = 'BILINGUAL'; // FR | AR | BILINGUAL
   bool receiptTicketOff = false; // Admin-only eco-paper mode: skips CAISSE customer receipt (prep slips still print)
   /// Per-wallet merchant QR image (base64 data URL) & account number for 2nd-screen Customer Display (CFD).
@@ -373,6 +374,7 @@ class PosStore extends ChangeNotifier {
       'printBridgeUrl': printBridgeUrl,
       'silentDirectPrintEnabled': silentDirectPrintEnabled,
       'showReduceFullscreenButton': showReduceFullscreenButton,
+      'kdsScreensEnabled': kdsScreensEnabled,
       'ticketLanguageMode': ticketLanguageMode,
       'receiptTicketOff': receiptTicketOff,
       'walletMerchantQr': walletMerchantQr,
@@ -415,6 +417,10 @@ class PosStore extends ChangeNotifier {
       }
       if (map['showReduceFullscreenButton'] is bool) {
         showReduceFullscreenButton = map['showReduceFullscreenButton'] as bool;
+        changed = true;
+      }
+      if (map['kdsScreensEnabled'] is bool) {
+        kdsScreensEnabled = map['kdsScreensEnabled'] as bool;
         changed = true;
       }
       if (map['ticketLanguageMode'] is String) {
@@ -585,6 +591,7 @@ class PosStore extends ChangeNotifier {
       'blockZWhenOpenTables': blockZWhenOpenTables,
       'autoLocalBackupOnZ': autoLocalBackupOnZ,
       'showReduceFullscreenButton': showReduceFullscreenButton,
+      'kdsScreensEnabled': kdsScreensEnabled,
       'uiZoom': uiZoom,
       'registerName': registerName,
       'registerHandlesDineIn': registerHandlesDineIn,
@@ -818,6 +825,9 @@ class PosStore extends ChangeNotifier {
         if (map['showReduceFullscreenButton'] is bool) {
           showReduceFullscreenButton =
               map['showReduceFullscreenButton'] == true;
+        }
+        if (map['kdsScreensEnabled'] is bool) {
+          kdsScreensEnabled = map['kdsScreensEnabled'] == true;
         }
         }
         if (map['uiZoom'] is num) {
@@ -6452,6 +6462,12 @@ class PosStore extends ChangeNotifier {
 
   void setShowReduceFullscreenButton(bool enabled) {
     showReduceFullscreenButton = enabled;
+    _savePrinterConfigDedicated();
+    notifyListeners();
+  }
+
+  void setKdsScreensEnabled(bool enabled) {
+    kdsScreensEnabled = enabled;
     _savePrinterConfigDedicated();
     notifyListeners();
   }

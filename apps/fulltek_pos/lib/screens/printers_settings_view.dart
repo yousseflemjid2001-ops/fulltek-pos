@@ -372,6 +372,26 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                 value: store.showReduceFullscreenButton,
                                 onChanged: store.setShowReduceFullscreenButton,
                               ),
+                              const Divider(height: 12),
+                              SwitchListTile(
+                                key: const Key('toggle_kds_screens_switch'),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  'Activer les Écrans Cuisine (KDS) & Appel Client',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                      color: p.textPrimary),
+                                ),
+                                subtitle: Text(
+                                  'Désactivez si le restaurant utilise uniquement l’imprimante de préparation (masque l’onglet Cuisine et l’Écran d’Attente Client).',
+                                  style: TextStyle(
+                                      fontSize: 12, color: p.textMuted),
+                                ),
+                                value: store.kdsScreensEnabled,
+                                onChanged: store.setKdsScreensEnabled,
+                              ),
                             ],
                           ),
                         ),

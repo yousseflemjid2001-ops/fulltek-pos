@@ -1352,17 +1352,18 @@ class _PosShellScreenState extends State<PosShellScreen> {
             onTableSelected: () => setState(() => _activeViewId = 'pos'),
           ),
         ),
-      (
-        id: 'kds',
-        navKey: const Key('nav_tab_kds'),
-        icon: Icons.soup_kitchen_outlined,
-        selectedIcon: Icons.soup_kitchen_rounded,
-        label: i18n.t('nav_kds'),
-        subtitle: 'Bons de préparation cuisine & grillades',
-        color: p.warning,
-        badge: true,
-        view: KdsView(store: store),
-      ),
+      if (store.kdsScreensEnabled || isKitchenOnly)
+        (
+          id: 'kds',
+          navKey: const Key('nav_tab_kds'),
+          icon: Icons.soup_kitchen_outlined,
+          selectedIcon: Icons.soup_kitchen_rounded,
+          label: i18n.t('nav_kds'),
+          subtitle: 'Bons de préparation cuisine & grillades',
+          color: p.warning,
+          badge: true,
+          view: KdsView(store: store),
+        ),
       if (!isKitchenOnly && store.canCurrent(PosPermission.closeCashZ))
         (
           id: 'closing',
@@ -1478,20 +1479,22 @@ class _PosShellScreenState extends State<PosShellScreen> {
                           onTap: () => setState(() => _activeViewId = 'floor'),
                         ),
                       ],
-                      const SizedBox(width: 6),
-                      _topTouchNavButton(
-                        key: const Key('nav_tab_kds'),
-                        p: p,
-                        icon: Icons.soup_kitchen_rounded,
-                        label: store.activeKdsTickets().isNotEmpty
-                            ? '${store.lang == 'ar' ? 'المطبخ' : 'Cuisine'} (${store.activeKdsTickets().length})'
-                            : (store.lang == 'ar' ? 'المطبخ' : 'Cuisine'),
-                        active: activeTab.id == 'kds',
-                        badgeColor: store.activeKdsTickets().isNotEmpty
-                            ? p.danger
-                            : null,
-                        onTap: () => setState(() => _activeViewId = 'kds'),
-                      ),
+                      if (tabs.any((t) => t.id == 'kds')) ...[
+                        const SizedBox(width: 6),
+                        _topTouchNavButton(
+                          key: const Key('nav_tab_kds'),
+                          p: p,
+                          icon: Icons.soup_kitchen_rounded,
+                          label: store.activeKdsTickets().isNotEmpty
+                              ? '${store.lang == 'ar' ? 'المطبخ' : 'Cuisine'} (${store.activeKdsTickets().length})'
+                              : (store.lang == 'ar' ? 'المطبخ' : 'Cuisine'),
+                          active: activeTab.id == 'kds',
+                          badgeColor: store.activeKdsTickets().isNotEmpty
+                              ? p.danger
+                              : null,
+                          onTap: () => setState(() => _activeViewId = 'kds'),
+                        ),
+                      ],
                       if (tabs.any((t) => t.id == 'closing')) ...[
                         const SizedBox(width: 6),
                         _topTouchNavButton(
