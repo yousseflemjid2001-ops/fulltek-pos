@@ -421,9 +421,7 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
                   runSpacing: 6,
                   children: [
                     'Espèces',
-                    'Bankily',
-                    'Masrivi',
-                    'Sedad',
+                    ...widget.store.activeWallets,
                     'Offert (Client Resto)',
                   ].map((m) {
                     return ChoiceChip(
@@ -980,7 +978,7 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: ['Espèces', 'Bankily', 'Masrivi', 'Sedad']
+                    children: ['Espèces', ...widget.store.activeWallets]
                         .map((m) => ChoiceChip(
                               label:
                                   Text(m, style: const TextStyle(fontSize: 11.5)),
