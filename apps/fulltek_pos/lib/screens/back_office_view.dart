@@ -7560,16 +7560,121 @@ $words.
                   _kpiChip('TVA 16 %', '$totalTva MRU', p.accent, p),
                 ],
               ),
-              SizedBox(
-                width: 280,
-                child: TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search_rounded, size: 18),
-                    hintText: 'Rechercher ticket, table, serveur...',
-                    isDense: true,
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    key: const Key('sales_journal_export_csv_btn'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    icon: const Icon(Icons.table_chart_rounded, size: 16),
+                    label: const Text('Excel / CSV',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
+                    onPressed: () {
+                      final sb = StringBuffer()
+                        ..writeln(
+                            '\uFEFFTicket;Date;Table/Mode;Caissier;Serveur;Paiements;Total TTC (MRU);TVA (MRU)');
+                      for (final o in orders) {
+                        final dt = o.paidAt ?? o.createdAt;
+                        final dtStr =
+                            '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                        final pays = o.payments
+                            .map((pm) =>
+                                '${pm.displayLabel}:${pm.amountMru.toStringAsFixed(0)}')
+                            .join(' + ');
+                        sb.writeln(
+                            '"${o.ticketNumber}";"$dtStr";"${o.tableCode ?? o.serviceMode.name}";"${o.cashierName ?? o.staffName}";"${o.serverName ?? ''}";"$pays";${o.grossTotal.toStringAsFixed(0)};${o.tvaAmountMru}');
+                      }
+                      downloadTextFile(
+                        'journal_ventes_caisse_${store.tenantCode}.csv',
+                        sb.toString(),
+                      );
+                    },
                   ),
-                  onChanged: (v) => setState(() => _salesQuery = v),
-                ),
+                  OutlinedButton.icon(
+                    key: const Key('sales_journal_export_pdf_btn'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                    label: const Text('PDF',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
+                    onPressed: () {
+                      final rows = orders.take(200).map((o) {
+                        final dt = o.paidAt ?? o.createdAt;
+                        final dtStr =
+                            '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                        final pays = o.payments
+                            .map((pm) => pm.displayLabel)
+                            .join(' / ');
+                        return '<tr><td style="padding:5px;border-bottom:1px solid #e2e8f0;font-weight:700;">${o.ticketNumber}</td>'
+                            '<td style="padding:5px;border-bottom:1px solid #e2e8f0;">$dtStr</td>'
+                            '<td style="padding:5px;border-bottom:1px solid #e2e8f0;">${o.tableCode ?? o.serviceMode.name}</td>'
+                            '<td style="padding:5px;border-bottom:1px solid #e2e8f0;">${o.cashierName ?? o.staffName}</td>'
+                            '<td style="padding:5px;border-bottom:1px solid #e2e8f0;">$pays</td>'
+                            '<td style="padding:5px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;">${o.grossTotal.toStringAsFixed(0)} MRU</td></tr>';
+                      }).join('');
+                      final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:8px;">
+  <h2 style="margin:0 0 6px;color:#1e3a8a;">Journal des Ventes Caisse — ${store.tenantName}</h2>
+  <div style="font-size:12px;color:#475569;margin-bottom:12px;">Tickets : <b>${orders.length}</b> · CA TTC : <b>${totalCa.toStringAsFixed(0)} MRU</b> · TVA : <b>$totalTva MRU</b></div>
+  <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+    <thead><tr style="background:#e2e8f0;"><th style="text-align:left;padding:6px;">Ticket</th><th style="text-align:left;padding:6px;">Date</th><th style="text-align:left;padding:6px;">Table/Mode</th><th style="text-align:left;padding:6px;">Caissier</th><th style="text-align:left;padding:6px;">Paiement</th><th style="text-align:right;padding:6px;">Total TTC</th></tr></thead>
+    <tbody>$rows</tbody>
+  </table>
+</div>''';
+                      printReportA4Html(
+                          'Journal Ventes — ${store.tenantName}', html);
+                    },
+                  ),
+                  FilledButton.icon(
+                    key: const Key('sales_journal_export_whatsapp_btn'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF16A34A),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: const Text('WhatsApp',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
+                    onPressed: () {
+                      final sb = StringBuffer()
+                        ..writeln(
+                            '🧾 *Journal des Ventes Caisse — ${store.tenantName}*')
+                        ..writeln('• Tickets : ${orders.length}')
+                        ..writeln('• CA TTC : ${totalCa.toStringAsFixed(0)} MRU')
+                        ..writeln('• TVA : $totalTva MRU')
+                        ..writeln('')
+                        ..writeln('📋 *Derniers tickets :*');
+                      for (final o in orders.take(10)) {
+                        sb.writeln(
+                            '  - ${o.ticketNumber} (${o.cashierName ?? o.staffName}) : ${o.grossTotal.toStringAsFixed(0)} MRU');
+                      }
+                      openExternalUrl(
+                          'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}');
+                    },
+                  ),
+                  SizedBox(
+                    width: 240,
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search_rounded, size: 18),
+                        hintText: 'Rechercher ticket, table, serveur...',
+                        isDense: true,
+                      ),
+                      onChanged: (v) => setState(() => _salesQuery = v),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

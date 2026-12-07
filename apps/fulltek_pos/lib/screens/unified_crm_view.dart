@@ -423,15 +423,120 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                   ),
                 ],
               ),
-              FilledButton.icon(
-                key: const Key('crm_new_client_btn'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.primary,
-                  foregroundColor: p.onPrimary,
-                ),
-                onPressed: () => _openNewClientDialog(store, p),
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                label: const Text('+ Nouveau Client (411xxx · Prépayé / Post-Payé)'),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    key: const Key('crm_export_csv_btn'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    icon: const Icon(Icons.table_chart_rounded, size: 16),
+                    label: const Text('Excel / CSV',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
+                    onPressed: () {
+                      final sb = StringBuffer()
+                        ..writeln(
+                            '\uFEFFNom;Telephone;Type/VIP;Solde Karni (MRU);CA Cumule (MRU);Commandes;Quartiers');
+                      for (final c in allClients) {
+                        final tags = <String>[
+                          if (c.vipCard != null)
+                            'VIP ${c.vipCard!.tier} -${c.vipCard!.discountPercent.toStringAsFixed(0)}%',
+                          if (c.karni != null)
+                            c.karni!.isPrepaid ? 'Prepaye' : 'Karni',
+                          if (c.isDelivery) 'Livraison',
+                        ].join(' | ');
+                        final karniBal = c.karni?.balanceDueMru ?? 0;
+                        sb.writeln(
+                            '"${c.name.replaceAll('"', '""')}";"${c.phone}";"$tags";${karniBal.toStringAsFixed(0)};${c.totalSpentMru.toStringAsFixed(0)};${c.orders.length};"${c.deliveryAddresses.join(', ')}"');
+                      }
+                      downloadTextFile(
+                        'clients_crm_${store.tenantCode}.csv',
+                        sb.toString(),
+                      );
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('crm_export_pdf_btn'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                    label: const Text('PDF',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
+                    onPressed: () {
+                      final rows = allClients.map((c) {
+                        final tags = <String>[
+                          if (c.vipCard != null)
+                            'VIP ${c.vipCard!.tier} (-${c.vipCard!.discountPercent.toStringAsFixed(0)}%)',
+                          if (c.karni != null)
+                            c.karni!.isPrepaid
+                                ? 'Prépayé'
+                                : 'Karni (${c.karni!.balanceDueMru.toStringAsFixed(0)} MRU)',
+                          if (c.isDelivery) 'Livraison',
+                        ].join(' · ');
+                        return '<tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-weight:700;">${c.name}</td>'
+                            '<td style="padding:6px;border-bottom:1px solid #e2e8f0;">${c.phone}</td>'
+                            '<td style="padding:6px;border-bottom:1px solid #e2e8f0;">$tags</td>'
+                            '<td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;">${c.totalSpentMru.toStringAsFixed(0)} MRU</td></tr>';
+                      }).join('');
+                      final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:8px;">
+  <h2 style="margin:0 0 6px;color:#1e3a8a;">Répertoire Clients CRM & Karni — ${store.tenantName}</h2>
+  <div style="font-size:12px;color:#475569;margin-bottom:12px;">Clients uniques : <b>${allClients.length}</b> · Privilège VIP : <b>$vipCount</b> · Karni : <b>$karniCount</b> · CA Cumulé : <b>${totalCa.toStringAsFixed(0)} MRU</b></div>
+  <table style="width:100%;border-collapse:collapse;font-size:12px;">
+    <thead><tr style="background:#e2e8f0;"><th style="text-align:left;padding:6px;">Client</th><th style="text-align:left;padding:6px;">Téléphone</th><th style="text-align:left;padding:6px;">Statut / Privilège</th><th style="text-align:right;padding:6px;">CA Cumulé</th></tr></thead>
+    <tbody>$rows</tbody>
+  </table>
+</div>''';
+                      printReportA4Html(
+                          'Clients CRM — ${store.tenantName}', html);
+                    },
+                  ),
+                  FilledButton.icon(
+                    key: const Key('crm_export_whatsapp_btn'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF16A34A),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: const Text('WhatsApp',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
+                    onPressed: () {
+                      final sb = StringBuffer()
+                        ..writeln('👥 *Répertoire Clients CRM — ${store.tenantName}*')
+                        ..writeln(
+                            '• Clients uniques : ${allClients.length} (VIP: $vipCount · Livraison: $deliveryCount · Karni: $karniCount)')
+                        ..writeln('• CA Cumulé CRM : ${totalCa.toStringAsFixed(0)} MRU')
+                        ..writeln('')
+                        ..writeln('🏆 *Top Clients :*');
+                      for (final c in allClients.take(10)) {
+                        sb.writeln(
+                            '  - ${c.name}${c.phone.isNotEmpty ? ' (${c.phone})' : ''} : ${c.totalSpentMru.toStringAsFixed(0)} MRU');
+                      }
+                      openExternalUrl(
+                          'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}');
+                    },
+                  ),
+                  FilledButton.icon(
+                    key: const Key('crm_new_client_btn'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.primary,
+                      foregroundColor: p.onPrimary,
+                    ),
+                    onPressed: () => _openNewClientDialog(store, p),
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                    label: const Text('+ Nouveau Client'),
+                  ),
+                ],
               ),
             ],
           ),
