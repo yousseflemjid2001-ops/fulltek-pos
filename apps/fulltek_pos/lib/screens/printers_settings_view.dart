@@ -378,19 +378,47 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                 dense: true,
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(
-                                  'Activer les Écrans Cuisine (KDS) & Appel Client',
+                                  store.lang == 'ar'
+                                      ? 'تفعيل شاشة المطبخ (KDS)'
+                                      : 'Activer l’Écran Cuisine (KDS)',
                                   style: TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 13.5,
                                       color: p.textPrimary),
                                 ),
                                 subtitle: Text(
-                                  'Désactivez si le restaurant utilise uniquement l’imprimante de préparation (masque l’onglet Cuisine et l’Écran d’Attente Client).',
+                                  store.lang == 'ar'
+                                      ? 'قم بالتعطيل إذا كان المطبخ يعمل بطابعة التذاكر فقط بدون شاشة.'
+                                      : 'Désactivez si la cuisine utilise uniquement une imprimante de préparation sans écran KDS.',
                                   style: TextStyle(
                                       fontSize: 12, color: p.textMuted),
                                 ),
                                 value: store.kdsScreensEnabled,
                                 onChanged: store.setKdsScreensEnabled,
+                              ),
+                              const Divider(height: 12),
+                              SwitchListTile(
+                                key: const Key('toggle_customer_call_screen_switch'),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  store.lang == 'ar'
+                                      ? 'تفعيل شاشة نداء الزبون (الانتظار)'
+                                      : 'Activer l’Écran Appel Client (Comptoir)',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                      color: p.textPrimary),
+                                ),
+                                subtitle: Text(
+                                  store.lang == 'ar'
+                                      ? 'شاشة مستقلة لعرض أرقام الطلبات الجاهزة للزبائن.'
+                                      : 'Paramétrage indépendant : active ou masque uniquement l’écran TV d’appel des numéros clients.',
+                                  style: TextStyle(
+                                      fontSize: 12, color: p.textMuted),
+                                ),
+                                value: store.customerCallScreenEnabled,
+                                onChanged: store.setCustomerCallScreenEnabled,
                               ),
                             ],
                           ),

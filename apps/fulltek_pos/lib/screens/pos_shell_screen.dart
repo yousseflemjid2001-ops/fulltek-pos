@@ -1352,14 +1352,22 @@ class _PosShellScreenState extends State<PosShellScreen> {
             onTableSelected: () => setState(() => _activeViewId = 'pos'),
           ),
         ),
-      if (store.kdsScreensEnabled || isKitchenOnly)
+      if (store.kdsScreensEnabled || store.customerCallScreenEnabled || isKitchenOnly)
         (
           id: 'kds',
           navKey: const Key('nav_tab_kds'),
-          icon: Icons.soup_kitchen_outlined,
-          selectedIcon: Icons.soup_kitchen_rounded,
-          label: i18n.t('nav_kds'),
-          subtitle: 'Bons de préparation cuisine & grillades',
+          icon: store.kdsScreensEnabled
+              ? Icons.soup_kitchen_outlined
+              : Icons.tv_outlined,
+          selectedIcon: store.kdsScreensEnabled
+              ? Icons.soup_kitchen_rounded
+              : Icons.tv_rounded,
+          label: store.kdsScreensEnabled
+              ? i18n.t('nav_kds')
+              : (store.lang == 'ar' ? 'نداء الزبون' : 'Appel Client'),
+          subtitle: store.kdsScreensEnabled
+              ? 'Bons de préparation cuisine & grillades'
+              : 'Écran TV Appel Client (Comptoir)',
           color: p.warning,
           badge: true,
           view: KdsView(store: store),

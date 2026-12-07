@@ -98,6 +98,7 @@ class PosStore extends ChangeNotifier {
   bool silentDirectPrintEnabled = true;
   bool showReduceFullscreenButton = true;
   bool kdsScreensEnabled = true;
+  bool customerCallScreenEnabled = true;
   String ticketLanguageMode = 'BILINGUAL'; // FR | AR | BILINGUAL
   bool receiptTicketOff = false; // Admin-only eco-paper mode: skips CAISSE customer receipt (prep slips still print)
   /// Per-wallet merchant QR image (base64 data URL) & account number for 2nd-screen Customer Display (CFD).
@@ -375,6 +376,7 @@ class PosStore extends ChangeNotifier {
       'silentDirectPrintEnabled': silentDirectPrintEnabled,
       'showReduceFullscreenButton': showReduceFullscreenButton,
       'kdsScreensEnabled': kdsScreensEnabled,
+      'customerCallScreenEnabled': customerCallScreenEnabled,
       'ticketLanguageMode': ticketLanguageMode,
       'receiptTicketOff': receiptTicketOff,
       'walletMerchantQr': walletMerchantQr,
@@ -421,6 +423,10 @@ class PosStore extends ChangeNotifier {
       }
       if (map['kdsScreensEnabled'] is bool) {
         kdsScreensEnabled = map['kdsScreensEnabled'] as bool;
+        changed = true;
+      }
+      if (map['customerCallScreenEnabled'] is bool) {
+        customerCallScreenEnabled = map['customerCallScreenEnabled'] as bool;
         changed = true;
       }
       if (map['ticketLanguageMode'] is String) {
@@ -592,6 +598,7 @@ class PosStore extends ChangeNotifier {
       'autoLocalBackupOnZ': autoLocalBackupOnZ,
       'showReduceFullscreenButton': showReduceFullscreenButton,
       'kdsScreensEnabled': kdsScreensEnabled,
+      'customerCallScreenEnabled': customerCallScreenEnabled,
       'uiZoom': uiZoom,
       'registerName': registerName,
       'registerHandlesDineIn': registerHandlesDineIn,
@@ -828,6 +835,10 @@ class PosStore extends ChangeNotifier {
         }
         if (map['kdsScreensEnabled'] is bool) {
           kdsScreensEnabled = map['kdsScreensEnabled'] == true;
+        }
+        if (map['customerCallScreenEnabled'] is bool) {
+          customerCallScreenEnabled =
+              map['customerCallScreenEnabled'] == true;
         }
         }
         if (map['uiZoom'] is num) {
@@ -6468,6 +6479,12 @@ class PosStore extends ChangeNotifier {
 
   void setKdsScreensEnabled(bool enabled) {
     kdsScreensEnabled = enabled;
+    _savePrinterConfigDedicated();
+    notifyListeners();
+  }
+
+  void setCustomerCallScreenEnabled(bool enabled) {
+    customerCallScreenEnabled = enabled;
     _savePrinterConfigDedicated();
     notifyListeners();
   }

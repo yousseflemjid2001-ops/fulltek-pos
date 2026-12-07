@@ -94,37 +94,44 @@ class _KdsViewState extends State<KdsView> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ..._visibleFilters(store).map((f) {
-                        final sel = !_showCustomerCallScreen && _filter == f;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            key: Key('kds_filter_${f.name}'),
-                            label: Text(_stationLabel(f)),
-                            selected: sel,
-                            onSelected: (_) => setState(() {
-                              _showCustomerCallScreen = false;
-                              _filter = f;
-                            }),
+                      if (store.kdsScreensEnabled)
+                        ..._visibleFilters(store).map((f) {
+                          final sel = !_showCustomerCallScreen && _filter == f;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              key: Key('kds_filter_${f.name}'),
+                              label: Text(_stationLabel(f)),
+                              selected: sel,
+                              onSelected: (_) => setState(() {
+                                _showCustomerCallScreen = false;
+                                _filter = f;
+                              }),
+                            ),
+                          );
+                        }),
+                      if (store.customerCallScreenEnabled)
+                        ChoiceChip(
+                          key: const Key('kds_customer_call_screen_btn'),
+                          selected:
+                              _showCustomerCallScreen || !store.kdsScreensEnabled,
+                          selectedColor: p.success,
+                          label: Text(
+                            store.lang == 'ar'
+                                ? '📺 شاشة نداء الزبون (الانتظار)'
+                                : '📺 Écran Appel Client (Comptoir)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              color: (_showCustomerCallScreen ||
+                                      !store.kdsScreensEnabled)
+                                  ? Colors.white
+                                  : p.textPrimary,
+                            ),
                           ),
-                        );
-                      }),
-                      ChoiceChip(
-                        key: const Key('kds_customer_call_screen_btn'),
-                        selected: _showCustomerCallScreen,
-                        selectedColor: p.success,
-                        label: Text(
-                          '📺 Écran Appel Client (Comptoir)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            color: _showCustomerCallScreen
-                                ? Colors.white
-                                : p.textPrimary,
-                          ),
+                          onSelected: (_) => setState(() =>
+                              _showCustomerCallScreen =
+                                  !_showCustomerCallScreen),
                         ),
-                        onSelected: (_) => setState(() =>
-                            _showCustomerCallScreen = !_showCustomerCallScreen),
-                      ),
                     ],
                   ),
                 ),
@@ -136,7 +143,8 @@ class _KdsViewState extends State<KdsView> {
             ],
           ),
           const SizedBox(height: 10),
-          if (_showCustomerCallScreen)
+          if ((_showCustomerCallScreen && store.customerCallScreenEnabled) ||
+              (!store.kdsScreensEnabled && store.customerCallScreenEnabled))
             Expanded(child: _buildCustomerCallScreen(store, p))
           else ...[
           if (out.isNotEmpty)
