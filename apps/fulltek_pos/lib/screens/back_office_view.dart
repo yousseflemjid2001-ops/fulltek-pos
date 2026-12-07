@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
+import '../services/local_storage.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
@@ -68,13 +69,47 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     'Salaires Équipe',
     'SOMELEC / SNDE',
     'Gaz & Charbon Cuisine',
+    'Carburant & Véhicules',
     'Transport & Livraison',
     'Maintenance & Matériel',
-    'Marketing & Pub',
+    'Internet & Téléphone',
     'Emballages & Hygiène',
+    'Impôts, Patente & Taxes',
+    'Frais Bancaires & Wallets',
+    'Assurance',
+    'Marketing & Pub',
     'Pertes & Casse Stock',
     'Divers',
   ];
+
+  String _customExpenseCatKey(PosStore store) {
+    final code = store.tenantCode.trim();
+    return code.isNotEmpty
+        ? 'fulltek_custom_expense_cats_v1_$code'
+        : 'fulltek_custom_expense_cats_v1';
+  }
+
+  List<String> _loadCustomExpenseCategories(PosStore store) {
+    try {
+      final raw = localStorageRead(_customExpenseCatKey(store));
+      if (raw == null || raw.trim().isEmpty) return [];
+      final list = jsonDecode(raw);
+      if (list is List) {
+        return list
+            .map((e) => '$e'.trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  void _saveCustomExpenseCategories(PosStore store, List<String> cats) {
+    try {
+      localStorageWrite(_customExpenseCatKey(store), jsonEncode(cats));
+    } catch (_) {}
+  }
 
   static const _supplierCategories = [
     'Alimentaire',
@@ -7518,10 +7553,22 @@ $words.
   }
 
   Future<void> _openExpenseDialog(PosStore store) async {
-    String cat = _expenseCategories.first;
+    final customCats = _loadCustomExpenseCategories(store);
+    List<String> allCats() => {
+          ..._expenseCategories,
+          ...customCats,
+        }.toList();
+
+    String cat = allCats().first;
     final labelCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
-    String payMethod = 'Cash';
+    final newCatCtrl = TextEditingController();
+    bool showNewCatInput = false;
+    final payChoices = <String>{
+      ..._payMethods,
+      ...store.activeWallets,
+    }.toList();
+    String payMethod = payChoices.first;
     bool includeTva = false;
     bool isSaving = false;
 
@@ -7529,104 +7576,186 @@ $words.
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Nouvelle Charge d\'Exploitation'),
-          content: SizedBox(
-            width: 380,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: cat,
-                    decoration: const InputDecoration(labelText: 'Catégorie'),
-                    items: _expenseCategories
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setD(() => cat = v);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: labelCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Libellé (ex: Loyer Novembre) *'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: amountCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration:
-                        const InputDecoration(labelText: 'Montant (MRU) *'),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: payMethod,
-                    decoration:
-                        const InputDecoration(labelText: 'Mode de paiement'),
-                    items: _payMethods
-                        .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setD(() => payMethod = v);
-                    },
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: includeTva,
-                    onChanged: (v) => setD(() => includeTva = v),
-                    title: const Text('Charge avec TVA 16 % déductible'),
-                  ),
-                  if (isSaving) ...[
+        builder: (ctx, setD) {
+          final cats = allCats();
+          if (!cats.contains(cat)) cat = cats.first;
+
+          void addNewCategory() {
+            final name = newCatCtrl.text.trim();
+            if (name.isEmpty) return;
+            if (!cats.any((c) => c.toLowerCase() == name.toLowerCase())) {
+              customCats.add(name);
+              _saveCustomExpenseCategories(store, customCats);
+            }
+            final matched = allCats().firstWhere(
+              (c) => c.toLowerCase() == name.toLowerCase(),
+              orElse: () => name,
+            );
+            setD(() {
+              cat = matched;
+              newCatCtrl.clear();
+              showNewCatInput = false;
+            });
+          }
+
+          return AlertDialog(
+            title: const Text('Nouvelle Charge d\'Exploitation'),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: cat,
+                            isExpanded: true,
+                            decoration:
+                                const InputDecoration(labelText: 'Catégorie'),
+                            items: cats
+                                .map((c) => DropdownMenuItem(
+                                    value: c,
+                                    child: Text(c,
+                                        overflow: TextOverflow.ellipsis)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => cat = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Ajouter une nouvelle catégorie de charge',
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 14),
+                            ),
+                            onPressed: () =>
+                                setD(() => showNewCatInput = !showNewCatInput),
+                            icon: Icon(
+                              showNewCatInput
+                                  ? Icons.close_rounded
+                                  : Icons.add_rounded,
+                              size: 17,
+                            ),
+                            label: const Text('Catégorie',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (showNewCatInput) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: newCatCtrl,
+                              autofocus: true,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                labelText:
+                                    'Nouvelle catégorie (ex: Gardiennage, Blanchisserie...)',
+                              ),
+                              onSubmitted: (_) => addNewCategory(),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          FilledButton(
+                            onPressed: addNewCategory,
+                            child: const Text('Ajouter'),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 10),
-                    const LinearProgressIndicator(),
+                    TextField(
+                      controller: labelCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Libellé (ex: Loyer Novembre) *'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: amountCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Montant (MRU) *'),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: payMethod,
+                      decoration:
+                          const InputDecoration(labelText: 'Mode de paiement'),
+                      items: payChoices
+                          .map(
+                              (m) => DropdownMenuItem(value: m, child: Text(m)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setD(() => payMethod = v);
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: includeTva,
+                      onChanged: (v) => setD(() => includeTva = v),
+                      title: const Text('Charge avec TVA 16 % déductible'),
+                    ),
+                    if (isSaving) ...[
+                      const SizedBox(height: 10),
+                      const LinearProgressIndicator(),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler'),
-            ),
-            ElevatedButton(
-              onPressed: isSaving
-                  ? null
-                  : () async {
-                      setD(() => isSaving = true);
-                      final amount =
-                          double.tryParse(amountCtrl.text.trim()) ?? 0;
-                      final err = await store.addRestoExpense(
-                        category: cat,
-                        label: labelCtrl.text,
-                        amountMru: amount,
-                        includeTva: includeTva,
-                        payMethod: payMethod,
-                      );
-                      if (err != null) {
-                        if (ctx.mounted) setD(() => isSaving = false);
-                        _toast(err, isError: true);
-                        return;
-                      }
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                      _toast('Charge enregistrée en comptabilité.');
-                    },
-              child: isSaving
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Enregistrer'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        setD(() => isSaving = true);
+                        final amount =
+                            double.tryParse(amountCtrl.text.trim()) ?? 0;
+                        final err = await store.addRestoExpense(
+                          category: cat,
+                          label: labelCtrl.text,
+                          amountMru: amount,
+                          includeTva: includeTva,
+                          payMethod: payMethod,
+                        );
+                        if (err != null) {
+                          if (ctx.mounted) setD(() => isSaving = false);
+                          _toast(err, isError: true);
+                          return;
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        _toast('Charge enregistrée en comptabilité.');
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
       ),
     );
     labelCtrl.dispose();
     amountCtrl.dispose();
+    newCatCtrl.dispose();
   }
 
   Future<void> _openInvoiceDialog(
