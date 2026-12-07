@@ -2047,10 +2047,13 @@ Future<void> showPurgeDatabaseDialog(
           children: [
             Icon(Icons.delete_forever_rounded, color: p.danger, size: 24),
             const SizedBox(width: 8),
-            const Expanded(
+            Expanded(
               child: Text(
-                'Purge Base de Données (Totale ou avec Options)',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                store.lang == 'ar'
+                    ? 'تنظيف قاعدة البيانات (كلي أو حسب الاختيار)'
+                    : 'Purge Base de Données (Totale ou avec Options)',
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
               ),
             ),
           ],
@@ -2063,7 +2066,9 @@ Future<void> showPurgeDatabaseDialog(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Cochez les éléments à vider / remettre à zéro. Décochez ce que vous souhaitez conserver (ex: garder le catalogue d\'articles, les clients ou les fournisseurs) :',
+                  store.lang == 'ar'
+                      ? 'اختر العناصر المراد تصفيرها، واترك غير المحددة للاحتفاظ بها (مثل المواد والزبناء والموردين):'
+                      : 'Cochez les éléments à vider / remettre à zéro. Décochez ce que vous souhaitez conserver (ex: garder le catalogue d\'articles, les clients ou les fournisseurs) :',
                   style: TextStyle(fontSize: 12, color: p.textMuted),
                 ),
                 const SizedBox(height: 10),
@@ -2073,9 +2078,11 @@ Future<void> showPurgeDatabaseDialog(
                   children: [
                     ActionChip(
                       key: const Key('purge_preset_sales_stock_btn'),
-                      label: const Text(
-                        '🧹 Ventes + Stock (Garder Articles & Clients)',
-                        style: TextStyle(
+                      label: Text(
+                        store.lang == 'ar'
+                            ? '🧹 المبيعات + المخزون (الاحتفاظ بالمواد والزبناء والموردين)'
+                            : '🧹 Ventes + Stock (Garder Articles, Clients & Fournisseurs)',
+                        style: const TextStyle(
                             fontSize: 11.5, fontWeight: FontWeight.w800),
                       ),
                       onPressed: () => setD(() {
@@ -2092,7 +2099,9 @@ Future<void> showPurgeDatabaseDialog(
                       backgroundColor: p.danger.withValues(alpha: 0.14),
                       side: BorderSide(color: p.danger),
                       label: Text(
-                        '⚠️ Tout cocher (Purge Totale)',
+                        store.lang == 'ar'
+                            ? '⚠️ تحديد الكل (مسح كلي)'
+                            : '⚠️ Tout cocher (Purge Totale)',
                         style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w900,

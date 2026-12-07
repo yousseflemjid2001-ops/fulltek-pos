@@ -825,6 +825,27 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
     </section>
 
     <div id="pauseBanner" class="hidden" style="margin:10px 0;padding:12px 14px;border-radius:12px;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.5);color:#fecaca;font-size:13px;font-weight:800;line-height:1.4;"></div>
+    <div id="servicePausedOverlay" class="hidden" style="position:fixed;inset:0;z-index:99999;background:rgba(11,18,32,0.96);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;">
+      <div style="max-width:460px;width:100%;background:linear-gradient(160deg,#16233a 0%,#0f172a 100%);border:1px solid rgba(239,68,68,0.45);border-radius:22px;padding:30px 24px;box-shadow:0 24px 60px rgba(0,0,0,0.65);color:#f8fafc;">
+        <div style="width:68px;height:68px;margin:0 auto 16px;border-radius:50%;background:rgba(239,68,68,0.16);border:2px solid rgba(239,68,68,0.55);display:flex;align-items:center;justify-content:center;font-size:32px;">⏸️</div>
+        <div id="pausedRestoName" style="font-size:20px;font-weight:900;letter-spacing:0.3px;margin-bottom:10px;color:#ffffff;"></div>
+        <div id="pausedCustomMsg" class="hidden" style="margin:0 0 16px;padding:10px 14px;border-radius:12px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fde68a;font-size:14px;font-weight:800;line-height:1.45;"></div>
+        <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:22px;">
+          <div style="padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.05);font-size:14px;font-weight:700;line-height:1.45;color:#e2e8f0;">
+            🇫🇷 Le service de commande en ligne est momentanément suspendu. Merci de réessayer plus tard.
+          </div>
+          <div dir="rtl" style="padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.05);font-size:15px;font-weight:800;line-height:1.55;color:#f8fafc;">
+            🇲🇷 خدمة الطلب عبر الإنترنت متوقفة مؤقتاً الآن. يرجى المحاولة لاحقاً.
+          </div>
+          <div style="padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.05);font-size:13.5px;font-weight:700;line-height:1.45;color:#cbd5e1;">
+            🇬🇧 Online ordering service is temporarily paused right now. Please try again later.
+          </div>
+        </div>
+        <button type="button" onclick="location.reload()" style="width:100%;padding:13px 18px;border:none;border-radius:14px;background:linear-gradient(135deg,#e4572e,#f97316);color:#fff;font-size:14px;font-weight:900;cursor:pointer;">
+          🔄 Actualiser · تحديث · Refresh
+        </button>
+      </div>
+    </div>
     <div id="trackerBox" class="tracker hidden"></div>
 
     <div class="sticky-nav">
@@ -1328,6 +1349,32 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         serviceMode = canTake ? 'takeaway' : 'dine_in';
       } else if (serviceMode === 'takeaway' && !canTake) {
         serviceMode = canDeliv ? 'delivery' : 'dine_in';
+      }
+      const overlay = document.getElementById('servicePausedOverlay');
+      const isTableQr = Boolean(TABLE_CODE && String(TABLE_CODE).trim().length > 0);
+      const fullServiceSuspended = (!canDeliv && !canTake) || s.enabled === false;
+      if (overlay) {
+        if (fullServiceSuspended && !isTableQr) {
+          const rn = document.getElementById('pausedRestoName');
+          if (rn) rn.textContent = (menuData?.tenant?.name || 'Full·Tek Resto');
+          const cm = document.getElementById('pausedCustomMsg');
+          const customReason = (s.pauseReason || '').trim();
+          if (cm) {
+            if (customReason) {
+              cm.textContent = customReason;
+              cm.classList.remove('hidden');
+            } else {
+              cm.classList.add('hidden');
+            }
+          }
+          overlay.classList.remove('hidden');
+          overlay.style.display = 'flex';
+          document.body.style.overflow = 'hidden';
+        } else {
+          overlay.classList.add('hidden');
+          overlay.style.display = 'none';
+          document.body.style.overflow = '';
+        }
       }
       const banner = document.getElementById('pauseBanner');
       if (banner) {
