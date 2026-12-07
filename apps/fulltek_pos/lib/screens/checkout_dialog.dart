@@ -249,7 +249,9 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Mode d\'encaissement (${widget.store.activeWallets.length} portefeuilles actifs)',
+                      widget.store.lang == 'ar'
+                          ? 'طريقة التحصيل (${widget.store.activeWallets.length} محفظة نشطة)'
+                          : 'Mode d\'encaissement (${widget.store.activeWallets.length} portefeuilles actifs)',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
@@ -271,9 +273,11 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                         if (mounted) setState(() {});
                       },
                       icon: const Icon(Icons.tune_rounded, size: 15),
-                      label: const Text(
-                        'Paramétrer',
-                        style: TextStyle(
+                      label: Text(
+                        widget.store.lang == 'ar'
+                            ? 'إعدادات'
+                            : 'Paramétrer',
+                        style: const TextStyle(
                             fontSize: 11.5, fontWeight: FontWeight.w800),
                       ),
                     ),
@@ -339,7 +343,7 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                   runSpacing: 8,
                   children: [100, 200, 500, 1000, 2000].map((bill) {
                     return ActionChip(
-                      label: Text('$bill MRU',
+                      label: Text('$bill ${i18n.t('mru')}',
                           style: const TextStyle(fontWeight: FontWeight.w700)),
                       backgroundColor: p.surfaceAlt,
                       side: BorderSide(color: p.border),

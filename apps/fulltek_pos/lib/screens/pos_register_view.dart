@@ -5691,8 +5691,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                           ),
                                           child: Text(
                                             line.isTakeaway
-                                                ? '🥡 Emporter'
-                                                : '🍽 Sur place',
+                                                ? (store.lang == 'ar'
+                                                    ? '🥡 سفري'
+                                                    : '🥡 Emporter')
+                                                : (store.lang == 'ar'
+                                                    ? '🍽 في الصالة'
+                                                    : '🍽 Sur place'),
                                             style: TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w800,
@@ -5836,9 +5840,11 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                               child: Text(
                                 (order?.orderComment ?? '').trim().isNotEmpty
                                     ? '💬 ${order!.orderComment!.trim()}'
-                                    : (isCompact
-                                        ? 'Note cuisine...'
-                                        : 'Commentaire cuisine...'),
+                                    : (store.lang == 'ar'
+                                        ? 'ملاحظة للمطبخ...'
+                                        : (isCompact
+                                            ? 'Note cuisine...'
+                                            : 'Commentaire cuisine...')),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -5883,7 +5889,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     label: Text(
                       (order?.privilegeCardCode ?? '').trim().isNotEmpty
                           ? 'VIP ${order!.privilegeCardCode}'
-                          : (isCompact ? 'Remise' : 'Remise / VIP'),
+                          : (store.lang == 'ar'
+                              ? 'تخفيض'
+                              : (isCompact ? 'Remise' : 'Remise / VIP')),
                       style: TextStyle(
                           fontSize: isCompact ? 11 : 11.5,
                           fontWeight: FontWeight.w900),
@@ -5912,7 +5920,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     ),
                     icon: const Icon(Icons.dialpad_rounded, size: 14),
                     label: Text(
-                      'Qté',
+                      store.lang == 'ar' ? 'الكمية' : 'Qté',
                       style: TextStyle(
                           fontSize: isCompact ? 11 : 11.5,
                           fontWeight: FontWeight.w900),
@@ -5934,29 +5942,37 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             child: Column(
               children: [
                 _totalRow(i18n.t('subtotal'),
-                    '${(order?.subtotal ?? 0).toStringAsFixed(0)} MRU', p),
+                    '${(order?.subtotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}', p),
                 if ((order?.lineDiscountsTotalMru ?? 0) > 0)
                   _totalRow(
-                    'Remises articles',
-                    '-${order!.lineDiscountsTotalMru.toStringAsFixed(0)} MRU',
+                    store.lang == 'ar'
+                        ? 'تخفيضات المواد'
+                        : 'Remises articles',
+                    '-${order!.lineDiscountsTotalMru.toStringAsFixed(0)} ${i18n.t('mru')}',
                     p,
                     color: p.success,
                   ),
                 if ((order?.discountAmount ?? 0) > 0)
                   _totalRow(
                     (order?.privilegeCardCode ?? '').trim().isNotEmpty
-                        ? '💳 Carte Privilège (${order!.privilegeCardCode} · -${order.discountPercent.toStringAsFixed(0)}%)'
+                        ? (store.lang == 'ar'
+                            ? '💳 بطاقة امتياز (${order!.privilegeCardCode} · -${order.discountPercent.toStringAsFixed(0)}%)'
+                            : '💳 Carte Privilège (${order!.privilegeCardCode} · -${order.discountPercent.toStringAsFixed(0)}%)')
                         : (order!.discountAmountFixedMru > 0
-                            ? 'Remise globale (MRU)'
-                            : 'Remise globale (-${order.discountPercent.toStringAsFixed(0)}%)'),
-                    '-${order.discountAmount.toStringAsFixed(0)} MRU',
+                            ? (store.lang == 'ar'
+                                ? 'تخفيض إجمالي'
+                                : 'Remise globale (MRU)')
+                            : (store.lang == 'ar'
+                                ? 'تخفيض إجمالي (-${order.discountPercent.toStringAsFixed(0)}%)'
+                                : 'Remise globale (-${order.discountPercent.toStringAsFixed(0)}%)')),
+                    '-${order.discountAmount.toStringAsFixed(0)} ${i18n.t('mru')}',
                     p,
                     color: p.vipGold,
                   ),
                 if ((order?.deliveryFeeMru ?? 0) > 0)
                   _totalRow(
                     i18n.t('delivery_fee'),
-                    '+${order!.deliveryFeeMru.toStringAsFixed(0)} MRU',
+                    '+${order!.deliveryFeeMru.toStringAsFixed(0)} ${i18n.t('mru')}',
                     p,
                     color: p.accent,
                   ),
@@ -6055,10 +6071,11 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10)),
                 ),
-                child: const Text(
-                  '🧾 Note',
+                child: Text(
+                  store.lang == 'ar' ? '🧾 فاتورة' : '🧾 Note',
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w700),
                 ),
               );
 
@@ -6170,7 +6187,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   children: [
                     _quickPayChip(
                       key: const Key('quick_pay_cash_btn'),
-                      label: 'Cash',
+                      label: store.lang == 'ar' ? 'نقداً' : 'Cash',
                       color: const Color(0xFF059669),
                       onTap: canPay
                           ? () => _quickPaySingle(PaymentMethod.cash)
@@ -6201,14 +6218,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   children: [
                     _quickPayChip(
                       key: const Key('quick_pay_mixte_btn'),
-                      label: 'Mixte',
+                      label: store.lang == 'ar' ? 'مختلط' : 'Mixte',
                       color: const Color(0xFF7C3AED),
                       onTap: canPay ? _openCheckout : null,
                     ),
                     const SizedBox(width: 6),
                     _quickPayChip(
                       key: const Key('quick_pay_customer_transfer_btn'),
-                      label: '👤 Compte',
+                      label: store.lang == 'ar' ? '👤 حساب' : '👤 Compte',
                       color: const Color(0xFF0EA5E9),
                       onTap: canPay ? _openCustomerAccountTransferDialog : null,
                     ),
@@ -6221,7 +6238,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               children: [
                 _quickPayChip(
                   key: const Key('quick_pay_cash_btn'),
-                  label: 'Cash',
+                  label: store.lang == 'ar' ? 'نقداً' : 'Cash',
                   color: const Color(0xFF059669),
                   onTap: canPay
                       ? () => _quickPaySingle(PaymentMethod.cash)
@@ -6248,14 +6265,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 const SizedBox(width: 5),
                 _quickPayChip(
                   key: const Key('quick_pay_mixte_btn'),
-                  label: 'Mixte',
+                  label: store.lang == 'ar' ? 'مختلط' : 'Mixte',
                   color: const Color(0xFF7C3AED),
                   onTap: canPay ? _openCheckout : null,
                 ),
                 const SizedBox(width: 5),
                 _quickPayChip(
                   key: const Key('quick_pay_customer_transfer_btn'),
-                  label: '👤 Compte',
+                  label: store.lang == 'ar' ? '👤 حساب' : '👤 Compte',
                   color: const Color(0xFF0EA5E9),
                   onTap: canPay ? _openCustomerAccountTransferDialog : null,
                 ),
@@ -6274,7 +6291,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              '🎁 Ticket ${closed.ticketNumber} clôturé (OFFERT · 0 MRU)',
+                              store.lang == 'ar'
+                                  ? '🎁 تم إغلاق التذكرة ${closed.ticketNumber} (ضيافة · 0 أوقية)'
+                                  : '🎁 Ticket ${closed.ticketNumber} clôturé (OFFERT · 0 MRU)',
                             ),
                           ),
                         );
@@ -6286,9 +6305,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 foregroundColor: Colors.white,
               ),
               icon: const Icon(Icons.card_giftcard_rounded),
-              label: const Text(
-                'CLÔTURER OFFERT · 0 MRU',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900),
+              label: Text(
+                store.lang == 'ar'
+                    ? 'إغلاق ضيافة · 0 أوقية'
+                    : 'CLÔTURER OFFERT · 0 MRU',
+                style: const TextStyle(
+                    fontSize: 14.5, fontWeight: FontWeight.w900),
               ),
             )
           else
@@ -6304,14 +6326,14 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     ),
                   ),
                   onPressed: _openPosQuickFunctionsSheet,
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.apps_rounded, size: 18),
-                      SizedBox(width: 4),
+                      const Icon(Icons.apps_rounded, size: 18),
+                      const SizedBox(width: 4),
                       Text(
-                        'Plus',
-                        style: TextStyle(
+                        store.lang == 'ar' ? 'المزيد' : 'Plus',
+                        style: const TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w800),
                       ),
                     ],
@@ -6392,14 +6414,15 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         ? '#${store.completedOrders.first.ticketNumber}'
         : null;
 
+    final isAr = store.lang == 'ar';
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.apps_rounded, size: 22),
-            SizedBox(width: 8),
-            Text('Fonctions Rapides Caisse'),
+            const Icon(Icons.apps_rounded, size: 22),
+            const SizedBox(width: 8),
+            Text(isAr ? 'الوظائف السريعة للصندوق' : 'Fonctions Rapides Caisse'),
           ],
         ),
         content: SizedBox(
@@ -6412,8 +6435,10 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 key: const Key('reprint_last_ticket_btn'),
                 icon: Icons.print_rounded,
                 label: lastTicketNum != null
-                    ? 'Imprimer dernier ticket\n($lastTicketNum)'
-                    : 'Imprimer dernier ticket',
+                    ? (isAr
+                        ? 'طباعة آخر تذكرة\n($lastTicketNum)'
+                        : 'Imprimer dernier ticket\n($lastTicketNum)')
+                    : (isAr ? 'طباعة آخر تذكرة' : 'Imprimer dernier ticket'),
                 color: p.primary,
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -6423,7 +6448,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               _quickFuncTile(
                 key: const Key('quick_open_drawer_btn'),
                 icon: Icons.point_of_sale_outlined,
-                label: 'Ouvrir tiroir-caisse\n(Sans vente)',
+                label: isAr
+                    ? 'فتح درج النقد\n(بدون بيع)'
+                    : 'Ouvrir tiroir-caisse\n(Sans vente)',
                 color: p.accent,
                 onTap: () async {
                   Navigator.of(ctx).pop();
@@ -6432,8 +6459,10 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       backgroundColor: err != null ? Colors.red.shade700 : null,
-                      content: Text(
-                          err ?? '💵 Impulsion envoyée au tiroir-caisse !'),
+                      content: Text(err ??
+                          (isAr
+                              ? '💵 تم إرسال أمر فتح درج النقد!'
+                              : '💵 Impulsion envoyée au tiroir-caisse !')),
                     ),
                   );
                 },
@@ -6441,7 +6470,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               _quickFuncTile(
                 key: const Key('quick_report_x_btn'),
                 icon: Icons.receipt_long_rounded,
-                label: 'Rapport X Rapide\n(Sans clôture)',
+                label: isAr
+                    ? 'تقرير X سريع\n(بدون إغلاق)'
+                    : 'Rapport X Rapide\n(Sans clôture)',
                 color: const Color(0xFF0EA5E9),
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -6451,7 +6482,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               _quickFuncTile(
                 key: const Key('quick_order_comment_btn'),
                 icon: Icons.comment_outlined,
-                label: 'Commentaire\ncommande cuisine',
+                label: isAr
+                    ? 'ملاحظة\nلطلب المطبخ'
+                    : 'Commentaire\ncommande cuisine',
                 color: const Color(0xFFF59E0B),
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -6461,7 +6494,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               _quickFuncTile(
                 key: const Key('quick_thirdparty_settlements_btn'),
                 icon: Icons.payments_rounded,
-                label: 'Règlements Tiers\n(411 Client / 401 Fourn.)',
+                label: isAr
+                    ? 'تسويات الحسابات\n(زبون 411 / مورد 401)'
+                    : 'Règlements Tiers\n(411 Client / 401 Fourn.)',
                 color: const Color(0xFF10B981),
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -6471,15 +6506,18 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               _quickFuncTile(
                 key: const Key('quick_customer_display_btn'),
                 icon: Icons.desktop_windows_rounded,
-                label: 'Écran Client\n(2e Écran QR)',
+                label: isAr
+                    ? 'شاشة الزبون\n(الشاشة الثانية QR)'
+                    : 'Écran Client\n(2e Écran QR)',
                 color: const Color(0xFF06B6D4),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   store.openCustomerDisplay();
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                          '🖥️ Écran Client ouvert ! Glissez la fenêtre sur votre 2e écran puis cliquez sur Plein Écran.'),
+                    SnackBar(
+                      content: Text(isAr
+                          ? '🖥️ تم فتح شاشة الزبون! اسحب النافذة إلى الشاشة الثانية ثم اضغط ملء الشاشة.'
+                          : '🖥️ Écran Client ouvert ! Glissez la fenêtre sur votre 2e écran puis cliquez sur Plein Écran.'),
                     ),
                   );
                 },
@@ -6490,8 +6528,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     ? Icons.print_disabled_rounded
                     : Icons.receipt_rounded,
                 label: store.receiptTicketOff
-                    ? 'Ticket Caisse : OFF\n(Éco-papier · Admin)'
-                    : 'Ticket Caisse : ON\n(Désactiver · Admin)',
+                    ? (isAr
+                        ? 'تذكرة الصندوق : معطّلة\n(توفير الورق · المدير)'
+                        : 'Ticket Caisse : OFF\n(Éco-papier · Admin)')
+                    : (isAr
+                        ? 'تذكرة الصندوق : مفعّلة\n(تعطيل · المدير)'
+                        : 'Ticket Caisse : ON\n(Désactiver · Admin)'),
                 color: store.receiptTicketOff
                     ? Colors.redAccent
                     : (store.canToggleReceiptTicketOff
@@ -6510,8 +6552,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       content: Text(
                         err ??
                             (next
-                                ? '🚫 Ticket Caisse OFF (Éco-papier) — aucun reçu envoyé à l’imprimante. Bons Cuisine actifs.'
-                                : '✅ Ticket Caisse ON — impression des reçus clients réactivée.'),
+                                ? (isAr
+                                    ? '🚫 تذكرة الصندوق معطّلة (توفير الورق) — تذاكر المطبخ تبقى مفعّلة.'
+                                    : '🚫 Ticket Caisse OFF (Éco-papier) — aucun reçu envoyé à l’imprimante. Bons Cuisine actifs.')
+                                : (isAr
+                                    ? '✅ تذكرة الصندوق مفعّلة — تم استئناف طباعة تذاكر الزبون.'
+                                    : '✅ Ticket Caisse ON — impression des reçus clients réactivée.')),
                       ),
                     ),
                   );
@@ -6523,7 +6569,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Fermer'),
+            child: Text(isAr ? 'إغلاق' : 'Fermer'),
           ),
         ],
       ),

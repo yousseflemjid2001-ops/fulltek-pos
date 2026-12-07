@@ -997,7 +997,9 @@ class _PosShellScreenState extends State<PosShellScreen> {
                               }
                             },
                             icon: const Icon(Icons.minimize_rounded, size: 17),
-                            label: const Text('Réduire Full·Tek'),
+                            label: Text(store.lang == 'ar'
+                                ? 'تصغير Full·Tek'
+                                : 'Réduire Full·Tek'),
                           ),
                         ],
                       ],
@@ -1549,9 +1551,10 @@ class _PosShellScreenState extends State<PosShellScreen> {
                 ),
                 onPressed: () => _openFunctionsHub(tabs),
                 icon: Icon(Icons.apps_rounded, size: 19, color: p.primary),
-                label: const Text(
-                  'Fonctions',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900),
+                label: Text(
+                  store.lang == 'ar' ? 'الوظائف' : 'Fonctions',
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w900),
                 ),
               ),
               if (store.canCurrent(PosPermission.accessBackOffice) ||
@@ -1751,7 +1754,9 @@ class _PosShellScreenState extends State<PosShellScreen> {
                   },
                   icon: Icon(Icons.minimize_rounded, color: p.primary, size: 17),
                   label: Text(
-                    'Réduire Full·Tek',
+                    store.lang == 'ar'
+                        ? 'تصغير Full·Tek'
+                        : 'Réduire Full·Tek',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w800,
