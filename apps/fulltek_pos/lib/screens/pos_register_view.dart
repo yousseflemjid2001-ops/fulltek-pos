@@ -37,6 +37,444 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   String? _selectedLineId;
   int _mobilePaneTab = 0; // Smartphone (<600px): 0 = Menu, 1 = Panier
 
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    super.dispose();
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (!mounted) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    final isTyping = primaryFocus?.context?.widget is EditableText;
+
+    final store = widget.store;
+    final order = store.activeOrder;
+    final items = order?.items ?? const <OrderItem>[];
+    final hasUnsent = items.any((i) => !i.sentToKitchen);
+    final canPay = items.isNotEmpty && store.canCurrent(PosPermission.checkout);
+    final key = event.logicalKey;
+
+    OrderItem? resolveTargetLine() {
+      if (items.isEmpty) return null;
+      if (_selectedLineId != null) {
+        for (final it in items) {
+          if (it.lineId == _selectedLineId) return it;
+        }
+      }
+      return items.last;
+    }
+
+    if (key == LogicalKeyboardKey.f1) {
+      _openKeyboardShortcutsDialog();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f2) {
+      if (canPay) _openCheckout();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f3) {
+      if (hasUnsent) _sendToKitchen();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f4) {
+      if (canPay) _quickPaySingle(PaymentMethod.cash);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f5) {
+      if (items.isNotEmpty) _printAddition();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f6) {
+      _openQuickTableByNumberDialog();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f7) {
+      if (items.isNotEmpty) _openDiscountAndPrivilegeDialog();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f8) {
+      final target = resolveTargetLine();
+      if (target != null) _openQuantityDialog(target);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f9) {
+      _openPosQuickFunctionsSheet();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.f10) {
+      widget.onOpenFloorPlan();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.delete && !isTyping) {
+      final target = resolveTargetLine();
+      if (target != null) {
+        if (target.sentToKitchen) {
+          _openCancelSentLineDialog(target);
+        } else {
+          store.removeLineFromActiveOrder(target.lineId);
+          if (_selectedLineId == target.lineId) {
+            setState(() => _selectedLineId = null);
+          }
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  String _normalizeTableToken(String raw) {
+    var s = raw.trim().toLowerCase();
+    s = s.replaceAll(RegExp(r'^(table|tbl|t|#|\s|-)+'), '');
+    s = s.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    return s;
+  }
+
+  DiningTable? _matchTableByInput(String raw) {
+    final q = raw.trim().toLowerCase();
+    if (q.isEmpty) return null;
+    final tables = widget.store.tables;
+    for (final t in tables) {
+      if (t.code.trim().toLowerCase() == q) return t;
+    }
+    final normQ = _normalizeTableToken(q);
+    if (normQ.isNotEmpty) {
+      for (final t in tables) {
+        if (_normalizeTableToken(t.code) == normQ) return t;
+      }
+    }
+    for (final t in tables) {
+      if (t.code.trim().toLowerCase().contains(q)) return t;
+    }
+    return null;
+  }
+
+  Future<void> _openQuickTableByNumberDialog() async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    final isAr = store.lang == 'ar';
+    final ctrl = TextEditingController();
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          void submit([String? directCode]) {
+            final input = (directCode ?? ctrl.text).trim();
+            if (input.isEmpty) {
+              setD(() => error = isAr
+                  ? 'أدخل رقم الطاولة'
+                  : 'Saisissez un numéro de table');
+              return;
+            }
+            final matched = _matchTableByInput(input);
+            if (matched == null) {
+              setD(() => error = isAr
+                  ? 'الطاولة "$input" غير موجودة'
+                  : 'Table "$input" introuvable');
+              return;
+            }
+            store.openOrSelectTable(matched.id);
+            Navigator.of(ctx).pop();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                duration: const Duration(seconds: 2),
+                content: Text(
+                  isAr
+                      ? 'تم فتح الطاولة ${matched.code}'
+                      : 'Table ${matched.code} ouverte',
+                ),
+              ),
+            );
+          }
+
+          Widget padBtn(String label, {VoidCallback? onTap, Color? bg}) {
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: SizedBox(
+                  height: 44,
+                  child: ElevatedButton(
+                    onPressed: onTap ??
+                        () {
+                          ctrl.text = '${ctrl.text}$label';
+                          ctrl.selection = TextSelection.collapsed(
+                              offset: ctrl.text.length);
+                          setD(() => error = null);
+                        },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: bg ?? p.surfaceAlt,
+                      foregroundColor: p.textPrimary,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: p.border),
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: p.border),
+            ),
+            title: Row(
+              children: [
+                Icon(Icons.dialpad_rounded, color: p.primary, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isAr ? 'فتح طاولة بالرقم (F6)' : 'Ouvrir Table par N° (F6)',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 360,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      key: const Key('quick_table_number_input'),
+                      controller: ctrl,
+                      autofocus: true,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.5,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: isAr ? 'مثال : 5 أو T5' : 'Ex : 5 ou T5',
+                        prefixIcon: const Icon(Icons.tag_rounded),
+                        errorText: error,
+                      ),
+                      onChanged: (_) {
+                        if (error != null) setD(() => error = null);
+                      },
+                      onSubmitted: (_) => submit(),
+                    ),
+                    const SizedBox(height: 10),
+                    // Integrated numpad for touch / quick entry
+                    Row(children: [padBtn('1'), padBtn('2'), padBtn('3')]),
+                    Row(children: [padBtn('4'), padBtn('5'), padBtn('6')]),
+                    Row(children: [padBtn('7'), padBtn('8'), padBtn('9')]),
+                    Row(children: [
+                      padBtn(
+                        'C',
+                        bg: p.danger.withValues(alpha: 0.14),
+                        onTap: () {
+                          ctrl.clear();
+                          setD(() => error = null);
+                        },
+                      ),
+                      padBtn('0'),
+                      padBtn(
+                        '⌫',
+                        onTap: () {
+                          if (ctrl.text.isNotEmpty) {
+                            ctrl.text =
+                                ctrl.text.substring(0, ctrl.text.length - 1);
+                            ctrl.selection = TextSelection.collapsed(
+                                offset: ctrl.text.length);
+                            setD(() => error = null);
+                          }
+                        },
+                      ),
+                    ]),
+                    if (store.tables.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        isAr
+                            ? 'أو اختر مباشرة (${store.tables.length}) :'
+                            : 'Ou choisir directement (${store.tables.length}) :',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: p.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: store.tables.take(24).map((t) {
+                          final occ = store.orderForTable(t.id) != null;
+                          return ActionChip(
+                            label: Text(
+                              t.code,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                                color: occ ? Colors.orange.shade800 : p.textPrimary,
+                              ),
+                            ),
+                            backgroundColor: occ
+                                ? Colors.orange.withValues(alpha: 0.16)
+                                : p.surfaceAlt,
+                            side: BorderSide(
+                              color: occ ? Colors.orange : p.border,
+                            ),
+                            onPressed: () => submit(t.code),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(isAr ? 'إلغاء' : 'Annuler'),
+              ),
+              FilledButton.icon(
+                key: const Key('quick_table_open_btn'),
+                onPressed: () => submit(),
+                icon: const Icon(Icons.table_restaurant_rounded, size: 18),
+                label: Text(isAr ? 'فتح الطاولة' : 'Ouvrir Table'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  Future<void> _openKeyboardShortcutsDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    final isAr = widget.store.lang == 'ar';
+    final shortcuts = <(String, String)>[
+      ('F1', isAr ? 'عرض اختصارات لوحة المفاتيح' : 'Afficher cette aide raccourcis'),
+      ('F2', isAr ? 'التحصيل / فتح شاشة الدفع' : 'Encaisser (Ouvrir Paiement)'),
+      ('F3', isAr ? 'إرسال الطلب إلى المطبخ' : 'Envoyer en cuisine'),
+      ('F4', isAr ? 'دفع نقدي سريع بضغطة واحدة' : 'Encaissement Cash 1-clic'),
+      ('F5', isAr ? 'طباعة الفاتورة / الحساب' : 'Imprimer Note / Addition'),
+      ('F6', isAr ? 'فتح طاولة سريعة بالرقم' : 'Sélection rapide Table par N°'),
+      ('F7', isAr ? 'تخفيض / بطاقة VIP' : 'Remise / Carte Privilège VIP'),
+      ('F8', isAr ? 'تعديل كمية السطر المحدد' : 'Modifier Quantité (ligne active)'),
+      ('F9', isAr ? 'المزيد (الدرج، المواقف، ...)' : 'Fonctions rapides (Plus / Tiroir)'),
+      ('F10', isAr ? 'مخطط الصالة والطاولات' : 'Ouvrir le Plan de salle'),
+      ('Suppr', isAr ? 'حذف السطر المحدد من السلة' : 'Supprimer la ligne sélectionnée'),
+      ('Échap', isAr ? 'إغلاق النافذة الحالية' : 'Fermer la fenêtre active'),
+    ];
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: p.border),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.keyboard_rounded, color: p.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isAr ? 'اختصارات لوحة المفاتيح (الصندوق)' : 'Raccourcis Clavier Caisse',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: shortcuts
+                  .map(
+                    (s) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 66,
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: p.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: p.primary.withValues(alpha: 0.4)),
+                            ),
+                            child: Text(
+                              s.$1,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 12,
+                                color: p.primary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              s.$2,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openQuantityDialog(OrderItem line) async {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
@@ -4129,11 +4567,36 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: const Key('quick_table_number_btn'),
+                onPressed: _openQuickTableByNumberDialog,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                ),
+                icon: const Icon(Icons.dialpad_rounded, size: 17),
+                label: Text(
+                  store.lang == 'ar' ? '# طاولة (F6)' : '# Table (F6)',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                ),
+              ),
+              const SizedBox(width: 6),
               OutlinedButton.icon(
                 onPressed: widget.onOpenFloorPlan,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                ),
                 icon: const Icon(Icons.table_restaurant_rounded, size: 18),
                 label: Text(i18n.t('nav_floor')),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                key: const Key('pos_shortcuts_help_btn'),
+                tooltip: store.lang == 'ar'
+                    ? 'اختصارات لوحة المفاتيح (F1)'
+                    : 'Raccourcis clavier Caisse (F1)',
+                onPressed: _openKeyboardShortcutsDialog,
+                icon: const Icon(Icons.keyboard_alt_outlined, size: 20),
               ),
             ],
           ),
@@ -6041,10 +6504,10 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        i18n.t('send_kitchen'),
+                        '${i18n.t('send_kitchen')} [F3]',
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 11.2,
+                          fontSize: 11.0,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -6073,10 +6536,10 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       borderRadius: BorderRadius.circular(10)),
                 ),
                 child: Text(
-                  store.lang == 'ar' ? '🧾 فاتورة' : '🧾 Note',
+                  store.lang == 'ar' ? '🧾 فاتورة [F5]' : '🧾 Note [F5]',
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.w700),
+                      fontSize: 10.8, fontWeight: FontWeight.w700),
                 ),
               );
 
@@ -6333,9 +6796,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       const Icon(Icons.apps_rounded, size: 18),
                       const SizedBox(width: 4),
                       Text(
-                        store.lang == 'ar' ? 'المزيد' : 'Plus',
+                        store.lang == 'ar' ? 'المزيد [F9]' : 'Plus [F9]',
                         style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w800),
+                            fontSize: 11.5, fontWeight: FontWeight.w800),
                       ),
                     ],
                   ),
@@ -6349,7 +6812,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     label: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        '${i18n.t('checkout').toUpperCase()} · ${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
+                        '${i18n.t('checkout').toUpperCase()} [F2] · ${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w900),
                       ),
