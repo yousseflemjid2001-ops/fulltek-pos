@@ -140,7 +140,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
           </div>
         </div>
         <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11px;">
-          <thead style="background:#0f172a;color:#fff;">
+          <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
             <tr>
               <th>Compte</th>
               <th>Employé</th>

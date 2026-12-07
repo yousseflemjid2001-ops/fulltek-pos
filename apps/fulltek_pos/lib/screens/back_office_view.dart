@@ -3010,7 +3010,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                       '<h2>${store.tenantName} — Proposition de Commande Achats ($horizonDays jours)</h2>'
                           '<p>Généré automatiquement par l’Assistant IA Full·Tek selon l’historique de consommation et les seuils d’alerte.</p>'
                           '<table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:12px;">'
-                          '<tr style="background:#0f172a;color:#fff"><th>Marchandise</th><th>Stock Actuel</th><th>Qté à Commander</th><th>Prix Unit.</th><th>Total Estimé</th></tr>'
+                          '<tr style="background:#e2e8f0;color:#0f172a;font-weight:800;"><th>Marchandise</th><th>Stock Actuel</th><th>Qté à Commander</th><th>Prix Unit.</th><th>Total Estimé</th></tr>'
                           '$rowsHtml'
                           '<tr style="background:#ecfdf5"><td colspan="4"><b>TOTAL ESTIMÉ</b></td><td style="text-align:right"><b>${totalEst.toStringAsFixed(0)} MRU</b></td></tr>'
                           '</table>',
@@ -4725,7 +4725,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             Solde Actuel : <b>${currentBalance.toStringAsFixed(0)} MRU</b>
           </p>
           <table border="1" cellspacing="0" cellpadding="5" style="width:100%;border-collapse:collapse;font-size:10.5px;">
-            <thead style="background:#0f172a;color:#fff;">
+            <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
               <tr><th>Date</th><th>Pièce</th><th>Type</th><th>Détail / Opération</th><th style="text-align:right">Entrée</th><th style="text-align:right">Sortie</th></tr>
             </thead>
             <tbody>${rowsHtml.isNotEmpty ? rowsHtml : '<tr><td colspan="6" style="text-align:center;">Aucun mouvement</td></tr>'}</tbody>
@@ -5044,7 +5044,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
         <h2 style="margin:0;">${store.tenantName} — Situation Trésorerie Multi-Comptes</h2>
         <p style="margin:4px 0 12px;color:#475569;">Trésorerie Nette Cumulée : <b>${total.toStringAsFixed(0)} MRU</b></p>
         <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:12px;">
-          <thead style="background:#0f172a;color:#fff;">
+          <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
             <tr><th>Classification</th><th>Compte / Portefeuille</th><th style="text-align:right">Solde Actuel</th></tr>
           </thead>
           <tbody>$accRows</tbody>

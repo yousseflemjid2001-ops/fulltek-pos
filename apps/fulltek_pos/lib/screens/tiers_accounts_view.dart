@@ -580,7 +580,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           </div>
         </div>
         <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
-          <thead style="background:#0f172a;color:#fff;">
+          <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
             <tr><th>Désignation</th><th style="text-align:center">Qté</th><th style="text-align:right">PU</th><th style="text-align:right">Total TTC</th></tr>
           </thead>
           <tbody>$rows</tbody>
@@ -627,7 +627,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           </div>
         </div>
         <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
-          <thead style="background:#0f172a;color:#fff;">
+          <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
             <tr><th>Désignation</th><th style="text-align:center">Qté</th><th style="text-align:right">PU</th><th style="text-align:right">Total</th></tr>
           </thead>
           <tbody>$rows</tbody>
@@ -670,7 +670,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           </div>
         </div>
         <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
-          <thead style="background:#0f172a;color:#fff;">
+          <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
             <tr><th>Article entré en stock</th><th style="text-align:center">Quantité</th><th style="text-align:right">PU Achat</th><th style="text-align:right">Total</th></tr>
           </thead>
           <tbody>$rows</tbody>
@@ -737,7 +737,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
         <h3 style="margin:0 0 6px;">Entrées en Stock — ${store.supplierAccountRef(s)} · ${s.name}</h3>
         <p style="margin:0 0 10px;font-size:11.5px;color:#475569;">Total cumulé des marchandises reçues : <b>${total.toStringAsFixed(0)} MRU</b></p>
         <table border="1" cellspacing="0" cellpadding="5" style="width:100%;border-collapse:collapse;font-size:11px;">
-          <thead style="background:#0f172a;color:#fff;">
+          <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
             <tr><th>Date</th><th>N° BL</th><th>Article entré</th><th style="text-align:center">Quantité</th><th style="text-align:right">PU</th><th style="text-align:right">Total</th></tr>
           </thead>
           <tbody>${rows.toString()}</tbody>
