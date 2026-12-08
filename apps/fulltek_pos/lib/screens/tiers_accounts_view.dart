@@ -4,6 +4,7 @@ import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/client_statement_dialog.dart';
 
 class _LedgerLine {
   final DateTime date;
@@ -1521,6 +1522,19 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                 DataCell(Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    IconButton(
+                      tooltip: 'Relevé Client',
+                      icon: Icon(Icons.receipt_long_rounded,
+                          size: 19, color: p.primary),
+                      onPressed: () => showClientStatementDialog(
+                        context,
+                        store,
+                        clientName: c.name,
+                        clientPhone: c.phone,
+                        karni: c,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
                     FilledButton.tonalIcon(
                       onPressed: () => setState(() {
                         _selectedClientId = c.id;
@@ -1721,6 +1735,29 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                 ),
                 icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
                 label: const Text('Relevé PDF'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  final sb = StringBuffer()
+                    ..writeln('📑 *Relevé Client ($ref) — ${c.name}*')
+                    ..writeln('🏢 ${store.tenantName}')
+                    ..writeln('')
+                    ..writeln('• Total Débit (Achats) : ${_fmtMoney(totalDebit)}')
+                    ..writeln('• Total Crédit (Règlements) : ${_fmtMoney(totalCredit)}')
+                    ..writeln('• *Solde Actuel : ${c.formattedSignedBalance}*');
+                  final digits = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
+                  final fullPhone = digits.length == 8 ? '222$digits' : digits;
+                  final url = fullPhone.isNotEmpty
+                      ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(sb.toString())}'
+                      : 'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}';
+                  openExternalUrl(url);
+                },
+                icon: const Icon(Icons.share_rounded, size: 16),
+                label: const Text('WhatsApp'),
               ),
             ],
           ),
@@ -1951,6 +1988,29 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                 ),
                 icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
                 label: const Text('Relevé PDF'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  final sb = StringBuffer()
+                    ..writeln('📑 *Relevé Fournisseur ($ref) — ${s.name}*')
+                    ..writeln('🏢 ${store.tenantName}')
+                    ..writeln('')
+                    ..writeln('• Total Achats : ${_fmtMoney(totalAch)}')
+                    ..writeln('• Total Payé : ${_fmtMoney(totalPaid)}')
+                    ..writeln('• *Solde Dû : ${_fmtMoney(due)}*');
+                  final digits = s.phone.replaceAll(RegExp(r'[^0-9]'), '');
+                  final fullPhone = digits.length == 8 ? '222$digits' : digits;
+                  final url = fullPhone.isNotEmpty
+                      ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(sb.toString())}'
+                      : 'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}';
+                  openExternalUrl(url);
+                },
+                icon: const Icon(Icons.share_rounded, size: 16),
+                label: const Text('WhatsApp'),
               ),
             ],
           ),

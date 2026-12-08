@@ -4,6 +4,7 @@ import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/client_statement_dialog.dart';
 import 'karni_view.dart';
 
 class _UnifiedCustomerProfile {
@@ -212,7 +213,22 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                 ],
               ),
             ),
-            if (c.phone.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                showClientStatementDialog(
+                  context,
+                  widget.store,
+                  clientName: c.name,
+                  clientPhone: c.phone,
+                  karni: c.karni,
+                );
+              },
+              icon: const Icon(Icons.receipt_long_rounded, size: 16),
+              label: const Text('Relevé'),
+            ),
+            if (c.phone.isNotEmpty) ...[
+              const SizedBox(width: 8),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF16A34A),
@@ -222,6 +238,7 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                 icon: const Icon(Icons.chat_rounded, size: 16),
                 label: const Text('WhatsApp'),
               ),
+            ],
           ],
         ),
         content: SizedBox(
@@ -708,6 +725,19 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                                         ],
                                       ),
                                       const SizedBox(width: 8),
+                                      IconButton(
+                                        tooltip: 'Relevé Client',
+                                        icon: Icon(Icons.receipt_long_rounded,
+                                            color: p.primary, size: 20),
+                                        onPressed: () =>
+                                            showClientStatementDialog(
+                                          context,
+                                          store,
+                                          clientName: c.name,
+                                          clientPhone: c.phone,
+                                          karni: c.karni,
+                                        ),
+                                      ),
                                       if (c.phone.isNotEmpty)
                                         IconButton(
                                           tooltip: 'Contacter sur WhatsApp',

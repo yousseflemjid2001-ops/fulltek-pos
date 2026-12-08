@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/client_statement_dialog.dart';
 import '../widgets/touch_numpad.dart';
 
 class KarniView extends StatelessWidget {
@@ -169,7 +170,20 @@ class KarniView extends StatelessWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'Relevé Client',
+                            icon: Icon(Icons.receipt_long_rounded,
+                                color: p.primary, size: 21),
+                            onPressed: () => showClientStatementDialog(
+                              context,
+                              store,
+                              clientName: c.name,
+                              clientPhone: c.phone,
+                              karni: c,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
                           ElevatedButton(
                             key: Key('karni_settle_btn_${c.id}'),
                             onPressed: c.balanceDueMru > 0
