@@ -36,6 +36,9 @@ function escapeHtml(str) {
 }
 
 function ensureQrMenuSchema(database) {
+  try {
+    database.exec("ALTER TABLE tenants ADD COLUMN wallet_merchant_qr_json TEXT NOT NULL DEFAULT '{}'");
+  } catch {}
   database.exec(`
     CREATE TABLE IF NOT EXISTS qr_settings (
       tenant_id INTEGER PRIMARY KEY,
@@ -287,6 +290,7 @@ function buildPublicMenuPayload(database, tenant, DEFAULT_DELIVERY_ZONES) {
       phone: tenant.phone || '',
       freeDeliveryAboveMru: Number(tenant.free_delivery_above_mru ?? 1500),
       payMethods,
+      walletMerchantQr: parseJsonSafe(tenant.wallet_merchant_qr_json, {}),
     },
     settings,
     deliveryZones,
@@ -926,7 +930,8 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         </div>
         <div id="onlinePayFields" class="hidden">
           <div id="merchantPayInfo" style="font-size:11.5px;color:var(--primary);font-weight:800;margin-bottom:6px;"></div>
-          <select id="payWalletSelect" class="field"></select>
+          <select id="payWalletSelect" class="field" onchange="renderSelectedWalletMerchant()"></select>
+          <div id="walletMerchantCard" class="hidden" style="margin-bottom:10px;padding:11px;border-radius:12px;border:1.5px solid rgba(16,185,129,0.5);background:rgba(16,185,129,0.10);"></div>
           <input id="payRefInput" class="field" placeholder="N° de transaction / Référence (optionnel)" />
           <label for="payReceiptFile" class="action-chip" style="width:100%;display:flex;justify-content:center;align-items:center;gap:6px;padding:10px;border:1.5px dashed rgba(16,185,129,0.55);background:rgba(16,185,129,0.10);color:var(--primary);cursor:pointer;font-size:12.5px;">
             🧾 <span id="payReceiptBtnLabel">Joindre le reçu de paiement (capture d'écran)</span>
@@ -1165,10 +1170,11 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         }
         const mInfo = document.getElementById('merchantPayInfo');
         if (mInfo) {
-          mInfo.textContent = menuData.tenant?.phone
-            ? 'Transférez sur le numéro du restaurant : ' + menuData.tenant.phone + ' puis joignez le reçu.'
-            : 'Effectuez votre transfert puis joignez la capture du reçu.';
+          mInfo.textContent = lang === 'fr'
+            ? 'Choisissez votre portefeuille pour afficher le numéro marchand :'
+            : 'اختر المحفظة لعرض رقم التاجر مباشرة:';
         }
+        renderSelectedWalletMerchant();
         renderTableQuickChips();
         renderCats();
         renderGrid();
@@ -1177,6 +1183,66 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         if (activeOrderCode) pollOrderStatus();
       } catch (e) {
         document.getElementById('menuGrid').innerHTML = '<p style="padding:24px;color:#ef4444;font-weight:800;">' + escapeAttr(e.message) + '</p>';
+      }
+    }
+
+    function renderSelectedWalletMerchant() {
+      const card = document.getElementById('walletMerchantCard');
+      const sel = document.getElementById('payWalletSelect');
+      if (!card || !sel || !menuData) return;
+      const wallet = String(sel.value || 'Bankily').trim();
+      const map = (menuData.tenant && typeof menuData.tenant.walletMerchantQr === 'object')
+        ? menuData.tenant.walletMerchantQr
+        : {};
+      const normKey = wallet.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      let cfg = map[wallet.toUpperCase()] || map[normKey] || null;
+      if (!cfg) {
+        for (const [k, v] of Object.entries(map)) {
+          if (k.toUpperCase().replace(/[^A-Z0-9]/g, '') === normKey) {
+            cfg = v;
+            break;
+          }
+        }
+      }
+      const accountNumber = String(cfg?.accountNumber || menuData.tenant?.phone || '').trim();
+      const accountHolder = String(cfg?.accountHolder || menuData.tenant?.name || '').trim();
+      const qrImg = String(cfg?.qrImageDataUrl || '').trim();
+      if (!accountNumber && !qrImg) {
+        card.classList.add('hidden');
+        card.innerHTML = '';
+        return;
+      }
+      card.classList.remove('hidden');
+      const copyLbl = lang === 'fr' ? '📋 Copier' : '📋 نسخ';
+      const sendHint = lang === 'fr'
+        ? 'Envoyez le montant sur ce compte ' + escapeAttr(wallet) + ' puis joignez le reçu :'
+        : 'أرسل المبلغ إلى حساب ' + escapeAttr(wallet) + ' ثم أرفق الإيصال:';
+      card.innerHTML =
+        '<div style="font-size:11.5px;color:var(--muted);font-weight:700;margin-bottom:6px;">' + sendHint + '</div>' +
+        (accountNumber
+          ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface);padding:9px 11px;border-radius:10px;border:1px solid var(--border);">' +
+              '<div>' +
+                '<div style="font-size:17px;font-weight:900;letter-spacing:1px;color:var(--primary);">📱 ' + escapeAttr(accountNumber) + '</div>' +
+                (accountHolder ? '<div style="font-size:11.5px;color:var(--muted);font-weight:700;">' + escapeAttr(accountHolder) + '</div>' : '') +
+              '</div>' +
+              '<button type="button" class="action-chip" style="padding:7px 11px;font-size:12px;font-weight:900;background:var(--primary);color:#04130d;border-color:var(--primary);" onclick="copyMerchantNumber(\\'' + escapeAttr(accountNumber).replace(/'/g, '') + '\\', this)">' + copyLbl + '</button>' +
+            '</div>'
+          : '') +
+        (qrImg
+          ? '<div style="margin-top:8px;text-align:center;"><img src="' + escapeAttr(qrImg) + '" alt="QR ' + escapeAttr(wallet) + '" style="max-width:170px;max-height:170px;border-radius:10px;border:2px solid var(--border);background:#fff;padding:4px;" /></div>'
+          : '');
+    }
+
+    function copyMerchantNumber(num, btn) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(num).then(() => {
+          if (btn) {
+            const old = btn.textContent;
+            btn.textContent = lang === 'fr' ? '✅ Copié' : '✅ تم النسخ';
+            setTimeout(() => { btn.textContent = old; }, 1800);
+          }
+          showToast(lang === 'fr' ? 'Numéro copié : ' + num : 'تم نسخ الرقم: ' + num);
+        }).catch(() => {});
       }
     }
 

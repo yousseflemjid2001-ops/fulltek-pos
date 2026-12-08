@@ -2846,10 +2846,17 @@ function createApp(options = {}) {
             nextPayMethodsJson = JSON.stringify([...new Set(clean)]);
           }
         }
+        let nextWalletQrJson = currentTenant.wallet_merchant_qr_json || '{}';
+        if (b.walletMerchantQr && typeof b.walletMerchantQr === 'object' && !Array.isArray(b.walletMerchantQr)) {
+          nextWalletQrJson = JSON.stringify(b.walletMerchantQr);
+        }
+        try {
+          database.exec("ALTER TABLE tenants ADD COLUMN wallet_merchant_qr_json TEXT NOT NULL DEFAULT '{}'");
+        } catch {}
         database.prepare(`
-          UPDATE tenants SET name = ?, address = ?, city = ?, phone = ?, nif = ?, rc = ?, pay_methods = ?
+          UPDATE tenants SET name = ?, address = ?, city = ?, phone = ?, nif = ?, rc = ?, pay_methods = ?, wallet_merchant_qr_json = ?
           WHERE id = ?
-        `).run(name, address, city, phone, nif, rc, nextPayMethodsJson, currentTenant.id);
+        `).run(name, address, city, phone, nif, rc, nextPayMethodsJson, nextWalletQrJson, currentTenant.id);
         const updated = database.prepare('SELECT * FROM tenants WHERE id = ?').get(currentTenant.id);
         return sendJson(res, 200, { ok: true, tenant: serializeTenant(updated) });
       }

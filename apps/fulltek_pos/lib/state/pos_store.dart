@@ -6610,6 +6610,18 @@ class PosStore extends ChangeNotifier {
     }
     walletMerchantQr[key] = cur;
     _savePrinterConfigDedicated();
+    // Sync to Cloud so online QR Menu (Livraison / Emporter / Table QR) displays this exact merchant number & QR!
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      _httpRequest(
+        'PATCH',
+        '$apiBaseUrl/api/pos/tenant-profile',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $cloudJwtToken',
+        },
+        body: jsonEncode({'walletMerchantQr': walletMerchantQr}),
+      ).catchError((_) => const HttpBridgeResponse(0, ''));
+    }
     notifyListeners();
   }
 
