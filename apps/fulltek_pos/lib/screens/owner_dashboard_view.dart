@@ -674,6 +674,10 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
           ),
           const SizedBox(height: 16),
 
+          // 2b. Rapport Rentabilité Rapide (Ventes - Achats - Dépenses - Salaires & Taux Coûts %)
+          _buildQuickProfitabilityRatioCard(store, revenueTtc, p),
+          const SizedBox(height: 16),
+
           // 3. Visual Charts Row: Hourly Sales Curve + Payment Methods Donut
           LayoutBuilder(
             builder: (context, c) {
@@ -1698,6 +1702,222 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
           text,
           style: TextStyle(fontSize: 12.5, color: p.textMuted),
         ),
+      ),
+    );
+  }
+
+  /// Rapport Rentabilité Rapide (Jour / Semaine / Mois / Année) :
+  /// Ventes − Achats − Dépenses − Salaires (Mensuels + Journaliers) = Bénéfice Théorique & Taux Coûts %.
+  Widget _buildQuickProfitabilityRatioCard(
+      PosStore store, double salesMru, PosPalette p) {
+    final isAr = store.lang == 'ar';
+    final periodLbl = _periodLabel(_period);
+
+    bool matchDateStr(String ymd) {
+      final dt = DateTime.tryParse(ymd.length >= 10 ? ymd.substring(0, 10) : ymd);
+      if (dt == null) return _period == _DashboardPeriod.all;
+      return _matchesPeriod(DateTime(dt.year, dt.month, dt.day, 12));
+    }
+
+    final purchasesMru = store.restoPurchases
+        .where((pur) => matchDateStr(pur.docDate))
+        .fold<double>(0, (s, pur) => s + pur.totalTtcMru);
+    final expensesMru = store.restoExpenses
+        .where((ex) => matchDateStr(ex.expenseDate))
+        .fold<double>(0, (s, ex) => s + ex.amountMru);
+    final salariesMru = store.payrollTransactions
+        .where((pt) =>
+            pt.type == 'SALARY_PAYOUT' && _matchesPeriod(pt.createdAt))
+        .fold<double>(0, (s, pt) => s + pt.amountMru);
+
+    final totalCostsMru = purchasesMru + expensesMru + salariesMru;
+    final netBenefitMru = salesMru - totalCostsMru;
+
+    double pctOf(double v) => salesMru > 0 ? (v / salesMru * 100.0) : 0.0;
+    final purchasesPct = pctOf(purchasesMru);
+    final expensesPct = pctOf(expensesMru);
+    final salariesPct = pctOf(salariesMru);
+    final totalCostRatioPct = pctOf(totalCostsMru);
+    final netMarginPct = pctOf(netBenefitMru);
+
+    final ratioColor = totalCostRatioPct <= 65
+        ? p.success
+        : (totalCostRatioPct <= 80 ? p.warning : p.danger);
+
+    void exportRatioPdf() {
+      final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:12px;">
+  <h2 style="margin:0 0 4px;color:#1e3a8a;">Rapport Rentabilité & Taux Coûts ($periodLbl) — ${store.tenantName}</h2>
+  <div style="font-size:12px;color:#475569;margin-bottom:12px;">Ventes − Achats − Dépenses − Salaires (Mensuels & Journaliers)</div>
+  <table border="1" cellspacing="0" cellpadding="7" style="width:100%;border-collapse:collapse;font-size:12.5px;">
+    <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
+      <tr><th style="text-align:left;">Poste</th><th style="text-align:right;">Montant (MRU)</th><th style="text-align:right;">% des Ventes</th></tr>
+    </thead>
+    <tbody>
+      <tr style="font-weight:800;"><td>💰 Ventes (CA $periodLbl)</td><td style="text-align:right;">${_fmtMru(salesMru)}</td><td style="text-align:right;">100.0 %</td></tr>
+      <tr><td>(-) 📦 Achats Marchandises</td><td style="text-align:right;">- ${_fmtMru(purchasesMru)}</td><td style="text-align:right;">${purchasesPct.toStringAsFixed(1)} %</td></tr>
+      <tr><td>(-) 💸 Dépenses / Charges</td><td style="text-align:right;">- ${_fmtMru(expensesMru)}</td><td style="text-align:right;">${expensesPct.toStringAsFixed(1)} %</td></tr>
+      <tr><td>(-) 👥 Salaires (Mensuels + Journaliers)</td><td style="text-align:right;">- ${_fmtMru(salariesMru)}</td><td style="text-align:right;">${salariesPct.toStringAsFixed(1)} %</td></tr>
+      <tr style="background:#f8fafc;font-weight:800;"><td>📊 TOTAL COÛTS (Taux d'exploitation)</td><td style="text-align:right;">${_fmtMru(totalCostsMru)}</td><td style="text-align:right;">${totalCostRatioPct.toStringAsFixed(1)} %</td></tr>
+      <tr style="background:#e2e8f0;font-weight:900;"><td>✅ BÉNÉFICE THÉORIQUE NET</td><td style="text-align:right;">${_fmtMru(netBenefitMru)}</td><td style="text-align:right;">${netMarginPct.toStringAsFixed(1)} %</td></tr>
+    </tbody>
+  </table>
+</div>''';
+      printReportA4Html('Rentabilité $periodLbl — ${store.tenantName}', html);
+    }
+
+    void shareRatioWhatsApp() {
+      final msg = '''📊 *Rapport Rentabilité ($periodLbl) — ${store.tenantName}*
+💰 *Ventes* : ${_fmtMru(salesMru)} (100 %)
+📦 Achats : -${_fmtMru(purchasesMru)} (${purchasesPct.toStringAsFixed(1)} %)
+💸 Dépenses : -${_fmtMru(expensesMru)} (${expensesPct.toStringAsFixed(1)} %)
+👥 Salaires : -${_fmtMru(salariesMru)} (${salariesPct.toStringAsFixed(1)} %)
+⚡ *Taux Coûts / Ventes* : *${totalCostRatioPct.toStringAsFixed(1)} %*
+✅ *Bénéfice Théorique* : *${_fmtMru(netBenefitMru)}* (${netMarginPct.toStringAsFixed(1)} %)''';
+      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+    }
+
+    Widget ratioPill(String label, String amount, String pct, Color c) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          color: c.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: c.withValues(alpha: 0.35)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: p.textMuted)),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(amount,
+                    style: TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w900, color: c)),
+                const SizedBox(width: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: c.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(pct,
+                      style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          color: c)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: ratioColor.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isAr
+                        ? '📊 تقرير الربحية السريع ($periodLbl) : المبيعات − المشتريات − المصاريف والرواتب'
+                        : '📊 Rapport Rentabilité Rapide ($periodLbl) : Ventes − Achats − Dépenses & Salaires',
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        color: p.textPrimary),
+                  ),
+                  Text(
+                    isAr
+                        ? 'نسبة التكاليف الإجمالية من المبيعات : ${totalCostRatioPct.toStringAsFixed(1)} % · الربح النظري : ${_fmtMru(netBenefitMru)}'
+                        : 'Taux Global Coûts / Ventes : ${totalCostRatioPct.toStringAsFixed(1)} % · Bénéfice Théorique : ${_fmtMru(netBenefitMru)} (${netMarginPct.toStringAsFixed(1)} %)',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: ratioColor),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: exportRatioPdf,
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
+                    label: const Text('PDF',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: shareRatioWhatsApp,
+                    icon: const Icon(Icons.share_rounded, size: 15),
+                    label: const Text('WhatsApp',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // Visual cost-to-sales ratio bar
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              minHeight: 9,
+              value: (totalCostRatioPct / 100.0).clamp(0.0, 1.0),
+              backgroundColor: p.surfaceAlt,
+              valueColor: AlwaysStoppedAnimation<Color>(ratioColor),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ratioPill('💰 Ventes', _fmtMru(salesMru), '100%', p.primary),
+              ratioPill('📦 Achats', '-${_fmtMru(purchasesMru)}',
+                  '${purchasesPct.toStringAsFixed(1)}%', p.warning),
+              ratioPill('💸 Dépenses', '-${_fmtMru(expensesMru)}',
+                  '${expensesPct.toStringAsFixed(1)}%', Colors.deepOrange),
+              ratioPill('👥 Salaires (Mois+Jour)', '-${_fmtMru(salariesMru)}',
+                  '${salariesPct.toStringAsFixed(1)}%', Colors.purple),
+              ratioPill(
+                  '⚡ Taux Coûts',
+                  _fmtMru(totalCostsMru),
+                  '${totalCostRatioPct.toStringAsFixed(1)}%',
+                  ratioColor),
+              ratioPill(
+                  '✅ Bénéfice Net',
+                  _fmtMru(netBenefitMru),
+                  '${netMarginPct.toStringAsFixed(1)}%',
+                  netBenefitMru >= 0 ? p.success : p.danger),
+            ],
+          ),
+        ],
       ),
     );
   }

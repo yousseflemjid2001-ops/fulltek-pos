@@ -982,6 +982,172 @@ class _PayrollHrViewState extends State<PayrollHrView> {
     noteCtrl.dispose();
   }
 
+  Future<void> _showPayDailyWageDialog(
+      PosStore store, PayrollEmployee emp) async {
+    final p = FullTekThemes.paletteOf(context);
+    final balances = store.computeTreasuryBalances();
+    final defaultDaily = emp.baseSalaryMru > 0
+        ? (emp.baseSalaryMru / 30).round().toDouble()
+        : 500.0;
+    final rateCtrl =
+        TextEditingController(text: defaultDaily.toStringAsFixed(0));
+    final daysCtrl = TextEditingController(text: '1');
+    final noteCtrl = TextEditingController();
+    String treasuryAcc = 'Caisse Centrale';
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final rate = double.tryParse(rateCtrl.text.trim()) ?? 0;
+          final days = int.tryParse(daysCtrl.text.trim()) ?? 1;
+          final total = (rate * (days < 1 ? 1 : days));
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text('📅 Paiement Journalier — ${emp.name}'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (err != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(err!,
+                            style: const TextStyle(
+                                color: Colors.redAccent,
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: rateCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Tarif / Jour (MRU) *',
+                              suffixText: 'MRU',
+                            ),
+                            onChanged: (_) => setD(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 110,
+                          child: TextField(
+                            controller: daysCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Nb Jours *',
+                            ),
+                            onChanged: (_) => setD(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      children: [1, 2, 3, 5, 7].map((d) {
+                        return ActionChip(
+                          label: Text('${d}j',
+                              style: const TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w800)),
+                          onPressed: () {
+                            daysCtrl.text = '$d';
+                            setD(() {});
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: Colors.teal.withValues(alpha: 0.4)),
+                      ),
+                      child: Text(
+                        'TOTAL JOURNALIER À PAYER : ${_fmtMoney(total)}',
+                        style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.teal),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('Compte Trésorerie débité :',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: PosStore.treasuryAccounts.map((acc) {
+                        final bal = balances[acc] ?? 0;
+                        return ChoiceChip(
+                          label: Text('$acc (${bal.toStringAsFixed(0)})',
+                              style: const TextStyle(fontSize: 11)),
+                          selected: treasuryAcc == acc,
+                          onSelected: (_) => setD(() => treasuryAcc = acc),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Note (ex: Extra service soir, Livraison...)',
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton.icon(
+                icon: const Icon(Icons.check_rounded, size: 17),
+                label: const Text('Payer Journée'),
+                onPressed: () {
+                  final r = double.tryParse(rateCtrl.text.trim()) ?? 0;
+                  final d = int.tryParse(daysCtrl.text.trim()) ?? 0;
+                  if (r <= 0 || d <= 0) {
+                    setD(() => err = 'Tarif (> 0) et nombre de jours (> 0) requis.');
+                    return;
+                  }
+                  final tx = store.payEmployeeDailyWage(
+                    employeeId: emp.id,
+                    dailyRateMru: r,
+                    days: d,
+                    treasuryAccount: treasuryAcc,
+                    note: noteCtrl.text.trim(),
+                  );
+                  if (tx == null) return;
+                  Navigator.of(ctx).pop();
+                  _toast(
+                      '✅ Journalier ${emp.name} payé (${d}j = ${_fmtMoney(r * d)}).');
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    rateCtrl.dispose();
+    daysCtrl.dispose();
+    noteCtrl.dispose();
+  }
+
   Future<void> _showPaySalaryDialog(
       PosStore store, PayrollEmployee emp) async {
     final p = FullTekThemes.paletteOf(context);
@@ -1423,6 +1589,12 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                       e.activeLoanBalanceMru > 0 ? '🏦 Re-Prêt' : '🏦 Prêt',
                       style: const TextStyle(fontSize: 11.5),
                     ),
+                  ),
+                  const SizedBox(width: 4),
+                  OutlinedButton(
+                    onPressed: () => _showPayDailyWageDialog(store, e),
+                    child: const Text('📅 Payer Jour',
+                        style: TextStyle(fontSize: 11.5)),
                   ),
                   const SizedBox(width: 4),
                   FilledButton.tonal(

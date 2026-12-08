@@ -8806,6 +8806,42 @@ class PosStore extends ChangeNotifier {
 
   /// Clôture & paie le solde net du mois pour un employé :
   /// remet à zéro les avances du mois, déduit les mensualités de prêts actives et décaisse le Net depuis [treasuryAccount].
+  /// Pays a daily / casual employee wage (Journalier : 1 ou N jours × tarif journalier)
+  /// directly from [treasuryAccount] without touching monthly salary closing.
+  PayrollTransaction? payEmployeeDailyWage({
+    required String employeeId,
+    required double dailyRateMru,
+    int days = 1,
+    required String treasuryAccount,
+    String note = '',
+  }) {
+    final idx = payrollEmployees.indexWhere((e) => e.id == employeeId);
+    if (idx == -1 || dailyRateMru <= 0 || days <= 0) return null;
+    final cur = payrollEmployees[idx];
+    final now = DateTime.now();
+    final acc = normalizeTreasuryAccount(treasuryAccount);
+    final total = dailyRateMru * days;
+
+    final tx = PayrollTransaction(
+      id: 'PAY-DAY-${now.millisecondsSinceEpoch % 100000}',
+      employeeId: cur.id,
+      employeeRef: cur.accountRef.isNotEmpty ? cur.accountRef : '421',
+      employeeName: cur.name,
+      type: 'SALARY_PAYOUT',
+      amountMru: total,
+      treasuryAccount: acc,
+      note:
+          'Journalier (${days}j × ${dailyRateMru.toStringAsFixed(0)} MRU)${note.trim().isNotEmpty ? ' · ${note.trim()}' : ''}',
+      staffName: _currentStaff?.name ?? 'Gérant',
+      createdAt: now,
+    );
+    payrollTransactions.insert(0, tx);
+    _savePayrollTransactions();
+    _erpFinancialDirty = true;
+    notifyListeners();
+    return tx;
+  }
+
   PayrollTransaction? payEmployeeMonthlySalary({
     required String employeeId,
     required String treasuryAccount,
