@@ -1432,25 +1432,52 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                       'Régler ${pur.remainingMru.toStringAsFixed(0)} MRU'),
                                 ),
                               const SizedBox(height: 4),
-                              TextButton.icon(
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                onPressed: () => _openPurchaseDialog(
-                                  store,
-                                  initialPurchase: pur,
-                                ),
-                                icon: const Icon(Icons.copy_rounded, size: 14),
-                                label: const Text(
-                                  'Copier / Renouveler',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800),
-                                ),
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                alignment: WrapAlignment.end,
+                                children: [
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 4),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    onPressed: () =>
+                                        _showA4PurchasePreview(store, pur),
+                                    icon: const Icon(Icons.print_outlined,
+                                        size: 14),
+                                    label: const Text(
+                                      'Aperçu / Imprimer',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 4),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    onPressed: () => _openPurchaseDialog(
+                                      store,
+                                      initialPurchase: pur,
+                                    ),
+                                    icon: const Icon(Icons.copy_rounded,
+                                        size: 14),
+                                    label: const Text(
+                                      'Copier',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -1461,6 +1488,305 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                 ),
         ),
       ],
+    );
+  }
+
+  void _showA4PurchasePreview(PosStore store, RestoPurchase pur) {
+    final words = restoAmountToFrenchWords(pur.totalTtcMru);
+    String supPhone = '';
+    String supNif = '';
+    for (final s in store.restoSuppliers) {
+      if ((pur.supplierId != null && s.id == pur.supplierId) ||
+          s.name.trim().toLowerCase() ==
+              pur.supplierName.trim().toLowerCase()) {
+        supPhone = s.phone;
+        supNif = s.nif;
+        break;
+      }
+    }
+
+    String buildHtml({required bool a5}) {
+      const esc = HtmlEscape();
+      final pageSize = a5 ? 'A5 portrait' : 'A4 portrait';
+      final pad = a5 ? '14px' : '24px';
+      final monogram = store.tenantName.trim().isNotEmpty
+          ? store.tenantName.trim().substring(0, 1).toUpperCase()
+          : 'F';
+      final rowsHtml = pur.items.isEmpty
+          ? '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:10px;">Réception globale sans détail de lignes</td></tr>'
+          : pur.items.map((l) {
+              final lineTotal = l.qty * l.unitCostMru;
+              return '<tr>'
+                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;">${esc.convert(l.name)}</td>'
+                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(l.qty == l.qty.roundToDouble() ? 0 : 2)}</td>'
+                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${esc.convert(l.unit)}</td>'
+                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${l.unitCostMru.toStringAsFixed(0)}</td>'
+                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${lineTotal.toStringAsFixed(0)} MRU</td>'
+                  '</tr>';
+            }).join('');
+      return '''
+<style>
+  @page { size: $pageSize; margin: 10mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 0; }
+  .sheet { padding: $pad; }
+  .hdr { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2.5px solid #1e3a8a; padding-bottom:12px; margin-bottom:14px; }
+  .brand { display:flex; align-items:center; gap:10px; }
+  .logo { width:40px; height:40px; border-radius:9px; background:#1e3a8a; color:#fff; font-weight:900; font-size:20px; display:flex; align-items:center; justify-content:center; }
+  .co { font-size:18px; font-weight:900; color:#0f172a; }
+  .meta { font-size:11px; color:#475569; margin-top:2px; }
+  .badge { display:inline-block; background:#1e3a8a; color:#fff; font-weight:900; font-size:12px; padding:5px 11px; border-radius:6px; letter-spacing:0.4px; }
+  .sup-box { background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; font-size:12px; }
+  table.items { width:100%; border-collapse:collapse; font-size:12px; margin-bottom:14px; }
+  table.items th { background:#1e293b; color:#fff; padding:8px; font-weight:800; }
+  .totals { width:290px; margin-left:auto; border-collapse:collapse; font-size:12.5px; }
+  .totals td { padding:5px 8px; border-bottom:1px solid #e2e8f0; }
+  .totals tr.ttc td { background:#1e3a8a; color:#fff; font-weight:900; font-size:13.5px; border:none; }
+  .words { margin-top:12px; font-size:11.5px; color:#334155; font-style:italic; }
+  .sigs { display:flex; justify-content:space-between; margin-top:28px; font-size:11px; color:#475569; }
+  .sig-col { width:42%; text-align:center; border-top:1px dashed #94a3b8; padding-top:6px; }
+</style>
+<div class="sheet">
+  <div class="hdr">
+    <div class="brand">
+      <div class="logo">$monogram</div>
+      <div>
+        <div class="co">${esc.convert(store.tenantName)}</div>
+        ${store.storeAddress.isNotEmpty ? '<div class="meta">${esc.convert(store.storeAddress)}</div>' : ''}
+        ${store.storePhone.isNotEmpty ? '<div class="meta">Tél: ${esc.convert(store.storePhone)}</div>' : ''}
+        ${store.storeNif.isNotEmpty || store.storeRc.isNotEmpty ? '<div class="meta">${store.storeNif.isNotEmpty ? 'NIF: ${esc.convert(store.storeNif)}  ' : ''}${store.storeRc.isNotEmpty ? 'RC: ${esc.convert(store.storeRc)}' : ''}</div>' : ''}
+      </div>
+    </div>
+    <div style="text-align:right;">
+      <div class="badge">BON DE RÉCEPTION / FACTURE ACHAT</div>
+      <div class="meta" style="margin-top:6px;"><b>N° ${esc.convert(pur.docNumber)}</b></div>
+      <div class="meta">Date : ${esc.convert(pur.docDate)}</div>
+    </div>
+  </div>
+
+  <div class="sup-box">
+    <div>
+      <div style="font-size:10px;text-transform:uppercase;color:#64748b;font-weight:800;">Fournisseur (401)</div>
+      <div style="font-size:14px;font-weight:900;color:#0f172a;">${esc.convert(pur.supplierName)}</div>
+      ${supPhone.isNotEmpty ? '<div class="meta">Tél: ${esc.convert(supPhone)}</div>' : ''}
+      ${supNif.isNotEmpty ? '<div class="meta">NIF: ${esc.convert(supNif)}</div>' : ''}
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:10px;text-transform:uppercase;color:#64748b;font-weight:800;">Règlement & Statut</div>
+      <div style="font-weight:800;">${esc.convert(pur.payMethod)}</div>
+      <div style="font-weight:900;color:${pur.status == 'PAID' ? '#15803d' : '#dc2626'};">${pur.status == 'PAID' ? 'PAYÉ ✓' : 'RESTE DÛ : ${pur.remainingMru.toStringAsFixed(0)} MRU'}</div>
+    </div>
+  </div>
+
+  <table class="items">
+    <thead>
+      <tr>
+        <th style="text-align:left;">Article / Matière première</th>
+        <th style="text-align:center;">Qté</th>
+        <th style="text-align:center;">Unité</th>
+        <th style="text-align:right;">Coût Unit. (MRU)</th>
+        <th style="text-align:right;">Total (MRU)</th>
+      </tr>
+    </thead>
+    <tbody>$rowsHtml</tbody>
+  </table>
+
+  <table class="totals">
+    <tr><td>Total Hors Taxes (HT)</td><td style="text-align:right;font-weight:700;">${pur.subtotalHtMru.toStringAsFixed(0)} MRU</td></tr>
+    <tr><td>TVA (16 %)</td><td style="text-align:right;font-weight:700;">${pur.tvaMru.toStringAsFixed(0)} MRU</td></tr>
+    <tr class="ttc"><td>TOTAL TTC</td><td style="text-align:right;">${pur.totalTtcMru.toStringAsFixed(0)} MRU</td></tr>
+    <tr><td>Montant déjà réglé</td><td style="text-align:right;color:#15803d;font-weight:800;">${pur.paidMru.toStringAsFixed(0)} MRU</td></tr>
+    <tr><td><b>Reste à payer</b></td><td style="text-align:right;color:${pur.remainingMru > 0.01 ? '#dc2626' : '#15803d'};font-weight:900;">${pur.remainingMru.toStringAsFixed(0)} MRU</td></tr>
+  </table>
+
+  <div class="words">Arrêtée la présente pièce d'achat à la somme de : <b>${esc.convert(words)}</b>.</div>
+  ${pur.notes.isNotEmpty ? '<div class="meta" style="margin-top:6px;"><b>Notes :</b> ${esc.convert(pur.notes)}</div>' : ''}
+
+  <div class="sigs">
+    <div class="sig-col">Réceptionnaire / Magasinier (${esc.convert(store.tenantName)})</div>
+    <div class="sig-col">Fournisseur / Livreur (${esc.convert(pur.supplierName)})</div>
+  </div>
+</div>''';
+    }
+
+    void shareWhatsapp() {
+      final sb = StringBuffer()
+        ..writeln('📦 *Bon de Réception / Facture Achat · ${pur.docNumber}*')
+        ..writeln('🏢 ${store.tenantName}')
+        ..writeln('• Fournisseur : *${pur.supplierName}*')
+        ..writeln('• Date : ${pur.docDate}')
+        ..writeln('• *Total TTC : ${pur.totalTtcMru.toStringAsFixed(0)} MRU*')
+        ..writeln('• Payé : ${pur.paidMru.toStringAsFixed(0)} MRU (${pur.payMethod})')
+        ..writeln('• Reste à payer : *${pur.remainingMru.toStringAsFixed(0)} MRU*');
+      if (pur.items.isNotEmpty) {
+        sb.writeln('');
+        sb.writeln('📋 Articles reçus :');
+        for (final l in pur.items) {
+          sb.writeln(
+              '  · ${l.name} : ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(0)} = ${(l.qty * l.unitCostMru).toStringAsFixed(0)} MRU');
+        }
+      }
+      final digits = supPhone.replaceAll(RegExp(r'[^0-9]'), '');
+      final fullPhone = digits.length == 8 ? '222$digits' : digits;
+      final url = fullPhone.isNotEmpty
+          ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(sb.toString())}'
+          : 'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}';
+      openExternalUrl(url);
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          '📦 Aperçu Réception / Facture Achat · ${pur.docNumber}',
+          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+        ),
+        content: SizedBox(
+          width: 660,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.blueGrey.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: Colors.blueGrey.withValues(alpha: 0.25)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(pur.supplierName,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w900, fontSize: 15)),
+                          Text(
+                              'Date : ${pur.docDate} · Mode : ${pur.payMethod}',
+                              style: const TextStyle(
+                                  fontSize: 12, color: Colors.blueGrey)),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${pur.totalTtcMru.toStringAsFixed(0)} MRU TTC',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 16,
+                                color: Color(0xFF1E3A8A)),
+                          ),
+                          Text(
+                            pur.status == 'PAID'
+                                ? 'PAYÉ ✓'
+                                : 'Reste : ${pur.remainingMru.toStringAsFixed(0)} MRU',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: pur.status == 'PAID'
+                                  ? const Color(0xFF15803D)
+                                  : Colors.redAccent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (pur.items.isNotEmpty)
+                  DataTable(
+                    headingRowHeight: 36,
+                    dataRowMinHeight: 34,
+                    dataRowMaxHeight: 42,
+                    columnSpacing: 14,
+                    columns: const [
+                      DataColumn(
+                          label: Text('Article',
+                              style: TextStyle(fontWeight: FontWeight.w800))),
+                      DataColumn(
+                          label: Text('Qté',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                          numeric: true),
+                      DataColumn(
+                          label: Text('Unité',
+                              style: TextStyle(fontWeight: FontWeight.w800))),
+                      DataColumn(
+                          label: Text('Coût Unit.',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                          numeric: true),
+                      DataColumn(
+                          label: Text('Total',
+                              style: TextStyle(fontWeight: FontWeight.w800)),
+                          numeric: true),
+                    ],
+                    rows: pur.items
+                        .map((l) => DataRow(cells: [
+                              DataCell(Text(l.name,
+                                  style: const TextStyle(fontSize: 12.5))),
+                              DataCell(Text(l.qty.toStringAsFixed(
+                                  l.qty == l.qty.roundToDouble() ? 0 : 2))),
+                              DataCell(Text(l.unit)),
+                              DataCell(Text(
+                                  '${l.unitCostMru.toStringAsFixed(0)} MRU')),
+                              DataCell(Text(
+                                '${(l.qty * l.unitCostMru).toStringAsFixed(0)} MRU',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800),
+                              )),
+                            ]))
+                        .toList(),
+                  ),
+                const Divider(height: 20),
+                Text(
+                  'HT : ${pur.subtotalHtMru.toStringAsFixed(0)} MRU · TVA : ${pur.tvaMru.toStringAsFixed(0)} MRU · Payé : ${pur.paidMru.toStringAsFixed(0)} MRU · Reste : ${pur.remainingMru.toStringAsFixed(0)} MRU',
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Arrêtée à : $words.',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontStyle: FontStyle.italic,
+                      color: Colors.blueGrey),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fermer'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF16A34A),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: shareWhatsapp,
+            icon: const Icon(Icons.share_rounded, size: 16),
+            label: const Text('WhatsApp'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => printReportA4Html(
+                'Réception ${pur.docNumber} (A5)', buildHtml(a5: true)),
+            icon: const Icon(Icons.print_rounded, size: 16),
+            label: const Text('PDF A5'),
+          ),
+          FilledButton.icon(
+            onPressed: () => printReportA4Html(
+                'Réception ${pur.docNumber} (A4)', buildHtml(a5: false)),
+            icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+            label: const Text('Imprimer PDF A4'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -8437,6 +8763,10 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         _toast(lines.isNotEmpty
                             ? 'Achat enregistré + Stock & PMP mis à jour !'
                             : 'Achat fournisseur enregistré.');
+                        if (mounted && store.restoPurchases.isNotEmpty) {
+                          _showA4PurchasePreview(
+                              store, store.restoPurchases.first);
+                        }
                       },
                 child: isSaving
                     ? const SizedBox(
