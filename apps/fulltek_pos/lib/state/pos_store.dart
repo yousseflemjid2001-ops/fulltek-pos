@@ -4459,11 +4459,15 @@ class PosStore extends ChangeNotifier {
   }
 
   /// Marks a ready KDS ticket as picked up by the customer so it clears from the Customer Call TV screen.
+  final Set<String> _dismissedCallScreenCodes = {};
+  Set<String> get dismissedCallScreenCodes => _dismissedCallScreenCodes;
+
   /// Marks all KDS tickets (and open waiting order) for [orderCode] as READY directly
   /// from the Customer Call TV screen — essential when Kitchen Screen (KDS) is disabled!
   void markKdsOrderReadyByCode(String orderCode) {
     final code = orderCode.trim();
     if (code.isEmpty) return;
+    _dismissedCallScreenCodes.remove(code);
     bool changed = false;
     final now = DateTime.now();
     for (int i = 0; i < _kdsTickets.length; i++) {
@@ -4487,24 +4491,37 @@ class PosStore extends ChangeNotifier {
   }
 
   /// Marks all ready KDS tickets for [orderCode] as picked_up so it clears
-  /// from the Customer Call TV screen.
+  /// from the Customer Call TV screen and NEVER bounces back into EN PREPARATION.
   void markKdsOrderPickedUp(String orderCode) {
     final code = orderCode.trim();
     if (code.isEmpty) return;
-    bool changed = false;
+    _dismissedCallScreenCodes.add(code);
     for (int i = 0; i < _kdsTickets.length; i++) {
-      if (_kdsTickets[i].orderCode == code && _kdsTickets[i].status == 'ready') {
+      if (_kdsTickets[i].orderCode == code &&
+          _kdsTickets[i].status != 'picked_up') {
         _kdsTickets[i] = _kdsTickets[i].copyWith(status: 'picked_up');
-        changed = true;
       }
     }
     for (final entry in _openOrdersById.entries.toList()) {
       if (entry.value.ticketNumber == code && entry.value.status == 'ready') {
         _openOrdersById[entry.key] = entry.value.copyWith(status: 'open');
-        changed = true;
       }
     }
-    if (changed) notifyListeners();
+    notifyListeners();
+  }
+
+  /// Clears all currently shown orders from the Customer Call TV screen in 1 click.
+  void clearCustomerCallScreen() {
+    for (int i = 0; i < _kdsTickets.length; i++) {
+      if (_kdsTickets[i].status != 'picked_up') {
+        _dismissedCallScreenCodes.add(_kdsTickets[i].orderCode);
+        _kdsTickets[i] = _kdsTickets[i].copyWith(status: 'picked_up');
+      }
+    }
+    for (final o in waitingOrders) {
+      _dismissedCallScreenCodes.add(o.ticketNumber);
+    }
+    notifyListeners();
   }
 
   /// Toggles or sets item availability (86 Rupture / ÉPUISÉ).

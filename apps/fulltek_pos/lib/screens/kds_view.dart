@@ -217,12 +217,22 @@ class _KdsViewState extends State<KdsView> {
   }
 
   Widget _buildCustomerCallScreen(PosStore store, PosPalette p) {
+    final now = DateTime.now();
+    final dismissed = store.dismissedCallScreenCodes;
     final activeKds = store.activeKdsTickets();
     final preparingCodes = <String, String>{};
+    // Only show recent orders (< 3 hours) and not manually dismissed
     for (final t in activeKds) {
-      preparingCodes[t.orderCode] = t.tableOrTargetLabel;
+      if (dismissed.contains(t.orderCode)) continue;
+      final ageMin = now.difference(t.sentAt).inMinutes.abs();
+      if (ageMin <= 180) {
+        preparingCodes[t.orderCode] = t.tableOrTargetLabel;
+      }
     }
     for (final o in store.waitingOrders.where((o) => o.status != 'ready')) {
+      if (dismissed.contains(o.ticketNumber)) continue;
+      final ageMin = now.difference(o.createdAt).inMinutes.abs();
+      if (ageMin > 180) continue;
       preparingCodes.putIfAbsent(
         o.ticketNumber,
         () => (o.customerName ?? '').trim().isNotEmpty
@@ -234,9 +244,9 @@ class _KdsViewState extends State<KdsView> {
     }
 
     final readyCodes = <String, String>{};
-    final now = DateTime.now();
     // 1. Include ALL KDS tickets marked READY (including paid Borne B-xxx & Comptoir orders!)
     for (final t in store.kdsTickets.where((t) => t.status == 'ready')) {
+      if (dismissed.contains(t.orderCode)) continue;
       final readyAgeMin =
           now.difference(t.readyAt ?? t.sentAt).inMinutes.abs();
       if (readyAgeMin <= 60) {
@@ -246,6 +256,7 @@ class _KdsViewState extends State<KdsView> {
     }
     // 2. Include unpaid/waiting orders marked READY
     for (final o in store.waitingOrders.where((o) => o.status == 'ready')) {
+      if (dismissed.contains(o.ticketNumber)) continue;
       preparingCodes.remove(o.ticketNumber);
       readyCodes[o.ticketNumber] = (o.customerName ?? '').trim().isNotEmpty
           ? o.customerName!.trim()
@@ -401,33 +412,58 @@ class _KdsViewState extends State<KdsView> {
       );
     }
 
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: buildColumn(
-            title: store.lang == 'ar' ? '🍳 قيد التحضير' : '🍳 EN PRÉPARATION',
-            subtitle: store.lang == 'ar'
-                ? 'اضغط على أي رقم لتحويله إلى جاهز للاستلام'
-                : 'Cliquer sur un numéro pour le passer en PRÊTE À RETIRER ✅',
-            accent: p.warning,
-            entries: preparingCodes,
-            icon: Icons.soup_kitchen_rounded,
-            onTapCard: store.markKdsOrderReadyByCode,
-            tapHint: store.lang == 'ar' ? 'اضغط ← جاهز ✅' : 'Cliquer → Prête ✅',
+        if (preparingCodes.isNotEmpty || readyCodes.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: store.clearCustomerCallScreen,
+                  icon: const Icon(Icons.cleaning_services_rounded, size: 16),
+                  label: Text(
+                    store.lang == 'ar'
+                        ? 'مسح الشاشة (إزالة الطلبات القديمة)'
+                        : 'Vider l’écran d’attente',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 14),
         Expanded(
-          child: buildColumn(
-            title: store.lang == 'ar' ? '✅ جاهزة للاستلام !' : '✅ PRÊTES À RETIRER !',
-            subtitle: store.lang == 'ar'
-                ? 'يرجى استلام طلبك من الكاونتر'
-                : 'Veuillez récupérer votre commande au comptoir',
-            accent: p.success,
-            entries: readyCodes,
-            icon: Icons.notifications_active_rounded,
-            onTapCard: store.markKdsOrderPickedUp,
-            tapHint: store.lang == 'ar' ? 'اضغط عند التسليم ✓' : 'Cliquer si retirée ✓',
+          child: Row(
+            children: [
+              Expanded(
+                child: buildColumn(
+                  title: store.lang == 'ar' ? '🍳 قيد التحضير' : '🍳 EN PRÉPARATION',
+                  subtitle: store.lang == 'ar'
+                      ? 'اضغط على أي رقم لتحويله إلى جاهز للاستلام'
+                      : 'Cliquer sur un numéro pour le passer en PRÊTE À RETIRER ✅',
+                  accent: p.warning,
+                  entries: preparingCodes,
+                  icon: Icons.soup_kitchen_rounded,
+                  onTapCard: store.markKdsOrderReadyByCode,
+                  tapHint: store.lang == 'ar' ? 'اضغط ← جاهز ✅' : 'Cliquer → Prête ✅',
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: buildColumn(
+                  title: store.lang == 'ar' ? '✅ جاهزة للاستلام !' : '✅ PRÊTES À RETIRER !',
+                  subtitle: store.lang == 'ar'
+                      ? 'يرجى استلام طلبك من الكاونتر'
+                      : 'Veuillez récupérer votre commande au comptoir',
+                  accent: p.success,
+                  entries: readyCodes,
+                  icon: Icons.notifications_active_rounded,
+                  onTapCard: store.markKdsOrderPickedUp,
+                  tapHint: store.lang == 'ar' ? 'اضغط عند التسليم ✓' : 'Cliquer si retirée ✓',
+                ),
+              ),
+            ],
           ),
         ),
       ],
