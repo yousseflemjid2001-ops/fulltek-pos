@@ -7000,7 +7000,16 @@ $words.
         ),
     ];
     bool includeTva = initialPurchase != null ? initialPurchase.tvaMru > 0 : true;
-    String payMethod = initialPurchase?.payMethod ?? 'Cash';
+    const creditTermLabel = 'À terme (Crédit Fournisseur)';
+    final purchasePayMethods = <String>{
+      creditTermLabel,
+      ..._payMethods,
+      ...store.activeWallets,
+    }.toList();
+    String payMethod = (initialPurchase?.payMethod != null &&
+            purchasePayMethods.contains(initialPurchase!.payMethod))
+        ? initialPurchase.payMethod
+        : creditTermLabel;
     bool isSaving = false;
 
     await showDialog<void>(
@@ -7437,23 +7446,46 @@ $words.
                         Expanded(
                           child: TextField(
                             controller: paidCtrl,
+                            readOnly: payMethod == creditTermLabel,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                                labelText: 'Montant payé (MRU)'),
+                            decoration: InputDecoration(
+                              labelText: payMethod == creditTermLabel
+                                  ? 'Montant payé (0 — À terme)'
+                                  : 'Montant payé (MRU)',
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             initialValue: payMethod,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                                 labelText: 'Mode de paiement'),
-                            items: _payMethods
-                                .map((m) =>
-                                    DropdownMenuItem(value: m, child: Text(m)))
+                            items: purchasePayMethods
+                                .map((m) => DropdownMenuItem(
+                                    value: m,
+                                    child: Text(m,
+                                        overflow: TextOverflow.ellipsis)))
                                 .toList(),
                             onChanged: (v) {
-                              if (v != null) setD(() => payMethod = v);
+                              if (v == null) return;
+                              setD(() {
+                                payMethod = v;
+                                if (v == creditTermLabel) {
+                                  paidCtrl.text = '0';
+                                } else {
+                                  final curPaid =
+                                      double.tryParse(paidCtrl.text.trim()) ??
+                                          0;
+                                  final curTot =
+                                      double.tryParse(totalCtrl.text.trim()) ??
+                                          0;
+                                  if (curPaid <= 0 && curTot > 0) {
+                                    paidCtrl.text = curTot.toStringAsFixed(0);
+                                  }
+                                }
+                              });
                             },
                           ),
                         ),
