@@ -2191,16 +2191,8 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                   )
                                 else if (!isPaid)
                                   FilledButton.tonal(
-                                    onPressed: () async {
-                                      final err =
-                                          await store.payRestoB2bInvoice(
-                                              inv.id, inv.remainingMru);
-                                      if (err != null) {
-                                        _toast(err, isError: true);
-                                      } else {
-                                        _toast('Facture encaissée !');
-                                      }
-                                    },
+                                    onPressed: () =>
+                                        _openPayB2bInvoiceDialog(store, inv),
                                     child: Text(
                                         'Encaisser ${inv.remainingMru.toStringAsFixed(0)} MRU'),
                                   )
@@ -6056,17 +6048,195 @@ $words.
 ==========================================================
 ''';
 
+    final docTitle = inv.docType == 'DEVIS'
+        ? 'DEVIS COMMERCIAL'
+        : (inv.docType == 'BL' ? 'BON DE LIVRAISON' : 'FACTURE DE VENTE');
+    final monogram = store.tenantName.trim().isNotEmpty
+        ? store.tenantName.trim().substring(0, 1).toUpperCase()
+        : 'F';
+
+    String buildPrintableHtml({bool a5 = false}) {
+      final rowsHtml = (inv.items.isNotEmpty
+              ? inv.items
+              : [
+                  RestoInvoiceLine(
+                    label: inv.notes.isNotEmpty
+                        ? inv.notes
+                        : 'Prestation Restauration / Traiteur',
+                    qty: 1,
+                    unitPriceMru: inv.totalTtcMru,
+                  )
+                ])
+          .map((l) => '<tr>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">${l.label}</td>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(0)}</td>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${l.unitPriceMru.toStringAsFixed(0)} MRU</td>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${l.lineTotalMru.toStringAsFixed(0)} MRU</td>'
+              '</tr>')
+          .join('');
+      final statusBadge = inv.remainingMru <= 0.01
+          ? '<span style="background:#dcfce7;color:#166534;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">PAYÉE</span>'
+          : (inv.paidMru > 0
+              ? '<span style="background:#fef3c7;color:#92400e;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">PARTIELLE</span>'
+              : '<span style="background:#fee2e2;color:#991b1b;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">À TERME / IMPAYÉE</span>');
+      return '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;max-width:${a5 ? '148mm' : '210mm'};margin:0 auto;padding:${a5 ? '8px' : '16px'};font-size:${a5 ? '11px' : '12.5px'};">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2.5px solid #1e3a8a;padding-bottom:12px;margin-bottom:14px;">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div style="width:46px;height:46px;border-radius:12px;background:#1e3a8a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;">$monogram</div>
+      <div>
+        <div style="font-size:${a5 ? '16px' : '20px'};font-weight:900;color:#1e3a8a;letter-spacing:0.4px;">${store.tenantName}</div>
+        <div style="color:#475569;font-size:11.5px;">${store.storeAddress}${store.storePhone.isNotEmpty ? ' · Tél: ${store.storePhone}' : ''}</div>
+        <div style="color:#475569;font-size:11px;">${store.storeNif.isNotEmpty ? 'NIF: ${store.storeNif}' : ''}${store.storeRc.isNotEmpty ? ' · RC: ${store.storeRc}' : ''}</div>
+      </div>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:${a5 ? '15px' : '18px'};font-weight:900;color:#0f172a;">$docTitle</div>
+      <div style="font-size:13px;font-weight:800;color:#1e3a8a;">N° ${inv.docNumber}</div>
+      <div style="font-size:11.5px;color:#475569;">Date : ${inv.docDate}</div>
+      <div style="margin-top:4px;">$statusBadge</div>
+    </div>
+  </div>
+
+  <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+    <div>
+      <div style="font-size:10.5px;text-transform:uppercase;color:#64748b;font-weight:800;">Client / Destinataire</div>
+      <div style="font-size:14px;font-weight:900;color:#0f172a;">${inv.clientName}</div>
+      ${inv.clientPhone.isNotEmpty ? '<div style="font-size:11.5px;color:#475569;">Tél : ${inv.clientPhone}</div>' : ''}
+      ${inv.clientNif.isNotEmpty ? '<div style="font-size:11.5px;color:#475569;">NIF Client : ${inv.clientNif}</div>' : ''}
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:10.5px;text-transform:uppercase;color:#64748b;font-weight:800;">Conditions de règlement</div>
+      <div style="font-size:12.5px;font-weight:800;color:#0f172a;">${inv.payMethod}</div>
+      ${inv.notes.isNotEmpty ? '<div style="font-size:11px;color:#475569;margin-top:2px;">${inv.notes}</div>' : ''}
+    </div>
+  </div>
+
+  <table border="0" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-bottom:14px;border:1px solid #cbd5e1;">
+    <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
+      <tr>
+        <th style="padding:8px;text-align:left;">Désignation</th>
+        <th style="padding:8px;text-align:center;width:60px;">Qté</th>
+        <th style="padding:8px;text-align:right;width:110px;">P.U (MRU)</th>
+        <th style="padding:8px;text-align:right;width:120px;">Total (MRU)</th>
+      </tr>
+    </thead>
+    <tbody>$rowsHtml</tbody>
+  </table>
+
+  <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+    <table style="width:${a5 ? '230px' : '280px'};border-collapse:collapse;font-size:12px;">
+      <tr><td style="padding:4px 6px;color:#475569;">Total Hors Taxes (HT)</td><td style="padding:4px 6px;text-align:right;font-weight:700;">${inv.subtotalHtMru.toStringAsFixed(0)} MRU</td></tr>
+      <tr><td style="padding:4px 6px;color:#475569;">TVA Mauritanie (16 %)</td><td style="padding:4px 6px;text-align:right;font-weight:700;">${inv.tvaMru.toStringAsFixed(0)} MRU</td></tr>
+      <tr style="background:#e2e8f0;font-weight:900;font-size:14px;"><td style="padding:7px 8px;">TOTAL TTC</td><td style="padding:7px 8px;text-align:right;color:#1e3a8a;">${inv.totalTtcMru.toStringAsFixed(0)} MRU</td></tr>
+      <tr><td style="padding:4px 6px;color:#15803d;">Montant réglé</td><td style="padding:4px 6px;text-align:right;font-weight:800;color:#15803d;">${inv.paidMru.toStringAsFixed(0)} MRU</td></tr>
+      <tr><td style="padding:4px 6px;color:#b91c1c;font-weight:800;">Reste à payer</td><td style="padding:4px 6px;text-align:right;font-weight:900;color:#b91c1c;">${inv.remainingMru.toStringAsFixed(0)} MRU</td></tr>
+    </table>
+  </div>
+
+  <div style="padding:9px 12px;background:#f8fafc;border-left:4px solid #1e3a8a;border-radius:6px;margin-bottom:20px;font-size:11.5px;">
+    Arrêtée la présente ${inv.docType.toLowerCase()} à la somme de : <b>$words</b>.
+  </div>
+
+  <table style="width:100%;margin-top:22px;font-size:11.5px;">
+    <tr>
+      <td style="width:50%;text-align:center;"><b>Cachet & Signature (${store.tenantName})</b><br/><br/><br/>___________________</td>
+      <td style="width:50%;text-align:center;"><b>Bon pour accord / Réception Client</b><br/><br/><br/>___________________</td>
+    </tr>
+  </table>
+</div>''';
+    }
+
     showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: Text('Aperçu Officiel A4 · ${inv.docNumber}'),
+        title: Row(
+          children: [
+            const Icon(Icons.description_rounded, color: Colors.blueAccent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '$docTitle · ${inv.docNumber}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
         content: SizedBox(
-          width: 540,
+          width: 560,
           child: SingleChildScrollView(
-            child: SelectableText(
-              previewText,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.blueGrey.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: Colors.blueGrey.withValues(alpha: 0.25)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${store.tenantName} · ${inv.docDate}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900, fontSize: 13.5)),
+                      Text(
+                          'Client : ${inv.clientName}${inv.clientPhone.isNotEmpty ? ' (${inv.clientPhone})' : ''}'),
+                      Text('Mode : ${inv.payMethod}${inv.notes.isNotEmpty ? ' · ${inv.notes}' : ''}',
+                          style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ...inv.items.map((l) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text('${l.qty.toStringAsFixed(0)}× ${l.label}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 12.5)),
+                          ),
+                          Text('${l.unitPriceMru.toStringAsFixed(0)} MRU  →  ',
+                              style: const TextStyle(fontSize: 11.5)),
+                          Text('${l.lineTotalMru.toStringAsFixed(0)} MRU',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w900, fontSize: 12.5)),
+                        ],
+                      ),
+                    )),
+                const Divider(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('HT : ${inv.subtotalHtMru.toStringAsFixed(0)} MRU · TVA : ${inv.tvaMru.toStringAsFixed(0)} MRU',
+                        style: const TextStyle(fontSize: 12)),
+                    Text('TTC : ${inv.totalTtcMru.toStringAsFixed(0)} MRU',
+                        style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.blueAccent)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste à payer : ${inv.remainingMru.toStringAsFixed(0)} MRU',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: inv.remainingMru > 0
+                          ? Colors.orange
+                          : Colors.green),
+                ),
+                const SizedBox(height: 6),
+                Text('Arrêtée à : $words.',
+                    style: const TextStyle(
+                        fontSize: 11.5, fontStyle: FontStyle.italic)),
+              ],
             ),
           ),
         ),
@@ -6075,19 +6245,158 @@ $words.
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Fermer'),
           ),
-          ElevatedButton.icon(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: previewText));
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              _toast(
-                  'Facture A4 copiée ! Vous pouvez l\'imprimer ou l\'envoyer sur WhatsApp.');
+          OutlinedButton.icon(
+            onPressed: () {
+              final wa = '''📄 *$docTitle N° ${inv.docNumber}* — ${store.tenantName}
+Client : ${inv.clientName}
+Date : ${inv.docDate}
+Total TTC : *${inv.totalTtcMru.toStringAsFixed(0)} MRU*
+Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.toStringAsFixed(0)} MRU*
+(${inv.payMethod}${inv.notes.isNotEmpty ? ' · ${inv.notes}' : ''})''';
+              openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(wa)}');
             },
-            icon: const Icon(Icons.copy_rounded, size: 17),
-            label: const Text('Copier / Imprimer / WhatsApp'),
+            icon: const Icon(Icons.share_rounded, size: 16),
+            label: const Text('WhatsApp'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () {
+              printReportA4Html(
+                  '${inv.docType} ${inv.docNumber} (A5)',
+                  buildPrintableHtml(a5: true));
+            },
+            icon: const Icon(Icons.print_outlined, size: 16),
+            label: const Text('PDF A5'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              printReportA4Html(
+                  '${inv.docType} ${inv.docNumber} (A4)',
+                  buildPrintableHtml(a5: false));
+            },
+            icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+            label: const Text('Imprimer PDF A4'),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _openPayB2bInvoiceDialog(
+      PosStore store, RestoB2bInvoice inv) async {
+    final amtCtrl =
+        TextEditingController(text: inv.remainingMru.toStringAsFixed(0));
+    final refCtrl = TextEditingController();
+    final payChoices = <String>{
+      ..._payMethods,
+      ...store.activeWallets,
+    }.toList();
+    String method = payChoices.contains(inv.payMethod)
+        ? inv.payMethod
+        : payChoices.first;
+    bool saving = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('💳 Encaisser ${inv.docNumber} · ${inv.clientName}'),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Reste à encaisser : ${inv.remainingMru.toStringAsFixed(0)} MRU (Total TTC : ${inv.totalTtcMru.toStringAsFixed(0)} MRU)',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w800, fontSize: 12.5),
+                ),
+                const SizedBox(height: 10),
+                if (err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(err!,
+                        style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                TextField(
+                  controller: amtCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Montant encaissé (MRU) — Total ou Partiel *',
+                    suffixText: 'MRU',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: method,
+                  decoration:
+                      const InputDecoration(labelText: 'Mode de règlement'),
+                  items: payChoices
+                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setD(() => method = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: refCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Référence / N° Virement ou Chèque (optionnel)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: Text(saving ? 'Enregistrement...' : 'Valider Encaissement'),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                      if (amt <= 0) {
+                        setD(() => err = 'Montant invalide (> 0).');
+                        return;
+                      }
+                      setD(() {
+                        saving = true;
+                        err = null;
+                      });
+                      final e = await store.payRestoB2bInvoice(
+                        inv.id,
+                        amt,
+                        payMethod: method,
+                      );
+                      if (e != null) {
+                        if (ctx.mounted) {
+                          setD(() {
+                            saving = false;
+                            err = e;
+                          });
+                        }
+                        return;
+                      }
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      _toast(
+                          '✅ Règlement ${amt.toStringAsFixed(0)} MRU ($method) enregistré sur ${inv.docNumber} !');
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    amtCtrl.dispose();
+    refCtrl.dispose();
   }
 
   Future<void> _openAddRecipeBomDialog(
@@ -7902,7 +8211,21 @@ $words.
         ),
     ];
     bool includeTva = initialInvoice != null ? initialInvoice.tvaMru > 0 : true;
-    String payMethod = initialInvoice?.payMethod ?? 'Bankily';
+    const clientCreditTerm = 'À terme (Crédit Client)';
+    final invoicePayChoices = <String>{
+      clientCreditTerm,
+      ..._payMethods,
+      ...store.activeWallets,
+    }.toList();
+    String payMethod = (initialInvoice?.payMethod != null &&
+            invoicePayChoices.contains(initialInvoice!.payMethod))
+        ? initialInvoice.payMethod
+        : clientCreditTerm;
+    final dueDt = DateTime.now().add(const Duration(days: 30));
+    final dueDateCtrl = TextEditingController(
+      text:
+          '${dueDt.year}-${dueDt.month.toString().padLeft(2, '0')}-${dueDt.day.toString().padLeft(2, '0')}',
+    );
     bool isSaving = false;
 
     await showDialog<void>(
@@ -8128,16 +8451,64 @@ $words.
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       initialValue: payMethod,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                           labelText: 'Mode de règlement'),
-                      items: _payMethods
-                          .map(
-                              (m) => DropdownMenuItem(value: m, child: Text(m)))
+                      items: invoicePayChoices
+                          .map((m) => DropdownMenuItem(
+                              value: m,
+                              child: Text(m, overflow: TextOverflow.ellipsis)))
                           .toList(),
                       onChanged: (v) {
-                        if (v != null) setD(() => payMethod = v);
+                        if (v == null) return;
+                        setD(() {
+                          payMethod = v;
+                          if (v == clientCreditTerm) {
+                            paidCtrl.text = '0';
+                          } else {
+                            final curPaid =
+                                double.tryParse(paidCtrl.text.trim()) ?? 0;
+                            final curTot =
+                                double.tryParse(totalCtrl.text.trim()) ?? 0;
+                            if (curPaid <= 0 && curTot > 0) {
+                              paidCtrl.text = curTot.toStringAsFixed(0);
+                            }
+                          }
+                        });
                       },
                     ),
+                    if (payMethod == clientCreditTerm) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: dueDateCtrl,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                labelText: 'Date d\'échéance (AAAA-MM-JJ)',
+                                prefixIcon: Icon(Icons.event_rounded, size: 17),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          ...[15, 30, 45, 60].map((d) => Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: ActionChip(
+                                  label: Text('${d}j',
+                                      style: const TextStyle(fontSize: 11)),
+                                  onPressed: () {
+                                    final dt = DateTime.now()
+                                        .add(Duration(days: d));
+                                    dueDateCtrl.text =
+                                        '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+                                    setD(() {});
+                                  },
+                                ),
+                              )),
+                        ],
+                      ),
+                    ],
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       value: includeTva,
@@ -8170,7 +8541,18 @@ $words.
                         setD(() => isSaving = true);
                         final total =
                             double.tryParse(totalCtrl.text.trim()) ?? 0;
-                        final paid = double.tryParse(paidCtrl.text.trim()) ?? 0;
+                        final paid = payMethod == clientCreditTerm
+                            ? 0.0
+                            : (double.tryParse(paidCtrl.text.trim()) ?? 0);
+                        final dueNote = (payMethod == clientCreditTerm &&
+                                dueDateCtrl.text.trim().isNotEmpty)
+                            ? 'Échéance : ${dueDateCtrl.text.trim()}'
+                            : '';
+                        final combinedNotes = [
+                          if (dueNote.isNotEmpty) dueNote,
+                          if (notesCtrl.text.trim().isNotEmpty)
+                            notesCtrl.text.trim(),
+                        ].join(' · ');
                         final err = await store.createRestoB2bInvoice(
                           docType: docType,
                           clientName: clientCtrl.text,
@@ -8180,7 +8562,7 @@ $words.
                           paidMru: paid,
                           includeTva: includeTva,
                           payMethod: payMethod,
-                          notes: notesCtrl.text,
+                          notes: combinedNotes,
                           items: lines,
                         );
                         if (err != null) {
@@ -8190,6 +8572,9 @@ $words.
                         }
                         if (ctx.mounted) Navigator.of(ctx).pop();
                         _toast('$docType enregistré en base de données.');
+                        if (mounted && store.restoInvoices.isNotEmpty) {
+                          _showA4InvoicePreview(store, store.restoInvoices.first);
+                        }
                       },
                 child: isSaving
                     ? const SizedBox(
@@ -8210,6 +8595,7 @@ $words.
     totalCtrl.dispose();
     paidCtrl.dispose();
     notesCtrl.dispose();
+    dueDateCtrl.dispose();
     lineLabelCtrl.dispose();
     lineQtyCtrl.dispose();
     linePriceCtrl.dispose();
