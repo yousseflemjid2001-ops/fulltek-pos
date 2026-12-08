@@ -11,49 +11,91 @@ class KarniView extends StatelessWidget {
 
   Future<void> _settleDialog(BuildContext context, KarniCustomer c) async {
     final ctrl = TextEditingController(text: c.balanceDueMru.toStringAsFixed(0));
+    final methods = <String>{
+      'Cash',
+      'Bankily',
+      'Masrivi',
+      'Sedad',
+      'Bimbank',
+      'Click',
+      'Virement Bancaire',
+      ...store.activeWallets,
+    }.toList();
+    String selectedMethod = methods.first;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${store.i18n.t('karni_settle')} · ${c.name}'),
-        content: TextField(
-          key: const Key('karni_settle_amount_input'),
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-          onTap: () => showTouchNumpad(
-            context: ctx,
-            controller: ctrl,
-            title: 'Montant encaissé (MRU)',
-            showQuickBills: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('${store.i18n.t('karni_settle')} · ${c.name}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('karni_settle_amount_input'),
+                controller: ctrl,
+                keyboardType: TextInputType.number,
+                onTap: () => showTouchNumpad(
+                  context: ctx,
+                  controller: ctrl,
+                  title: 'Montant encaissé (MRU)',
+                  showQuickBills: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Montant encaissé (MRU)',
+                  suffixText: 'MRU',
+                  suffixIcon: Icon(Icons.dialpad_rounded, size: 20),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: selectedMethod,
+                decoration: const InputDecoration(
+                  labelText: 'Compte / Mode d\'encaissement',
+                  border: OutlineInputBorder(),
+                ),
+                items: methods
+                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setD(() => selectedMethod = v);
+                },
+              ),
+            ],
           ),
-          decoration: const InputDecoration(
-            labelText: 'Montant encaissé (MRU)',
-            suffixText: 'MRU',
-            suffixIcon: Icon(Icons.dialpad_rounded, size: 20),
-          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(store.i18n.t('cancel')),
+            ),
+            ElevatedButton(
+              key: const Key('karni_settle_confirm_btn'),
+              onPressed: () {
+                final amt = double.tryParse(ctrl.text.trim()) ?? 0;
+                if (amt > 0) {
+                  store.recordClientSettlement(
+                    customerId: c.id,
+                    amountMru: amt,
+                    paymentMethod: selectedMethod,
+                    source: 'KARNI',
+                    note: 'Règlement Carnet Karni',
+                  );
+                  Navigator.of(ctx).pop(true);
+                }
+              },
+              child: Text(store.i18n.t('confirm')),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(store.i18n.t('cancel')),
-          ),
-          ElevatedButton(
-            key: const Key('karni_settle_confirm_btn'),
-            onPressed: () {
-              final amt = double.tryParse(ctrl.text.trim()) ?? 0;
-              if (amt > 0) {
-                store.settleKarniBalance(c.id, amt);
-                Navigator.of(ctx).pop(true);
-              }
-            },
-            child: Text(store.i18n.t('confirm')),
-          ),
-        ],
       ),
     );
     ctrl.dispose();
     if (ok == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Règlement Karni enregistré & mis en file SyncQueue.')),
+        SnackBar(
+          content: Text(
+              'Règlement Karni enregistré sur $selectedMethod & mis en Trésorerie.'),
+        ),
       );
     }
   }

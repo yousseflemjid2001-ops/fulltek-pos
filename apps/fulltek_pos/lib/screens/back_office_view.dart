@@ -8766,10 +8766,144 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           children: List.generate(lines.length, (i) {
                             final l = lines[i];
                             return InputChip(
+                              avatar: const Icon(Icons.edit_rounded, size: 14),
+                              tooltip: 'Cliquer pour modifier Qté / Coût',
                               label: Text(
                                 '${l.name}: ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(2)} = ${l.lineTotalMru.toStringAsFixed(0)} MRU',
                                 style: const TextStyle(fontSize: 11.5),
                               ),
+                              onPressed: () async {
+                                final qCtrl = TextEditingController(
+                                    text: l.qty.toStringAsFixed(
+                                        l.qty == l.qty.roundToDouble() ? 0 : 2));
+                                final pCtrl = TextEditingController(
+                                    text: l.unitCostMru.toStringAsFixed(2));
+                                final tCtrl = TextEditingController(
+                                    text: l.lineTotalMru.round().toString());
+                                final updated =
+                                    await showDialog<RestoPurchaseLine>(
+                                  context: ctx,
+                                  builder: (c2) => AlertDialog(
+                                    title: Text('✏️ Modifier · ${l.name}',
+                                        style: const TextStyle(fontSize: 15)),
+                                    content: Row(
+                                      children: [
+                                        Expanded(
+                                          child: TextField(
+                                            controller: qCtrl,
+                                            autofocus: true,
+                                            keyboardType: const TextInputType
+                                                .numberWithOptions(decimal: true),
+                                            decoration: const InputDecoration(
+                                              labelText: 'Qté',
+                                              border: OutlineInputBorder(),
+                                            ),
+                                            onChanged: (v) {
+                                              final nq =
+                                                  double.tryParse(v.trim()) ?? 0;
+                                              final nt = double.tryParse(
+                                                      tCtrl.text.trim()) ??
+                                                  0;
+                                              if (nq > 0 && nt > 0) {
+                                                pCtrl.text = (nt / nq)
+                                                    .toStringAsFixed(4);
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: pCtrl,
+                                            keyboardType: const TextInputType
+                                                .numberWithOptions(decimal: true),
+                                            decoration: const InputDecoration(
+                                              labelText: 'P.U (MRU)',
+                                              border: OutlineInputBorder(),
+                                            ),
+                                            onChanged: (v) {
+                                              final np =
+                                                  double.tryParse(v.trim()) ?? 0;
+                                              final nq = double.tryParse(
+                                                      qCtrl.text.trim()) ??
+                                                  0;
+                                              if (nq > 0 && np > 0) {
+                                                tCtrl.text =
+                                                    (nq * np).round().toString();
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: tCtrl,
+                                            keyboardType: const TextInputType
+                                                .numberWithOptions(decimal: true),
+                                            decoration: const InputDecoration(
+                                              labelText: 'Total Ligne',
+                                              border: OutlineInputBorder(),
+                                            ),
+                                            onChanged: (v) {
+                                              final nt =
+                                                  double.tryParse(v.trim()) ?? 0;
+                                              final nq = double.tryParse(
+                                                      qCtrl.text.trim()) ??
+                                                  0;
+                                              if (nq > 0 && nt > 0) {
+                                                pCtrl.text = (nt / nq)
+                                                    .toStringAsFixed(4);
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.of(c2).pop(),
+                                        child: const Text('Annuler'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () {
+                                          final nq = double.tryParse(
+                                                  qCtrl.text.trim()) ??
+                                              0;
+                                          final nt = double.tryParse(
+                                                  tCtrl.text.trim()) ??
+                                              0;
+                                          final np = (nt > 0 && nq > 0)
+                                              ? (nt / nq)
+                                              : (double.tryParse(
+                                                      pCtrl.text.trim()) ??
+                                                  0);
+                                          if (nq > 0 && np > 0) {
+                                            Navigator.of(c2).pop(
+                                              RestoPurchaseLine(
+                                                ingredientId: l.ingredientId,
+                                                name: l.name,
+                                                unit: l.unit,
+                                                qty: nq,
+                                                unitCostMru: np,
+                                              ),
+                                            );
+                                          }
+                                        },
+                                        child: const Text('Modifier'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                qCtrl.dispose();
+                                pCtrl.dispose();
+                                tCtrl.dispose();
+                                if (updated != null) {
+                                  setD(() {
+                                    userOverrodeTotal = false;
+                                    lines[i] = updated;
+                                  });
+                                }
+                              },
                               onDeleted: () => setD(() {
                                 userOverrodeTotal = false;
                                 lines.removeAt(i);
@@ -9543,10 +9677,84 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         children: List.generate(lines.length, (i) {
                           final l = lines[i];
                           return InputChip(
+                            avatar: const Icon(Icons.edit_rounded, size: 14),
+                            tooltip: 'Cliquer pour modifier Qté ou P.U',
                             label: Text(
                               '${l.qty.toStringAsFixed(0)}× ${l.label} (${l.lineTotalMru.toStringAsFixed(0)} MRU)',
                               style: const TextStyle(fontSize: 11.5),
                             ),
+                            onPressed: () async {
+                              final qCtrl = TextEditingController(
+                                  text: l.qty.toStringAsFixed(
+                                      l.qty == l.qty.roundToDouble() ? 0 : 2));
+                              final pCtrl = TextEditingController(
+                                  text: l.unitPriceMru.toStringAsFixed(0));
+                              final updated =
+                                  await showDialog<RestoInvoiceLine>(
+                                context: ctx,
+                                builder: (c2) => AlertDialog(
+                                  title: Text('✏️ Modifier · ${l.label}',
+                                      style: const TextStyle(fontSize: 15)),
+                                  content: Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: qCtrl,
+                                          autofocus: true,
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                          decoration: const InputDecoration(
+                                            labelText: 'Quantité',
+                                            border: OutlineInputBorder(),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: TextField(
+                                          controller: pCtrl,
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                          decoration: const InputDecoration(
+                                            labelText: 'P.U (MRU)',
+                                            border: OutlineInputBorder(),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.of(c2).pop(),
+                                      child: const Text('Annuler'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () {
+                                        final nq = double.tryParse(
+                                                qCtrl.text.trim()) ??
+                                            0;
+                                        final np = double.tryParse(
+                                                pCtrl.text.trim()) ??
+                                            0;
+                                        if (nq > 0 && np >= 0) {
+                                          Navigator.of(c2).pop(RestoInvoiceLine(
+                                            label: l.label,
+                                            qty: nq,
+                                            unitPriceMru: np,
+                                          ));
+                                        }
+                                      },
+                                      child: const Text('Modifier'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              qCtrl.dispose();
+                              pCtrl.dispose();
+                              if (updated != null) {
+                                setD(() => lines[i] = updated);
+                              }
+                            },
                             onDeleted: () => setD(() => lines.removeAt(i)),
                           );
                         }),

@@ -5955,6 +5955,28 @@ class PosStore extends ChangeNotifier {
         return 'Serveur injoignable.';
       }
     }
+    final idx = restoPurchases.indexWhere((p) => p.id == purchaseId);
+    if (idx >= 0) {
+      final cur = restoPurchases[idx];
+      final nextPaid = (cur.paidMru + amountMru).clamp(0.0, cur.totalTtcMru);
+      final nextStatus = nextPaid >= cur.totalTtcMru ? 'PAID' : 'PARTIAL';
+      restoPurchases[idx] = RestoPurchase(
+        id: cur.id,
+        supplierId: cur.supplierId,
+        supplierName: cur.supplierName,
+        docNumber: cur.docNumber,
+        docDate: cur.docDate,
+        status: nextStatus,
+        subtotalHtMru: cur.subtotalHtMru,
+        tvaMru: cur.tvaMru,
+        totalTtcMru: cur.totalTtcMru,
+        paidMru: nextPaid,
+        payMethod: payMethod,
+        notes: cur.notes,
+        items: cur.items,
+      );
+      notifyListeners();
+    }
     return null;
   }
 
@@ -9350,6 +9372,30 @@ TOTAL TEST :                     250 MRU
       } catch (_) {
         return 'Serveur injoignable.';
       }
+    }
+    final idx = restoInvoices.indexWhere((i) => i.id == invoiceId);
+    if (idx >= 0) {
+      final cur = restoInvoices[idx];
+      final nextPaid = (cur.paidMru + amountMru).clamp(0.0, cur.totalTtcMru);
+      final nextStatus = nextPaid >= cur.totalTtcMru ? 'PAID' : 'PARTIAL';
+      restoInvoices[idx] = RestoB2bInvoice(
+        id: cur.id,
+        docType: 'FACTURE',
+        docNumber: cur.docNumber,
+        clientName: cur.clientName,
+        clientPhone: cur.clientPhone,
+        clientNif: cur.clientNif,
+        docDate: cur.docDate,
+        status: nextStatus,
+        subtotalHtMru: cur.subtotalHtMru,
+        tvaMru: cur.tvaMru,
+        totalTtcMru: cur.totalTtcMru,
+        paidMru: nextPaid,
+        payMethod: payMethod,
+        notes: cur.notes,
+        items: cur.items,
+      );
+      notifyListeners();
     }
     return null;
   }
