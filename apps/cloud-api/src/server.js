@@ -3753,6 +3753,15 @@ function createApp(options = {}) {
         const prefix = docType === 'DEVIS' ? 'DEV' : (docType === 'BL' ? 'BL' : 'FAC');
         const docNumber = String(b.docNumber || '').trim() || `${prefix}-${Date.now().toString().slice(-6)}`;
         const docDate = String(b.docDate || '').trim() || new Date().toISOString().slice(0, 10);
+        const sourceInvoiceId = Number(b.sourceInvoiceId || 0);
+        let srcDoc = null;
+        if (Number.isInteger(sourceInvoiceId) && sourceInvoiceId > 0) {
+          srcDoc = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ? AND tenant_id = ?').get(sourceInvoiceId, currentTenant.id);
+          if (!srcDoc) return sendJson(res, 404, { error: 'Document source introuvable' });
+          if (String(srcDoc.status || '').toUpperCase() === 'CONVERTED') {
+            return sendJson(res, 409, { error: 'Ce document a déjà été converti et ne peut pas être reconverti.' });
+          }
+        }
         const ins = database.prepare(`
           INSERT INTO resto_b2b_invoices (
             tenant_id, doc_type, doc_number, client_name, client_phone, client_nif, doc_date,
@@ -3764,6 +3773,11 @@ function createApp(options = {}) {
           docDate, status, subtotalHt, tvaMru, totalTtc, paidMru,
           String(b.payMethod || 'Bankily'), JSON.stringify(items), String(b.notes || '').trim(),
         );
+        if (srcDoc) {
+          const updatedSrcNotes = `${srcDoc.notes ? `${srcDoc.notes} · ` : ''}[Converti → ${docNumber}]`;
+          database.prepare("UPDATE resto_b2b_invoices SET status = 'CONVERTED', notes = ? WHERE id = ? AND tenant_id = ?")
+            .run(updatedSrcNotes, srcDoc.id, currentTenant.id);
+        }
         const created = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ?').get(ins.lastInsertRowid);
         return sendJson(res, 201, { ok: true, invoice: { ...created, items: parseJson(created.items_json, []) } });
       }

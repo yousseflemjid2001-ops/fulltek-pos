@@ -6051,11 +6051,18 @@ class PosStore extends ChangeNotifier {
     String payMethod = 'Bankily',
     String notes = '',
     List<RestoInvoiceLine> items = const [],
+    int? sourceInvoiceId,
   }) async {
     if (clientName.trim().isEmpty) return 'Nom du client requis.';
     final computedLines = items.fold<double>(0, (s, l) => s + l.lineTotalMru);
     final effectiveTotal = totalTtcMru > 0 ? totalTtcMru : computedLines;
     if (effectiveTotal <= 0) return 'Montant invalide.';
+    if (sourceInvoiceId != null) {
+      final src = restoInvoices.where((i) => i.id == sourceInvoiceId).firstOrNull;
+      if (src != null && src.status.toUpperCase() == 'CONVERTED') {
+        return 'Ce document a déjà été converti et ne peut pas être reconverti.';
+      }
+    }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
         final res = await _httpRequest(
@@ -6076,10 +6083,14 @@ class PosStore extends ChangeNotifier {
             'payMethod': payMethod,
             'notes': notes.trim(),
             'items': items.map((e) => e.toJson()).toList(),
+            if (sourceInvoiceId != null) 'sourceInvoiceId': sourceInvoiceId,
           }),
         );
         if (res.statusCode == 401) {
           return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
+        if (res.statusCode == 409) {
+          return 'Ce document a déjà été converti et ne peut pas être reconverti.';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
@@ -6089,12 +6100,37 @@ class PosStore extends ChangeNotifier {
       }
     }
     final tva = includeTva ? (effectiveTotal * 16 / 116).roundToDouble() : 0.0;
+    final prefix = docType == 'DEVIS' ? 'DEV' : (docType == 'BL' ? 'BL' : 'FAC');
+    final newDocNum = '$prefix-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    if (sourceInvoiceId != null) {
+      final idx = restoInvoices.indexWhere((i) => i.id == sourceInvoiceId);
+      if (idx >= 0) {
+        final src = restoInvoices[idx];
+        restoInvoices[idx] = RestoB2bInvoice(
+          id: src.id,
+          docType: src.docType,
+          docNumber: src.docNumber,
+          clientName: src.clientName,
+          clientPhone: src.clientPhone,
+          clientNif: src.clientNif,
+          docDate: src.docDate,
+          status: 'CONVERTED',
+          subtotalHtMru: src.subtotalHtMru,
+          tvaMru: src.tvaMru,
+          totalTtcMru: src.totalTtcMru,
+          paidMru: src.paidMru,
+          payMethod: src.payMethod,
+          notes: '${src.notes.isNotEmpty ? '${src.notes} · ' : ''}[Converti → $newDocNum]',
+          items: src.items,
+        );
+      }
+    }
     restoInvoices.insert(
       0,
       RestoB2bInvoice(
         id: DateTime.now().millisecondsSinceEpoch % 100000,
         docType: docType,
-        docNumber: '${docType == 'DEVIS' ? 'DEV' : 'FAC'}-${DateTime.now().millisecondsSinceEpoch % 100000}',
+        docNumber: newDocNum,
         clientName: clientName.trim(),
         clientPhone: clientPhone.trim(),
         clientNif: clientNif.trim(),

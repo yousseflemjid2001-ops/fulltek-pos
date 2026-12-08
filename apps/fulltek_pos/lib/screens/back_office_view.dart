@@ -2862,52 +2862,31 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                   )
                                 else if (isDevis) ...[
                                   OutlinedButton(
-                                    onPressed: () async {
-                                      final err = await store
-                                          .convertRestoDevisToInvoice(
-                                        inv.id,
-                                        targetDocType: 'BL',
-                                      );
-                                      if (err != null) {
-                                        _toast(err, isError: true);
-                                      } else {
-                                        _toast(
-                                            '✅ Devis converti en Bon de Livraison (BL) !');
-                                      }
-                                    },
+                                    onPressed: () => _openInvoiceDialog(
+                                      store,
+                                      docType: 'BL',
+                                      initialInvoice: inv,
+                                      convertSourceId: inv.id,
+                                    ),
                                     child: const Text('→ BL'),
                                   ),
                                   OutlinedButton(
-                                    onPressed: () async {
-                                      final err = await store
-                                          .convertRestoDevisToInvoice(
-                                        inv.id,
-                                        targetDocType: 'FACTURE',
-                                      );
-                                      if (err != null) {
-                                        _toast(err, isError: true);
-                                      } else {
-                                        _toast(
-                                            '✅ Devis converti en Facture B2B !');
-                                      }
-                                    },
+                                    onPressed: () => _openInvoiceDialog(
+                                      store,
+                                      docType: 'FACTURE',
+                                      initialInvoice: inv,
+                                      convertSourceId: inv.id,
+                                    ),
                                     child: const Text('→ Facture'),
                                   ),
                                 ] else if (inv.docType == 'BL')
                                   OutlinedButton(
-                                    onPressed: () async {
-                                      final err = await store
-                                          .convertRestoDevisToInvoice(
-                                        inv.id,
-                                        targetDocType: 'FACTURE',
-                                      );
-                                      if (err != null) {
-                                        _toast(err, isError: true);
-                                      } else {
-                                        _toast(
-                                            '✅ BL converti en Facture B2B !');
-                                      }
-                                    },
+                                    onPressed: () => _openInvoiceDialog(
+                                      store,
+                                      docType: 'FACTURE',
+                                      initialInvoice: inv,
+                                      convertSourceId: inv.id,
+                                    ),
                                     child: const Text('Convertir → Facture'),
                                   )
                                 else if (!isPaid)
@@ -9184,6 +9163,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     PosStore store, {
     required String docType,
     RestoB2bInvoice? initialInvoice,
+    int? convertSourceId,
   }) async {
     final clientCtrl =
         TextEditingController(text: initialInvoice?.clientName ?? '');
@@ -9266,6 +9246,27 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (convertSourceId != null && initialInvoice != null) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.teal.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: Colors.teal.withValues(alpha: 0.4)),
+                        ),
+                        child: Text(
+                          '🔄 Conversion depuis ${initialInvoice.docType} ${initialInvoice.docNumber} : vérifiez ou modifiez les lignes, quantités ou le client avant de valider. Le document source restera conservé avec le statut ✓ CONVERTI.',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.teal,
+                          ),
+                        ),
+                      ),
+                    ],
                     if (savedClients.isNotEmpty) ...[
                       DropdownButtonFormField<String>(
                         isExpanded: true,
@@ -9567,6 +9568,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           payMethod: payMethod,
                           notes: combinedNotes,
                           items: lines,
+                          sourceInvoiceId: convertSourceId,
                         );
                         if (err != null) {
                           if (ctx.mounted) setD(() => isSaving = false);
