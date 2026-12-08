@@ -9,6 +9,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
 import '../widgets/owner_notifications_widget.dart';
+import '../widgets/payment_receipt_dialog.dart';
 import '../widgets/pricing_assistants.dart';
 import 'accounting_capital_panel.dart';
 import 'accounting_suite_panel.dart';
@@ -1230,17 +1231,8 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                               color: p.success))
                                     else
                                       FilledButton.tonal(
-                                        onPressed: () async {
-                                          final err =
-                                              await store.payRestoPurchase(
-                                                  pur.id, pur.remainingMru);
-                                          if (err != null) {
-                                            _toast(err, isError: true);
-                                          } else {
-                                            _toast(
-                                                'Règlement fournisseur enregistré.');
-                                          }
-                                        },
+                                        onPressed: () =>
+                                            _openPayPurchaseDialog(store, pur),
                                         child: Text(
                                             'Régler ${pur.remainingMru.toStringAsFixed(0)} MRU'),
                                       ),
@@ -2150,7 +2142,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                       _showA4InvoicePreview(store, inv),
                                 ),
                                 IconButton(
-                                  tooltip: 'Copier / Modifier en nouveau document',
+                                  tooltip: 'Dupliquer / Copier en nouveau document',
                                   icon: const Icon(Icons.copy_rounded, size: 18),
                                   onPressed: () => _openInvoiceDialog(
                                     store,
@@ -2158,35 +2150,73 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                     initialInvoice: inv,
                                   ),
                                 ),
-                                if (isDevis) ...[
-                                  OutlinedButton(
-                                    onPressed: () => _openInvoiceDialog(
-                                      store,
-                                      docType: 'BL',
-                                      initialInvoice: inv,
+                                if (inv.status.toUpperCase() == 'CONVERTED')
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.teal.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                          color: Colors.teal.withValues(alpha: 0.45)),
                                     ),
+                                    child: const Text(
+                                      '✓ CONVERTI',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.teal,
+                                      ),
+                                    ),
+                                  )
+                                else if (isDevis) ...[
+                                  OutlinedButton(
+                                    onPressed: () async {
+                                      final err = await store
+                                          .convertRestoDevisToInvoice(
+                                        inv.id,
+                                        targetDocType: 'BL',
+                                      );
+                                      if (err != null) {
+                                        _toast(err, isError: true);
+                                      } else {
+                                        _toast(
+                                            '✅ Devis converti en Bon de Livraison (BL) !');
+                                      }
+                                    },
                                     child: const Text('→ BL'),
                                   ),
                                   OutlinedButton(
                                     onPressed: () async {
                                       final err = await store
-                                          .convertRestoDevisToInvoice(inv.id);
+                                          .convertRestoDevisToInvoice(
+                                        inv.id,
+                                        targetDocType: 'FACTURE',
+                                      );
                                       if (err != null) {
                                         _toast(err, isError: true);
                                       } else {
                                         _toast(
-                                            'Devis converti en Facture B2B !');
+                                            '✅ Devis converti en Facture B2B !');
                                       }
                                     },
                                     child: const Text('→ Facture'),
                                   ),
                                 ] else if (inv.docType == 'BL')
                                   OutlinedButton(
-                                    onPressed: () => _openInvoiceDialog(
-                                      store,
-                                      docType: 'FACTURE',
-                                      initialInvoice: inv,
-                                    ),
+                                    onPressed: () async {
+                                      final err = await store
+                                          .convertRestoDevisToInvoice(
+                                        inv.id,
+                                        targetDocType: 'FACTURE',
+                                      );
+                                      if (err != null) {
+                                        _toast(err, isError: true);
+                                      } else {
+                                        _toast(
+                                            '✅ BL converti en Facture B2B !');
+                                      }
+                                    },
                                     child: const Text('Convertir → Facture'),
                                   )
                                 else if (!isPaid)
@@ -6386,9 +6416,171 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         }
                         return;
                       }
+                      final refText = refCtrl.text.trim();
                       if (ctx.mounted) Navigator.of(ctx).pop();
                       _toast(
                           '✅ Règlement ${amt.toStringAsFixed(0)} MRU ($method) enregistré sur ${inv.docNumber} !');
+                      if (mounted) {
+                        showPaymentReceiptDialog(
+                          context,
+                          store,
+                          isSupplier: false,
+                          tierName: inv.clientName,
+                          tierPhone: inv.clientPhone,
+                          docNumber: inv.docNumber,
+                          amountPaidMru: amt,
+                          totalDocMru: inv.totalTtcMru,
+                          previousPaidMru: inv.paidMru,
+                          payMethod: method,
+                          reference: refText,
+                        );
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    amtCtrl.dispose();
+    refCtrl.dispose();
+  }
+
+  Future<void> _openPayPurchaseDialog(PosStore store, RestoPurchase pur) async {
+    final rem = pur.remainingMru > 0 ? pur.remainingMru : pur.totalTtcMru;
+    final amtCtrl = TextEditingController(text: rem.toStringAsFixed(0));
+    final refCtrl = TextEditingController();
+    final payMethods = <String>{
+      ..._payMethods,
+      ...store.activeWallets,
+    }.toList();
+    String method = payMethods.first;
+    bool saving = false;
+    String? err;
+
+    String supPhone = '';
+    for (final s in store.restoSuppliers) {
+      if ((pur.supplierId != null && s.id == pur.supplierId) ||
+          s.name.trim().toLowerCase() ==
+              pur.supplierName.trim().toLowerCase()) {
+        supPhone = s.phone;
+        break;
+      }
+    }
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('💸 Régler Fournisseur · ${pur.docNumber}'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${pur.supplierName} · Total : ${pur.totalTtcMru.toStringAsFixed(0)} MRU · Reste : ${rem.toStringAsFixed(0)} MRU',
+                  style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.blueGrey),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: amtCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Montant versé (total ou partiel) *',
+                    suffixText: 'MRU',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: payMethods.contains(method)
+                      ? method
+                      : payMethods.first,
+                  decoration: const InputDecoration(
+                    labelText: 'Mode de règlement',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: payMethods
+                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setD(() => method = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: refCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Référence / N° Transaction (optionnel)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(err!,
+                      style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check_circle_outline, size: 17),
+              label: Text(saving ? 'Enregistrement...' : 'Valider & Reçu'),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                      if (amt <= 0) {
+                        setD(() => err = 'Montant invalide (> 0).');
+                        return;
+                      }
+                      setD(() {
+                        saving = true;
+                        err = null;
+                      });
+                      final e = await store.payRestoPurchase(pur.id, amt);
+                      if (e != null) {
+                        if (ctx.mounted) {
+                          setD(() {
+                            saving = false;
+                            err = e;
+                          });
+                        }
+                        return;
+                      }
+                      final refText = refCtrl.text.trim();
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                      _toast(
+                          '✅ Règlement fournisseur ${amt.toStringAsFixed(0)} MRU ($method) enregistré !');
+                      if (mounted) {
+                        showPaymentReceiptDialog(
+                          context,
+                          store,
+                          isSupplier: true,
+                          tierName: pur.supplierName,
+                          tierPhone: supPhone,
+                          docNumber: pur.docNumber,
+                          amountPaidMru: amt,
+                          totalDocMru: pur.totalTtcMru,
+                          previousPaidMru: pur.paidMru,
+                          payMethod: method,
+                          reference: refText,
+                        );
+                      }
                     },
             ),
           ],

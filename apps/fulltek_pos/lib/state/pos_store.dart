@@ -6113,16 +6113,38 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
-  Future<String?> convertRestoDevisToInvoice(int invoiceId) async {
+  Future<String?> convertRestoDevisToInvoice(
+    int invoiceId, {
+    String targetDocType = 'FACTURE',
+  }) async {
+    final target = targetDocType.toUpperCase() == 'BL' ? 'BL' : 'FACTURE';
+    final srcIdx = restoInvoices.indexWhere((i) => i.id == invoiceId);
+    if (srcIdx >= 0) {
+      final src = restoInvoices[srcIdx];
+      if (src.status.toUpperCase() == 'CONVERTED' ||
+          src.docType.toUpperCase() == 'FACTURE') {
+        return 'Ce document a déjà été converti et ne peut pas être reconverti.';
+      }
+      if (src.docType.toUpperCase() == 'BL' && target == 'BL') {
+        return 'Ce document est déjà un Bon de Livraison.';
+      }
+    }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
         final res = await _httpRequest(
           'POST',
           '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId/convert',
-          headers: {'Authorization': 'Bearer $cloudJwtToken'},
+          headers: {
+            'Authorization': 'Bearer $cloudJwtToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'targetDocType': target}),
         );
         if (res.statusCode == 401) {
           return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
+        if (res.statusCode == 409) {
+          return 'Ce document a déjà été converti et ne peut pas être reconverti.';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
@@ -6130,6 +6152,50 @@ class PosStore extends ChangeNotifier {
       } catch (_) {
         return 'Serveur injoignable.';
       }
+    }
+    if (srcIdx >= 0) {
+      final src = restoInvoices[srcIdx];
+      final prefix = target == 'BL' ? 'BL' : 'FAC';
+      final nextNum = '$prefix-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      restoInvoices[srcIdx] = RestoB2bInvoice(
+        id: src.id,
+        docType: src.docType,
+        docNumber: src.docNumber,
+        clientName: src.clientName,
+        clientPhone: src.clientPhone,
+        clientNif: src.clientNif,
+        docDate: src.docDate,
+        status: 'CONVERTED',
+        subtotalHtMru: src.subtotalHtMru,
+        tvaMru: src.tvaMru,
+        totalTtcMru: src.totalTtcMru,
+        paidMru: src.paidMru,
+        payMethod: src.payMethod,
+        notes: '${src.notes.isNotEmpty ? '${src.notes} · ' : ''}[Converti → $nextNum]',
+        items: src.items,
+      );
+      restoInvoices.insert(
+        0,
+        RestoB2bInvoice(
+          id: DateTime.now().millisecondsSinceEpoch % 1000000,
+          docType: target,
+          docNumber: nextNum,
+          clientName: src.clientName,
+          clientPhone: src.clientPhone,
+          clientNif: src.clientNif,
+          docDate: today,
+          status: 'UNPAID',
+          subtotalHtMru: src.subtotalHtMru,
+          tvaMru: src.tvaMru,
+          totalTtcMru: src.totalTtcMru,
+          paidMru: 0,
+          payMethod: 'À terme (Crédit Client)',
+          notes: 'Issu de ${src.docNumber}${src.notes.isNotEmpty ? ' · ${src.notes}' : ''}',
+          items: src.items,
+        ),
+      );
+      notifyListeners();
     }
     return null;
   }

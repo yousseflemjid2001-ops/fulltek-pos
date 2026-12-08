@@ -3750,7 +3750,7 @@ function createApp(options = {}) {
         const subtotalHt = totalTtc - tvaMru;
         const paidMru = Math.min(totalTtc, Math.max(0, Number(b.paidMru || 0)));
         const status = docType === 'DEVIS' ? 'DRAFT' : (paidMru >= totalTtc ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID'));
-        const prefix = docType === 'DEVIS' ? 'DEV' : 'FAC';
+        const prefix = docType === 'DEVIS' ? 'DEV' : (docType === 'BL' ? 'BL' : 'FAC');
         const docNumber = String(b.docNumber || '').trim() || `${prefix}-${Date.now().toString().slice(-6)}`;
         const docDate = String(b.docDate || '').trim() || new Date().toISOString().slice(0, 10);
         const ins = database.prepare(`
@@ -3789,15 +3789,38 @@ function createApp(options = {}) {
       if (req.method === 'POST' && (m = p.match(/^\/api\/pos\/backoffice\/invoices\/(\d+)\/convert$/))) {
         const iid = Number(m[1]);
         const cur = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ? AND tenant_id = ?').get(iid, currentTenant.id);
-        if (!cur) return sendJson(res, 404, { error: 'Devis introuvable' });
-        const nextNum = cur.doc_number.startsWith('DEV-')
-          ? cur.doc_number.replace(/^DEV-/, 'FAC-')
-          : `FAC-${Date.now().toString().slice(-6)}`;
-        const nextStatus = Number(cur.paid_mru) >= Number(cur.total_ttc_mru) ? 'PAID' : (Number(cur.paid_mru) > 0 ? 'PARTIAL' : 'UNPAID');
-        database.prepare("UPDATE resto_b2b_invoices SET doc_type = 'FACTURE', doc_number = ?, status = ? WHERE id = ? AND tenant_id = ?")
-          .run(nextNum, nextStatus, iid, currentTenant.id);
-        const updated = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ?').get(iid);
-        return sendJson(res, 200, { ok: true, invoice: { ...updated, items: parseJson(updated.items_json, []) } });
+        if (!cur) return sendJson(res, 404, { error: 'Document introuvable' });
+        const curType = String(cur.doc_type || '').toUpperCase();
+        const curStatus = String(cur.status || '').toUpperCase();
+        if (curStatus === 'CONVERTED' || curType === 'FACTURE') {
+          return sendJson(res, 409, { error: 'Ce document a déjà été converti et ne peut pas être reconverti.' });
+        }
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const targetType = String(b.targetDocType || 'FACTURE').toUpperCase() === 'BL' ? 'BL' : 'FACTURE';
+        if (curType === 'BL' && targetType === 'BL') {
+          return sendJson(res, 400, { error: 'Ce document est déjà un Bon de Livraison.' });
+        }
+        const prefix = targetType === 'BL' ? 'BL' : 'FAC';
+        const suffix = Date.now().toString().slice(-6);
+        const nextNum = `${prefix}-${suffix}`;
+        const today = new Date().toISOString().slice(0, 10);
+        const newNotes = `Issu de ${cur.doc_number}${cur.notes ? ` · ${cur.notes}` : ''}`;
+        const ins = database.prepare(`
+          INSERT INTO resto_b2b_invoices (
+            tenant_id, doc_type, doc_number, client_name, client_phone, client_nif, doc_date,
+            status, subtotal_ht_mru, tva_mru, total_ttc_mru, paid_mru, pay_method, items_json, notes
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          currentTenant.id, targetType, nextNum, cur.client_name, cur.client_phone, cur.client_nif,
+          today, 'UNPAID', cur.subtotal_ht_mru, cur.tva_mru, cur.total_ttc_mru, 0,
+          'À terme (Crédit Client)', cur.items_json, newNotes,
+        );
+        const updatedSrcNotes = `${cur.notes ? `${cur.notes} · ` : ''}[Converti → ${nextNum}]`;
+        database.prepare("UPDATE resto_b2b_invoices SET status = 'CONVERTED', notes = ? WHERE id = ? AND tenant_id = ?")
+          .run(updatedSrcNotes, iid, currentTenant.id);
+        const created = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ?').get(ins.lastInsertRowid);
+        return sendJson(res, 200, { ok: true, invoice: { ...created, items: parseJson(created.items_json, []) } });
       }
 
       if (req.method === 'DELETE' && (m = p.match(/^\/api\/pos\/backoffice\/invoices\/(\d+)$/))) {

@@ -1707,9 +1707,9 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
   }
 
   /// Rapport Rentabilité Rapide (Jour / Semaine / Mois / Année) :
-  /// Ventes − Achats − Dépenses − Salaires (Mensuels + Journaliers) = Bénéfice Théorique & Taux Coûts %.
+  /// Ventes (Caisse POS + Factures B2B Back-Office) − Achats − Dépenses − Salaires (Mensuels + Journaliers) = Bénéfice Théorique & Taux Coûts %.
   Widget _buildQuickProfitabilityRatioCard(
-      PosStore store, double salesMru, PosPalette p) {
+      PosStore store, double posSalesMru, PosPalette p) {
     final isAr = store.lang == 'ar';
     final periodLbl = _periodLabel(_period);
 
@@ -1718,6 +1718,14 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
       if (dt == null) return _period == _DashboardPeriod.all;
       return _matchesPeriod(DateTime(dt.year, dt.month, dt.day, 12));
     }
+
+    final b2bSalesMru = store.restoInvoices
+        .where((inv) =>
+            inv.docType.toUpperCase() == 'FACTURE' &&
+            inv.status.toUpperCase() != 'CONVERTED' &&
+            matchDateStr(inv.docDate))
+        .fold<double>(0, (s, inv) => s + inv.totalTtcMru);
+    final salesMru = posSalesMru + b2bSalesMru;
 
     final purchasesMru = store.restoPurchases
         .where((pur) => matchDateStr(pur.docDate))
@@ -1734,6 +1742,8 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
     final netBenefitMru = salesMru - totalCostsMru;
 
     double pctOf(double v) => salesMru > 0 ? (v / salesMru * 100.0) : 0.0;
+    final posPct = pctOf(posSalesMru);
+    final b2bPct = pctOf(b2bSalesMru);
     final purchasesPct = pctOf(purchasesMru);
     final expensesPct = pctOf(expensesMru);
     final salariesPct = pctOf(salariesMru);
@@ -1744,17 +1754,33 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
         ? p.success
         : (totalCostRatioPct <= 80 ? p.warning : p.danger);
 
+    void exportRatioCsv() {
+      final sb = StringBuffer()
+        ..writeln('\uFEFFPoste;Montant (MRU);% des Ventes')
+        ..writeln('"Ventes Caisse POS";${posSalesMru.toStringAsFixed(0)};${posPct.toStringAsFixed(1)}%')
+        ..writeln('"Ventes Factures B2B (Back-Office)";${b2bSalesMru.toStringAsFixed(0)};${b2bPct.toStringAsFixed(1)}%')
+        ..writeln('"TOTAL VENTES (POS + B2B)";${salesMru.toStringAsFixed(0)};100.0%')
+        ..writeln('"(-) Achats Fournisseurs";-${purchasesMru.toStringAsFixed(0)};${purchasesPct.toStringAsFixed(1)}%')
+        ..writeln('"(-) Depenses / Charges";-${expensesMru.toStringAsFixed(0)};${expensesPct.toStringAsFixed(1)}%')
+        ..writeln('"(-) Salaires (Mensuels + Journaliers)";-${salariesMru.toStringAsFixed(0)};${salariesPct.toStringAsFixed(1)}%')
+        ..writeln('"TOTAL COUTS";${totalCostsMru.toStringAsFixed(0)};${totalCostRatioPct.toStringAsFixed(1)}%')
+        ..writeln('"BENEFICE THEORIQUE NET";${netBenefitMru.toStringAsFixed(0)};${netMarginPct.toStringAsFixed(1)}%');
+      downloadTextFile('rapport_rentabilite_${periodLbl.replaceAll(' ', '_')}.csv', sb.toString());
+    }
+
     void exportRatioPdf() {
       final html = '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:12px;">
   <h2 style="margin:0 0 4px;color:#1e3a8a;">Rapport Rentabilité & Taux Coûts ($periodLbl) — ${store.tenantName}</h2>
-  <div style="font-size:12px;color:#475569;margin-bottom:12px;">Ventes − Achats − Dépenses − Salaires (Mensuels & Journaliers)</div>
+  <div style="font-size:12px;color:#475569;margin-bottom:12px;">Ventes (Caisse POS + Factures B2B) − Achats − Dépenses − Salaires (Mensuels & Journaliers)</div>
   <table border="1" cellspacing="0" cellpadding="7" style="width:100%;border-collapse:collapse;font-size:12.5px;">
     <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
       <tr><th style="text-align:left;">Poste</th><th style="text-align:right;">Montant (MRU)</th><th style="text-align:right;">% des Ventes</th></tr>
     </thead>
     <tbody>
-      <tr style="font-weight:800;"><td>💰 Ventes (CA $periodLbl)</td><td style="text-align:right;">${_fmtMru(salesMru)}</td><td style="text-align:right;">100.0 %</td></tr>
+      <tr><td>🛒 Ventes Caisse (POS)</td><td style="text-align:right;">${_fmtMru(posSalesMru)}</td><td style="text-align:right;">${posPct.toStringAsFixed(1)} %</td></tr>
+      <tr><td>🧾 Ventes Factures B2B (Back-Office)</td><td style="text-align:right;">${_fmtMru(b2bSalesMru)}</td><td style="text-align:right;">${b2bPct.toStringAsFixed(1)} %</td></tr>
+      <tr style="background:#eff6ff;font-weight:800;"><td>💰 TOTAL VENTES (POS + B2B · $periodLbl)</td><td style="text-align:right;">${_fmtMru(salesMru)}</td><td style="text-align:right;">100.0 %</td></tr>
       <tr><td>(-) 📦 Achats Marchandises</td><td style="text-align:right;">- ${_fmtMru(purchasesMru)}</td><td style="text-align:right;">${purchasesPct.toStringAsFixed(1)} %</td></tr>
       <tr><td>(-) 💸 Dépenses / Charges</td><td style="text-align:right;">- ${_fmtMru(expensesMru)}</td><td style="text-align:right;">${expensesPct.toStringAsFixed(1)} %</td></tr>
       <tr><td>(-) 👥 Salaires (Mensuels + Journaliers)</td><td style="text-align:right;">- ${_fmtMru(salariesMru)}</td><td style="text-align:right;">${salariesPct.toStringAsFixed(1)} %</td></tr>
@@ -1768,7 +1794,9 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
 
     void shareRatioWhatsApp() {
       final msg = '''📊 *Rapport Rentabilité ($periodLbl) — ${store.tenantName}*
-💰 *Ventes* : ${_fmtMru(salesMru)} (100 %)
+🛒 Ventes Caisse POS : ${_fmtMru(posSalesMru)} (${posPct.toStringAsFixed(1)} %)
+🧾 Ventes Factures B2B : ${_fmtMru(b2bSalesMru)} (${b2bPct.toStringAsFixed(1)} %)
+💰 *TOTAL VENTES* : *${_fmtMru(salesMru)}* (100 %)
 📦 Achats : -${_fmtMru(purchasesMru)} (${purchasesPct.toStringAsFixed(1)} %)
 💸 Dépenses : -${_fmtMru(expensesMru)} (${expensesPct.toStringAsFixed(1)} %)
 👥 Salaires : -${_fmtMru(salariesMru)} (${salariesPct.toStringAsFixed(1)} %)
@@ -1865,13 +1893,24 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
                 spacing: 6,
                 children: [
                   OutlinedButton.icon(
+                    onPressed: exportRatioCsv,
+                    icon: const Icon(Icons.table_chart_rounded, size: 15),
+                    label: const Text('Excel/CSV',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: exportRatioPdf,
                     icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
                     label: const Text('PDF',
                         style: TextStyle(
                             fontSize: 11.5, fontWeight: FontWeight.w800)),
                   ),
-                  OutlinedButton.icon(
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF16A34A),
+                      foregroundColor: Colors.white,
+                    ),
                     onPressed: shareRatioWhatsApp,
                     icon: const Icon(Icons.share_rounded, size: 15),
                     label: const Text('WhatsApp',
@@ -1898,7 +1937,13 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              ratioPill('💰 Ventes', _fmtMru(salesMru), '100%', p.primary),
+              ratioPill('💰 Total Ventes (POS+B2B)', _fmtMru(salesMru), '100%', p.primary),
+              if (b2bSalesMru > 0) ...[
+                ratioPill('🛒 Ventes POS', _fmtMru(posSalesMru),
+                    '${posPct.toStringAsFixed(1)}%', Colors.blue),
+                ratioPill('🧾 Ventes B2B', _fmtMru(b2bSalesMru),
+                    '${b2bPct.toStringAsFixed(1)}%', Colors.indigo),
+              ],
               ratioPill('📦 Achats', '-${_fmtMru(purchasesMru)}',
                   '${purchasesPct.toStringAsFixed(1)}%', p.warning),
               ratioPill('💸 Dépenses', '-${_fmtMru(expensesMru)}',
