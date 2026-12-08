@@ -4089,6 +4089,233 @@ function createApp(options = {}) {
         return sendJson(res, 200, { ok: true, deleted: nid });
       }
 
+      // 7b. GET /api/admin/tenants/:id/activity?period=today|yesterday|7d|30d|all
+      // Super-Admin Read-Only Live Observer for a client's POS transactions, Z-closings, purchases, expenses, B2B invoices & audit logs
+      const adminActivityMatch = p.match(/^\/api\/admin\/tenants\/([^/]+)\/activity$/);
+      if (req.method === 'GET' && adminActivityMatch) {
+        const key = decodeURIComponent(adminActivityMatch[1]);
+        const tenant = database
+          .prepare('SELECT * FROM tenants WHERE tenant_code = ? OR CAST(id AS TEXT) = ? LIMIT 1')
+          .get(key, key);
+        if (!tenant) return sendJson(res, 404, { error: 'Tenant not found' });
+
+        const period = (url.searchParams.get('period') || 'today').trim().toLowerCase();
+        const now = new Date();
+        const pad2 = (n) => String(n).padStart(2, '0');
+        const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+        let startDate = null;
+        let endDate = null;
+        if (period === 'today') {
+          startDate = ymd(now);
+        } else if (period === 'yesterday') {
+          const y = new Date(now.getTime() - 86400000);
+          startDate = ymd(y);
+          endDate = ymd(now);
+        } else if (period === '7d') {
+          startDate = ymd(new Date(now.getTime() - 6 * 86400000));
+        } else if (period === '30d') {
+          startDate = ymd(new Date(now.getTime() - 29 * 86400000));
+        }
+
+        const inDateRange = (rawDate) => {
+          if (!startDate) return true;
+          const s = String(rawDate || '').slice(0, 10);
+          if (!s) return true;
+          if (s < startDate) return false;
+          if (endDate && s >= endDate) return false;
+          return true;
+        };
+
+        const rawOrders = database.prepare(`
+          SELECT o.*, u.full_name AS cashier_full_name, u.username AS cashier_username
+          FROM orders o
+          LEFT JOIN users u ON u.id = o.user_id
+          WHERE o.tenant_id = ? AND COALESCE(o.is_training, 0) = 0
+          ORDER BY o.created_at DESC, o.id DESC
+          LIMIT 500
+        `).all(tenant.id);
+
+        const orders = rawOrders.filter((o) => inDateRange(o.created_at));
+        const orderIds = orders.slice(0, 120).map((o) => o.id);
+        const itemsByOrder = new Map();
+        if (orderIds.length > 0) {
+          const placeholders = orderIds.map(() => '?').join(',');
+          const itemRows = database.prepare(`
+            SELECT oi.order_id, oi.qty, oi.unit_price, oi.kitchen_station,
+                   COALESCE(pr.name_fr, 'Article') AS product_name
+            FROM order_items oi
+            LEFT JOIN products pr ON pr.id = oi.product_id
+            WHERE oi.order_id IN (${placeholders})
+          `).all(...orderIds);
+          for (const it of itemRows) {
+            if (!itemsByOrder.has(it.order_id)) itemsByOrder.set(it.order_id, []);
+            itemsByOrder.get(it.order_id).push({
+              name: it.product_name,
+              qty: Number(it.qty || 0),
+              unitPriceMru: Number(it.unit_price || 0),
+              station: it.kitchen_station || 'KITCHEN',
+            });
+          }
+        }
+
+        const byPaymentMethod = {};
+        const byChannel = {};
+        let totalRevenueMru = 0;
+        let totalDiscountsMru = 0;
+        let totalTvaMru = 0;
+        const formattedOrders = orders.slice(0, 150).map((o) => {
+          const tot = Number(o.total_mru || 0);
+          const disc = Number(o.discount_mru || 0);
+          const tva = Number(o.tva_mru || 0);
+          const status = String(o.status || 'PAID').toUpperCase();
+          if (status !== 'VOIDED' && status !== 'CANCELLED') {
+            totalRevenueMru += tot;
+            totalDiscountsMru += disc;
+            totalTvaMru += tva;
+            const ch = String(o.service_mode || o.channel || 'dine_in').toLowerCase();
+            byChannel[ch] = (byChannel[ch] || 0) + tot;
+            const pays = parseJson(o.payments_json, []);
+            if (Array.isArray(pays) && pays.length > 0) {
+              for (const pe of pays) {
+                const pm = normalizePayMethod(pe.walletLabel || pe.method || o.pay_method || 'Cash');
+                byPaymentMethod[pm] = (byPaymentMethod[pm] || 0) + Number(pe.amountMru ?? pe.amount ?? 0);
+              }
+            } else {
+              const pm = normalizePayMethod(o.pay_method || 'Cash');
+              byPaymentMethod[pm] = (byPaymentMethod[pm] || 0) + tot;
+            }
+          }
+          return {
+            id: o.id,
+            orderCode: o.order_code,
+            tableName: o.table_name || '',
+            serviceMode: o.service_mode || 'dine_in',
+            status,
+            payMethod: o.pay_method || 'Cash',
+            totalMru: tot,
+            tvaMru: tva,
+            discountMru: disc,
+            cashierName: o.cashier_full_name || o.cashier_username || 'Caissier',
+            customerName: o.customer_name || '',
+            customerPhone: o.customer_phone || '',
+            notes: o.notes || '',
+            createdAt: o.created_at || '',
+            items: itemsByOrder.get(o.id) || [],
+          };
+        });
+
+        const closingsZ = database.prepare(`
+          SELECT z.*, u.full_name AS cashier_full_name
+          FROM cash_closings_z z
+          LEFT JOIN users u ON u.id = z.user_id
+          WHERE z.tenant_id = ? AND COALESCE(z.is_training, 0) = 0
+          ORDER BY z.created_at DESC, z.id DESC
+          LIMIT 60
+        `).all(tenant.id).filter((z) => inDateRange(z.closed_at || z.created_at)).map((z) => ({
+          id: z.id,
+          expectedMru: Number(z.expected_mru || 0),
+          countedMru: Number(z.counted_mru || 0),
+          digitalMru: Number(z.digital_mru || 0),
+          varianceMru: Number(z.variance_mru || 0),
+          cashierName: z.cashier_full_name || z.approved_by || 'Staff',
+          closedAt: z.closed_at || z.created_at || '',
+          notes: z.notes || '',
+        }));
+
+        const purchases = database.prepare(`
+          SELECT * FROM resto_purchases
+          WHERE tenant_id = ?
+          ORDER BY doc_date DESC, id DESC
+          LIMIT 80
+        `).all(tenant.id).filter((r) => inDateRange(r.doc_date || r.created_at)).map((r) => ({
+          id: r.id,
+          docNumber: r.doc_number,
+          supplierName: r.supplier_name,
+          docDate: r.doc_date,
+          status: r.status,
+          totalTtcMru: Number(r.total_ttc_mru || 0),
+          paidMru: Number(r.paid_mru || 0),
+          payMethod: r.pay_method,
+        }));
+
+        const expenses = database.prepare(`
+          SELECT * FROM resto_expenses
+          WHERE tenant_id = ?
+          ORDER BY expense_date DESC, id DESC
+          LIMIT 80
+        `).all(tenant.id).filter((r) => inDateRange(r.expense_date || r.created_at)).map((r) => ({
+          id: r.id,
+          category: r.category,
+          label: r.label,
+          amountMru: Number(r.amount_mru || 0),
+          payMethod: r.pay_method,
+          expenseDate: r.expense_date,
+        }));
+
+        const invoices = database.prepare(`
+          SELECT * FROM resto_b2b_invoices
+          WHERE tenant_id = ?
+          ORDER BY doc_date DESC, id DESC
+          LIMIT 80
+        `).all(tenant.id).filter((r) => inDateRange(r.doc_date || r.created_at)).map((r) => ({
+          id: r.id,
+          docType: r.doc_type,
+          docNumber: r.doc_number,
+          clientName: r.client_name,
+          docDate: r.doc_date,
+          status: r.status,
+          totalTtcMru: Number(r.total_ttc_mru || 0),
+          paidMru: Number(r.paid_mru || 0),
+          payMethod: r.pay_method,
+        }));
+
+        const auditLogs = database.prepare(`
+          SELECT * FROM audit_logs
+          WHERE tenant_id = ? AND COALESCE(is_training, 0) = 0
+          ORDER BY created_at DESC, id DESC
+          LIMIT 100
+        `).all(tenant.id).filter((a) => inDateRange(a.created_at)).map((a) => ({
+          id: a.id,
+          actor: a.actor || 'Staff',
+          action: a.action || '',
+          title: a.title || '',
+          subtitle: a.subtitle || '',
+          entityType: a.entity_type || '',
+          timeLabel: a.time_label || '',
+          createdAt: a.created_at || '',
+        }));
+
+        const latestOrderAt = rawOrders.length > 0 ? rawOrders[0].created_at : null;
+        const latestAuditAt = auditLogs.length > 0 ? auditLogs[0].createdAt : null;
+        const lastActivityAt = [latestOrderAt, latestAuditAt].filter(Boolean).sort().reverse()[0] || null;
+
+        return sendJson(res, 200, {
+          ok: true,
+          period,
+          tenant: serializeTenant(tenant),
+          kpis: {
+            totalRevenueMru,
+            ordersCount: formattedOrders.length,
+            avgTicketMru: formattedOrders.length > 0 ? Math.round(totalRevenueMru / formattedOrders.length) : 0,
+            totalDiscountsMru,
+            totalTvaMru,
+            purchasesTotalMru: purchases.reduce((s, x) => s + x.totalTtcMru, 0),
+            expensesTotalMru: expenses.reduce((s, x) => s + x.amountMru, 0),
+            invoicesTotalMru: invoices.reduce((s, x) => s + x.totalTtcMru, 0),
+            closingsCount: closingsZ.length,
+            byPaymentMethod,
+            byChannel,
+            lastActivityAt,
+          },
+          orders: formattedOrders,
+          closingsZ,
+          purchases,
+          expenses,
+          invoices,
+          auditLogs,
+        });
+      }
+
       // 8. Create Tenant
       if (req.method === 'POST' && p === '/api/admin/tenants') {
         const parsed = await readJsonBody(req, standardLimit);

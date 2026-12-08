@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../utils/external_link.dart';
 import '../utils/file_reader.dart';
 import '../widgets/offline_license_card.dart';
+import 'tenant_live_observer_screen.dart';
 
 /// Fiche client complète : infos gérant, NIF/RC, matériel, fonctions, thèmes, édition, catalogue & licence Ed25519.
 class StoreDetailScreen extends StatefulWidget {
@@ -700,6 +701,28 @@ class _StoreDetailScreenState extends State<StoreDetailScreen> {
         backgroundColor: FTColors.night,
         title: Text(s.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: const Color(0xFF04130D),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              icon: const Icon(Icons.visibility_rounded, size: 17),
+              label: const Text(
+                'Observer Live',
+                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5),
+              ),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => TenantLiveObserverScreen(store: s),
+                  ),
+                );
+              },
+            ),
+          ),
           IconButton(
             tooltip: 'Modifier',
             icon: const Icon(Icons.edit_outlined, color: FTColors.ochre),

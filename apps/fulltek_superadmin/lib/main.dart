@@ -7,6 +7,7 @@ import 'models/models.dart';
 import 'screens/admin_login_screen.dart';
 import 'screens/new_store_wizard.dart';
 import 'screens/store_detail_screen.dart';
+import 'screens/tenant_live_observer_screen.dart';
 import 'services/api_service.dart';
 import 'theme/app_theme.dart';
 import 'utils/file_reader.dart';
@@ -2310,6 +2311,40 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      TenantLiveObserverScreen(store: s),
+                                ),
+                              );
+                            },
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                              backgroundColor: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                side: BorderSide(
+                                  color: const Color(0xFF10B981)
+                                      .withValues(alpha: 0.45),
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.visibility_rounded,
+                                size: 15, color: Color(0xFF10B981)),
+                            label: const Text(
+                              'Observer Live',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF10B981),
+                              ),
+                            ),
+                          ),
                           if (showLock)
                             TextButton.icon(
                               onPressed: () => _toggleLock(s),

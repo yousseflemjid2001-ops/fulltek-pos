@@ -505,6 +505,22 @@ class ApiService {
       return ApiResult.success(null, statusCode: res.status);
     });
   }
+
+  /// Super-Admin Live Read-Only Observer: fetches a client's real-time POS orders,
+  /// Z-closings, supplier purchases, expenses, B2B invoices & audit logs.
+  static Future<ApiResult<Map<String, dynamic>>> fetchTenantActivity(
+    String tenantIdOrCode, {
+    String period = 'today',
+  }) async {
+    return _guard(() async {
+      final res = await _send(
+        'GET',
+        '/api/admin/tenants/${Uri.encodeComponent(tenantIdOrCode)}/activity?period=${Uri.encodeComponent(period)}',
+        timeout: const Duration(seconds: 12),
+      );
+      return ApiResult.success(res.json, statusCode: res.status);
+    });
+  }
 }
 
 class TenantUserAccount {
