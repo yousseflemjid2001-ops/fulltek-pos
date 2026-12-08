@@ -1932,6 +1932,44 @@ class PosStore extends ChangeNotifier {
         .toList();
   }
 
+  /// Renews an expired Cloud JWT (HTTP 401) in-place WITHOUT clearing any local
+  /// orders or Offline-First SyncQueue, then immediately pushes pending operations.
+  Future<String?> refreshCloudSession(String username, String password) async {
+    final u = username.trim();
+    if (u.isEmpty || password.isEmpty) {
+      return 'Identifiant et mot de passe requis.';
+    }
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/auth/login',
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'username': u, 'password': password}),
+      );
+      if (res.statusCode == 401) {
+        return 'Identifiant ou mot de passe incorrect.';
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return 'Erreur serveur (HTTP ${res.statusCode}).';
+      }
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final token = data['token'] as String?;
+      if (token == null || token.isEmpty) {
+        return 'Jeton de session invalide.';
+      }
+      cloudJwtToken = token;
+      accountOffline = false;
+      cloudConnected = true;
+      accountLoggedIn = true;
+      lastSyncMessage = '✅ Session Cloud renouvelée (90 jours) — synchronisation en cours...';
+      notifyListeners();
+      await syncPendingToCloud();
+      return null;
+    } catch (_) {
+      return 'Serveur Cloud injoignable.';
+    }
+  }
+
   Future<String?> loginAccount(String username, String password) async {
     final u = username.trim();
     if (u.isEmpty || password.isEmpty) {

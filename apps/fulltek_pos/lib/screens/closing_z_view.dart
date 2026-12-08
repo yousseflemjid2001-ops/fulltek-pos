@@ -1216,6 +1216,94 @@ class _ClosingZViewState extends State<ClosingZView> {
     );
   }
 
+  Future<void> _openRenewCloudSessionDialog(PosStore store) async {
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    String? err;
+    bool loading = false;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('🔑 Renouveler la Session Cloud (90 jours)'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Votre session Cloud a expiré (HTTP 401). Reconnectez-vous ici sans perdre vos tickets locaux : la file d\'attente sera synchronisée immédiatement.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                if (err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(err!,
+                        style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                TextField(
+                  controller: userCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Identifiant compte restaurant',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Mot de passe',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: loading ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.cloud_done_rounded, size: 17),
+              label: Text(loading ? 'Connexion...' : 'Renouveler & Synchroniser'),
+              onPressed: loading
+                  ? null
+                  : () async {
+                      setD(() {
+                        loading = true;
+                        err = null;
+                      });
+                      final e = await store.refreshCloudSession(
+                        userCtrl.text,
+                        passCtrl.text,
+                      );
+                      if (e != null) {
+                        if (ctx.mounted) {
+                          setD(() {
+                            loading = false;
+                            err = e;
+                          });
+                        }
+                        return;
+                      }
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    userCtrl.dispose();
+    passCtrl.dispose();
+  }
+
   Widget _buildSyncQueueCard(PosStore store, dynamic i18n, PosPalette p) {
     return Container(
       padding: const EdgeInsets.all(18),
@@ -1253,8 +1341,24 @@ class _ClosingZViewState extends State<ClosingZView> {
             Text(
               store.lastSyncMessage!,
               style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w700, color: p.accent),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: store.lastSyncMessage!.contains('401')
+                      ? p.danger
+                      : p.accent),
             ),
+            if (store.lastSyncMessage!.contains('401')) ...[
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: p.warning),
+                icon: const Icon(Icons.vpn_key_rounded, size: 16),
+                label: const Text(
+                  '🔑 Renouveler Session Cloud (90 jours) & Synchroniser',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                ),
+                onPressed: () => _openRenewCloudSessionDialog(store),
+              ),
+            ],
           ],
           const SizedBox(height: 12),
           Expanded(
