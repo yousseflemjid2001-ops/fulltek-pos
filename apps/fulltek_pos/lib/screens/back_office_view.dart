@@ -7573,7 +7573,10 @@ $words.
     final labelCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
     final newCatCtrl = TextEditingController();
+    final assetQtyCtrl = TextEditingController(text: '1');
+    final assetYearsCtrl = TextEditingController(text: '5');
     bool showNewCatInput = false;
+    bool linkToAsset = false;
     final payChoices = <String>{
       ..._payMethods,
       ...store.activeWallets,
@@ -7715,6 +7718,47 @@ $words.
                       onChanged: (v) => setD(() => includeTva = v),
                       title: const Text('Charge avec TVA 16 % déductible'),
                     ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: linkToAsset,
+                      onChanged: (v) => setD(() => linkToAsset = v),
+                      title: const Text(
+                        '🏗️ Enregistrer aussi en Immobilisation (Contrôle Audit)',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: const Text(
+                        'Ajoute automatiquement ce matériel (Qté × PU) au registre Immobilisations pour contrôle propriétaire.',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    if (linkToAsset) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: assetQtyCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                labelText: 'Quantité (pièces)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: assetYearsCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                labelText: 'Amortissement (ans)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (isSaving) ...[
                       const SizedBox(height: 10),
                       const LinearProgressIndicator(),
@@ -7747,8 +7791,30 @@ $words.
                           _toast(err, isError: true);
                           return;
                         }
+                        if (linkToAsset && amount > 0) {
+                          final qty =
+                              (int.tryParse(assetQtyCtrl.text.trim()) ?? 1)
+                                  .clamp(1, 999999);
+                          final yrs =
+                              (int.tryParse(assetYearsCtrl.text.trim()) ?? 5)
+                                  .clamp(1, 50);
+                          AccountingCapitalPanel.appendAssetFromCharge(
+                            tenantCode: store.tenantCode,
+                            name: labelCtrl.text.trim().isNotEmpty
+                                ? labelCtrl.text.trim()
+                                : cat,
+                            category: cat,
+                            quantity: qty,
+                            totalAmountMru: amount,
+                            usefulLifeYears: yrs,
+                            sourceRef:
+                                'Charge ($cat · ${store.currentStaff?.name ?? 'Staff'})',
+                          );
+                        }
                         if (ctx.mounted) Navigator.of(ctx).pop();
-                        _toast('Charge enregistrée en comptabilité.');
+                        _toast(linkToAsset
+                            ? 'Charge enregistrée + ajoutée au registre Immobilisations (Contrôle Audit).'
+                            : 'Charge enregistrée en comptabilité.');
                       },
                 child: isSaving
                     ? const SizedBox(
@@ -7766,6 +7832,8 @@ $words.
     labelCtrl.dispose();
     amountCtrl.dispose();
     newCatCtrl.dispose();
+    assetQtyCtrl.dispose();
+    assetYearsCtrl.dispose();
   }
 
   Future<void> _openInvoiceDialog(

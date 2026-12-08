@@ -1736,7 +1736,7 @@ function createApp(options = {}) {
             userId: userRow?.id ?? null,
             role: userRow?.role || 'OWNER',
           },
-          DEFAULT_EXPIRES_IN_SEC,
+          90 * 86400, // 90 jours pour les terminaux POS caisse (évite HTTP 401 après 24h)
           effectiveJwtSecret,
         );
         return sendJson(res, 200, {

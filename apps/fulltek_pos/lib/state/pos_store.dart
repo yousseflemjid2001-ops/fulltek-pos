@@ -5799,6 +5799,9 @@ class PosStore extends ChangeNotifier {
             'items': items.map((e) => e.toJson()).toList(),
           }),
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchCloudCatalog();
         await fetchBackOfficeData();
@@ -5844,6 +5847,9 @@ class PosStore extends ChangeNotifier {
           },
           body: jsonEncode({'amountMru': amountMru, 'payMethod': payMethod}),
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
         return null;
@@ -5884,6 +5890,9 @@ class PosStore extends ChangeNotifier {
             'notes': notes.trim(),
           }),
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
         return null;
@@ -5918,6 +5927,9 @@ class PosStore extends ChangeNotifier {
           '$apiBaseUrl/api/pos/backoffice/expenses/$id',
           headers: {'Authorization': 'Bearer $cloudJwtToken'},
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
         return null;
@@ -5968,6 +5980,9 @@ class PosStore extends ChangeNotifier {
             'items': items.map((e) => e.toJson()).toList(),
           }),
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
         return null;
@@ -6008,6 +6023,9 @@ class PosStore extends ChangeNotifier {
           '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId/convert',
           headers: {'Authorization': 'Bearer $cloudJwtToken'},
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
         return null;
@@ -6026,6 +6044,9 @@ class PosStore extends ChangeNotifier {
           '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId',
           headers: {'Authorization': 'Bearer $cloudJwtToken'},
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
         return null;
@@ -6061,6 +6082,9 @@ class PosStore extends ChangeNotifier {
             'conditionChannel': conditionChannel,
           }),
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchCloudCatalog();
         return null;
@@ -9014,6 +9038,9 @@ TOTAL TEST :                     250 MRU
             'recordAsExpense': recordAsExpense,
           }),
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchCloudCatalog();
         await fetchBackOfficeData();
@@ -9049,6 +9076,9 @@ TOTAL TEST :                     250 MRU
           },
           body: jsonEncode({'amountMru': amountMru, 'payMethod': payMethod}),
         );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
         return null;
