@@ -4459,6 +4459,35 @@ class PosStore extends ChangeNotifier {
   }
 
   /// Marks a ready KDS ticket as picked up by the customer so it clears from the Customer Call TV screen.
+  /// Marks all KDS tickets (and open waiting order) for [orderCode] as READY directly
+  /// from the Customer Call TV screen — essential when Kitchen Screen (KDS) is disabled!
+  void markKdsOrderReadyByCode(String orderCode) {
+    final code = orderCode.trim();
+    if (code.isEmpty) return;
+    bool changed = false;
+    final now = DateTime.now();
+    for (int i = 0; i < _kdsTickets.length; i++) {
+      if (_kdsTickets[i].orderCode == code &&
+          _kdsTickets[i].status != 'ready' &&
+          _kdsTickets[i].status != 'picked_up') {
+        _kdsTickets[i] = _kdsTickets[i].copyWith(
+          status: 'ready',
+          readyAt: now,
+        );
+        changed = true;
+      }
+    }
+    for (final entry in _openOrdersById.entries.toList()) {
+      if (entry.value.ticketNumber == code && entry.value.status != 'ready') {
+        _openOrdersById[entry.key] = entry.value.copyWith(status: 'ready');
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// Marks all ready KDS tickets for [orderCode] as picked_up so it clears
+  /// from the Customer Call TV screen.
   void markKdsOrderPickedUp(String orderCode) {
     final code = orderCode.trim();
     if (code.isEmpty) return;
@@ -4466,6 +4495,12 @@ class PosStore extends ChangeNotifier {
     for (int i = 0; i < _kdsTickets.length; i++) {
       if (_kdsTickets[i].orderCode == code && _kdsTickets[i].status == 'ready') {
         _kdsTickets[i] = _kdsTickets[i].copyWith(status: 'picked_up');
+        changed = true;
+      }
+    }
+    for (final entry in _openOrdersById.entries.toList()) {
+      if (entry.value.ticketNumber == code && entry.value.status == 'ready') {
+        _openOrdersById[entry.key] = entry.value.copyWith(status: 'open');
         changed = true;
       }
     }

@@ -260,7 +260,8 @@ class _KdsViewState extends State<KdsView> {
       required Color accent,
       required Map<String, String> entries,
       required IconData icon,
-      bool allowTapToDismiss = false,
+      void Function(String code)? onTapCard,
+      String? tapHint,
     }) {
       return Container(
         decoration: BoxDecoration(
@@ -350,8 +351,8 @@ class _KdsViewState extends State<KdsView> {
                         final entry = entries.entries.elementAt(idx);
                         return InkWell(
                           borderRadius: BorderRadius.circular(14),
-                          onTap: allowTapToDismiss
-                              ? () => store.markKdsOrderPickedUp(entry.key)
+                          onTap: onTapCard != null
+                              ? () => onTapCard(entry.key)
                               : null,
                           child: Container(
                             alignment: Alignment.center,
@@ -377,8 +378,8 @@ class _KdsViewState extends State<KdsView> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  allowTapToDismiss
-                                      ? '${entry.value} · Cliquer si retirée ✓'
+                                  tapHint != null
+                                      ? '${entry.value} · $tapHint'
                                       : entry.value,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -404,22 +405,29 @@ class _KdsViewState extends State<KdsView> {
       children: [
         Expanded(
           child: buildColumn(
-            title: '🍳 EN PRÉPARATION',
-            subtitle: 'Commandes en cours en cuisine / grill / bar',
+            title: store.lang == 'ar' ? '🍳 قيد التحضير' : '🍳 EN PRÉPARATION',
+            subtitle: store.lang == 'ar'
+                ? 'اضغط على أي رقم لتحويله إلى جاهز للاستلام'
+                : 'Cliquer sur un numéro pour le passer en PRÊTE À RETIRER ✅',
             accent: p.warning,
             entries: preparingCodes,
             icon: Icons.soup_kitchen_rounded,
+            onTapCard: store.markKdsOrderReadyByCode,
+            tapHint: store.lang == 'ar' ? 'اضغط ← جاهز ✅' : 'Cliquer → Prête ✅',
           ),
         ),
         const SizedBox(width: 14),
         Expanded(
           child: buildColumn(
-            title: '✅ PRÊTES À RETIRER !',
-            subtitle: 'Veuillez récupérer votre commande au comptoir',
+            title: store.lang == 'ar' ? '✅ جاهزة للاستلام !' : '✅ PRÊTES À RETIRER !',
+            subtitle: store.lang == 'ar'
+                ? 'يرجى استلام طلبك من الكاونتر'
+                : 'Veuillez récupérer votre commande au comptoir',
             accent: p.success,
             entries: readyCodes,
             icon: Icons.notifications_active_rounded,
-            allowTapToDismiss: true,
+            onTapCard: store.markKdsOrderPickedUp,
+            tapHint: store.lang == 'ar' ? 'اضغط عند التسليم ✓' : 'Cliquer si retirée ✓',
           ),
         ),
       ],
