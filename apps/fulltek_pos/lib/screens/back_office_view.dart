@@ -8173,6 +8173,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
             : '');
     final lineQtyCtrl = TextEditingController(text: '10');
     final lineCostCtrl = TextEditingController(text: '150');
+    final lineTotalCtrl = TextEditingController();
+    bool userOverrodeTotal = false;
     final purScanCtrl = TextEditingController();
     final purScanFocus = FocusNode();
     final purSearchCtrl = TextEditingController();
@@ -8212,8 +8214,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
           final linesSum =
               lines.fold<double>(0, (s, l) => s + l.lineTotalMru);
           final freight = double.tryParse(freightCtrl.text.trim()) ?? 0;
-          if (lines.isNotEmpty) {
-            totalCtrl.text = (linesSum + freight).toStringAsFixed(0);
+          final computedTotal = linesSum + freight;
+          if (lines.isNotEmpty && !userOverrodeTotal) {
+            totalCtrl.text = computedTotal.round().toString();
           }
           return AlertDialog(
             title: Row(
@@ -8549,9 +8552,21 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             flex: 2,
                             child: TextField(
                               controller: lineQtyCtrl,
-                              keyboardType: TextInputType.number,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
                               decoration: const InputDecoration(
                                   labelText: 'Qté', isDense: true),
+                              onChanged: (v) {
+                                final q = double.tryParse(v.trim()) ?? 0;
+                                final lt = double.tryParse(
+                                        lineTotalCtrl.text.trim()) ??
+                                    0;
+                                if (q > 0 && lt > 0) {
+                                  lineCostCtrl.text =
+                                      (lt / q).toStringAsFixed(4);
+                                }
+                              },
                             ),
                           ),
                           const SizedBox(width: 6),
@@ -8559,9 +8574,45 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             flex: 2,
                             child: TextField(
                               controller: lineCostCtrl,
-                              keyboardType: TextInputType.number,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
                               decoration: const InputDecoration(
                                   labelText: 'P.U MRU', isDense: true),
+                              onChanged: (v) {
+                                final pu = double.tryParse(v.trim()) ?? 0;
+                                final q = double.tryParse(
+                                        lineQtyCtrl.text.trim()) ??
+                                    0;
+                                if (q > 0 && pu > 0) {
+                                  lineTotalCtrl.text =
+                                      (q * pu).round().toString();
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: lineTotalCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              decoration: const InputDecoration(
+                                  labelText: 'Total Ligne',
+                                  hintText: 'ex: 2300',
+                                  isDense: true),
+                              onChanged: (v) {
+                                final lt = double.tryParse(v.trim()) ?? 0;
+                                final q = double.tryParse(
+                                        lineQtyCtrl.text.trim()) ??
+                                    0;
+                                if (q > 0 && lt > 0) {
+                                  lineCostCtrl.text =
+                                      (lt / q).toStringAsFixed(4);
+                                }
+                              },
                             ),
                           ),
                           IconButton.filledTonal(
@@ -8573,11 +8624,17 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               final q =
                                   double.tryParse(lineQtyCtrl.text.trim()) ??
                                       0;
-                              final c =
-                                  double.tryParse(lineCostCtrl.text.trim()) ??
-                                      0;
+                              final lt = double.tryParse(
+                                      lineTotalCtrl.text.trim()) ??
+                                  0;
+                              final c = (lt > 0 && q > 0)
+                                  ? (lt / q)
+                                  : (double.tryParse(
+                                          lineCostCtrl.text.trim()) ??
+                                      0);
                               if (ing == null || q <= 0 || c <= 0) return;
                               setD(() {
+                                userOverrodeTotal = false;
                                 lines.add(RestoPurchaseLine(
                                   ingredientId: ing.id,
                                   name: ing.nameFr,
@@ -8585,10 +8642,18 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                   qty: q,
                                   unitCostMru: c,
                                 ));
+                                lineTotalCtrl.clear();
                               });
                             },
                           ),
                         ],
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text(
+                          '💡 Astuce carton/pack : saisissez Qté (ex: 24) + Total Ligne (ex: 2300) → le P.U exact (95.8333) est calculé automatiquement sans perte d\'arrondi.',
+                          style: TextStyle(fontSize: 10.5, color: Colors.blueGrey),
+                        ),
                       ),
                       if (lines.isNotEmpty) ...[
                         const SizedBox(height: 8),
@@ -8599,11 +8664,13 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             final l = lines[i];
                             return InputChip(
                               label: Text(
-                                '${l.name}: ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(0)} = ${l.lineTotalMru.toStringAsFixed(0)} MRU',
+                                '${l.name}: ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(2)} = ${l.lineTotalMru.toStringAsFixed(0)} MRU',
                                 style: const TextStyle(fontSize: 11.5),
                               ),
-                              onDeleted: () =>
-                                  setD(() => lines.removeAt(i)),
+                              onDeleted: () => setD(() {
+                                userOverrodeTotal = false;
+                                lines.removeAt(i);
+                              }),
                             );
                           }),
                         ),
@@ -8618,7 +8685,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
                                 labelText: 'Frais Transport / Approche (MRU)'),
-                            onChanged: (_) => setD(() {}),
+                            onChanged: (_) => setD(() {
+                              userOverrodeTotal = false;
+                            }),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -8627,11 +8696,51 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             controller: totalCtrl,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
-                                labelText: 'Montant Total TTC (MRU) *'),
+                              labelText: 'Montant Total Facture TTC (MRU) *',
+                              helperText:
+                                  'Modifiable au montant exact de la facture papier',
+                              helperMaxLines: 2,
+                            ),
+                            onChanged: (_) => setD(() {
+                              userOverrodeTotal = true;
+                            }),
                           ),
                         ),
                       ],
                     ),
+                    Builder(builder: (_) {
+                      final cur = double.tryParse(totalCtrl.text.trim()) ?? 0;
+                      if (cur <= 0) return const SizedBox.shrink();
+                      final nearest100 = ((cur / 100).round() * 100).toDouble();
+                      final nearest50 = ((cur / 50).round() * 50).toDouble();
+                      final suggested = (nearest100 - cur).abs() > 0 &&
+                              (nearest100 - cur).abs() <= 5
+                          ? nearest100
+                          : ((nearest50 - cur).abs() > 0 &&
+                                  (nearest50 - cur).abs() <= 5
+                              ? nearest50
+                              : 0.0);
+                      if (suggested <= 0) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: ActionChip(
+                            avatar: const Icon(Icons.auto_fix_high_rounded,
+                                size: 15),
+                            label: Text(
+                              'Arrondir au montant facture : ${suggested.toStringAsFixed(0)} MRU',
+                              style: const TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w800),
+                            ),
+                            onPressed: () => setD(() {
+                              userOverrodeTotal = true;
+                              totalCtrl.text = suggested.toStringAsFixed(0);
+                            }),
+                          ),
+                        ),
+                      );
+                    }),
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -8726,8 +8835,12 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               .firstOrNull;
                           final q =
                               double.tryParse(lineQtyCtrl.text.trim()) ?? 0;
-                          final c =
-                              double.tryParse(lineCostCtrl.text.trim()) ?? 0;
+                          final lt =
+                              double.tryParse(lineTotalCtrl.text.trim()) ?? 0;
+                          final c = (lt > 0 && q > 0)
+                              ? (lt / q)
+                              : (double.tryParse(lineCostCtrl.text.trim()) ??
+                                  0);
                           if (ing != null && q > 0 && c > 0) {
                             lines.add(RestoPurchaseLine(
                               ingredientId: ing.id,
@@ -8736,8 +8849,11 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               qty: q,
                               unitCostMru: c,
                             ));
-                            totalCtrl.text =
-                                ((q * c) + fr).toStringAsFixed(0);
+                            if (!userOverrodeTotal) {
+                              final exactAmt = lt > 0 ? lt : (q * c);
+                              totalCtrl.text =
+                                  (exactAmt + fr).round().toString();
+                            }
                           }
                         }
                         final total =
