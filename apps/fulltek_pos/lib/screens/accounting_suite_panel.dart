@@ -410,6 +410,9 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
   ];
 
   final List<_ChartAccount> _customAccounts = [];
+  /// Maps a default account code (e.g. '443') to a user-edited code (e.g. '4431')
+  /// so modifying any account code updates the Plan Comptable AND all journals/reports!
+  final Map<String, String> _codeAliases = {};
   final List<_ManualOdEntry> _manualEntries = [];
 
   String _standardId = 'PCM'; // PCM | SYSCOHADA | PCG
@@ -418,6 +421,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
   String _journalQuery = '';
   String _selectedLedgerAccount = '560';
   bool _showPlanComptable = false;
+
+  String _resolveCode(String baseCode) => _codeAliases[baseCode] ?? baseCode;
 
   _StandardCodes get _std => switch (_standardId) {
         'SYSCOHADA' => _syscohadaStd,
@@ -438,6 +443,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
 
   String get _odStorageKey => 'fulltek_accounting_od_v1$_tenantSuffix';
   String get _coaStorageKey => 'fulltek_accounting_coa_v1$_tenantSuffix';
+  String get _aliasesStorageKey => 'fulltek_accounting_aliases_v1$_tenantSuffix';
   String get _stdStorageKey => 'fulltek_accounting_standard_v1$_tenantSuffix';
   String get _capitalStorageKey => 'fulltek_accounting_capital_v1$_tenantSuffix';
 
@@ -481,12 +487,24 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         }
       }
     } catch (_) {}
+    try {
+      final rawAliases = localStorageRead(_aliasesStorageKey);
+      if (rawAliases != null && rawAliases.trim().isNotEmpty) {
+        final m = jsonDecode(rawAliases);
+        _codeAliases.clear();
+        if (m is Map) {
+          for (final e in m.entries) {
+            _codeAliases['${e.key}'] = '${e.value}';
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   void _setStandard(String std) {
     setState(() {
       _standardId = std;
-      _selectedLedgerAccount = _std.caisse;
+      _selectedLedgerAccount = _resolveCode(_std.caisse);
     });
     try {
       localStorageWrite(_stdStorageKey, std);
@@ -508,13 +526,19 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         _coaStorageKey,
         jsonEncode(_customAccounts.map((a) => a.toJson()).toList()),
       );
+      localStorageWrite(_aliasesStorageKey, jsonEncode(_codeAliases));
     } catch (_) {}
   }
 
   List<_ChartAccount> get _allAccounts {
     final map = <String, _ChartAccount>{};
     for (final a in _baseCoa) {
-      map[a.code] = a;
+      final mappedCode = _resolveCode(a.code);
+      map[mappedCode] = _ChartAccount(
+        code: mappedCode,
+        label: a.label,
+        accountClass: int.tryParse(mappedCode[0]) ?? a.accountClass,
+      );
     }
     for (final a in _customAccounts) {
       map[a.code] = a;
@@ -647,13 +671,14 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       String? customId,
     }) {
       if (debit <= 0.001 && credit <= 0.001) return;
+      final resolvedAcc = isManual ? account : _resolveCode(account);
       lines.add(_JournalLine(
         id: customId ?? 'JL-${seq++}',
         date: date,
         journal: journal,
         ref: ref,
-        accountCode: account,
-        accountLabel: _accountName(account),
+        accountCode: resolvedAcc,
+        accountLabel: _accountName(resolvedAcc),
         description: desc,
         debit: debit,
         credit: credit,
@@ -1242,9 +1267,10 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
     amtCtrl.dispose();
   }
 
-  Future<void> _openAddChartAccountDialog() async {
-    final codeCtrl = TextEditingController();
-    final labelCtrl = TextEditingController();
+  Future<void> _openAddChartAccountDialog({_ChartAccount? existing}) async {
+    final isEdit = existing != null;
+    final codeCtrl = TextEditingController(text: existing?.code ?? '');
+    final labelCtrl = TextEditingController(text: existing?.label ?? '');
     String? err;
 
     await showDialog<void>(
@@ -1252,9 +1278,11 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: Text('📋 Ajouter un Compte (${_std.id})'),
+          title: Text(isEdit
+              ? '✏️ Modifier le Compte ${existing.code}'
+              : '📋 Ajouter un Compte (${_std.id})'),
           content: SizedBox(
-            width: 390,
+            width: 400,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1268,7 +1296,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
                   controller: codeCtrl,
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
-                    labelText: 'N° de Compte (ex: ${_std.banque}1, ${_std.loyer}1) *',
+                    labelText:
+                        'N° de Compte (ex: ${_std.banque}1, ${_std.loyer}1) *',
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1297,12 +1326,29 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
                 }
                 final cls = int.parse(c[0]).clamp(1, 7);
                 setState(() {
+                  if (existing != null && existing.code != c) {
+                    // Remap base account alias if this code originated from a base account
+                    String? baseKey;
+                    for (final b in _baseCoa) {
+                      if (_resolveCode(b.code) == existing.code) {
+                        baseKey = b.code;
+                        break;
+                      }
+                    }
+                    if (baseKey != null) {
+                      _codeAliases[baseKey] = c;
+                    }
+                    _customAccounts.removeWhere((a) => a.code == existing.code);
+                    if (_selectedLedgerAccount == existing.code) {
+                      _selectedLedgerAccount = c;
+                    }
+                  }
                   _customAccounts.removeWhere((a) => a.code == c);
                   _customAccounts.add(_ChartAccount(
                     code: c,
                     label: l,
                     accountClass: cls,
-                    custom: true,
+                    custom: existing == null || existing.custom,
                   ));
                 });
                 _saveCustomAccounts();
@@ -2103,6 +2149,13 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            IconButton(
+                              tooltip: 'Modifier le N° ou l\'intitulé du compte',
+                              icon: Icon(Icons.edit_outlined,
+                                  size: 16, color: p.primary),
+                              onPressed: () =>
+                                  _openAddChartAccountDialog(existing: a),
+                            ),
                             TextButton(
                               onPressed: () => setState(() {
                                 _selectedLedgerAccount = a.code;
