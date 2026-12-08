@@ -8627,13 +8627,30 @@ class PosStore extends ChangeNotifier {
       ));
     }
 
+    // Helper so date-only Back-Office docs (YYYY-MM-DD) sort cleanly on their day
+    // instead of appearing buried at 00:00 below morning POS tickets.
+    DateTime parseBackOfficeDocDate(String rawDate) {
+      final parsed = DateTime.tryParse(rawDate);
+      if (parsed == null) return DateTime.now();
+      if (rawDate.trim().length <= 10) {
+        final now = DateTime.now();
+        final isToday = parsed.year == now.year &&
+            parsed.month == now.month &&
+            parsed.day == now.day;
+        return isToday
+            ? DateTime(parsed.year, parsed.month, parsed.day, now.hour, now.minute)
+            : DateTime(parsed.year, parsed.month, parsed.day, 23, 59);
+      }
+      return parsed.toLocal();
+    }
+
     // 3. Factures B2B encaissées, Achats & Dépenses Back-Office
     for (final inv in restoInvoices) {
       if (inv.paidMru <= 0) continue;
       if (normalizeTreasuryAccount(inv.payMethod) != target) continue;
-      final dt = DateTime.tryParse(inv.docDate) ?? DateTime.now();
+      final dt = parseBackOfficeDocDate(inv.docDate);
       entries.add((
-        date: dt.toLocal(),
+        date: dt,
         piece: inv.docNumber,
         category: 'FACTURE B2B',
         label: 'Encaissement ${inv.docNumber} · ${inv.clientName}',
@@ -8643,9 +8660,9 @@ class PosStore extends ChangeNotifier {
     for (final pur in restoPurchases) {
       if (pur.paidMru <= 0) continue;
       if (normalizeTreasuryAccount(pur.payMethod) != target) continue;
-      final dt = DateTime.tryParse(pur.docDate) ?? DateTime.now();
+      final dt = parseBackOfficeDocDate(pur.docDate);
       entries.add((
-        date: dt.toLocal(),
+        date: dt,
         piece: pur.docNumber,
         category: 'ACHAT STOCK',
         label: 'Achat ${pur.docNumber} · ${pur.supplierName}',
@@ -8655,9 +8672,9 @@ class PosStore extends ChangeNotifier {
     for (final exp in restoExpenses) {
       if (exp.payMethod.toLowerCase() == 'stock') continue;
       if (normalizeTreasuryAccount(exp.payMethod) != target) continue;
-      final dt = DateTime.tryParse(exp.expenseDate) ?? DateTime.now();
+      final dt = parseBackOfficeDocDate(exp.expenseDate);
       entries.add((
-        date: dt.toLocal(),
+        date: dt,
         piece: exp.ref.isNotEmpty ? exp.ref : 'DEP-${exp.id}',
         category: 'DÉPENSE',
         label: '${exp.category} · ${exp.label}',

@@ -5569,107 +5569,227 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
       printReportA4Html('Grand Livre $account', html);
     }
 
+    void shareLedgerWhatsApp() {
+      final msg = '''💳 *Grand Livre · $account (${_treasuryCodeFor(account)})*
+🏢 ${store.tenantName}
+• Total Entrées : +${totalIn.toStringAsFixed(0)} MRU
+• Total Sorties / Retraits : -${totalOut.toStringAsFixed(0)} MRU
+• *Solde Actuel : ${currentBalance.toStringAsFixed(0)} MRU*
+• Mouvements : ${entries.length} opération(s)''';
+      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+    }
+
+    String ledgerFilter = 'ALL'; // ALL | IN | OUT | DEPENSE | ACHAT | PAIE | TIERS
+
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.surface,
-        title: Row(
-          children: [
-            Icon(Icons.account_balance_wallet_rounded, color: p.primary),
-            const SizedBox(width: 8),
-            Expanded(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final visibleEntries = entries.where((e) {
+            switch (ledgerFilter) {
+              case 'IN':
+                return e.deltaMru > 0;
+              case 'OUT':
+                return e.deltaMru < 0;
+              case 'DEPENSE':
+                return e.category.contains('DÉPENSE');
+              case 'ACHAT':
+                return e.category.contains('ACHAT');
+              case 'PAIE':
+                return e.category.contains('PAIE');
+              case 'TIERS':
+                return e.category.contains('CLIENT') ||
+                    e.category.contains('FOURN');
+              default:
+                return true;
+            }
+          }).toList();
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.account_balance_wallet_rounded,
+                        color: p.primary),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            'Grand Livre · $account (${_treasuryCodeFor(account)})',
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w900)),
+                        Text(
+                          'Entrées: +${totalIn.toStringAsFixed(0)} MRU · Sorties: -${totalOut.toStringAsFixed(0)} MRU · Solde: ${currentBalance.toStringAsFixed(0)} MRU',
+                          style: TextStyle(fontSize: 12, color: p.textMuted),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: exportLedgerCsv,
+                      icon: const Icon(Icons.table_chart_rounded, size: 15),
+                      label: const Text('Excel'),
+                    ),
+                    const SizedBox(width: 6),
+                    OutlinedButton.icon(
+                      onPressed: exportLedgerPdf,
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
+                      label: const Text('PDF A4'),
+                    ),
+                    const SizedBox(width: 6),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: shareLedgerWhatsApp,
+                      icon: const Icon(Icons.share_rounded, size: 15),
+                      label: const Text('WhatsApp'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 800,
+              height: 460,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Grand Livre · $account (${_treasuryCodeFor(account)})'),
-                  Text(
-                    'Entrées: +${totalIn.toStringAsFixed(0)} MRU · Sorties: -${totalOut.toStringAsFixed(0)} MRU · Solde: ${currentBalance.toStringAsFixed(0)} MRU',
-                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final f in const [
+                        ('ALL', 'Tout'),
+                        ('OUT', '↓ Sorties / Retraits'),
+                        ('IN', '↑ Entrées'),
+                        ('DEPENSE', '💸 Dépenses'),
+                        ('ACHAT', '📦 Achats'),
+                        ('PAIE', '👥 Paie 421'),
+                        ('TIERS', '🤝 Tiers 411/401'),
+                      ])
+                        ChoiceChip(
+                          selected: ledgerFilter == f.$1,
+                          label: Text(f.$2,
+                              style: const TextStyle(fontSize: 11.5)),
+                          onSelected: (_) =>
+                              setD(() => ledgerFilter = f.$1),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: visibleEntries.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Aucun mouvement pour ce filtre sur $account.',
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            child: DataTable(
+                              headingRowHeight: 36,
+                              dataRowMinHeight: 38,
+                              dataRowMaxHeight: 46,
+                              columnSpacing: 14,
+                              columns: const [
+                                DataColumn(
+                                    label: Text('Date',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800))),
+                                DataColumn(
+                                    label: Text('Pièce',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800))),
+                                DataColumn(
+                                    label: Text('Type',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800))),
+                                DataColumn(
+                                    label: Text('Opération',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800))),
+                                DataColumn(
+                                    label: Text('Entrée / Sortie',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800)),
+                                    numeric: true),
+                              ],
+                              rows: visibleEntries.map((e) {
+                                final dtStr =
+                                    '${e.date.day.toString().padLeft(2, '0')}/${e.date.month.toString().padLeft(2, '0')} ${e.date.hour.toString().padLeft(2, '0')}:${e.date.minute.toString().padLeft(2, '0')}';
+                                final isPos = e.deltaMru >= 0;
+                                return DataRow(cells: [
+                                  DataCell(Text(dtStr,
+                                      style: const TextStyle(fontSize: 11.5))),
+                                  DataCell(Text(e.piece,
+                                      style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700))),
+                                  DataCell(Text(e.category,
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800))),
+                                  DataCell(ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 280),
+                                    child: Text(e.label,
+                                        overflow: TextOverflow.ellipsis,
+                                        style:
+                                            const TextStyle(fontSize: 11.5)),
+                                  )),
+                                  DataCell(Text(
+                                    '${isPos ? '+' : '-'}${e.deltaMru.abs().toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 12,
+                                      color:
+                                          isPos ? p.success : Colors.redAccent,
+                                    ),
+                                  )),
+                                ]);
+                              }).toList(),
+                            ),
+                          ),
                   ),
                 ],
               ),
             ),
-            OutlinedButton.icon(
-              onPressed: exportLedgerCsv,
-              icon: const Icon(Icons.table_chart_rounded, size: 15),
-              label: const Text('Excel'),
-            ),
-            const SizedBox(width: 6),
-            OutlinedButton.icon(
-              onPressed: exportLedgerPdf,
-              icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
-              label: const Text('PDF A4'),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 780,
-          height: 440,
-          child: entries.isEmpty
-              ? Center(
-                  child: Text(
-                    'Aucun mouvement enregistré sur $account.',
-                    style: TextStyle(color: p.textMuted),
-                  ),
-                )
-              : SingleChildScrollView(
-                  child: DataTable(
-                    headingRowHeight: 36,
-                    dataRowMinHeight: 38,
-                    dataRowMaxHeight: 46,
-                    columnSpacing: 14,
-                    columns: const [
-                      DataColumn(label: Text('Date', style: TextStyle(fontWeight: FontWeight.w800))),
-                      DataColumn(label: Text('Pièce', style: TextStyle(fontWeight: FontWeight.w800))),
-                      DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.w800))),
-                      DataColumn(label: Text('Opération', style: TextStyle(fontWeight: FontWeight.w800))),
-                      DataColumn(label: Text('Entrée / Sortie', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-                    ],
-                    rows: entries.map((e) {
-                      final dtStr =
-                          '${e.date.day.toString().padLeft(2, '0')}/${e.date.month.toString().padLeft(2, '0')} ${e.date.hour.toString().padLeft(2, '0')}:${e.date.minute.toString().padLeft(2, '0')}';
-                      final isPos = e.deltaMru >= 0;
-                      return DataRow(cells: [
-                        DataCell(Text(dtStr, style: const TextStyle(fontSize: 11.5))),
-                        DataCell(Text(e.piece, style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, fontWeight: FontWeight.w700))),
-                        DataCell(Text(e.category, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800))),
-                        DataCell(ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 280),
-                          child: Text(e.label, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5)),
-                        )),
-                        DataCell(Text(
-                          '${isPos ? '+' : '-'}${e.deltaMru.abs().toStringAsFixed(0)} MRU',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 12,
-                            color: isPos ? p.success : Colors.redAccent,
-                          ),
-                        )),
-                      ]);
-                    }).toList(),
-                  ),
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Fermer'),
-          ),
-          FilledButton.tonalIcon(
-            icon: const Icon(Icons.fact_check_outlined, size: 17),
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _showTreasuryInventoryDialog(
-                store,
-                p,
-                store.computeTreasuryBalances(),
-                initialAccount: account,
-              );
-            },
-            label: const Text('Inventaire / Contrôler ce compte'),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.fact_check_outlined, size: 17),
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  _showTreasuryInventoryDialog(
+                    store,
+                    p,
+                    store.computeTreasuryBalances(),
+                    initialAccount: account,
+                  );
+                },
+                label: const Text('Inventaire / Contrôler ce compte'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -7222,7 +7342,11 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         saving = true;
                         err = null;
                       });
-                      final e = await store.payRestoPurchase(pur.id, amt);
+                      final e = await store.payRestoPurchase(
+                        pur.id,
+                        amt,
+                        payMethod: method,
+                      );
                       if (e != null) {
                         if (ctx.mounted) {
                           setD(() {
