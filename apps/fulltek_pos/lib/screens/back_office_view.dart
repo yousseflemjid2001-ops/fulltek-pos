@@ -66,6 +66,38 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _teamSubTab = 0; // 0 = Équipe & Droits, 1 = Identité Fiscale (NIF/RC)
   String? _selectedBomProductId;
 
+  // Filters for Facturation Ventes (Devis · BL · Facture)
+  String _invTypeFilter = 'ALL'; // ALL | FACTURE | BL | DEVIS
+  String _invStatusFilter = 'ALL'; // ALL | UNPAID | PAID | CONVERTED
+  String _invPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | YEAR | ALL
+  String _invSearchQuery = '';
+
+  // Filters for Factures & Réceptions Fournisseurs (Entrées Stock)
+  String _purStatusFilter = 'ALL'; // ALL | UNPAID | PAID
+  String _purPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | YEAR | ALL
+  String _purSearchQuery = '';
+
+  bool _matchesDocPeriod(String ymd, String period) {
+    if (period == 'ALL') return true;
+    final dt = DateTime.tryParse(ymd.length >= 10 ? ymd.substring(0, 10) : ymd);
+    if (dt == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final docDay = DateTime(dt.year, dt.month, dt.day);
+    switch (period) {
+      case 'TODAY':
+        return docDay == today;
+      case 'WEEK':
+        return !docDay.isBefore(today.subtract(const Duration(days: 6)));
+      case 'MONTH':
+        return dt.year == now.year && dt.month == now.month;
+      case 'YEAR':
+        return dt.year == now.year;
+      default:
+        return true;
+    }
+  }
+
   static const _expenseCategories = [
     'Loyer',
     'Salaires Équipe',
@@ -1146,128 +1178,289 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                           );
                         },
                       ))
-                : (store.restoPurchases.isEmpty
-                    ? Center(
-                        child: Text(
-                          'Aucune facture d\'achat enregistrée.',
-                          style: TextStyle(color: p.textMuted),
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: store.restoPurchases.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, idx) {
-                          final pur = store.restoPurchases[idx];
-                          final isPaid = pur.status == 'PAID';
-                          return Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: p.surface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: p.border),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Text(pur.docNumber,
-                                              style: TextStyle(
-                                                  fontWeight: FontWeight.w900,
-                                                  color: p.textPrimary)),
-                                          const SizedBox(width: 8),
-                                          Text(pur.supplierName,
-                                              style: TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  color: p.primary)),
-                                          const SizedBox(width: 8),
-                                          Text(pur.docDate,
-                                              style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  color: p.textMuted)),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        'HT: ${pur.subtotalHtMru.toStringAsFixed(0)} · TVA: ${pur.tvaMru.toStringAsFixed(0)} · Payé: ${pur.paidMru.toStringAsFixed(0)} MRU (${pur.payMethod})',
-                                        style: TextStyle(
-                                            fontSize: 12, color: p.textMuted),
-                                      ),
-                                      if (pur.items.isNotEmpty)
-                                        Padding(
-                                          padding:
-                                              const EdgeInsets.only(top: 3),
-                                          child: Text(
-                                            'Matières reçues : ${pur.items.map((l) => '${l.name} (${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(0)})').join(', ')}',
-                                            style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: p.accent,
-                                                fontWeight: FontWeight.w600),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      '${pur.totalTtcMru.toStringAsFixed(0)} MRU',
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 15,
-                                          color: p.textPrimary),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    if (isPaid)
-                                      Text('PAYÉ',
-                                          style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: p.success))
-                                    else
-                                      FilledButton.tonal(
-                                        onPressed: () =>
-                                            _openPayPurchaseDialog(store, pur),
-                                        child: Text(
-                                            'Régler ${pur.remainingMru.toStringAsFixed(0)} MRU'),
-                                      ),
-                                    const SizedBox(height: 4),
-                                    TextButton.icon(
-                                      style: TextButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 2),
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                      onPressed: () => _openPurchaseDialog(
-                                        store,
-                                        initialPurchase: pur,
-                                      ),
-                                      icon: const Icon(Icons.copy_rounded,
-                                          size: 14),
-                                      label: const Text(
-                                        'Copier / Renouveler',
-                                        style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ))),
+                : _buildPurchasesListWithFilters(store, p)),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPurchasesListWithFilters(PosStore store, PosPalette p) {
+    final q = _purSearchQuery.trim().toLowerCase();
+    final filtered = store.restoPurchases.where((pur) {
+      final isPaid = pur.status.toUpperCase() == 'PAID';
+      if (_purStatusFilter == 'PAID' && !isPaid) return false;
+      if (_purStatusFilter == 'UNPAID' && isPaid) return false;
+      if (!_matchesDocPeriod(pur.docDate, _purPeriodFilter)) return false;
+      if (q.isNotEmpty) {
+        final hay =
+            '${pur.docNumber} ${pur.supplierName} ${pur.notes} ${pur.items.map((e) => e.name).join(' ')}'
+                .toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    final sumTtc = filtered.fold<double>(0, (s, x) => s + x.totalTtcMru);
+    final sumRem = filtered.fold<double>(0, (s, x) => s + x.remainingMru);
+
+    void exportPurchasesCsv() {
+      final sb = StringBuffer()
+        ..writeln(
+            '\uFEFFNumero;Date;Fournisseur;HT (MRU);TVA (MRU);TTC (MRU);Paye (MRU);Reste (MRU);Statut;Mode;Articles');
+      for (final pur in filtered) {
+        final arts = pur.items
+            .map((l) => '${l.name} (${l.qty} ${l.unit})')
+            .join(', ')
+            .replaceAll('"', '""');
+        sb.writeln(
+            '"${pur.docNumber}";"${pur.docDate}";"${pur.supplierName.replaceAll('"', '""')}";${pur.subtotalHtMru.toStringAsFixed(0)};${pur.tvaMru.toStringAsFixed(0)};${pur.totalTtcMru.toStringAsFixed(0)};${pur.paidMru.toStringAsFixed(0)};${pur.remainingMru.toStringAsFixed(0)};"${pur.status}";"${pur.payMethod}";"$arts"');
+      }
+      downloadTextFile('achats_fournisseurs_$_purPeriodFilter.csv', sb.toString());
+    }
+
+    void exportPurchasesPdf() {
+      const esc = HtmlEscape();
+      final rows = filtered
+          .map((pur) => '<tr>'
+              '<td><b>${esc.convert(pur.docNumber)}</b></td>'
+              '<td>${esc.convert(pur.docDate)}</td>'
+              '<td>${esc.convert(pur.supplierName)}</td>'
+              '<td style="text-align:right;">${pur.totalTtcMru.toStringAsFixed(0)}</td>'
+              '<td style="text-align:right;color:#15803d;">${pur.paidMru.toStringAsFixed(0)}</td>'
+              '<td style="text-align:right;color:#dc2626;">${pur.remainingMru.toStringAsFixed(0)}</td>'
+              '<td>${esc.convert(pur.status)}</td>'
+              '</tr>')
+          .join('');
+      final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:10px;">
+  <h2 style="margin:0 0 4px;">Journal Factures & Réceptions Fournisseurs (Entrées Stock) — ${esc.convert(store.tenantName)}</h2>
+  <div style="font-size:12px;color:#475569;margin-bottom:10px;">Période : $_purPeriodFilter · Statut : $_purStatusFilter · ${filtered.length} pièce(s) · Total TTC : ${sumTtc.toStringAsFixed(0)} MRU · Reste Dû : ${sumRem.toStringAsFixed(0)} MRU</div>
+  <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+    <thead style="background:#e2e8f0;font-weight:800;">
+      <tr><th>N° Pièce</th><th>Date</th><th>Fournisseur</th><th style="text-align:right;">TTC (MRU)</th><th style="text-align:right;">Payé</th><th style="text-align:right;">Reste Dû</th><th>Statut</th></tr>
+    </thead>
+    <tbody>$rows</tbody>
+  </table>
+</div>''';
+      printReportA4Html('Journal Achats Fournisseurs', html);
+    }
+
+    void sharePurchasesWhatsApp() {
+      final msg = '''📦 *Factures & Réceptions Fournisseurs (${store.tenantName})*
+• Filtre : $_purStatusFilter ($_purPeriodFilter) · ${filtered.length} réception(s)
+• Total Achats TTC : *${sumTtc.toStringAsFixed(0)} MRU*
+• Reste à Payer : *${sumRem.toStringAsFixed(0)} MRU*''';
+      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.border),
+          ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final item in const [
+                ('ALL', 'Toutes'),
+                ('UNPAID', '⏳ Impayées'),
+                ('PAID', '✅ Payées'),
+              ])
+                ChoiceChip(
+                  selected: _purStatusFilter == item.$1,
+                  label: Text(item.$2, style: const TextStyle(fontSize: 12)),
+                  onSelected: (_) => setState(() => _purStatusFilter = item.$1),
+                ),
+              DropdownButton<String>(
+                value: _purPeriodFilter,
+                underline: const SizedBox.shrink(),
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary),
+                items: const [
+                  DropdownMenuItem(value: 'TODAY', child: Text("📅 Aujourd'hui")),
+                  DropdownMenuItem(value: 'WEEK', child: Text('📅 7 jours')),
+                  DropdownMenuItem(value: 'MONTH', child: Text('📅 Ce mois')),
+                  DropdownMenuItem(value: 'YEAR', child: Text('📅 Cette année')),
+                  DropdownMenuItem(value: 'ALL', child: Text('📅 Toutes dates')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _purPeriodFilter = v);
+                },
+              ),
+              SizedBox(
+                width: 210,
+                height: 36,
+                child: TextField(
+                  onChanged: (v) => setState(() => _purSearchQuery = v),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search, size: 17),
+                    hintText: 'Fournisseur, N°, article...',
+                    isDense: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              _kpiChip('${filtered.length} pièce(s)',
+                  '${sumTtc.toStringAsFixed(0)} MRU', p.primary, p),
+              if (sumRem > 0)
+                _kpiChip('Reste Dû', '${sumRem.toStringAsFixed(0)} MRU',
+                    p.danger, p),
+              OutlinedButton.icon(
+                onPressed: exportPurchasesCsv,
+                icon: const Icon(Icons.table_chart_rounded, size: 15),
+                label: const Text('Excel/CSV', style: TextStyle(fontSize: 11.5)),
+              ),
+              OutlinedButton.icon(
+                onPressed: exportPurchasesPdf,
+                icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
+                label: const Text('PDF', style: TextStyle(fontSize: 11.5)),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: sharePurchasesWhatsApp,
+                icon: const Icon(Icons.share_rounded, size: 15),
+                label: const Text('WhatsApp', style: TextStyle(fontSize: 11.5)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Text(
+                    store.restoPurchases.isEmpty
+                        ? 'Aucune facture d\'achat enregistrée.'
+                        : 'Aucune facture d\'achat ne correspond à ces filtres.',
+                    style: TextStyle(color: p.textMuted),
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final pur = filtered[idx];
+                    final isPaid = pur.status == 'PAID';
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(pur.docNumber,
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            color: p.textPrimary)),
+                                    const SizedBox(width: 8),
+                                    Text(pur.supplierName,
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: p.primary)),
+                                    const SizedBox(width: 8),
+                                    Text(pur.docDate,
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: p.textMuted)),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'HT: ${pur.subtotalHtMru.toStringAsFixed(0)} · TVA: ${pur.tvaMru.toStringAsFixed(0)} · Payé: ${pur.paidMru.toStringAsFixed(0)} MRU (${pur.payMethod})',
+                                  style: TextStyle(
+                                      fontSize: 12, color: p.textMuted),
+                                ),
+                                if (pur.items.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 3),
+                                    child: Text(
+                                      'Matières reçues : ${pur.items.map((l) => '${l.name} (${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(0)})').join(', ')}',
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: p.accent,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '${pur.totalTtcMru.toStringAsFixed(0)} MRU',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    color: p.textPrimary),
+                              ),
+                              const SizedBox(height: 4),
+                              if (isPaid)
+                                Text('PAYÉ',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.success))
+                              else
+                                FilledButton.tonal(
+                                  onPressed: () =>
+                                      _openPayPurchaseDialog(store, pur),
+                                  child: Text(
+                                      'Régler ${pur.remainingMru.toStringAsFixed(0)} MRU'),
+                                ),
+                              const SizedBox(height: 4),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () => _openPurchaseDialog(
+                                  store,
+                                  initialPurchase: pur,
+                                ),
+                                icon: const Icon(Icons.copy_rounded, size: 14),
+                                label: const Text(
+                                  'Copier / Renouveler',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -1990,14 +2183,86 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
   // =========================================================================
 
   Widget _buildB2bInvoices(PosStore store, PosPalette p) {
-    final totalB2b = store.restoInvoices
+    final q = _invSearchQuery.trim().toLowerCase();
+    final filteredInvoices = store.restoInvoices.where((inv) {
+      if (_invTypeFilter != 'ALL' &&
+          inv.docType.toUpperCase() != _invTypeFilter) {
+        return false;
+      }
+      final st = inv.status.toUpperCase();
+      if (_invStatusFilter == 'PAID' && st != 'PAID') return false;
+      if (_invStatusFilter == 'UNPAID' && (st == 'PAID' || st == 'CONVERTED')) {
+        return false;
+      }
+      if (_invStatusFilter == 'CONVERTED' && st != 'CONVERTED') return false;
+      if (!_matchesDocPeriod(inv.docDate, _invPeriodFilter)) return false;
+      if (q.isNotEmpty) {
+        final hay =
+            '${inv.docNumber} ${inv.clientName} ${inv.clientPhone} ${inv.docType} ${inv.items.map((e) => e.label).join(' ')}'
+                .toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    final totalB2b = filteredInvoices
         .where((i) => i.docType == 'FACTURE')
         .fold<double>(0, (s, i) => s + i.totalTtcMru);
-    final totalRemaining = store.restoInvoices
+    final totalRemaining = filteredInvoices
         .where((i) => i.docType == 'FACTURE')
         .fold<double>(0, (s, i) => s + i.remainingMru);
     final countDevis =
-        store.restoInvoices.where((i) => i.docType == 'DEVIS').length;
+        filteredInvoices.where((i) => i.docType == 'DEVIS' && i.status != 'CONVERTED').length;
+    final countBl =
+        filteredInvoices.where((i) => i.docType == 'BL' && i.status != 'CONVERTED').length;
+
+    void exportInvoicesCsv() {
+      final sb = StringBuffer()
+        ..writeln(
+            '\uFEFFType;Numero;Date;Client;Telephone;HT (MRU);TVA (MRU);TTC (MRU);Paye (MRU);Reste (MRU);Statut;Mode');
+      for (final i in filteredInvoices) {
+        sb.writeln(
+            '"${i.docType}";"${i.docNumber}";"${i.docDate}";"${i.clientName.replaceAll('"', '""')}";"${i.clientPhone}";${i.subtotalHtMru.toStringAsFixed(0)};${i.tvaMru.toStringAsFixed(0)};${i.totalTtcMru.toStringAsFixed(0)};${i.paidMru.toStringAsFixed(0)};${i.remainingMru.toStringAsFixed(0)};"${i.status}";"${i.payMethod}"');
+      }
+      downloadTextFile('facturation_b2b_${_invTypeFilter.toLowerCase()}.csv', sb.toString());
+    }
+
+    void exportInvoicesPdf() {
+      const esc = HtmlEscape();
+      final rows = filteredInvoices
+          .map((i) => '<tr>'
+              '<td><b>${esc.convert(i.docType)}</b></td>'
+              '<td>${esc.convert(i.docNumber)}</td>'
+              '<td>${esc.convert(i.docDate)}</td>'
+              '<td>${esc.convert(i.clientName)}</td>'
+              '<td style="text-align:right;">${i.totalTtcMru.toStringAsFixed(0)}</td>'
+              '<td style="text-align:right;color:#15803d;">${i.paidMru.toStringAsFixed(0)}</td>'
+              '<td style="text-align:right;color:#dc2626;">${i.remainingMru.toStringAsFixed(0)}</td>'
+              '<td>${esc.convert(i.status)}</td>'
+              '</tr>')
+          .join('');
+      final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:10px;">
+  <h2 style="margin:0 0 4px;">Journal Facturation Ventes (Devis · BL · Factures) — ${esc.convert(store.tenantName)}</h2>
+  <div style="font-size:12px;color:#475569;margin-bottom:10px;">Filtre : $_invTypeFilter · Période : $_invPeriodFilter · ${filteredInvoices.length} document(s) · Factures TTC : ${totalB2b.toStringAsFixed(0)} MRU · Créances : ${totalRemaining.toStringAsFixed(0)} MRU</div>
+  <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
+    <thead style="background:#e2e8f0;font-weight:800;">
+      <tr><th>Type</th><th>N° Pièce</th><th>Date</th><th>Client</th><th style="text-align:right;">TTC (MRU)</th><th style="text-align:right;">Réglé</th><th style="text-align:right;">Reste</th><th>Statut</th></tr>
+    </thead>
+    <tbody>$rows</tbody>
+  </table>
+</div>''';
+      printReportA4Html('Journal Facturation Ventes', html);
+    }
+
+    void shareInvoicesWhatsApp() {
+      final msg = '''📑 *Facturation Ventes (${store.tenantName})*
+• Filtre : $_invTypeFilter ($_invPeriodFilter) · ${filteredInvoices.length} doc(s)
+• Factures B2B TTC : *${totalB2b.toStringAsFixed(0)} MRU*
+• Créances restantes : *${totalRemaining.toStringAsFixed(0)} MRU*
+• Devis en cours : $countDevis · BL en cours : $countBl''';
+      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+    }
 
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -2018,11 +2283,12 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                       '${totalB2b.toStringAsFixed(0)} MRU', p.primary, p),
                   _kpiChip('Créances Clients B2B',
                       '${totalRemaining.toStringAsFixed(0)} MRU', p.warning, p),
-                  _kpiChip('Devis en cours', '$countDevis', p.accent, p),
+                  _kpiChip('Devis / BL en cours', '$countDevis / $countBl', p.accent, p),
                 ],
               ),
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 children: [
                   OutlinedButton.icon(
                     onPressed: () =>
@@ -2045,20 +2311,119 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
+          // Filter bar: Type + Period + Status + Search + Excel/PDF/WhatsApp
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final item in const [
+                  ('ALL', 'Tous'),
+                  ('FACTURE', '🧾 Factures'),
+                  ('BL', '🚚 BL'),
+                  ('DEVIS', '📋 Devis'),
+                ])
+                  ChoiceChip(
+                    selected: _invTypeFilter == item.$1,
+                    label: Text(item.$2, style: const TextStyle(fontSize: 12)),
+                    onSelected: (_) => setState(() => _invTypeFilter = item.$1),
+                  ),
+                const SizedBox(width: 4),
+                DropdownButton<String>(
+                  value: _invPeriodFilter,
+                  underline: const SizedBox.shrink(),
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary),
+                  items: const [
+                    DropdownMenuItem(value: 'TODAY', child: Text("📅 Aujourd'hui")),
+                    DropdownMenuItem(value: 'WEEK', child: Text('📅 7 jours')),
+                    DropdownMenuItem(value: 'MONTH', child: Text('📅 Ce mois')),
+                    DropdownMenuItem(value: 'YEAR', child: Text('📅 Cette année')),
+                    DropdownMenuItem(value: 'ALL', child: Text('📅 Toutes dates')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _invPeriodFilter = v);
+                  },
+                ),
+                DropdownButton<String>(
+                  value: _invStatusFilter,
+                  underline: const SizedBox.shrink(),
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary),
+                  items: const [
+                    DropdownMenuItem(value: 'ALL', child: Text('Tous statuts')),
+                    DropdownMenuItem(value: 'UNPAID', child: Text('⏳ Impayés / En cours')),
+                    DropdownMenuItem(value: 'PAID', child: Text('✅ Encaissés')),
+                    DropdownMenuItem(value: 'CONVERTED', child: Text('✓ Convertis')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _invStatusFilter = v);
+                  },
+                ),
+                SizedBox(
+                  width: 210,
+                  height: 36,
+                  child: TextField(
+                    onChanged: (v) => setState(() => _invSearchQuery = v),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search, size: 17),
+                      hintText: 'Client, N°, article...',
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: exportInvoicesCsv,
+                  icon: const Icon(Icons.table_chart_rounded, size: 15),
+                  label: const Text('Excel/CSV', style: TextStyle(fontSize: 11.5)),
+                ),
+                OutlinedButton.icon(
+                  onPressed: exportInvoicesPdf,
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
+                  label: const Text('PDF', style: TextStyle(fontSize: 11.5)),
+                ),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: shareInvoicesWhatsApp,
+                  icon: const Icon(Icons.share_rounded, size: 15),
+                  label: const Text('WhatsApp', style: TextStyle(fontSize: 11.5)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           Expanded(
-            child: store.restoInvoices.isEmpty
+            child: filteredInvoices.isEmpty
                 ? Center(
                     child: Text(
-                      'Aucune facture B2B / Traiteur. Créez un devis ou une facture multi-lignes avec aperçu A4.',
+                      store.restoInvoices.isEmpty
+                          ? 'Aucune facture B2B / Traiteur. Créez un devis ou une facture multi-lignes avec aperçu A4.'
+                          : 'Aucun document ne correspond à ces filtres.',
                       style: TextStyle(color: p.textMuted),
                     ),
                   )
                 : ListView.separated(
-                    itemCount: store.restoInvoices.length,
+                    itemCount: filteredInvoices.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (_, idx) {
-                      final inv = store.restoInvoices[idx];
+                      final inv = filteredInvoices[idx];
                       final isPaid = inv.status == 'PAID';
                       final isDevis = inv.docType == 'DEVIS';
                       return Container(
