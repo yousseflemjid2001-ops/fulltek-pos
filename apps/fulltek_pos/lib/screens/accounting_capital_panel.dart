@@ -7,6 +7,7 @@ import '../theme/fulltek_themes.dart';
 
 class _FixedAsset {
   final String id;
+  final String refCode; // Référence unique auto-générée (ex: IMM-2026-001)
   final String name;
   final String category; // Cuisine | Informatique/POS | Mobilier | Véhicule | Autre
   final int quantity;
@@ -18,6 +19,7 @@ class _FixedAsset {
 
   const _FixedAsset({
     required this.id,
+    required this.refCode,
     required this.name,
     required this.category,
     this.quantity = 1,
@@ -47,6 +49,7 @@ class _FixedAsset {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'refCode': refCode,
         'name': name,
         'category': category,
         'quantity': quantity,
@@ -57,21 +60,27 @@ class _FixedAsset {
         'sourceRef': sourceRef,
       };
 
-  factory _FixedAsset.fromJson(Map<String, dynamic> m) {
+  factory _FixedAsset.fromJson(Map<String, dynamic> m, {int fallbackIndex = 1}) {
     final qty = ((m['quantity'] ?? 1) as num).toInt().clamp(1, 999999);
     final total = ((m['purchaseValueMru'] ?? 0) as num).toDouble();
     final unit = m['unitPriceMru'] != null
         ? ((m['unitPriceMru'] as num).toDouble())
         : (qty > 0 ? total / qty : total);
+    final acqDate = '${m['acquisitionDate'] ?? ''}';
+    final year = acqDate.length >= 4 ? acqDate.substring(0, 4) : '${DateTime.now().year}';
+    final rawRef = '${m['refCode'] ?? ''}'.trim();
     return _FixedAsset(
       id: '${m['id'] ?? ''}',
+      refCode: rawRef.isNotEmpty
+          ? rawRef
+          : 'IMM-$year-${fallbackIndex.toString().padLeft(3, '0')}',
       name: '${m['name'] ?? ''}',
       category: '${m['category'] ?? 'Matériel Cuisine'}',
       quantity: qty,
       unitPriceMru: unit,
       purchaseValueMru: total > 0 ? total : unit * qty,
       usefulLifeYears: ((m['usefulLifeYears'] ?? 5) as num).toInt().clamp(1, 50),
-      acquisitionDate: '${m['acquisitionDate'] ?? ''}',
+      acquisitionDate: acqDate,
       sourceRef: '${m['sourceRef'] ?? ''}',
     );
   }
@@ -122,8 +131,10 @@ class AccountingCapitalPanel extends StatefulWidget {
 
     final now = DateTime.now();
     final safeQty = quantity.clamp(1, 999999);
+    final nextSeq = list.length + 1;
     final asset = _FixedAsset(
       id: 'IMM-${now.millisecondsSinceEpoch}',
+      refCode: 'IMM-${now.year}-${nextSeq.toString().padLeft(3, '0')}',
       name: name.trim(),
       category: category.trim().isEmpty ? 'Matériel & Équipement' : category.trim(),
       quantity: safeQty,
@@ -196,8 +207,12 @@ class _AccountingCapitalPanelState extends State<AccountingCapitalPanel> {
           final list = m['assets'];
           _assets.clear();
           if (list is List) {
+            int seq = 1;
             for (final item in list.whereType<Map>()) {
-              _assets.add(_FixedAsset.fromJson(Map<String, dynamic>.from(item)));
+              _assets.add(_FixedAsset.fromJson(
+                Map<String, dynamic>.from(item),
+                fallbackIndex: seq++,
+              ));
             }
           }
         }
@@ -265,6 +280,64 @@ class _AccountingCapitalPanelState extends State<AccountingCapitalPanel> {
       ),
     );
     ctrl.dispose();
+  }
+
+  String _nextRefCode() {
+    final yr = DateTime.now().year;
+    final used = _assets.map((a) => a.refCode).toSet();
+    int n = _assets.length + 1;
+    while (used.contains('IMM-$yr-${n.toString().padLeft(3, '0')}')) {
+      n++;
+    }
+    return 'IMM-$yr-${n.toString().padLeft(3, '0')}';
+  }
+
+  /// Imprime une planche d'étiquettes / stickers prêts à découper et coller sur chaque matériel
+  /// (1 sticker numéroté par pièce : ex. IMM-2026-001 #1/5 ... #5/5).
+  void _printAssetStickers(List<_FixedAsset> targets) {
+    if (targets.isEmpty) return;
+    final store = widget.store;
+    final cards = <String>[];
+    for (final a in targets) {
+      final count = a.quantity.clamp(1, 100);
+      for (int i = 1; i <= count; i++) {
+        final unitCode = count > 1 ? '${a.refCode}-${i.toString().padLeft(2, '0')}' : a.refCode;
+        final unitIdx = count > 1 ? 'Pièce $i / $count' : 'Pièce 1 / 1';
+        // Pseudo-barcode stripes deterministically seeded from unitCode for crisp visual asset tags
+        final bars = StringBuffer();
+        for (int b = 0; b < unitCode.length; b++) {
+          final c = unitCode.codeUnitAt(b);
+          final w1 = (c % 3) + 1;
+          final w2 = ((c >> 2) % 2) + 1;
+          bars.write(
+              '<span style="display:inline-block;width:${w1}px;height:26px;background:#0f172a;margin-right:${w2}px;"></span>');
+          bars.write(
+              '<span style="display:inline-block;width:${w2}px;height:26px;background:#0f172a;margin-right:1px;"></span>');
+        }
+        cards.add('''
+<div style="width:46%;min-width:240px;border:2px dashed #334155;border-radius:10px;padding:10px 12px;margin:6px;display:inline-block;vertical-align:top;page-break-inside:avoid;background:#ffffff;">
+  <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #e2e8f0;padding-bottom:4px;margin-bottom:6px;">
+    <span style="font-size:10px;font-weight:900;color:#1e3a8a;text-transform:uppercase;">${store.tenantName}</span>
+    <span style="font-size:10px;font-weight:800;color:#475569;">$unitIdx</span>
+  </div>
+  <div style="font-size:15px;font-weight:900;letter-spacing:1px;color:#0f172a;margin-bottom:3px;">🏷️ $unitCode</div>
+  <div style="font-size:12px;font-weight:800;color:#1e293b;margin-bottom:2px;">${a.name}</div>
+  <div style="font-size:10.5px;color:#475569;margin-bottom:6px;">${a.category} · Acquis le ${a.acquisitionDate}</div>
+  <div style="text-align:center;padding:4px 0 2px;border-top:1px solid #e2e8f0;">
+    <div>${bars.toString()}</div>
+    <div style="font-family:monospace;font-size:10px;font-weight:800;letter-spacing:1.5px;margin-top:2px;">$unitCode</div>
+  </div>
+</div>''');
+      }
+    }
+    final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:6px;">
+  <div style="font-size:12px;font-weight:800;color:#475569;margin-bottom:8px;">
+    Étiquettes / Stickers d'Inventaire Immobilisations — ${store.tenantName} (${cards.length} étiquette(s) à découper et coller)
+  </div>
+  <div style="display:flex;flex-wrap:wrap;">${cards.join('')}</div>
+</div>''';
+    printReportA4Html('Stickers Immobilisations — ${store.tenantName}', html);
   }
 
   Future<void> _openAssetDialog({_FixedAsset? existing}) async {
@@ -487,6 +560,7 @@ class _AccountingCapitalPanelState extends State<AccountingCapitalPanel> {
                   final item = _FixedAsset(
                     id: existing?.id ??
                         'IMM-${DateTime.now().millisecondsSinceEpoch}',
+                    refCode: existing?.refCode ?? _nextRefCode(),
                     name: nameCtrl.text.trim(),
                     category: cat,
                     quantity: qty,
@@ -630,6 +704,15 @@ class _AccountingCapitalPanelState extends State<AccountingCapitalPanel> {
                     onPressed: () => _openAssetDialog(),
                   ),
                   OutlinedButton.icon(
+                    icon: const Icon(Icons.qr_code_2_rounded, size: 15),
+                    label: Text(isAr ? 'ملصقات (Stickers)' : 'Stickers',
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                    onPressed: _assets.isEmpty
+                        ? null
+                        : () => _printAssetStickers(_assets),
+                  ),
+                  OutlinedButton.icon(
                     icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
                     label: const Text('PDF Audit',
                         style: TextStyle(
@@ -680,14 +763,32 @@ class _AccountingCapitalPanelState extends State<AccountingCapitalPanel> {
                         color: p.primary),
                   ),
                 ),
-                title: Row(
+                title: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '${a.quantity} × ${a.name} · ${a.category}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w800, fontSize: 12.5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: p.primary.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                        border:
+                            Border.all(color: p.primary.withValues(alpha: 0.4)),
                       ),
+                      child: Text(
+                        '🏷️ ${a.refCode}',
+                        style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            color: p.primary),
+                      ),
+                    ),
+                    Text(
+                      '${a.quantity} × ${a.name} · ${a.category}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 12.5),
                     ),
                     if (a.sourceRef.isNotEmpty)
                       Container(
@@ -714,6 +815,12 @@ class _AccountingCapitalPanelState extends State<AccountingCapitalPanel> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    IconButton(
+                      tooltip: 'Imprimer Sticker / Étiquette (${a.refCode})',
+                      icon: Icon(Icons.qr_code_2_rounded,
+                          size: 18, color: p.accent),
+                      onPressed: () => _printAssetStickers([a]),
+                    ),
                     IconButton(
                       tooltip: 'Modifier',
                       icon: Icon(Icons.edit_outlined, size: 17, color: p.primary),

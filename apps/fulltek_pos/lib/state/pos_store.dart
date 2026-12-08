@@ -4462,6 +4462,36 @@ class PosStore extends ChangeNotifier {
   final Set<String> _dismissedCallScreenCodes = {};
   Set<String> get dismissedCallScreenCodes => _dismissedCallScreenCodes;
 
+  /// Accurate badge count for the top Cuisine / Appel Client tab:
+  /// - When KDS is ON: counts active KDS tickets.
+  /// - When KDS is OFF and Appel Client is ON: counts ONLY recent (< 3h) non-dismissed
+  ///   orders currently visible on the Customer Call Screen (no ghost old counts!).
+  int get visibleKdsOrCallBadgeCount {
+    if (kdsScreensEnabled) return activeKdsTickets().length;
+    if (!customerCallScreenEnabled) return 0;
+    final now = DateTime.now();
+    final codes = <String>{};
+    for (final t in activeKdsTickets()) {
+      if (_dismissedCallScreenCodes.contains(t.orderCode)) continue;
+      if (now.difference(t.sentAt).inMinutes.abs() <= 180) {
+        codes.add(t.orderCode);
+      }
+    }
+    for (final t in _kdsTickets.where((t) => t.status == 'ready')) {
+      if (_dismissedCallScreenCodes.contains(t.orderCode)) continue;
+      if (now.difference(t.readyAt ?? t.sentAt).inMinutes.abs() <= 60) {
+        codes.add(t.orderCode);
+      }
+    }
+    for (final o in waitingOrders) {
+      if (_dismissedCallScreenCodes.contains(o.ticketNumber)) continue;
+      if (now.difference(o.createdAt).inMinutes.abs() <= 180) {
+        codes.add(o.ticketNumber);
+      }
+    }
+    return codes.length;
+  }
+
   /// Marks all KDS tickets (and open waiting order) for [orderCode] as READY directly
   /// from the Customer Call TV screen — essential when Kitchen Screen (KDS) is disabled!
   void markKdsOrderReadyByCode(String orderCode) {

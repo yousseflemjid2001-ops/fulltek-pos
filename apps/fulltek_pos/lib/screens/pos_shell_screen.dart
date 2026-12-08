@@ -287,8 +287,8 @@ class _PosShellScreenState extends State<PosShellScreen> {
                                 color: v.color,
                                 selected: _activeViewId == v.id,
                                 badgeText: v.badge &&
-                                        store.activeKdsTickets().isNotEmpty
-                                    ? '${store.activeKdsTickets().length}'
+                                        store.visibleKdsOrCallBadgeCount > 0
+                                    ? '${store.visibleKdsOrCallBadgeCount}'
                                     : null,
                                 onTap: () {
                                   Navigator.of(ctx).pop();
@@ -1489,18 +1489,29 @@ class _PosShellScreenState extends State<PosShellScreen> {
                       ],
                       if (tabs.any((t) => t.id == 'kds')) ...[
                         const SizedBox(width: 6),
-                        _topTouchNavButton(
-                          key: const Key('nav_tab_kds'),
-                          p: p,
-                          icon: Icons.soup_kitchen_rounded,
-                          label: store.activeKdsTickets().isNotEmpty
-                              ? '${store.lang == 'ar' ? 'المطبخ' : 'Cuisine'} (${store.activeKdsTickets().length})'
-                              : (store.lang == 'ar' ? 'المطبخ' : 'Cuisine'),
-                          active: activeTab.id == 'kds',
-                          badgeColor: store.activeKdsTickets().isNotEmpty
-                              ? p.danger
-                              : null,
-                          onTap: () => setState(() => _activeViewId = 'kds'),
+                        Builder(
+                          builder: (_) {
+                            final kdsCnt = store.visibleKdsOrCallBadgeCount;
+                            final baseLabel = store.kdsScreensEnabled
+                                ? (store.lang == 'ar' ? 'المطبخ' : 'Cuisine')
+                                : (store.lang == 'ar'
+                                    ? 'نداء الزبون'
+                                    : 'Appel Client');
+                            return _topTouchNavButton(
+                              key: const Key('nav_tab_kds'),
+                              p: p,
+                              icon: store.kdsScreensEnabled
+                                  ? Icons.soup_kitchen_rounded
+                                  : Icons.tv_rounded,
+                              label: kdsCnt > 0
+                                  ? '$baseLabel ($kdsCnt)'
+                                  : baseLabel,
+                              active: activeTab.id == 'kds',
+                              badgeColor: kdsCnt > 0 ? p.danger : null,
+                              onTap: () =>
+                                  setState(() => _activeViewId = 'kds'),
+                            );
+                          },
                         ),
                       ],
                       if (tabs.any((t) => t.id == 'closing')) ...[
