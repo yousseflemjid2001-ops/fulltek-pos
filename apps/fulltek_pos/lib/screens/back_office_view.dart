@@ -14,6 +14,7 @@ import 'accounting_capital_panel.dart';
 import 'accounting_suite_panel.dart';
 import 'closing_z_view.dart';
 import 'menu_stock_view.dart';
+import 'multi_depot_panel.dart';
 import 'owner_dashboard_view.dart';
 import 'payroll_hr_view.dart';
 import 'printers_settings_view.dart';
@@ -961,6 +962,13 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     onSelected: (_) => setState(() => _supplierSubTab = 3),
                     label: const Text('📊 Mouvements & Retours Stock'),
                   ),
+                  ChoiceChip(
+                    selected: _supplierSubTab == 4,
+                    onSelected: (_) => setState(() => _supplierSubTab = 4),
+                    label: Text(store.lang == 'ar'
+                        ? '🏬 المخازن والتحويلات'
+                        : '🏬 Multi-Dépôts & Transferts'),
+                  ),
                 ],
               ),
               Wrap(
@@ -1014,7 +1022,9 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           ),
           const SizedBox(height: 14),
           Expanded(
-            child: _supplierSubTab == 3
+            child: _supplierSubTab == 4
+                ? MultiDepotPanel(store: store)
+                : _supplierSubTab == 3
                 ? StockMovementsPanel(store: store)
                 : _supplierSubTab == 2
                     ? _buildAutoRestockSuggestions(store, lowStockItems, p)
