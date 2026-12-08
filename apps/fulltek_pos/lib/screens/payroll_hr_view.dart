@@ -1488,139 +1488,203 @@ class _PayrollHrViewState extends State<PayrollHrView> {
         ),
       );
     }
-    return SingleChildScrollView(
-      scrollDirection: Axis.vertical,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          headingRowHeight: 40,
-          dataRowMinHeight: 48,
-          dataRowMaxHeight: 58,
-          columnSpacing: 14,
-          columns: const [
-            DataColumn(label: Text('Compte 421', style: TextStyle(fontWeight: FontWeight.w800))),
-            DataColumn(label: Text('Employé & Poste', style: TextStyle(fontWeight: FontWeight.w800))),
-            DataColumn(label: Text('Salaire Base', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Primes', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Avances Mois', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Échéance Prêt', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Net à Payer', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Reste Prêt Après Paie', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Actions Paie', style: TextStyle(fontWeight: FontWeight.w800))),
-          ],
-          rows: list.map((e) {
-            final net = e.remainingMonthlyAvailableMru;
-            final advCnt = store.employeeAdvanceCountThisMonth(e.id);
-            final remAfter = e.remainingLoanAfterMonthlyPayMru;
-            return DataRow(cells: [
-              DataCell(Text(e.accountRef,
-                  style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w800,
-                      color: p.primary))),
-              DataCell(Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+    return ListView.separated(
+      padding: const EdgeInsets.only(bottom: 16),
+      itemCount: list.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (_, idx) {
+        final e = list[idx];
+        final net = e.remainingMonthlyAvailableMru;
+        final advCnt = store.employeeAdvanceCountThisMonth(e.id);
+        final remAfter = e.remainingLoanAfterMonthlyPayMru;
+
+        Widget metric(String lbl, String val, Color col) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: col.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: col.withValues(alpha: 0.3)),
+              ),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text('${e.roleLabel}${e.phone.isNotEmpty ? ' · ${e.phone}' : ''}',
-                      style: TextStyle(color: p.textMuted, fontSize: 11)),
-                ],
-              )),
-              DataCell(Text(_fmtMoney(e.baseSalaryMru))),
-              DataCell(Text(
-                e.monthlyBonusMru > 0
-                    ? '+${_fmtMoney(e.monthlyBonusMru)}'
-                    : '0',
-                style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: e.monthlyBonusMru > 0 ? p.success : p.textMuted),
-              )),
-              DataCell(Text(
-                e.currentMonthAdvancesMru > 0
-                    ? '-${_fmtMoney(e.currentMonthAdvancesMru)}${advCnt > 0 ? ' (${advCnt}x)' : ''}'
-                    : '0 MRU',
-                style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: e.currentMonthAdvancesMru > 0
-                        ? Colors.orangeAccent
-                        : p.textMuted),
-              )),
-              DataCell(Text(
-                e.effectiveMonthlyLoanInstallmentMru > 0
-                    ? '-${_fmtMoney(e.effectiveMonthlyLoanInstallmentMru)}'
-                    : '0',
-                style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: e.effectiveMonthlyLoanInstallmentMru > 0
-                        ? Colors.amber
-                        : p.textMuted),
-              )),
-              DataCell(Text(
-                _fmtMoney(net),
-                style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    color: net > 0 ? Colors.teal : Colors.redAccent),
-              )),
-              DataCell(Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(_fmtMoney(remAfter),
-                      style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: remAfter > 0 ? Colors.redAccent : Colors.green)),
-                  if (e.totalOutstandingLoansMru > 0)
-                    Text('Encours: ${_fmtMoney(e.totalOutstandingLoansMru)}',
-                        style: TextStyle(fontSize: 10, color: p.textMuted)),
-                ],
-              )),
-              DataCell(Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  OutlinedButton(
-                    onPressed: () => _showAdvanceDialog(store, e),
-                    child: const Text('💵 Avance', style: TextStyle(fontSize: 11.5)),
+                  Text(lbl,
+                      style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: p.textMuted)),
+                  Text(val,
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: col)),
+                ],
+              ),
+            );
+
+        final compactBtnStyle = OutlinedButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        );
+
+        return Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Row 1: Identity + Financial Metrics
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          e.accountRef,
+                          style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w900,
+                              fontSize: 12,
+                              color: p.primary),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(e.name,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 14,
+                                  color: p.textPrimary)),
+                          Text(
+                            '${e.roleLabel}${e.phone.isNotEmpty ? ' · ${e.phone}' : ''}',
+                            style:
+                                TextStyle(color: p.textMuted, fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      metric('Base', _fmtMoney(e.baseSalaryMru), p.textPrimary),
+                      if (e.monthlyBonusMru > 0)
+                        metric('Primes', '+${_fmtMoney(e.monthlyBonusMru)}',
+                            p.success),
+                      metric(
+                        'Avances Mois',
+                        e.currentMonthAdvancesMru > 0
+                            ? '-${_fmtMoney(e.currentMonthAdvancesMru)}${advCnt > 0 ? ' (${advCnt}x)' : ''}'
+                            : '0 MRU',
+                        e.currentMonthAdvancesMru > 0
+                            ? Colors.orangeAccent
+                            : p.textMuted,
+                      ),
+                      if (e.effectiveMonthlyLoanInstallmentMru > 0 ||
+                          e.totalOutstandingLoansMru > 0)
+                        metric(
+                          'Prêt (Éch. / Reste)',
+                          '-${_fmtMoney(e.effectiveMonthlyLoanInstallmentMru)} · ${_fmtMoney(remAfter)}',
+                          Colors.amber,
+                        ),
+                      metric('Net à Payer', _fmtMoney(net),
+                          net > 0 ? Colors.teal : Colors.redAccent),
+                    ],
+                  ),
+                ],
+              ),
+              const Divider(height: 16),
+              // Row 2: All Action Buttons cleanly wrapped (ZERO clipping!)
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
                   OutlinedButton(
+                    style: compactBtnStyle,
+                    onPressed: () => _showAdvanceDialog(store, e),
+                    child: const Text('💵 Avance',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  ),
+                  OutlinedButton(
+                    style: compactBtnStyle,
                     onPressed: () => _showLoanDialog(store, e),
                     child: Text(
                       e.activeLoanBalanceMru > 0 ? '🏦 Re-Prêt' : '🏦 Prêt',
-                      style: const TextStyle(fontSize: 11.5),
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w800),
                     ),
                   ),
-                  const SizedBox(width: 4),
                   OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      side: BorderSide(color: p.primary.withValues(alpha: 0.6)),
+                    ),
                     onPressed: () => _showPayDailyWageDialog(store, e),
-                    child: const Text('📅 Payer Jour',
-                        style: TextStyle(fontSize: 11.5)),
+                    child: Text(
+                      '📅 Payer Jour',
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: p.primary),
+                    ),
                   ),
-                  const SizedBox(width: 4),
                   FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                    ),
                     onPressed: () => _showPaySalaryDialog(store, e),
-                    child: const Text('💸 Payer Mois', style: TextStyle(fontSize: 11.5)),
+                    child: const Text('💸 Payer Mois',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800)),
                   ),
-                  IconButton(
-                    tooltip: 'Historique salarié',
+                  OutlinedButton.icon(
+                    style: compactBtnStyle,
                     onPressed: () => setState(() {
                       _filterEmpId = e.id;
                       _subTab = 1;
                     }),
-                    icon: const Icon(Icons.history_rounded, size: 17),
+                    icon: const Icon(Icons.history_rounded, size: 15),
+                    label: const Text('Historique',
+                        style: TextStyle(fontSize: 11.5)),
                   ),
-                  IconButton(
-                    tooltip: 'Modifier fiche',
+                  OutlinedButton.icon(
+                    style: compactBtnStyle,
                     onPressed: () =>
                         _showEmployeeFormDialog(store, existing: e),
-                    icon: const Icon(Icons.edit_rounded, size: 17),
+                    icon: const Icon(Icons.edit_rounded, size: 15),
+                    label: const Text('Modifier',
+                        style: TextStyle(fontSize: 11.5)),
                   ),
                 ],
-              )),
-            ]);
-          }).toList(),
-        ),
-      ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
