@@ -7996,11 +7996,44 @@ $words.
                     ),
                     const Divider(height: 20),
                     const Text(
-                      'Lignes de Facturation (Prestations / Buffets / Plats)',
+                      'Lignes de Facturation (Articles du Menu / Prestations)',
                       style: TextStyle(
                           fontWeight: FontWeight.w800, fontSize: 12.5),
                     ),
                     const SizedBox(height: 8),
+                    if (store.menuItems.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: '',
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          prefixIcon: Icon(Icons.restaurant_menu_rounded, size: 18),
+                          labelText: 'Choisir un article du catalogue (remplissage auto)',
+                        ),
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: '',
+                            child: Text('— Sélectionner un article / plat —'),
+                          ),
+                          ...store.menuItems.map((m) => DropdownMenuItem<String>(
+                                value: m.id,
+                                child: Text(
+                                  '${m.label(store.lang)} — ${m.priceMru.toStringAsFixed(0)} MRU',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              )),
+                        ],
+                        onChanged: (id) {
+                          if (id == null || id.isEmpty) return;
+                          final m = store.menuItems.firstWhere((x) => x.id == id);
+                          setD(() {
+                            lineLabelCtrl.text = m.label(store.lang);
+                            linePriceCtrl.text = m.priceMru.toStringAsFixed(0);
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     Row(
                       children: [
                         Expanded(
