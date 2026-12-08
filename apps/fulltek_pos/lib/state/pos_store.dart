@@ -4536,26 +4536,27 @@ class PosStore extends ChangeNotifier {
     final code = orderCode.trim();
     if (code.isEmpty) return;
     _dismissedCallScreenCodes.remove(code);
-    bool changed = false;
     final now = DateTime.now();
     for (int i = 0; i < _kdsTickets.length; i++) {
-      if (_kdsTickets[i].orderCode == code &&
-          _kdsTickets[i].status != 'ready' &&
+      if (_kdsTickets[i].orderCode.trim() == code &&
           _kdsTickets[i].status != 'picked_up') {
         _kdsTickets[i] = _kdsTickets[i].copyWith(
           status: 'ready',
           readyAt: now,
+          items: _kdsTickets[i]
+              .items
+              .map((it) => it.copyWith(ready: true))
+              .toList(),
         );
-        changed = true;
       }
     }
     for (final entry in _openOrdersById.entries.toList()) {
-      if (entry.value.ticketNumber == code && entry.value.status != 'ready') {
+      if (entry.value.ticketNumber.trim() == code &&
+          entry.value.status != 'ready') {
         _openOrdersById[entry.key] = entry.value.copyWith(status: 'ready');
-        changed = true;
       }
     }
-    if (changed) notifyListeners();
+    notifyListeners();
   }
 
   /// Marks all ready KDS tickets for [orderCode] as picked_up so it clears
@@ -4565,13 +4566,19 @@ class PosStore extends ChangeNotifier {
     if (code.isEmpty) return;
     _dismissedCallScreenCodes.add(code);
     for (int i = 0; i < _kdsTickets.length; i++) {
-      if (_kdsTickets[i].orderCode == code &&
-          _kdsTickets[i].status != 'picked_up') {
-        _kdsTickets[i] = _kdsTickets[i].copyWith(status: 'picked_up');
+      if (_kdsTickets[i].orderCode.trim() == code) {
+        _kdsTickets[i] = _kdsTickets[i].copyWith(
+          status: 'picked_up',
+          items: _kdsTickets[i]
+              .items
+              .map((it) => it.copyWith(ready: true))
+              .toList(),
+        );
       }
     }
     for (final entry in _openOrdersById.entries.toList()) {
-      if (entry.value.ticketNumber == code && entry.value.status == 'ready') {
+      if (entry.value.ticketNumber.trim() == code &&
+          entry.value.status == 'ready') {
         _openOrdersById[entry.key] = entry.value.copyWith(status: 'open');
       }
     }
@@ -4582,12 +4589,18 @@ class PosStore extends ChangeNotifier {
   void clearCustomerCallScreen() {
     for (int i = 0; i < _kdsTickets.length; i++) {
       if (_kdsTickets[i].status != 'picked_up') {
-        _dismissedCallScreenCodes.add(_kdsTickets[i].orderCode);
-        _kdsTickets[i] = _kdsTickets[i].copyWith(status: 'picked_up');
+        _dismissedCallScreenCodes.add(_kdsTickets[i].orderCode.trim());
+        _kdsTickets[i] = _kdsTickets[i].copyWith(
+          status: 'picked_up',
+          items: _kdsTickets[i]
+              .items
+              .map((it) => it.copyWith(ready: true))
+              .toList(),
+        );
       }
     }
     for (final o in waitingOrders) {
-      _dismissedCallScreenCodes.add(o.ticketNumber);
+      _dismissedCallScreenCodes.add(o.ticketNumber.trim());
     }
     notifyListeners();
   }

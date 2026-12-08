@@ -2110,7 +2110,7 @@ class KdsTicket {
   }
 
   bool hasPendingForStation(KdsStationFilter filter) {
-    if (status == 'ready') return false;
+    if (status == 'ready' || status == 'picked_up') return false;
     if (filter == KdsStationFilter.all) {
       return items.any((i) => !i.ready);
     }

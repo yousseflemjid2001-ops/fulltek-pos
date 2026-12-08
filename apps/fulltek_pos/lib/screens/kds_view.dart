@@ -360,47 +360,53 @@ class _KdsViewState extends State<KdsView> {
                       itemCount: entries.length,
                       itemBuilder: (_, idx) {
                         final entry = entries.entries.elementAt(idx);
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: onTapCard != null
-                              ? () => onTapCard(entry.key)
-                              : null,
-                          child: Container(
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: accent, width: 2.2),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  entry.key,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w900,
-                                    color: p.textPrimary,
-                                    letterSpacing: 1.2,
+                        return Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: onTapCard != null
+                                ? () {
+                                    onTapCard(entry.key);
+                                    if (mounted) setState(() {});
+                                  }
+                                : null,
+                            child: Container(
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: accent, width: 2.2),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    entry.key,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.textPrimary,
+                                      letterSpacing: 1.2,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  tapHint != null
-                                      ? '${entry.value} · $tapHint'
-                                      : entry.value,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: accent,
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    tapHint != null
+                                        ? '${entry.value} · $tapHint'
+                                        : entry.value,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: accent,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         );
