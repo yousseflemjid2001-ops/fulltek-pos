@@ -97,8 +97,8 @@ class _ManualOdEntry {
         date: '${m['date'] ?? ''}',
         journal: '${m['journal'] ?? 'OD'}',
         ref: '${m['ref'] ?? ''}',
-        debitAccount: '${m['debitAccount'] ?? '571'}',
-        creditAccount: '${m['creditAccount'] ?? '101'}',
+        debitAccount: '${m['debitAccount'] ?? '560'}',
+        creditAccount: '${m['creditAccount'] ?? '100'}',
         description: '${m['description'] ?? ''}',
         amountMru: ((m['amountMru'] ?? 0) as num).toDouble(),
       );
@@ -118,7 +118,69 @@ class _BalanceRow {
       totalCredit > totalDebit ? totalCredit - totalDebit : 0;
 }
 
-/// Suite Comptable Complète (Plan Comptable Mauritanien / SYSCOHADA / PCG) :
+class _StandardCodes {
+  final String id; // PCM | SYSCOHADA | PCG
+  final String label;
+  final String capital;
+  final String resultat;
+  final String immob;
+  final String amort;
+  final String stock;
+  final String fournisseur;
+  final String client;
+  final String personnel;
+  final String tvaColl;
+  final String tvaDed;
+  final String etatImpots;
+  final String banque;
+  final String caisse;
+  final String achats;
+  final String eauElec;
+  final String loyer;
+  final String entretien;
+  final String transport;
+  final String fraisBanque;
+  final String autresCharges;
+  final String salaires;
+  final String impotsCharge;
+  final String dotAmort;
+  final String ventesPos;
+  final String ventesB2b;
+  final String produitsAnnexes;
+
+  const _StandardCodes({
+    required this.id,
+    required this.label,
+    required this.capital,
+    required this.resultat,
+    required this.immob,
+    required this.amort,
+    required this.stock,
+    required this.fournisseur,
+    required this.client,
+    required this.personnel,
+    required this.tvaColl,
+    required this.tvaDed,
+    required this.etatImpots,
+    required this.banque,
+    required this.caisse,
+    required this.achats,
+    required this.eauElec,
+    required this.loyer,
+    required this.entretien,
+    required this.transport,
+    required this.fraisBanque,
+    required this.autresCharges,
+    required this.salaires,
+    required this.impotsCharge,
+    required this.dotAmort,
+    required this.ventesPos,
+    required this.ventesB2b,
+    required this.produitsAnnexes,
+  });
+}
+
+/// Suite Comptable Complète — Plan Comptable Mauritanien (PCM Officiel par défaut) + SYSCOHADA + PCG :
 /// Bilan Actif/Passif, Compte de Résultat + SIG + TVA DGI 16%, Journal Partie Double + OD Manuelles,
 /// Balance Générale 6 colonnes, Grand Livre par compte & Plan Comptable personnalisable.
 class AccountingSuitePanel extends StatefulWidget {
@@ -136,54 +198,238 @@ class AccountingSuitePanel extends StatefulWidget {
 }
 
 class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
-  static const List<_ChartAccount> _defaultCoa = [
-    // Classe 1 — Capitaux
-    _ChartAccount(code: '101', label: 'Capital Social', accountClass: 1),
-    _ChartAccount(code: '108', label: 'Compte de l\'Exploitant / Associés', accountClass: 1),
-    _ChartAccount(code: '120', label: 'Résultat Net de l\'Exercice', accountClass: 1),
-    _ChartAccount(code: '162', label: 'Emprunts & Dettes Bancaires', accountClass: 1),
-    // Classe 2 — Immobilisations
-    _ChartAccount(code: '241', label: 'Matériel & Outillage (Cuisine / POS)', accountClass: 2),
-    _ChartAccount(code: '244', label: 'Mobilier & Matériel de Bureau', accountClass: 2),
-    _ChartAccount(code: '245', label: 'Matériel de Transport / Livraison', accountClass: 2),
+  static const _pcmStd = _StandardCodes(
+    id: 'PCM',
+    label: '🇲🇷 PCM Mauritanie (Officiel)',
+    capital: '100',
+    resultat: '130',
+    immob: '214',
+    amort: '281',
+    stock: '300',
+    fournisseur: '400',
+    client: '410',
+    personnel: '420',
+    tvaColl: '443',
+    tvaDed: '444',
+    etatImpots: '447',
+    banque: '550',
+    caisse: '560',
+    achats: '600',
+    eauElec: '605',
+    loyer: '612',
+    entretien: '614',
+    transport: '620',
+    fraisBanque: '670',
+    autresCharges: '628',
+    salaires: '640',
+    impotsCharge: '660',
+    dotAmort: '681',
+    ventesPos: '700',
+    ventesB2b: '701',
+    produitsAnnexes: '706',
+  );
+
+  static const _syscohadaStd = _StandardCodes(
+    id: 'SYSCOHADA',
+    label: '🌍 SYSCOHADA (OHADA)',
+    capital: '101',
+    resultat: '131',
+    immob: '241',
+    amort: '284',
+    stock: '311',
+    fournisseur: '401',
+    client: '411',
+    personnel: '422',
+    tvaColl: '443',
+    tvaDed: '445',
+    etatImpots: '447',
+    banque: '521',
+    caisse: '571',
+    achats: '601',
+    eauElec: '605',
+    loyer: '622',
+    entretien: '624',
+    transport: '618',
+    fraisBanque: '631',
+    autresCharges: '638',
+    salaires: '661',
+    impotsCharge: '641',
+    dotAmort: '681',
+    ventesPos: '701',
+    ventesB2b: '706',
+    produitsAnnexes: '707',
+  );
+
+  static const _pcgStd = _StandardCodes(
+    id: 'PCG',
+    label: '🇫🇷 PCG International',
+    capital: '101',
+    resultat: '120',
+    immob: '215',
+    amort: '281',
+    stock: '370',
+    fournisseur: '401',
+    client: '411',
+    personnel: '421',
+    tvaColl: '4455',
+    tvaDed: '4456',
+    etatImpots: '447',
+    banque: '512',
+    caisse: '530',
+    achats: '601',
+    eauElec: '606',
+    loyer: '613',
+    entretien: '615',
+    transport: '624',
+    fraisBanque: '627',
+    autresCharges: '628',
+    salaires: '641',
+    impotsCharge: '635',
+    dotAmort: '681',
+    ventesPos: '701',
+    ventesB2b: '706',
+    produitsAnnexes: '708',
+  );
+
+  /// Plan Comptable Mauritanien Officiel (PCM) — Classes 1 à 7
+  static const List<_ChartAccount> _pcmCoa = [
+    // Classe 1 — Capitaux Permanents
+    _ChartAccount(code: '100', label: 'Capital Social / Individuel', accountClass: 1),
+    _ChartAccount(code: '108', label: 'Compte de l\'Exploitant', accountClass: 1),
+    _ChartAccount(code: '110', label: 'Réserves Légales & Statutaires', accountClass: 1),
+    _ChartAccount(code: '120', label: 'Report à Nouveau', accountClass: 1),
+    _ChartAccount(code: '130', label: 'Résultat Net (Bénéfice)', accountClass: 1),
+    _ChartAccount(code: '139', label: 'Résultat Net (Perte)', accountClass: 1),
+    _ChartAccount(code: '162', label: 'Emprunts Établissements de Crédit', accountClass: 1),
+    // Classe 2 — Valeurs Immobilisées
+    _ChartAccount(code: '205', label: 'Valeurs Incorporelles (Fonds, Logiciels)', accountClass: 2),
+    _ChartAccount(code: '212', label: 'Constructions & Aménagements', accountClass: 2),
+    _ChartAccount(code: '214', label: 'Matériel & Outillage (Cuisine / POS)', accountClass: 2),
+    _ChartAccount(code: '215', label: 'Matériel de Transport & Livraison', accountClass: 2),
+    _ChartAccount(code: '218', label: 'Mobilier & Matériel de Bureau', accountClass: 2),
     _ChartAccount(code: '281', label: 'Amortissements des Immobilisations', accountClass: 2),
     // Classe 3 — Stocks
-    _ChartAccount(code: '311', label: 'Stocks Marchandises & Matières', accountClass: 3),
-    // Classe 4 — Tiers
-    _ChartAccount(code: '401', label: 'Fournisseurs', accountClass: 4),
-    _ChartAccount(code: '411', label: 'Clients (Karni & B2B)', accountClass: 4),
-    _ChartAccount(code: '421', label: 'Personnel — Rémunérations & Avances', accountClass: 4),
-    _ChartAccount(code: '4455', label: 'État — TVA Collectée / À Payer (16%)', accountClass: 4),
-    _ChartAccount(code: '4456', label: 'État — TVA Déductible / Crédit TVA', accountClass: 4),
-    _ChartAccount(code: '447', label: 'État — Impôts & Taxes Divers', accountClass: 4),
-    // Classe 5 — Trésorerie
-    _ChartAccount(code: '512', label: 'Banques & Wallets (Bankily, Masrivi, Sedad)', accountClass: 5),
-    _ChartAccount(code: '571', label: 'Caisse Espèces', accountClass: 5),
-    // Classe 6 — Charges
-    _ChartAccount(code: '601', label: 'Achats de Matières & Marchandises', accountClass: 6),
-    _ChartAccount(code: '605', label: 'Eau, Électricité, Gaz & Fournitures', accountClass: 6),
-    _ChartAccount(code: '613', label: 'Loyers & Charges Locatives', accountClass: 6),
-    _ChartAccount(code: '615', label: 'Entretien, Réparations & Maintenance', accountClass: 6),
-    _ChartAccount(code: '624', label: 'Transport & Livraison', accountClass: 6),
-    _ChartAccount(code: '627', label: 'Frais Bancaires & Commissions Wallets', accountClass: 6),
-    _ChartAccount(code: '628', label: 'Autres Charges d\'Exploitation & Pertes', accountClass: 6),
-    _ChartAccount(code: '661', label: 'Charges de Personnel (Salaires & Primes)', accountClass: 6),
+    _ChartAccount(code: '300', label: 'Stocks de Marchandises', accountClass: 3),
+    _ChartAccount(code: '310', label: 'Matières Premières & Approvisionnements', accountClass: 3),
+    _ChartAccount(code: '320', label: 'Stocks d\'Emballages', accountClass: 3),
+    // Classe 4 — Comptes de Tiers
+    _ChartAccount(code: '400', label: 'Fournisseurs Ordinaires', accountClass: 4),
+    _ChartAccount(code: '409', label: 'Fournisseurs — Avances & Acomptes', accountClass: 4),
+    _ChartAccount(code: '410', label: 'Clients Ordinaires (Karni & B2B)', accountClass: 4),
+    _ChartAccount(code: '419', label: 'Clients — Avances & Acomptes Reçus', accountClass: 4),
+    _ChartAccount(code: '420', label: 'Personnel — Rémunérations & Avances', accountClass: 4),
+    _ChartAccount(code: '430', label: 'CNSS & Organismes Sociaux', accountClass: 4),
+    _ChartAccount(code: '443', label: 'État — TVA Collectée / Facturée (16%)', accountClass: 4),
+    _ChartAccount(code: '444', label: 'État — TVA Déductible / Récupérable', accountClass: 4),
+    _ChartAccount(code: '447', label: 'État — Impôts, Patente & Taxes à Payer', accountClass: 4),
+    _ChartAccount(code: '450', label: 'Comptes Courants Associés', accountClass: 4),
+    // Classe 5 — Comptes Financiers (Trésorerie)
+    _ChartAccount(code: '550', label: 'Banques & Wallets (Bankily, Masrivi, Sedad)', accountClass: 5),
+    _ChartAccount(code: '554', label: 'Chèques Postaux / Trésor', accountClass: 5),
+    _ChartAccount(code: '560', label: 'Caisse Siège (Espèces)', accountClass: 5),
+    _ChartAccount(code: '570', label: 'Régies d\'Avances & Accréditifs', accountClass: 5),
+    // Classe 6 — Charges par Nature
+    _ChartAccount(code: '600', label: 'Achats de Marchandises', accountClass: 6),
+    _ChartAccount(code: '601', label: 'Achats Matières Premières & Approvisionnements', accountClass: 6),
+    _ChartAccount(code: '602', label: 'Achats d\'Emballages', accountClass: 6),
+    _ChartAccount(code: '605', label: 'Eau (SNDE), Électricité (SOMELEC) & Gaz', accountClass: 6),
+    _ChartAccount(code: '612', label: 'Loyers & Charges Locatives', accountClass: 6),
+    _ChartAccount(code: '614', label: 'Entretien, Réparations & Maintenance', accountClass: 6),
+    _ChartAccount(code: '616', label: 'Primes d\'Assurance', accountClass: 6),
+    _ChartAccount(code: '620', label: 'Transports, Carburant & Livraison', accountClass: 6),
+    _ChartAccount(code: '626', label: 'Frais de Télécommunication & Internet', accountClass: 6),
+    _ChartAccount(code: '628', label: 'Autres Services Extérieurs & Pertes', accountClass: 6),
+    _ChartAccount(code: '630', label: 'Honoraires & Intermédiaires', accountClass: 6),
+    _ChartAccount(code: '640', label: 'Charges de Personnel (Salaires & Primes)', accountClass: 6),
+    _ChartAccount(code: '660', label: 'Impôts, Patente & Taxes (DGI)', accountClass: 6),
+    _ChartAccount(code: '670', label: 'Charges Financières & Frais Bancaires/Wallets', accountClass: 6),
     _ChartAccount(code: '681', label: 'Dotations aux Amortissements', accountClass: 6),
-    // Classe 7 — Produits
+    // Classe 7 — Produits par Nature
+    _ChartAccount(code: '700', label: 'Ventes de Marchandises / Caisse POS (HT)', accountClass: 7),
+    _ChartAccount(code: '701', label: 'Productions & Factures Clients B2B (HT)', accountClass: 7),
+    _ChartAccount(code: '706', label: 'Produits Activités Annexes (Parking / Enfants)', accountClass: 7),
+    _ChartAccount(code: '758', label: 'Autres Produits de Gestion Courante', accountClass: 7),
+  ];
+
+  static const List<_ChartAccount> _syscohadaCoa = [
+    _ChartAccount(code: '101', label: 'Capital Social', accountClass: 1),
+    _ChartAccount(code: '131', label: 'Résultat Net (Bénéfice / Perte)', accountClass: 1),
+    _ChartAccount(code: '241', label: 'Matériel & Outillage', accountClass: 2),
+    _ChartAccount(code: '284', label: 'Amortissements du Matériel', accountClass: 2),
+    _ChartAccount(code: '311', label: 'Marchandises en Stock', accountClass: 3),
+    _ChartAccount(code: '401', label: 'Fournisseurs', accountClass: 4),
+    _ChartAccount(code: '411', label: 'Clients', accountClass: 4),
+    _ChartAccount(code: '422', label: 'Personnel — Rémunérations Dues', accountClass: 4),
+    _ChartAccount(code: '443', label: 'État — TVA Facturée (Collectée)', accountClass: 4),
+    _ChartAccount(code: '445', label: 'État — TVA Récupérable (Déductible)', accountClass: 4),
+    _ChartAccount(code: '447', label: 'État — Impôts Retenus & Taxes', accountClass: 4),
+    _ChartAccount(code: '521', label: 'Banques & Wallets', accountClass: 5),
+    _ChartAccount(code: '571', label: 'Caisse Espèces', accountClass: 5),
+    _ChartAccount(code: '601', label: 'Achats de Marchandises', accountClass: 6),
+    _ChartAccount(code: '605', label: 'Eau, Électricité & Gaz', accountClass: 6),
+    _ChartAccount(code: '618', label: 'Transports & Livraison', accountClass: 6),
+    _ChartAccount(code: '622', label: 'Locations & Loyers', accountClass: 6),
+    _ChartAccount(code: '624', label: 'Entretien & Réparations', accountClass: 6),
+    _ChartAccount(code: '631', label: 'Frais Bancaires & Commissions', accountClass: 6),
+    _ChartAccount(code: '638', label: 'Autres Charges Externes', accountClass: 6),
+    _ChartAccount(code: '641', label: 'Impôts & Taxes Directs', accountClass: 6),
+    _ChartAccount(code: '661', label: 'Rémunérations Directes du Personnel', accountClass: 6),
+    _ChartAccount(code: '681', label: 'Dotations aux Amortissements', accountClass: 6),
+    _ChartAccount(code: '701', label: 'Ventes de Marchandises (POS HT)', accountClass: 7),
+    _ChartAccount(code: '706', label: 'Services Vendus & Factures B2B (HT)', accountClass: 7),
+    _ChartAccount(code: '707', label: 'Produits Accessoires (Parking / Enfants)', accountClass: 7),
+  ];
+
+  static const List<_ChartAccount> _pcgCoa = [
+    _ChartAccount(code: '101', label: 'Capital Social', accountClass: 1),
+    _ChartAccount(code: '120', label: 'Résultat de l\'Exercice', accountClass: 1),
+    _ChartAccount(code: '215', label: 'Installations & Matériel', accountClass: 2),
+    _ChartAccount(code: '281', label: 'Amortissements des Immobilisations', accountClass: 2),
+    _ChartAccount(code: '370', label: 'Stocks de Marchandises', accountClass: 3),
+    _ChartAccount(code: '401', label: 'Fournisseurs', accountClass: 4),
+    _ChartAccount(code: '411', label: 'Clients', accountClass: 4),
+    _ChartAccount(code: '421', label: 'Personnel — Rémunérations Dues', accountClass: 4),
+    _ChartAccount(code: '4455', label: 'TVA Collectée / À Décaisser', accountClass: 4),
+    _ChartAccount(code: '4456', label: 'TVA Déductible', accountClass: 4),
+    _ChartAccount(code: '447', label: 'Autres Impôts & Taxes', accountClass: 4),
+    _ChartAccount(code: '512', label: 'Banques & Wallets', accountClass: 5),
+    _ChartAccount(code: '530', label: 'Caisse', accountClass: 5),
+    _ChartAccount(code: '601', label: 'Achats Stockés', accountClass: 6),
+    _ChartAccount(code: '606', label: 'Eau, Électricité & Fournitures', accountClass: 6),
+    _ChartAccount(code: '613', label: 'Locations & Loyers', accountClass: 6),
+    _ChartAccount(code: '615', label: 'Entretien & Réparations', accountClass: 6),
+    _ChartAccount(code: '624', label: 'Transports & Livraisons', accountClass: 6),
+    _ChartAccount(code: '627', label: 'Services Bancaires', accountClass: 6),
+    _ChartAccount(code: '628', label: 'Diverses Charges Externes', accountClass: 6),
+    _ChartAccount(code: '635', label: 'Impôts & Taxes', accountClass: 6),
+    _ChartAccount(code: '641', label: 'Rémunérations du Personnel', accountClass: 6),
+    _ChartAccount(code: '681', label: 'Dotations aux Amortissements', accountClass: 6),
     _ChartAccount(code: '701', label: 'Ventes Caisse POS (HT)', accountClass: 7),
-    _ChartAccount(code: '702', label: 'Ventes Factures Clients B2B (HT)', accountClass: 7),
-    _ChartAccount(code: '706', label: 'Prestations & Services (Parking / Enfants)', accountClass: 7),
-    _ChartAccount(code: '758', label: 'Autres Produits Divers', accountClass: 7),
+    _ChartAccount(code: '706', label: 'Factures B2B & Prestations (HT)', accountClass: 7),
+    _ChartAccount(code: '708', label: 'Produits des Activités Annexes', accountClass: 7),
   ];
 
   final List<_ChartAccount> _customAccounts = [];
   final List<_ManualOdEntry> _manualEntries = [];
 
+  String _standardId = 'PCM'; // PCM | SYSCOHADA | PCG
   String _period = 'ALL'; // ALL | TODAY | MONTH | YEAR
   String _journalFilter = 'ALL';
   String _journalQuery = '';
-  String _selectedLedgerAccount = '571';
+  String _selectedLedgerAccount = '560';
   bool _showPlanComptable = false;
+
+  _StandardCodes get _std => switch (_standardId) {
+        'SYSCOHADA' => _syscohadaStd,
+        'PCG' => _pcgStd,
+        _ => _pcmStd,
+      };
+
+  List<_ChartAccount> get _baseCoa => switch (_standardId) {
+        'SYSCOHADA' => _syscohadaCoa,
+        'PCG' => _pcgCoa,
+        _ => _pcmCoa,
+      };
 
   String get _tenantSuffix {
     final code = widget.store.tenantCode.trim();
@@ -192,6 +438,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
 
   String get _odStorageKey => 'fulltek_accounting_od_v1$_tenantSuffix';
   String get _coaStorageKey => 'fulltek_accounting_coa_v1$_tenantSuffix';
+  String get _stdStorageKey => 'fulltek_accounting_standard_v1$_tenantSuffix';
   String get _capitalStorageKey => 'fulltek_accounting_capital_v1$_tenantSuffix';
 
   @override
@@ -201,6 +448,13 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
   }
 
   void _loadPersisted() {
+    try {
+      final savedStd = localStorageRead(_stdStorageKey);
+      if (savedStd == 'PCM' || savedStd == 'SYSCOHADA' || savedStd == 'PCG') {
+        _standardId = savedStd!;
+      }
+      _selectedLedgerAccount = _std.caisse;
+    } catch (_) {}
     try {
       final rawOd = localStorageRead(_odStorageKey);
       if (rawOd != null && rawOd.trim().isNotEmpty) {
@@ -229,6 +483,16 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
     } catch (_) {}
   }
 
+  void _setStandard(String std) {
+    setState(() {
+      _standardId = std;
+      _selectedLedgerAccount = _std.caisse;
+    });
+    try {
+      localStorageWrite(_stdStorageKey, std);
+    } catch (_) {}
+  }
+
   void _saveManualEntries() {
     try {
       localStorageWrite(
@@ -249,7 +513,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
 
   List<_ChartAccount> get _allAccounts {
     final map = <String, _ChartAccount>{};
-    for (final a in _defaultCoa) {
+    for (final a in _baseCoa) {
       map[a.code] = a;
     }
     for (final a in _customAccounts) {
@@ -266,7 +530,6 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
     return 'Compte $code';
   }
 
-  /// Reads Capital Social, Immobilisations Brut, Accumulated Amortizations & Monthly Amortization from local storage.
   ({double capital, double assetsBrut, double accumAmort, double monthlyAmort})
       _readCapitalAndAssets() {
     double capital = 0;
@@ -328,27 +591,33 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
   }
 
   String _expenseAccountForCategory(String cat) {
+    final s = _std;
     final c = cat.toLowerCase();
-    if (c.contains('loyer') || c.contains('locat')) return '613';
+    if (c.contains('loyer') || c.contains('locat')) return s.loyer;
     if (c.contains('eau') ||
         c.contains('elec') ||
         c.contains('élec') ||
         c.contains('gaz') ||
-        c.contains('sonelec') ||
+        c.contains('somelec') ||
         c.contains('snde')) {
-      return '605';
+      return s.eauElec;
     }
     if (c.contains('entretien') || c.contains('répar') || c.contains('maint')) {
-      return '615';
+      return s.entretien;
     }
     if (c.contains('transport') || c.contains('livrais') || c.contains('carbur')) {
-      return '624';
+      return s.transport;
     }
-    if (c.contains('banq') || c.contains('commiss')) return '627';
+    if (c.contains('banq') || c.contains('commiss') || c.contains('wallet')) {
+      return s.fraisBanque;
+    }
+    if (c.contains('imp') || c.contains('taxe') || c.contains('patent')) {
+      return s.impotsCharge;
+    }
     if (c.contains('salair') || c.contains('paie') || c.contains('person')) {
-      return '661';
+      return s.salaires;
     }
-    return '628';
+    return s.autresCharges;
   }
 
   bool _isCashMethod(String method) {
@@ -359,9 +628,10 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         m.contains('caisse');
   }
 
-  /// Generates the full balanced double-entry journal for the selected period.
+  /// Generates the full balanced double-entry journal using the active accounting standard (PCM by default).
   List<_JournalLine> _buildJournalLines() {
     final store = widget.store;
+    final std = _std;
     final lines = <_JournalLine>[];
     int seq = 0;
 
@@ -401,13 +671,12 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       final ht = (ttc - tva).clamp(0.0, ttc).toDouble();
       final ref = o.id;
 
-      // Debit side by payment method
       double allocated = 0;
       for (final pay in o.payments) {
         if (pay.amountMru <= 0) continue;
         final acc = pay.method == PaymentMethod.cash
-            ? '571'
-            : (pay.method == PaymentMethod.karni ? '411' : '512');
+            ? std.caisse
+            : (pay.method == PaymentMethod.karni ? std.client : std.banque);
         addLine(
           date: ymd,
           journal: 'VT',
@@ -423,17 +692,16 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'VT',
           ref: ref,
-          account: '571',
+          account: std.caisse,
           desc: 'Encaissement Vente $ref (Caisse)',
           debit: ttc - allocated,
         );
       }
-      // Credit side: Produits HT + TVA
       addLine(
         date: ymd,
         journal: 'VT',
         ref: ref,
-        account: '701',
+        account: std.ventesPos,
         desc: 'Vente Caisse HT $ref',
         credit: ht,
       );
@@ -442,7 +710,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'VT',
           ref: ref,
-          account: '4455',
+          account: std.tvaColl,
           desc: 'TVA Collectée 16% $ref',
           credit: tva,
         );
@@ -455,17 +723,17 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       if (!_matchesPeriod(ymd)) continue;
       final ttc = inv.totalTtcMru;
       if (ttc <= 0) continue;
-      final tva = inv.tvaMru.clamp(0.0, ttc);
-      final ht = (ttc - tva).clamp(0.0, ttc);
-      final paid = inv.paidMru.clamp(0.0, ttc);
-      final unpaid = (ttc - paid).clamp(0.0, ttc);
+      final tva = inv.tvaMru.clamp(0.0, ttc).toDouble();
+      final ht = (ttc - tva).clamp(0.0, ttc).toDouble();
+      final paid = inv.paidMru.clamp(0.0, ttc).toDouble();
+      final unpaid = (ttc - paid).clamp(0.0, ttc).toDouble();
 
       if (paid > 0.01) {
         addLine(
           date: ymd,
           journal: 'VT',
           ref: inv.docNumber,
-          account: _isCashMethod(inv.payMethod) ? '571' : '512',
+          account: _isCashMethod(inv.payMethod) ? std.caisse : std.banque,
           desc: 'Règlement Facture ${inv.docNumber} (${inv.clientName})',
           debit: paid,
         );
@@ -475,7 +743,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'VT',
           ref: inv.docNumber,
-          account: '411',
+          account: std.client,
           desc: 'Créance Client ${inv.clientName} (${inv.docNumber})',
           debit: unpaid,
         );
@@ -484,7 +752,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         date: ymd,
         journal: 'VT',
         ref: inv.docNumber,
-        account: '702',
+        account: std.ventesB2b,
         desc: 'Facture B2B HT ${inv.docNumber} (${inv.clientName})',
         credit: ht,
       );
@@ -493,7 +761,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'VT',
           ref: inv.docNumber,
-          account: '4455',
+          account: std.tvaColl,
           desc: 'TVA Collectée B2B ${inv.docNumber}',
           credit: tva,
         );
@@ -506,16 +774,16 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       if (!_matchesPeriod(ymd)) continue;
       final ttc = pur.totalTtcMru;
       if (ttc <= 0) continue;
-      final tva = pur.tvaMru.clamp(0.0, ttc);
-      final ht = (ttc - tva).clamp(0.0, ttc);
-      final paid = pur.paidMru.clamp(0.0, ttc);
-      final unpaid = (ttc - paid).clamp(0.0, ttc);
+      final tva = pur.tvaMru.clamp(0.0, ttc).toDouble();
+      final ht = (ttc - tva).clamp(0.0, ttc).toDouble();
+      final paid = pur.paidMru.clamp(0.0, ttc).toDouble();
+      final unpaid = (ttc - paid).clamp(0.0, ttc).toDouble();
 
       addLine(
         date: ymd,
         journal: 'AC',
         ref: pur.docNumber,
-        account: '601',
+        account: std.achats,
         desc: 'Achat HT ${pur.supplierName} (${pur.docNumber})',
         debit: ht,
       );
@@ -524,7 +792,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'AC',
           ref: pur.docNumber,
-          account: '4456',
+          account: std.tvaDed,
           desc: 'TVA Déductible Achat ${pur.docNumber}',
           debit: tva,
         );
@@ -534,7 +802,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'AC',
           ref: pur.docNumber,
-          account: _isCashMethod(pur.payMethod) ? '571' : '512',
+          account: _isCashMethod(pur.payMethod) ? std.caisse : std.banque,
           desc: 'Paiement Fournisseur ${pur.supplierName}',
           credit: paid,
         );
@@ -544,7 +812,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'AC',
           ref: pur.docNumber,
-          account: '401',
+          account: std.fournisseur,
           desc: 'Dette Fournisseur ${pur.supplierName} (${pur.docNumber})',
           credit: unpaid,
         );
@@ -558,8 +826,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       if (!_matchesPeriod(ymd)) continue;
       final ttc = ex.amountMru;
       if (ttc <= 0) continue;
-      final tva = ex.tvaMru.clamp(0.0, ttc);
-      final ht = (ttc - tva).clamp(0.0, ttc);
+      final tva = ex.tvaMru.clamp(0.0, ttc).toDouble();
+      final ht = (ttc - tva).clamp(0.0, ttc).toDouble();
       final acc = _expenseAccountForCategory(ex.category);
       final ref = ex.ref.isNotEmpty ? ex.ref : 'CH-${ex.id}';
 
@@ -576,7 +844,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'CH',
           ref: ref,
-          account: '4456',
+          account: std.tvaDed,
           desc: 'TVA Déductible Charge $ref',
           debit: tva,
         );
@@ -585,18 +853,18 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         date: ymd,
         journal: 'CH',
         ref: ref,
-        account: _isCashMethod(ex.payMethod) ? '571' : '512',
+        account: _isCashMethod(ex.payMethod) ? std.caisse : std.banque,
         desc: 'Décaissement ${ex.label} (${ex.payMethod})',
         credit: ttc,
       );
     }
 
-    // 5. Règlements Tiers 411 / 401 (TR)
+    // 5. Règlements Tiers (TR)
     for (final s in store.thirdPartySettlements) {
       final ymd = _fmtDate(s.createdAt);
       if (!_matchesPeriod(ymd)) continue;
       if (s.amountMru <= 0) continue;
-      final treso = _isCashMethod(s.paymentMethod) ? '571' : '512';
+      final treso = _isCashMethod(s.paymentMethod) ? std.caisse : std.banque;
       if (s.tierType == 'CLIENT_411') {
         addLine(
           date: ymd,
@@ -610,7 +878,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'TR',
           ref: s.id,
-          account: '411',
+          account: std.client,
           desc: 'Règlement Client ${s.tierName}',
           credit: s.amountMru,
         );
@@ -619,7 +887,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           date: ymd,
           journal: 'TR',
           ref: s.id,
-          account: '401',
+          account: std.fournisseur,
           desc: 'Règlement Fournisseur ${s.tierName}',
           debit: s.amountMru,
         );
@@ -639,8 +907,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       final ymd = _fmtDate(pt.createdAt);
       if (!_matchesPeriod(ymd)) continue;
       if (pt.amountMru <= 0) continue;
-      final treso = _isCashMethod(pt.treasuryAccount) ? '571' : '512';
-      final debitAcc = pt.type == 'SALARY_PAYOUT' ? '661' : '421';
+      final treso = _isCashMethod(pt.treasuryAccount) ? std.caisse : std.banque;
+      final debitAcc = pt.type == 'SALARY_PAYOUT' ? std.salaires : std.personnel;
       addLine(
         date: ymd,
         journal: 'PA',
@@ -667,7 +935,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         date: todayStr,
         journal: 'OD',
         ref: 'CAP-INIT',
-        account: '512',
+        account: std.banque,
         desc: 'Apport Capital Social (Banque / Fonds Propres)',
         debit: cap.capital,
       );
@@ -675,7 +943,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         date: todayStr,
         journal: 'OD',
         ref: 'CAP-INIT',
-        account: '101',
+        account: std.capital,
         desc: 'Capital Social Souscrit & Libéré',
         credit: cap.capital,
       );
@@ -685,7 +953,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         date: todayStr,
         journal: 'OD',
         ref: 'IMM-ACQ',
-        account: '241',
+        account: std.immob,
         desc: 'Immobilisations Corporelles (Valeur Brute)',
         debit: cap.assetsBrut,
       );
@@ -693,7 +961,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         date: todayStr,
         journal: 'OD',
         ref: 'IMM-ACQ',
-        account: '512',
+        account: std.banque,
         desc: 'Financement Immobilisations',
         credit: cap.assetsBrut,
       );
@@ -703,7 +971,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         date: todayStr,
         journal: 'OD',
         ref: 'AMORT',
-        account: '681',
+        account: std.dotAmort,
         desc: 'Dotation aux Amortissements Cumulés',
         debit: cap.accumAmort,
       );
@@ -711,7 +979,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         date: todayStr,
         journal: 'OD',
         ref: 'AMORT',
-        account: '281',
+        account: std.amort,
         desc: 'Amortissements Cumulés Matériel',
         credit: cap.accumAmort,
       );
@@ -750,8 +1018,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
   List<_BalanceRow> _buildBalance(List<_JournalLine> lines) {
     final map = <String, _BalanceRow>{};
     for (final l in lines) {
-      final row =
-          map.putIfAbsent(l.accountCode, () => _BalanceRow(l.accountCode, l.accountLabel));
+      final row = map.putIfAbsent(
+          l.accountCode, () => _BalanceRow(l.accountCode, l.accountLabel));
       row.totalDebit += l.debit;
       row.totalCredit += l.credit;
     }
@@ -762,8 +1030,9 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
   Future<void> _openAddManualOdDialog() async {
     final isAr = widget.store.lang == 'ar';
     final accounts = _allAccounts;
-    String debitAcc = '512';
-    String creditAcc = '571';
+    final std = _std;
+    String debitAcc = std.banque;
+    String creditAcc = std.caisse;
     String journal = 'OD';
     final dateCtrl = TextEditingController(text: _fmtDate(DateTime.now()));
     final refCtrl = TextEditingController(
@@ -780,7 +1049,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           title: Text(
             isAr
                 ? '📝 قيد محاسبي يدوي (قيد مزدوج)'
-                : '📝 Nouvelle Écriture Comptable (OD — Partie Double)',
+                : '📝 Nouvelle Écriture Comptable (OD — ${std.id})',
           ),
           content: SizedBox(
             width: 480,
@@ -789,35 +1058,34 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Quick templates
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
                     children: [
                       ActionChip(
-                        label: const Text('🏦 Versement Caisse → Banque',
-                            style: TextStyle(fontSize: 11)),
+                        label: Text('🏦 Caisse (${std.caisse}) → Banque (${std.banque})',
+                            style: const TextStyle(fontSize: 11)),
                         onPressed: () => setD(() {
-                          debitAcc = '512';
-                          creditAcc = '571';
+                          debitAcc = std.banque;
+                          creditAcc = std.caisse;
                           descCtrl.text = 'Versement espèces en banque / wallet';
                         }),
                       ),
                       ActionChip(
-                        label: const Text('💰 Apport Capital',
-                            style: TextStyle(fontSize: 11)),
+                        label: Text('💰 Apport Capital (${std.capital})',
+                            style: const TextStyle(fontSize: 11)),
                         onPressed: () => setD(() {
-                          debitAcc = '512';
-                          creditAcc = '101';
+                          debitAcc = std.banque;
+                          creditAcc = std.capital;
                           descCtrl.text = 'Apport capital associé';
                         }),
                       ),
                       ActionChip(
-                        label: const Text('🏛️ Impôt / Taxe',
-                            style: TextStyle(fontSize: 11)),
+                        label: Text('🏛️ Impôt / Patente (${std.impotsCharge})',
+                            style: const TextStyle(fontSize: 11)),
                         onPressed: () => setD(() {
-                          debitAcc = '447';
-                          creditAcc = '512';
+                          debitAcc = std.impotsCharge;
+                          creditAcc = std.banque;
                           descCtrl.text = 'Paiement impôt / patente DGI';
                         }),
                       ),
@@ -868,8 +1136,9 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
-                    initialValue:
-                        accounts.any((a) => a.code == debitAcc) ? debitAcc : accounts.first.code,
+                    initialValue: accounts.any((a) => a.code == debitAcc)
+                        ? debitAcc
+                        : accounts.first.code,
                     isExpanded: true,
                     decoration: const InputDecoration(
                         labelText: 'Compte au DÉBIT (+) *'),
@@ -934,7 +1203,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
               onPressed: () {
                 final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
                 if (debitAcc == creditAcc) {
-                  setD(() => err = 'Les comptes Débit et Crédit doivent être différents.');
+                  setD(() => err =
+                      'Les comptes Débit et Crédit doivent être différents.');
                   return;
                 }
                 if (descCtrl.text.trim().isEmpty || amt <= 0) {
@@ -982,9 +1252,9 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: const Text('📋 Ajouter un Compte au Plan Comptable'),
+          title: Text('📋 Ajouter un Compte (${_std.id})'),
           content: SizedBox(
-            width: 380,
+            width: 390,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -997,8 +1267,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
                 TextField(
                   controller: codeCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'N° de Compte (ex: 5121, 6132) *',
+                  decoration: InputDecoration(
+                    labelText: 'N° de Compte (ex: ${_std.banque}1, ${_std.loyer}1) *',
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1021,7 +1291,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
                 final c = codeCtrl.text.trim();
                 final l = labelCtrl.text.trim();
                 if (c.isEmpty || l.isEmpty || int.tryParse(c[0]) == null) {
-                  setD(() => err = 'Code numérique (Classes 1 à 7) et intitulé requis.');
+                  setD(() => err =
+                      'Code numérique (Classes 1 à 7) et intitulé requis.');
                   return;
                 }
                 final cls = int.parse(c[0]).clamp(1, 7);
@@ -1090,30 +1361,31 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       PosPalette p, List<_BalanceRow> balance) {
     final store = widget.store;
     final isAr = store.lang == 'ar';
+    final std = _std;
 
-    double creditOf(String prefix) => balance
-        .where((r) => r.code.startsWith(prefix))
+    double creditOf(String code) => balance
+        .where((r) => r.code == code || r.code.startsWith(code))
         .fold<double>(0, (s, r) => s + (r.totalCredit - r.totalDebit));
-    double debitOf(String prefix) => balance
-        .where((r) => r.code.startsWith(prefix))
+    double debitOf(String code) => balance
+        .where((r) => r.code == code || r.code.startsWith(code))
         .fold<double>(0, (s, r) => s + (r.totalDebit - r.totalCredit));
 
-    final ventesCaisseHt = creditOf('701');
-    final ventesB2bHt = creditOf('702');
-    final autresProduits = creditOf('706') + creditOf('75');
+    final ventesCaisseHt = creditOf(std.ventesPos);
+    final ventesB2bHt = creditOf(std.ventesB2b);
+    final autresProduits = creditOf(std.produitsAnnexes) + creditOf('75');
     final totalProduits = ventesCaisseHt + ventesB2bHt + autresProduits;
 
-    final achatsHt = debitOf('601');
-    final eauElec = debitOf('605');
-    final loyers = debitOf('613');
-    final entretien = debitOf('615');
-    final transport = debitOf('624');
-    final fraisBanque = debitOf('627');
-    final autresCharges = debitOf('628');
-    final totalChargesExt =
-        eauElec + loyers + entretien + transport + fraisBanque + autresCharges;
-    final salaires = debitOf('661');
-    final amortissements = debitOf('681');
+    final achatsHt = debitOf(std.achats) +
+        (std.id == 'PCM' ? debitOf('601') + debitOf('602') : 0);
+    final totalChargesExt = debitOf(std.eauElec) +
+        debitOf(std.loyer) +
+        debitOf(std.entretien) +
+        debitOf(std.transport) +
+        debitOf(std.fraisBanque) +
+        debitOf(std.impotsCharge) +
+        debitOf(std.autresCharges);
+    final salaires = debitOf(std.salaires);
+    final amortissements = debitOf(std.dotAmort);
     final totalCharges = achatsHt + totalChargesExt + salaires + amortissements;
 
     final margeBrute = totalProduits - achatsHt;
@@ -1122,37 +1394,37 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
     final margeNetPct =
         totalProduits > 0 ? (resultatNet / totalProduits * 100) : 0.0;
 
-    final tvaCollectee = creditOf('4455');
-    final tvaDeductible = debitOf('4456');
+    final tvaCollectee = creditOf(std.tvaColl);
+    final tvaDeductible = debitOf(std.tvaDed);
     final tvaNette = tvaCollectee - tvaDeductible;
 
     void exportPdf() {
       final html = '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:10px;">
-  <h2 style="margin:0 0 4px;color:#1e3a8a;">Compte de Résultat & Déclaration TVA — ${store.tenantName}</h2>
+  <h2 style="margin:0 0 4px;color:#1e3a8a;">Compte de Résultat & TVA (${std.label}) — ${store.tenantName}</h2>
   <div style="font-size:11.5px;color:#475569;margin-bottom:12px;">Période : $_period · Édité le ${_fmtDate(DateTime.now())}</div>
   <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">
     <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
       <tr><th style="text-align:left;">Compte / Poste</th><th style="text-align:right;">Montant (MRU)</th></tr>
     </thead>
     <tbody>
-      <tr><td>701 · Ventes Caisse POS (HT)</td><td style="text-align:right;">${ventesCaisseHt.toStringAsFixed(0)}</td></tr>
-      <tr><td>702 · Factures Clients B2B (HT)</td><td style="text-align:right;">${ventesB2bHt.toStringAsFixed(0)}</td></tr>
-      <tr><td>706/758 · Autres Produits</td><td style="text-align:right;">${autresProduits.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.ventesPos} · Ventes Caisse POS (HT)</td><td style="text-align:right;">${ventesCaisseHt.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.ventesB2b} · Factures Clients B2B (HT)</td><td style="text-align:right;">${ventesB2bHt.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.produitsAnnexes} · Autres Produits</td><td style="text-align:right;">${autresProduits.toStringAsFixed(0)}</td></tr>
       <tr style="background:#f8fafc;font-weight:800;"><td>TOTAL PRODUITS (CLASSE 7)</td><td style="text-align:right;">${totalProduits.toStringAsFixed(0)} MRU</td></tr>
-      <tr><td>601 · Achats Matières & Marchandises (HT)</td><td style="text-align:right;">- ${achatsHt.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.achats} · Achats Matières & Marchandises (HT)</td><td style="text-align:right;">- ${achatsHt.toStringAsFixed(0)}</td></tr>
       <tr style="background:#f8fafc;font-weight:700;"><td>= MARGE COMMERCIALE / BRUTE</td><td style="text-align:right;">${margeBrute.toStringAsFixed(0)} MRU</td></tr>
-      <tr><td>605-628 · Charges Externes & Exploitation</td><td style="text-align:right;">- ${totalChargesExt.toStringAsFixed(0)}</td></tr>
-      <tr><td>661 · Charges de Personnel (Salaires)</td><td style="text-align:right;">- ${salaires.toStringAsFixed(0)}</td></tr>
+      <tr><td>Charges Externes, Loyers, Impôts & Frais</td><td style="text-align:right;">- ${totalChargesExt.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.salaires} · Charges de Personnel (Salaires)</td><td style="text-align:right;">- ${salaires.toStringAsFixed(0)}</td></tr>
       <tr style="background:#f8fafc;font-weight:700;"><td>= EBE (Excédent Brut d'Exploitation)</td><td style="text-align:right;">${ebe.toStringAsFixed(0)} MRU</td></tr>
-      <tr><td>681 · Dotations aux Amortissements</td><td style="text-align:right;">- ${amortissements.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.dotAmort} · Dotations aux Amortissements</td><td style="text-align:right;">- ${amortissements.toStringAsFixed(0)}</td></tr>
       <tr style="background:#e2e8f0;font-weight:900;"><td>= RÉSULTAT NET COMPTABLE (${margeNetPct.toStringAsFixed(1)} %)</td><td style="text-align:right;">${resultatNet.toStringAsFixed(0)} MRU</td></tr>
     </tbody>
   </table>
   <h3 style="margin:8px 0 6px;color:#1e3a8a;">Déclaration TVA Mauritanie — DGI (16 %)</h3>
   <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:12px;">
-    <tr><td>4455 · TVA Collectée</td><td style="text-align:right;">${tvaCollectee.toStringAsFixed(0)} MRU</td></tr>
-    <tr><td>4456 · TVA Déductible</td><td style="text-align:right;">- ${tvaDeductible.toStringAsFixed(0)} MRU</td></tr>
+    <tr><td>${std.tvaColl} · TVA Collectée</td><td style="text-align:right;">${tvaCollectee.toStringAsFixed(0)} MRU</td></tr>
+    <tr><td>${std.tvaDed} · TVA Déductible</td><td style="text-align:right;">- ${tvaDeductible.toStringAsFixed(0)} MRU</td></tr>
     <tr style="background:#f8fafc;font-weight:800;"><td>${tvaNette >= 0 ? 'TVA NETTE À PAYER (DGI)' : 'CRÉDIT DE TVA À REPORTER'}</td><td style="text-align:right;">${tvaNette.abs().toStringAsFixed(0)} MRU</td></tr>
   </table>
 </div>''';
@@ -1160,13 +1432,13 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
     }
 
     void shareWa() {
-      final msg = '''📊 *Compte de Résultat — ${store.tenantName}*
+      final msg = '''📊 *Compte de Résultat (${std.id}) — ${store.tenantName}*
 • Produits HT (Cl. 7) : ${totalProduits.toStringAsFixed(0)} MRU
-• Achats HT (601) : -${achatsHt.toStringAsFixed(0)} MRU
+• Achats HT (${std.achats}) : -${achatsHt.toStringAsFixed(0)} MRU
 • Marge Brute : ${margeBrute.toStringAsFixed(0)} MRU
 • Charges Externes : -${totalChargesExt.toStringAsFixed(0)} MRU
-• Salaires (661) : -${salaires.toStringAsFixed(0)} MRU
-• Amortissements (681) : -${amortissements.toStringAsFixed(0)} MRU
+• Salaires (${std.salaires}) : -${salaires.toStringAsFixed(0)} MRU
+• Amortissements (${std.dotAmort}) : -${amortissements.toStringAsFixed(0)} MRU
 ✅ *Résultat Net* : *${resultatNet.toStringAsFixed(0)} MRU* (${margeNetPct.toStringAsFixed(1)}%)
 🏛️ *TVA ${tvaNette >= 0 ? 'à payer' : 'Crédit'}* : ${tvaNette.abs().toStringAsFixed(0)} MRU''';
       openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
@@ -1194,20 +1466,20 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         _sectionCard(
           p: p,
           title: isAr
-              ? '📈 حساب النتائج المفصل (الفئة 7 والفئة 6)'
-              : '📈 Compte de Résultat & Soldes Intermédiaires de Gestion (SIG)',
+              ? '📈 حساب النتائج المفصل (${std.label})'
+              : '📈 Compte de Résultat & SIG — ${std.label}',
           rows: [
-            ('701 · Ventes Caisse POS (HT)', '${ventesCaisseHt.toStringAsFixed(0)} MRU', p.textPrimary, false),
-            ('702 · Factures Clients B2B (HT)', '${ventesB2bHt.toStringAsFixed(0)} MRU', p.textPrimary, false),
+            ('${std.ventesPos} · Ventes Caisse POS (HT)', '${ventesCaisseHt.toStringAsFixed(0)} MRU', p.textPrimary, false),
+            ('${std.ventesB2b} · Factures Clients B2B (HT)', '${ventesB2bHt.toStringAsFixed(0)} MRU', p.textPrimary, false),
             if (autresProduits > 0)
-              ('706/758 · Autres Produits', '${autresProduits.toStringAsFixed(0)} MRU', p.textPrimary, false),
+              ('${std.produitsAnnexes} · Autres Produits', '${autresProduits.toStringAsFixed(0)} MRU', p.textPrimary, false),
             ('TOTAL PRODUITS D\'EXPLOITATION (CLASSE 7)', '${totalProduits.toStringAsFixed(0)} MRU', p.primary, true),
-            ('(-) 601 · Achats Matières & Marchandises (HT)', '- ${achatsHt.toStringAsFixed(0)} MRU', p.warning, false),
+            ('(-) ${std.achats} · Achats Matières & Marchandises (HT)', '- ${achatsHt.toStringAsFixed(0)} MRU', p.warning, false),
             ('= MARGE COMMERCIALE / BRUTE', '${margeBrute.toStringAsFixed(0)} MRU', p.accent, true),
-            ('(-) 605-628 · Charges Externes (Loyer, Eau/Élec, Entretien...)', '- ${totalChargesExt.toStringAsFixed(0)} MRU', p.danger, false),
-            ('(-) 661 · Charges de Personnel (Salaires versés)', '- ${salaires.toStringAsFixed(0)} MRU', p.danger, false),
+            ('(-) Services Extérieurs, Loyers, Impôts & Frais', '- ${totalChargesExt.toStringAsFixed(0)} MRU', p.danger, false),
+            ('(-) ${std.salaires} · Charges de Personnel (Salaires)', '- ${salaires.toStringAsFixed(0)} MRU', p.danger, false),
             ('= EBE (Excédent Brut d\'Exploitation)', '${ebe.toStringAsFixed(0)} MRU', ebe >= 0 ? p.primary : p.danger, true),
-            ('(-) 681 · Dotations aux Amortissements', '- ${amortissements.toStringAsFixed(0)} MRU', p.warning, false),
+            ('(-) ${std.dotAmort} · Dotations aux Amortissements', '- ${amortissements.toStringAsFixed(0)} MRU', p.warning, false),
             ('= RÉSULTAT NET COMPTABLE (${margeNetPct.toStringAsFixed(1)} %)', '${resultatNet.toStringAsFixed(0)} MRU', resultatNet >= 0 ? p.success : p.danger, true),
           ],
         ),
@@ -1218,8 +1490,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
               ? '🏛️ تصريح الضريبة على القيمة المضافة (TVA 16%)'
               : '🏛️ Déclaration TVA Mauritanie — DGI (16 %)',
           rows: [
-            ('4455 · TVA Collectée (Ventes Caisse & B2B)', '${tvaCollectee.toStringAsFixed(0)} MRU', p.primary, false),
-            ('(-) 4456 · TVA Déductible (Achats & Charges)', '- ${tvaDeductible.toStringAsFixed(0)} MRU', p.success, false),
+            ('${std.tvaColl} · TVA Collectée (Ventes Caisse & B2B)', '${tvaCollectee.toStringAsFixed(0)} MRU', p.primary, false),
+            ('(-) ${std.tvaDed} · TVA Déductible (Achats & Charges)', '- ${tvaDeductible.toStringAsFixed(0)} MRU', p.success, false),
             (
               tvaNette >= 0
                   ? '= TVA NETTE À PAYER (DGI)'
@@ -1238,17 +1510,16 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
   Widget _buildBilanView(PosPalette p, List<_BalanceRow> balance) {
     final store = widget.store;
     final isAr = store.lang == 'ar';
+    final std = _std;
     final cap = _readCapitalAndAssets();
 
     final immBrut = cap.assetsBrut;
     final immAmort = cap.accumAmort;
     final immNet = (immBrut - immAmort).clamp(0.0, immBrut);
 
-    // Valorisation Stock Marchandises au PMP en temps réel
     final stockPmp = store.ingredients.fold<double>(
         0, (s, ing) => s + (ing.currentStock > 0 ? ing.currentStock * ing.pmpCostMru : 0));
 
-    // Créances clients (Karni + factures B2B impayées)
     final creancesKarni = store.karniCustomers
         .fold<double>(0, (s, c) => s + (c.balanceDueMru > 0 ? c.balanceDueMru : 0));
     final creancesB2b = store.restoInvoices
@@ -1256,11 +1527,9 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         .fold<double>(0, (s, i) => s + (i.totalTtcMru - i.paidMru).clamp(0.0, i.totalTtcMru));
     final totalCreances = creancesKarni + creancesB2b;
 
-    // Dettes fournisseurs (factures achats impayées)
     final dettesFournisseurs = store.restoPurchases.fold<double>(
         0, (s, pur) => s + (pur.totalTtcMru - pur.paidMru).clamp(0.0, pur.totalTtcMru));
 
-    // Solde Trésorerie depuis la Balance (571 Caisse + 512 Banques/Wallets)
     double balDebit(String code) => balance
         .where((r) => r.code == code)
         .fold<double>(0, (s, r) => s + (r.totalDebit - r.totalCredit));
@@ -1268,13 +1537,14 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
         .where((r) => r.code == code)
         .fold<double>(0, (s, r) => s + (r.totalCredit - r.totalDebit));
 
-    final caisseSolde = balDebit('571');
-    final banqueSolde = balDebit('512');
-    final tvaNette = balCredit('4455') - balDebit('4456');
+    final caisseSolde = balDebit(std.caisse);
+    final banqueSolde = balDebit(std.banque);
+    final tvaNette = balCredit(std.tvaColl) - balDebit(std.tvaDed);
     final creditTva = tvaNette < 0 ? tvaNette.abs() : 0.0;
     final tvaAPayer = tvaNette > 0 ? tvaNette : 0.0;
 
-    final totalActif = immNet + stockPmp + totalCreances + creditTva + caisseSolde + banqueSolde;
+    final totalActif =
+        immNet + stockPmp + totalCreances + creditTva + caisseSolde + banqueSolde;
 
     final capitalSocial = cap.capital;
     final dettesPersonnel = store.payrollEmployees
@@ -1287,21 +1557,21 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
     void exportBilanPdf() {
       final html = '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:10px;">
-  <h2 style="margin:0 0 4px;color:#1e3a8a;">Bilan Comptable Synthétique — ${store.tenantName}</h2>
+  <h2 style="margin:0 0 4px;color:#1e3a8a;">Bilan Comptable (${std.label}) — ${store.tenantName}</h2>
   <div style="font-size:11.5px;color:#475569;margin-bottom:12px;">Arrêté au ${_fmtDate(DateTime.now())}</div>
   <table border="1" cellspacing="0" cellpadding="6" style="width:100%;border-collapse:collapse;font-size:11.5px;">
     <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
       <tr><th style="width:35%;text-align:left;">ACTIF</th><th style="width:15%;text-align:right;">MRU</th><th style="width:35%;text-align:left;">PASSIF</th><th style="width:15%;text-align:right;">MRU</th></tr>
     </thead>
     <tbody>
-      <tr><td>24 · Immobilisations Brutes</td><td style="text-align:right;">${immBrut.toStringAsFixed(0)}</td><td>101 · Capital Social</td><td style="text-align:right;">${capitalSocial.toStringAsFixed(0)}</td></tr>
-      <tr><td>(-) 28 · Amortissements Cumulés</td><td style="text-align:right;">- ${immAmort.toStringAsFixed(0)}</td><td>120 · Résultat de l'Exercice</td><td style="text-align:right;">${resultatExercice.toStringAsFixed(0)}</td></tr>
-      <tr><td><b>Actif Immobilisé Net (VNC)</b></td><td style="text-align:right;"><b>${immNet.toStringAsFixed(0)}</b></td><td>401 · Dettes Fournisseurs</td><td style="text-align:right;">${dettesFournisseurs.toStringAsFixed(0)}</td></tr>
-      <tr><td>311 · Stocks Marchandises (PMP)</td><td style="text-align:right;">${stockPmp.toStringAsFixed(0)}</td><td>421 · Dettes Personnel (Base)</td><td style="text-align:right;">${dettesPersonnel.toStringAsFixed(0)}</td></tr>
-      <tr><td>411 · Créances Clients (Karni & B2B)</td><td style="text-align:right;">${totalCreances.toStringAsFixed(0)}</td><td>4455 · État — TVA à Payer</td><td style="text-align:right;">${tvaAPayer.toStringAsFixed(0)}</td></tr>
-      <tr><td>4456 · Crédit de TVA</td><td style="text-align:right;">${creditTva.toStringAsFixed(0)}</td><td></td><td></td></tr>
-      <tr><td>571 · Trésorerie Caisse Espèces</td><td style="text-align:right;">${caisseSolde.toStringAsFixed(0)}</td><td></td><td></td></tr>
-      <tr><td>512 · Banques & Wallets</td><td style="text-align:right;">${banqueSolde.toStringAsFixed(0)}</td><td></td><td></td></tr>
+      <tr><td>${std.immob} · Immobilisations Brutes</td><td style="text-align:right;">${immBrut.toStringAsFixed(0)}</td><td>${std.capital} · Capital Social</td><td style="text-align:right;">${capitalSocial.toStringAsFixed(0)}</td></tr>
+      <tr><td>(-) ${std.amort} · Amortissements Cumulés</td><td style="text-align:right;">- ${immAmort.toStringAsFixed(0)}</td><td>${std.resultat} · Résultat de l'Exercice</td><td style="text-align:right;">${resultatExercice.toStringAsFixed(0)}</td></tr>
+      <tr><td><b>Actif Immobilisé Net (VNC)</b></td><td style="text-align:right;"><b>${immNet.toStringAsFixed(0)}</b></td><td>${std.fournisseur} · Dettes Fournisseurs</td><td style="text-align:right;">${dettesFournisseurs.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.stock} · Stocks Marchandises (PMP)</td><td style="text-align:right;">${stockPmp.toStringAsFixed(0)}</td><td>${std.personnel} · Dettes Personnel</td><td style="text-align:right;">${dettesPersonnel.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.client} · Créances Clients (Karni & B2B)</td><td style="text-align:right;">${totalCreances.toStringAsFixed(0)}</td><td>${std.tvaColl} · État — TVA à Payer</td><td style="text-align:right;">${tvaAPayer.toStringAsFixed(0)}</td></tr>
+      <tr><td>${std.tvaDed} · Crédit de TVA</td><td style="text-align:right;">${creditTva.toStringAsFixed(0)}</td><td></td><td></td></tr>
+      <tr><td>${std.caisse} · Trésorerie Caisse Espèces</td><td style="text-align:right;">${caisseSolde.toStringAsFixed(0)}</td><td></td><td></td></tr>
+      <tr><td>${std.banque} · Banques & Wallets</td><td style="text-align:right;">${banqueSolde.toStringAsFixed(0)}</td><td></td><td></td></tr>
       <tr style="background:#e2e8f0;font-weight:900;"><td>TOTAL ACTIF</td><td style="text-align:right;">${totalActif.toStringAsFixed(0)} MRU</td><td>TOTAL PASSIF</td><td style="text-align:right;">${totalPassif.toStringAsFixed(0)} MRU</td></tr>
     </tbody>
   </table>
@@ -1316,8 +1586,8 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
             Expanded(
               child: Text(
                 isAr
-                    ? '📊 الميزانية المحاسبية (الأصول / الخصوم)'
-                    : '📊 Bilan Comptable — Actif / Passif (MRU)',
+                    ? '📊 الميزانية المحاسبية (${std.label})'
+                    : '📊 Bilan Comptable — Actif / Passif (${std.label})',
                 style: TextStyle(
                     fontSize: 15, fontWeight: FontWeight.w900, color: p.textPrimary),
               ),
@@ -1336,15 +1606,15 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
               p: p,
               title: isAr ? 'الأصول (ACTIF)' : 'ACTIF (Emplois)',
               rows: [
-                ('241 · Immobilisations Brutes', '${immBrut.toStringAsFixed(0)} MRU', p.textPrimary, false),
-                ('(-) 281 · Amortissements Cumulés', '- ${immAmort.toStringAsFixed(0)} MRU', p.warning, false),
+                ('${std.immob} · Immobilisations Brutes', '${immBrut.toStringAsFixed(0)} MRU', p.textPrimary, false),
+                ('(-) ${std.amort} · Amortissements Cumulés', '- ${immAmort.toStringAsFixed(0)} MRU', p.warning, false),
                 ('= Actif Immobilisé Net (VNC)', '${immNet.toStringAsFixed(0)} MRU', p.primary, true),
-                ('311 · Stocks Marchandises (PMP)', '${stockPmp.toStringAsFixed(0)} MRU', p.textPrimary, false),
-                ('411 · Créances Clients (Karni & B2B)', '${totalCreances.toStringAsFixed(0)} MRU', p.textPrimary, false),
+                ('${std.stock} · Stocks Marchandises (PMP)', '${stockPmp.toStringAsFixed(0)} MRU', p.textPrimary, false),
+                ('${std.client} · Créances Clients (Karni & B2B)', '${totalCreances.toStringAsFixed(0)} MRU', p.textPrimary, false),
                 if (creditTva > 0)
-                  ('4456 · Crédit de TVA', '${creditTva.toStringAsFixed(0)} MRU', p.success, false),
-                ('571 · Caisse Espèces', '${caisseSolde.toStringAsFixed(0)} MRU', p.textPrimary, false),
-                ('512 · Banques & Wallets', '${banqueSolde.toStringAsFixed(0)} MRU', p.textPrimary, false),
+                  ('${std.tvaDed} · Crédit de TVA', '${creditTva.toStringAsFixed(0)} MRU', p.success, false),
+                ('${std.caisse} · Caisse Espèces', '${caisseSolde.toStringAsFixed(0)} MRU', p.textPrimary, false),
+                ('${std.banque} · Banques & Wallets', '${banqueSolde.toStringAsFixed(0)} MRU', p.textPrimary, false),
                 ('TOTAL ACTIF', '${totalActif.toStringAsFixed(0)} MRU', p.success, true),
               ],
             );
@@ -1352,11 +1622,11 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
               p: p,
               title: isAr ? 'الخصوم (PASSIF)' : 'PASSIF (Ressources)',
               rows: [
-                ('101 · Capital Social', '${capitalSocial.toStringAsFixed(0)} MRU', p.primary, false),
-                ('120 · Résultat Net / Capitaux Propres', '${resultatExercice.toStringAsFixed(0)} MRU', resultatExercice >= 0 ? p.success : p.danger, false),
-                ('401 · Dettes Fournisseurs', '${dettesFournisseurs.toStringAsFixed(0)} MRU', p.warning, false),
-                ('421 · Dettes Personnel (Masse Salariale)', '${dettesPersonnel.toStringAsFixed(0)} MRU', p.warning, false),
-                ('4455 · État — TVA à Payer (DGI)', '${tvaAPayer.toStringAsFixed(0)} MRU', p.danger, false),
+                ('${std.capital} · Capital Social', '${capitalSocial.toStringAsFixed(0)} MRU', p.primary, false),
+                ('${std.resultat} · Résultat Net / Capitaux Propres', '${resultatExercice.toStringAsFixed(0)} MRU', resultatExercice >= 0 ? p.success : p.danger, false),
+                ('${std.fournisseur} · Dettes Fournisseurs', '${dettesFournisseurs.toStringAsFixed(0)} MRU', p.warning, false),
+                ('${std.personnel} · Dettes Personnel (Masse Salariale)', '${dettesPersonnel.toStringAsFixed(0)} MRU', p.warning, false),
+                ('${std.tvaColl} · État — TVA à Payer (DGI)', '${tvaAPayer.toStringAsFixed(0)} MRU', p.danger, false),
                 ('TOTAL PASSIF', '${totalPassif.toStringAsFixed(0)} MRU', p.success, true),
               ],
             );
@@ -1416,7 +1686,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
             ]),
       ];
       downloadTextFile(
-        'journal_general_${_fmtDate(DateTime.now())}.csv',
+        'journal_general_${_std.id}_${_fmtDate(DateTime.now())}.csv',
         '\uFEFF${rows.map((r) => r.map((c) => '"${c.replaceAll('"', '""')}"').join(';')).join('\n')}',
       );
     }
@@ -1489,7 +1759,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '${filtered.length} lignes · Total Débit : ${sumD.toStringAsFixed(0)} MRU · Total Crédit : ${sumC.toStringAsFixed(0)} MRU${balanced ? ' (Équilibré ✓)' : ''}',
+                  '[${_std.id}] ${filtered.length} lignes · Total Débit : ${sumD.toStringAsFixed(0)} MRU · Total Crédit : ${sumC.toStringAsFixed(0)} MRU${balanced ? ' (Équilibré ✓)' : ''}',
                   style: TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w800, color: p.textPrimary),
                 ),
@@ -1604,7 +1874,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
           .join('');
       final html = '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:10px;">
-  <h2 style="margin:0 0 6px;color:#1e3a8a;">Balance Générale des Comptes — ${widget.store.tenantName}</h2>
+  <h2 style="margin:0 0 6px;color:#1e3a8a;">Balance Générale (${_std.label}) — ${widget.store.tenantName}</h2>
   <div style="font-size:11.5px;color:#475569;margin-bottom:10px;">Période : $_period · Édité le ${_fmtDate(DateTime.now())}</div>
   <table border="1" cellspacing="0" cellpadding="5" style="width:100%;border-collapse:collapse;font-size:11.5px;">
     <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
@@ -1651,8 +1921,7 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
               child: SingleChildScrollView(
                 child: DataTable(
                   columnSpacing: 20,
-                  headingRowColor:
-                      WidgetStatePropertyAll(p.surfaceAlt),
+                  headingRowColor: WidgetStatePropertyAll(p.surfaceAlt),
                   columns: const [
                     DataColumn(label: Text('Compte', style: TextStyle(fontWeight: FontWeight.w900))),
                     DataColumn(label: Text('Intitulé', style: TextStyle(fontWeight: FontWeight.w900))),
@@ -1733,17 +2002,49 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
                   onSelected: (_) => setState(() => _showPlanComptable = false),
                 ),
                 ChoiceChip(
-                  label: Text('📋 Plan Comptable (${accounts.length})'),
+                  label: Text('📋 Plan Comptable ${_std.id} (${accounts.length})'),
                   selected: _showPlanComptable,
                   onSelected: (_) => setState(() => _showPlanComptable = true),
                 ),
               ],
             ),
             if (_showPlanComptable)
-              FilledButton.icon(
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text('+ Nouveau Compte'),
-                onPressed: _openAddChartAccountDialog,
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 235,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _standardId,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Référentiel / Pays',
+                        isDense: true,
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'PCM',
+                            child: Text('🇲🇷 PCM Mauritanie (Officiel)')),
+                        DropdownMenuItem(
+                            value: 'SYSCOHADA',
+                            child: Text('🌍 SYSCOHADA (OHADA)')),
+                        DropdownMenuItem(
+                            value: 'PCG',
+                            child: Text('🇫🇷 PCG International')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) _setStandard(v);
+                      },
+                    ),
+                  ),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.add_rounded, size: 17),
+                    label: const Text('+ Nouveau Compte'),
+                    onPressed: _openAddChartAccountDialog,
+                  ),
+                ],
               )
             else
               SizedBox(
