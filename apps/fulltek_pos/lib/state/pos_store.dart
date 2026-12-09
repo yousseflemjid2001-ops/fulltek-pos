@@ -8376,9 +8376,13 @@ class PosStore extends ChangeNotifier {
       return 'Caisse Centrale';
     }
     if (low.contains('bankily')) return 'Bankily';
-    if (low.contains('masrivi')) return 'Masrivi';
+    if (low.contains('masrivi') || low.contains('masrvi')) return 'Masrivi';
     if (low.contains('sedad')) return 'Sedad';
-    if (low.contains('bimbank')) return 'Bimbank';
+    if (low.contains('bimbank') ||
+        low.contains('bim-bank') ||
+        low.contains('bim bank')) {
+      return 'Bimbank';
+    }
     if (low.contains('click')) return 'Click';
     if (low.contains('virement') ||
         low.contains('banque') ||
@@ -10285,17 +10289,24 @@ TOTAL TEST :                     250 MRU
     final isFree =
         amountMru <= 0.01 || paymentMethodLabel.toLowerCase().contains('offert');
     final cleanLabel = paymentMethodLabel.trim();
-    final PaymentMethod pm = cleanLabel.toLowerCase().contains('bankily')
-        ? PaymentMethod.bankily
-        : cleanLabel.toLowerCase().contains('masrivi')
-            ? PaymentMethod.masrivi
-            : cleanLabel.toLowerCase().contains('sedad')
-                ? PaymentMethod.sedad
-                : cleanLabel.toLowerCase().contains('bimbank')
-                    ? PaymentMethod.bimbank
-                    : cleanLabel.toLowerCase().contains('click')
-                        ? PaymentMethod.click
-                        : PaymentMethod.cash;
+    final lowLabel = cleanLabel.toLowerCase();
+    final PaymentMethod pm = (lowLabel.isEmpty ||
+            lowLabel.contains('esp') ||
+            lowLabel.contains('cash'))
+        ? PaymentMethod.cash
+        : lowLabel.contains('bankily')
+            ? PaymentMethod.bankily
+            : (lowLabel.contains('masrivi') || lowLabel.contains('masrvi'))
+                ? PaymentMethod.masrivi
+                : lowLabel.contains('sedad')
+                    ? PaymentMethod.sedad
+                    : (lowLabel.contains('bimbank') ||
+                            lowLabel.contains('bim-bank') ||
+                            lowLabel.contains('bim bank'))
+                        ? PaymentMethod.bimbank
+                        : lowLabel.contains('click')
+                            ? PaymentMethod.click
+                            : PaymentMethod.otherWallet;
 
     final unitPrice = quantity > 0 ? (amountMru / quantity) : amountMru;
     final catId = serviceTag == 'PARKING' ? 'cat-parking' : 'cat-attractions';
@@ -10344,6 +10355,7 @@ TOTAL TEST :                     250 MRU
     );
 
     _completedOrders.insert(0, closed);
+    _saveOfflineCatalogCacheFromState();
     logAuditEvent(
       action: 'VENTE',
       ticketNumber: closed.ticketNumber,
