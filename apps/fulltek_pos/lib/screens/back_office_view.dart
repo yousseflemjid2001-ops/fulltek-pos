@@ -24,6 +24,7 @@ import 'printers_settings_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
 import 'stock_movements_panel.dart';
+import 'stock_state_panel.dart';
 import 'team_profiles_view.dart';
 import 'tiers_accounts_view.dart';
 import 'unified_crm_view.dart';
@@ -1004,6 +1005,14 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                         ? '🏬 المخازن والتحويلات'
                         : '🏬 Multi-Dépôts & Transferts'),
                   ),
+                  ChoiceChip(
+                    selected: _supplierSubTab == 5,
+                    selectedColor: p.primary.withValues(alpha: 0.22),
+                    onSelected: (_) => setState(() => _supplierSubTab = 5),
+                    label: Text(store.lang == 'ar'
+                        ? '📦 حالة المخزون (التاريخ والقيمة)'
+                        : '📦 État de Stock (Date & Valeur)'),
+                  ),
                 ],
               ),
               Wrap(
@@ -1074,7 +1083,9 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           ),
           const SizedBox(height: 14),
           Expanded(
-            child: _supplierSubTab == 4
+            child: _supplierSubTab == 5
+                ? StockStatePanel(store: store)
+                : _supplierSubTab == 4
                 ? MultiDepotPanel(store: store)
                 : _supplierSubTab == 3
                 ? StockMovementsPanel(store: store)
