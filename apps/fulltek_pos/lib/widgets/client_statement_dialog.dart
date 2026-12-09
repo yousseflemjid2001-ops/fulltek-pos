@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
 import '../state/pos_store.dart';
 import '../services/export_helper.dart';
+import 'whatsapp_share_chooser.dart';
 
 /// Opens a unified "Relevé Client (411)" modal identical in UX to
 /// "Relevé Fournisseur (401)", complete with Excel/CSV, PDF A4, and WhatsApp
@@ -308,7 +309,13 @@ void showClientStatementDialog(
                 label: const Text('WhatsApp',
                     style:
                         TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                onPressed: shareWhatsapp,
+                onPressed: () => showWhatsAppShareChooser(
+                  context: ctx,
+                  title: 'Relevé Client $effectiveName',
+                  onOpenWhatsApp: shareWhatsapp,
+                  onExportPdf: exportPdf,
+                  onExportCsv: exportCsv,
+                ),
               ),
             ],
           ),

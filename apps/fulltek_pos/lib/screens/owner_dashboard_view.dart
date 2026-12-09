@@ -4,6 +4,7 @@ import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/whatsapp_share_chooser.dart';
 
 enum _DashboardPeriod { today, yesterday, week, month, year, all, custom }
 
@@ -1911,7 +1912,13 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
                       backgroundColor: const Color(0xFF16A34A),
                       foregroundColor: Colors.white,
                     ),
-                    onPressed: shareRatioWhatsApp,
+                    onPressed: () => showWhatsAppShareChooser(
+                      context: context,
+                      title: 'Rapport Rentabilité ($periodLbl)',
+                      onOpenWhatsApp: shareRatioWhatsApp,
+                      onExportPdf: exportRatioPdf,
+                      onExportCsv: exportRatioCsv,
+                    ),
                     icon: const Icon(Icons.share_rounded, size: 15),
                     label: const Text('WhatsApp',
                         style: TextStyle(

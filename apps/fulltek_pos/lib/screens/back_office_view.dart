@@ -11,6 +11,7 @@ import '../widgets/fulltek_logo.dart';
 import '../widgets/owner_notifications_widget.dart';
 import '../widgets/payment_receipt_dialog.dart';
 import '../widgets/pricing_assistants.dart';
+import '../widgets/whatsapp_share_chooser.dart';
 import 'accounting_capital_panel.dart';
 import 'accounting_suite_panel.dart';
 import 'closing_z_view.dart';
@@ -1332,7 +1333,13 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                   backgroundColor: const Color(0xFF16A34A),
                   foregroundColor: Colors.white,
                 ),
-                onPressed: sharePurchasesWhatsApp,
+                onPressed: () => showWhatsAppShareChooser(
+                  context: context,
+                  title: 'Journal Achats Fournisseurs',
+                  onOpenWhatsApp: sharePurchasesWhatsApp,
+                  onExportPdf: exportPurchasesPdf,
+                  onExportCsv: exportPurchasesCsv,
+                ),
                 icon: const Icon(Icons.share_rounded, size: 15),
                 label: const Text('WhatsApp', style: TextStyle(fontSize: 11.5)),
               ),
@@ -2727,7 +2734,13 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                     backgroundColor: const Color(0xFF16A34A),
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: shareInvoicesWhatsApp,
+                  onPressed: () => showWhatsAppShareChooser(
+                    context: context,
+                    title: 'Journal Facturation Ventes',
+                    onOpenWhatsApp: shareInvoicesWhatsApp,
+                    onExportPdf: exportInvoicesPdf,
+                    onExportCsv: exportInvoicesCsv,
+                  ),
                   icon: const Icon(Icons.share_rounded, size: 15),
                   label: const Text('WhatsApp', style: TextStyle(fontSize: 11.5)),
                 ),
@@ -5241,7 +5254,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     initialValue: fromAcc,
                     decoration: const InputDecoration(
                         labelText: 'Compte Source (Débité)', isDense: true),
-                    items: PosStore.treasuryAccounts
+                    items: store.dynamicTreasuryAccounts
                         .map((a) => DropdownMenuItem(
                               value: a,
                               child: Text(
@@ -5258,7 +5271,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     decoration: const InputDecoration(
                         labelText: 'Compte Destination (Crédité)',
                         isDense: true),
-                    items: PosStore.treasuryAccounts
+                    items: store.dynamicTreasuryAccounts
                         .map((a) => DropdownMenuItem(
                               value: a,
                               child: Text(
@@ -5362,7 +5375,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                       initialValue: selectedAcc,
                       decoration: const InputDecoration(
                           labelText: 'Compte contrôlé', isDense: true),
-                      items: PosStore.treasuryAccounts
+                      items: store.dynamicTreasuryAccounts
                           .map((a) => DropdownMenuItem(value: a, child: Text(a)))
                           .toList(),
                       onChanged: (v) {
@@ -5654,7 +5667,13 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                         backgroundColor: const Color(0xFF16A34A),
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: shareLedgerWhatsApp,
+                      onPressed: () => showWhatsAppShareChooser(
+                        context: ctx,
+                        title: 'Grand Livre $account',
+                        onOpenWhatsApp: shareLedgerWhatsApp,
+                        onExportPdf: exportLedgerPdf,
+                        onExportCsv: exportLedgerCsv,
+                      ),
                       icon: const Icon(Icons.share_rounded, size: 15),
                       label: const Text('WhatsApp'),
                     ),
@@ -6698,7 +6717,13 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
               icon: const Icon(Icons.share_rounded, size: 15),
               label: const Text('WhatsApp',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-              onPressed: shareWhatsapp,
+              onPressed: () => showWhatsAppShareChooser(
+                context: ctx,
+                title: 'Relevé Fournisseur ${sup.name}',
+                onOpenWhatsApp: shareWhatsapp,
+                onExportPdf: exportPdf,
+                onExportCsv: exportCsv,
+              ),
             ),
           ],
         ),

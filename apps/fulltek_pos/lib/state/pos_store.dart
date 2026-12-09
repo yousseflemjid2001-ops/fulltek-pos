@@ -7882,6 +7882,31 @@ class PosStore extends ChangeNotifier {
     'Virement Bancaire',
   ];
 
+  /// Dynamic list of treasury accounts including ALL enabled wallets
+  /// (Amanty, BCI-Pay, GazaPay, Moov Money, custom wallets, etc.)
+  List<String> get dynamicTreasuryAccounts {
+    final out = <String>[
+      'Cash (Tiroir POS)',
+      'Caisse Centrale',
+      'Bankily',
+      'Masrivi',
+      'Sedad',
+      'Bimbank',
+      'Click',
+    ];
+    final seen = out.map((e) => e.toLowerCase()).toSet();
+    for (final w in activeWallets) {
+      final norm = normalizeTreasuryAccount(w);
+      if (norm != 'Cash (Tiroir POS)' && seen.add(norm.toLowerCase())) {
+        out.add(norm);
+      }
+    }
+    if (seen.add('virement bancaire')) {
+      out.add('Virement Bancaire');
+    }
+    return out;
+  }
+
   static const _treasuryStorageKey = 'fulltek_treasury_movements_v1';
   static const _payrollEmpStorageKey = 'fulltek_payroll_employees_v1';
   static const _payrollTxStorageKey = 'fulltek_payroll_tx_v1';
@@ -8390,14 +8415,21 @@ class PosStore extends ChangeNotifier {
         low.contains('cheque')) {
       return 'Virement Bancaire';
     }
+    // Match any other active/known Mauritanian or custom wallet (Amanty, BCI-Pay, GazaPay, etc.)
+    for (final w in allAvailableWallets) {
+      final wl = w.trim().toLowerCase();
+      if (wl.isNotEmpty && (low == wl || low.contains(wl))) {
+        return w.trim();
+      }
+    }
     return 'Cash (Tiroir POS)';
   }
 
   /// Calcul complet & exact en temps réel de chaque compte de trésorerie :
-  /// 530 Cash (Tiroir POS), 531 Caisse Centrale, 517 Wallets (Bankily, Masrivi, Sedad, Bimbank, Click), 512 Banque.
+  /// 530 Cash (Tiroir POS), 531 Caisse Centrale, 517 Wallets (Bankily, Masrivi, Sedad, Bimbank, Click, Amanty, BCI-Pay...), 512 Banque.
   Map<String, double> computeTreasuryBalances() {
     final balances = <String, double>{
-      for (final acct in treasuryAccounts) acct: 0.0,
+      for (final acct in dynamicTreasuryAccounts) acct: 0.0,
     };
 
     // 1. Ventes POS (inclut le rendu de monnaie Cash en sortie physique du tiroir)

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../services/export_helper.dart';
 import '../theme/fulltek_themes.dart';
+import 'whatsapp_share_chooser.dart';
 
 class _ContainerImportLine {
   final String name;
@@ -314,7 +315,13 @@ Future<double?> showPurchasePriceAssistantDialog({
                         backgroundColor: const Color(0xFF16A34A),
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: shareContainerWhatsApp,
+                      onPressed: () => showWhatsAppShareChooser(
+                        context: ctx,
+                        title: 'Conteneur Import (${breakdown.length} art.)',
+                        onOpenWhatsApp: shareContainerWhatsApp,
+                        onExportPdf: exportContainerPdf,
+                        onExportCsv: exportContainerCsv,
+                      ),
                       icon: const Icon(Icons.share_rounded, size: 15),
                       label: const Text('WhatsApp', style: TextStyle(fontSize: 11.5)),
                     ),
