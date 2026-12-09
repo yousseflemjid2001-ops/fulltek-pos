@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/stock_families_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
@@ -17,6 +18,7 @@ class MenuStockView extends StatefulWidget {
 class _MenuStockViewState extends State<MenuStockView> {
   int _subTab = 0; // 0 = Menu & Prix, 1 = Stock & Ingrédients
   String _query = '';
+  String _stockFamilyFilter = 'ALL'; // ALL | NONE | <familyCode>
   bool _elevatedByPin = false;
 
   bool get _canEdit =>
@@ -1270,33 +1272,78 @@ class _MenuStockViewState extends State<MenuStockView> {
     final stockCtrl = TextEditingController(text: '10');
     final minCtrl = TextEditingController(text: '3');
     final costCtrl = TextEditingController(text: '200');
+    String selectedFamilyCode = '';
     String? err;
 
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Nouvel ingrédient (Stock)'),
-          content: SingleChildScrollView(
-            child: SizedBox(
-              width: 400,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (err != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(err!,
-                          style: const TextStyle(color: Colors.redAccent)),
+        builder: (ctx, setD) {
+          final stockFamilies =
+              StockFamiliesStore.loadFamilies(store.tenantCode);
+          if (selectedFamilyCode.isNotEmpty &&
+              !stockFamilies.any((f) => f.code == selectedFamilyCode)) {
+            selectedFamilyCode = '';
+          }
+          return AlertDialog(
+            title: const Text('Nouvel ingrédient / Marchandise (Stock)'),
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (err != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(err!,
+                            style: const TextStyle(color: Colors.redAccent)),
+                      ),
+                    TextField(
+                      key: const Key('ing_name_input'),
+                      controller: frCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Nom marchandise / ingrédient *'),
                     ),
-                  TextField(
-                    key: const Key('ing_name_input'),
-                    controller: frCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Nom ingrédient (ex: Poulet) *'),
-                  ),
-                  const SizedBox(height: 10),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: selectedFamilyCode,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Famille Marchandise (Code · Désignation)',
+                              isDense: true,
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                  value: '', child: Text('— Sans famille —')),
+                              for (final f in stockFamilies)
+                                DropdownMenuItem(
+                                    value: f.code, child: Text(f.displayLabel)),
+                            ],
+                            onChanged: (v) =>
+                                setD(() => selectedFamilyCode = v ?? ''),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          tooltip: 'Gérer / Créer Familles Marchandises',
+                          onPressed: () async {
+                            await showStockFamiliesManagerDialog(
+                              ctx,
+                              store,
+                              onChanged: () => setD(() {}),
+                            );
+                            setD(() {});
+                          },
+                          icon: const Icon(Icons.add_circle_outline_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
@@ -1390,12 +1437,27 @@ class _MenuStockViewState extends State<MenuStockView> {
                   setD(() => err = res);
                   return;
                 }
+                if (selectedFamilyCode.isNotEmpty) {
+                  final match = store.ingredients.where((ing) =>
+                      ing.nameFr.trim().toLowerCase() ==
+                      frCtrl.text.trim().toLowerCase());
+                  if (match.isNotEmpty) {
+                    final created = match.last;
+                    StockFamiliesStore.assignIngredient(
+                      store.tenantCode,
+                      ingredientId: created.id,
+                      sku: created.sku,
+                      familyCode: selectedFamilyCode,
+                    );
+                  }
+                }
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
               child: Text(store.i18n.t('confirm')),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     frCtrl.dispose();
@@ -1546,11 +1608,37 @@ class _MenuStockViewState extends State<MenuStockView> {
           m.sku.toLowerCase().contains(q);
     }).toList();
 
+    final stockFamilies = StockFamiliesStore.loadFamilies(store.tenantCode);
+    final stockFamMap = StockFamiliesStore.loadAssignments(store.tenantCode);
+    final validStockFamCodes = stockFamilies.map((f) => f.code).toSet();
+    final effectiveStockFamFilter = (_stockFamilyFilter == 'ALL' ||
+            _stockFamilyFilter == 'NONE' ||
+            validStockFamCodes.contains(_stockFamilyFilter))
+        ? _stockFamilyFilter
+        : 'ALL';
+
     final filteredIngredients = store.ingredients.where((i) {
+      final fam = StockFamiliesStore.familyFor(
+        store.tenantCode,
+        ingredientId: i.id,
+        sku: i.sku,
+        cachedFamilies: stockFamilies,
+        cachedMap: stockFamMap,
+      );
+      if (effectiveStockFamFilter == 'NONE' && fam != null) return false;
+      if (effectiveStockFamFilter != 'ALL' &&
+          effectiveStockFamFilter != 'NONE' &&
+          fam?.code != effectiveStockFamFilter) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return i.nameFr.toLowerCase().contains(q) ||
           i.nameAr.contains(q) ||
-          i.sku.toLowerCase().contains(q);
+          i.sku.toLowerCase().contains(q) ||
+          i.barcode.toLowerCase().contains(q) ||
+          (fam != null &&
+              (fam.code.toLowerCase().contains(q) ||
+                  fam.name.toLowerCase().contains(q)));
     }).toList();
 
     return Padding(
@@ -1593,16 +1681,53 @@ class _MenuStockViewState extends State<MenuStockView> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SizedBox(
-                    width: 200,
+                    width: 220,
                     child: TextField(
                       onChanged: (v) => setState(() => _query = v),
-                      decoration: const InputDecoration(
-                        hintText: 'Rechercher...',
-                        prefixIcon: Icon(Icons.search_rounded, size: 18),
+                      decoration: InputDecoration(
+                        hintText: _subTab == 1
+                            ? 'Article, SKU, Code-barres...'
+                            : 'Rechercher...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
                         isDense: true,
                       ),
                     ),
                   ),
+                  if (_subTab == 1) ...[
+                    DropdownButton<String>(
+                      value: effectiveStockFamFilter,
+                      underline: const SizedBox.shrink(),
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary),
+                      items: [
+                        const DropdownMenuItem(
+                            value: 'ALL', child: Text('🏷️ Toutes familles')),
+                        for (final f in stockFamilies)
+                          DropdownMenuItem(
+                              value: f.code,
+                              child: Text('🏷️ ${f.displayLabel}')),
+                        const DropdownMenuItem(
+                            value: 'NONE', child: Text('— Sans famille')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _stockFamilyFilter = v);
+                        }
+                      },
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showStockFamiliesManagerDialog(
+                        context,
+                        store,
+                        onChanged: () => setState(() {}),
+                      ),
+                      icon: const Icon(Icons.category_outlined, size: 16),
+                      label: Text(
+                          'Familles Marchandises (${stockFamilies.length})'),
+                    ),
+                  ],
                   OutlinedButton.icon(
                     key: const Key('reset_all_stock_zero_btn'),
                     style: OutlinedButton.styleFrom(
@@ -1948,12 +2073,21 @@ class _MenuStockViewState extends State<MenuStockView> {
 
   Widget _buildIngredientsList(
       List<Ingredient> list, PosStore store, PosPalette p) {
+    final stockFamilies = StockFamiliesStore.loadFamilies(store.tenantCode);
+    final stockFamMap = StockFamiliesStore.loadAssignments(store.tenantCode);
     return ListView.separated(
       itemCount: list.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, idx) {
         final ing = list[idx];
         final low = ing.isLowStock;
+        final fam = StockFamiliesStore.familyFor(
+          store.tenantCode,
+          ingredientId: ing.id,
+          sku: ing.sku,
+          cachedFamilies: stockFamilies,
+          cachedMap: stockFamMap,
+        );
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
@@ -1972,16 +2106,42 @@ class _MenuStockViewState extends State<MenuStockView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${ing.nameFr}  ·  ${ing.nameAr}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14,
-                        color: p.textPrimary,
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${ing.nameFr}  ·  ${ing.nameAr}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        if (fam != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.indigo.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                  color: Colors.indigo.withValues(alpha: 0.35)),
+                            ),
+                            child: Text(
+                              fam.displayLabel,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.indigo,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     Text(
-                      'Seuil min: ${ing.minStock.toStringAsFixed(1)} ${ing.unit} · Coût PMP: ${ing.pmpCostMru.toStringAsFixed(0)} MRU/${ing.unit}',
+                      'SKU: ${ing.sku}${ing.barcode.isNotEmpty ? ' · CB: ${ing.barcode}' : ''} · Seuil min: ${ing.minStock.toStringAsFixed(1)} ${ing.unit} · Coût PMP: ${ing.pmpCostMru.toStringAsFixed(0)} MRU/${ing.unit}',
                       style: TextStyle(fontSize: 11.5, color: p.textMuted),
                     ),
                   ],

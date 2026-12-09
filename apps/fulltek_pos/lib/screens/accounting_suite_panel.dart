@@ -1561,7 +1561,9 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
 
     final immBrut = cap.assetsBrut;
     final immAmort = cap.accumAmort;
-    final immNet = (immBrut - immAmort).clamp(0.0, immBrut);
+    final immNet = immBrut > 0
+        ? (immBrut - immAmort).clamp(0.0, immBrut).toDouble()
+        : 0.0;
 
     final stockPmp = store.ingredients.fold<double>(
         0, (s, ing) => s + (ing.currentStock > 0 ? ing.currentStock * ing.pmpCostMru : 0));
@@ -1569,12 +1571,22 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
     final creancesKarni = store.karniCustomers
         .fold<double>(0, (s, c) => s + (c.balanceDueMru > 0 ? c.balanceDueMru : 0));
     final creancesB2b = store.restoInvoices
-        .where((i) => i.docType == 'FACTURE')
-        .fold<double>(0, (s, i) => s + (i.totalTtcMru - i.paidMru).clamp(0.0, i.totalTtcMru));
+        .where((i) => i.docType == 'FACTURE' && i.totalTtcMru > 0)
+        .fold<double>(
+            0,
+            (s, i) =>
+                s + (i.totalTtcMru - i.paidMru).clamp(0.0, i.totalTtcMru).toDouble());
     final totalCreances = creancesKarni + creancesB2b;
 
-    final dettesFournisseurs = store.restoPurchases.fold<double>(
-        0, (s, pur) => s + (pur.totalTtcMru - pur.paidMru).clamp(0.0, pur.totalTtcMru));
+    final dettesFournisseurs = store.restoPurchases
+        .where((pur) => pur.totalTtcMru > 0)
+        .fold<double>(
+            0,
+            (s, pur) =>
+                s +
+                (pur.totalTtcMru - pur.paidMru)
+                    .clamp(0.0, pur.totalTtcMru)
+                    .toDouble());
 
     double balDebit(String code) => balance
         .where((r) => r.code == code)

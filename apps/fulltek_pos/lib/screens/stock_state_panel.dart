@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
+import '../services/stock_families_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/whatsapp_share_chooser.dart';
@@ -24,6 +25,7 @@ class _StockStatePanelState extends State<StockStatePanel> {
   DateTime _targetDateTime = DateTime.now();
   String _valuationMode = 'PMP'; // DPA | PMP | SALE | ALL3
   String _stockFilter = 'ALL'; // ALL | POSITIVE | LOW
+  String _familyFilter = 'ALL'; // ALL | NONE | <familyCode>
   String _search = '';
 
   String _fmtDateTime(DateTime d) {
@@ -186,14 +188,31 @@ class _StockStatePanelState extends State<StockStatePanel> {
         isNow ? 'Stock Actuel (${_fmtDateTime(DateTime.now())})' : 'Stock au ${_fmtDateTime(targetTime)}';
     final stockMap = _computeStockAtTime(store, targetTime);
 
+    final families = StockFamiliesStore.loadFamilies(store.tenantCode);
+    final famMap = StockFamiliesStore.loadAssignments(store.tenantCode);
+    final validFamilyCodes = families.map((f) => f.code).toSet();
+    final effectiveFamFilter = (_familyFilter == 'ALL' ||
+            _familyFilter == 'NONE' ||
+            validFamilyCodes.contains(_familyFilter))
+        ? _familyFilter
+        : 'ALL';
+
     final q = _search.trim().toLowerCase();
     final rows = store.ingredients.map((ing) {
       final qtyAtDate = stockMap[ing.id] ?? ing.currentStock;
       final dpa = store.lastPurchasePriceByIngId[ing.id] ?? ing.pmpCostMru;
       final pmp = ing.pmpCostMru;
       final sale = _sellingPriceFor(store, ing);
+      final fam = StockFamiliesStore.familyFor(
+        store.tenantCode,
+        ingredientId: ing.id,
+        sku: ing.sku,
+        cachedFamilies: families,
+        cachedMap: famMap,
+      );
       return (
         ing: ing,
+        fam: fam,
         qtyAtDate: qtyAtDate,
         dpa: dpa,
         pmp: pmp,
@@ -203,13 +222,19 @@ class _StockStatePanelState extends State<StockStatePanel> {
         valSale: qtyAtDate * sale,
       );
     }).where((r) {
+      if (effectiveFamFilter == 'NONE' && r.fam != null) return false;
+      if (effectiveFamFilter != 'ALL' &&
+          effectiveFamFilter != 'NONE' &&
+          r.fam?.code != effectiveFamFilter) {
+        return false;
+      }
       if (_stockFilter == 'POSITIVE' && r.qtyAtDate <= 0) return false;
       if (_stockFilter == 'LOW' && r.qtyAtDate > r.ing.minStock) {
         return false;
       }
       if (q.isNotEmpty) {
         final hay =
-            '${r.ing.nameFr} ${r.ing.sku} ${r.ing.barcode} ${r.ing.unit}'
+            '${r.ing.nameFr} ${r.ing.sku} ${r.ing.barcode} ${r.ing.unit} ${r.fam?.code ?? ''} ${r.fam?.name ?? ''}'
                 .toLowerCase();
         if (!hay.contains(q)) return false;
       }
@@ -224,13 +249,14 @@ class _StockStatePanelState extends State<StockStatePanel> {
     ({String filename, String content}) buildCsvData() {
       final sb = StringBuffer()
         ..writeln(
-            '\uFEFFArticle;SKU;Unite;Stock Date ($dateLabel);Stock Actuel;DPA (MRU);PMP (MRU);Prix Vente (MRU);Valeur DPA (MRU);Valeur PMP (MRU);Valeur Vente (MRU)');
+            '\uFEFFFamille;Article;SKU;Code-Barres;Unite;Stock Date ($dateLabel);Stock Actuel;DPA (MRU);PMP (MRU);Prix Vente (MRU);Valeur DPA (MRU);Valeur PMP (MRU);Valeur Vente (MRU)');
       for (final r in rows) {
+        final famStr = r.fam != null ? r.fam!.displayLabel : '';
         sb.writeln(
-            '"${r.ing.nameFr.replaceAll('"', '""')}";"${r.ing.sku}";"${r.ing.unit}";${r.qtyAtDate.toStringAsFixed(2)};${r.ing.currentStock.toStringAsFixed(2)};${r.dpa.toStringAsFixed(2)};${r.pmp.toStringAsFixed(2)};${r.sale.toStringAsFixed(2)};${r.valDpa.toStringAsFixed(0)};${r.valPmp.toStringAsFixed(0)};${r.valSale.toStringAsFixed(0)}');
+            '"${famStr.replaceAll('"', '""')}";"${r.ing.nameFr.replaceAll('"', '""')}";"${r.ing.sku}";"${r.ing.barcode}";"${r.ing.unit}";${r.qtyAtDate.toStringAsFixed(2)};${r.ing.currentStock.toStringAsFixed(2)};${r.dpa.toStringAsFixed(2)};${r.pmp.toStringAsFixed(2)};${r.sale.toStringAsFixed(2)};${r.valDpa.toStringAsFixed(0)};${r.valPmp.toStringAsFixed(0)};${r.valSale.toStringAsFixed(0)}');
       }
       sb.writeln(
-          '"TOTAUX";"";"";"";"";"";"";"";${sumDpa.toStringAsFixed(0)};${sumPmp.toStringAsFixed(0)};${sumSale.toStringAsFixed(0)}');
+          '"";"TOTAUX";"";"";"";"";"";"";"";"";${sumDpa.toStringAsFixed(0)};${sumPmp.toStringAsFixed(0)};${sumSale.toStringAsFixed(0)}');
       return (
         filename:
             'etat_stock_${_fmtDateTime(targetTime).replaceAll(RegExp(r'[^0-9]'), '_')}.csv',
@@ -393,19 +419,49 @@ $dateLabel · ${rows.length} article(s)
                     ),
                   const SizedBox(width: 8),
                   SizedBox(
-                    width: 190,
+                    width: 215,
                     height: 34,
                     child: TextField(
                       onChanged: (v) => setState(() => _search = v),
                       decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search, size: 16),
-                        hintText: 'Article, SKU...',
+                        prefixIcon: Icon(Icons.qr_code_scanner_rounded, size: 16),
+                        hintText: 'Code-barres, SKU, article...',
                         isDense: true,
                         contentPadding:
                             EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                         border: OutlineInputBorder(),
                       ),
                     ),
+                  ),
+                  DropdownButton<String>(
+                    value: effectiveFamFilter,
+                    underline: const SizedBox.shrink(),
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary),
+                    items: [
+                      const DropdownMenuItem(
+                          value: 'ALL', child: Text('🏷️ Toutes familles')),
+                      for (final f in families)
+                        DropdownMenuItem(
+                            value: f.code, child: Text('🏷️ ${f.displayLabel}')),
+                      const DropdownMenuItem(
+                          value: 'NONE', child: Text('— Sans famille')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _familyFilter = v);
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => showStockFamiliesManagerDialog(
+                      context,
+                      store,
+                      onChanged: () => setState(() {}),
+                    ),
+                    icon: const Icon(Icons.category_outlined, size: 15),
+                    label: Text('Familles (${families.length})',
+                        style: const TextStyle(fontSize: 11.5)),
                   ),
                   DropdownButton<String>(
                     value: _stockFilter,
@@ -565,7 +621,8 @@ $dateLabel · ${rows.length} article(s)
                                     style: const TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 12.5)),
-                                Text(r.ing.sku,
+                                Text(
+                                    '${r.fam != null ? '[${r.fam!.code}] ${r.fam!.name} · ' : ''}${r.ing.sku}${r.ing.barcode.isNotEmpty ? ' · CB: ${r.ing.barcode}' : ''}',
                                     style: TextStyle(
                                         fontSize: 10.5, color: p.textMuted)),
                               ],
