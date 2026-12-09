@@ -13590,6 +13590,12 @@ TOTAL TEST :                     250 MRU
       restoPurchases.clear();
       restoExpenses.clear();
       restoInvoices.clear();
+      final tc = tenantCode.trim();
+      localStorageWrite(
+          tc.isNotEmpty
+              ? 'fulltek_bo_drafts_v1_$tc'
+              : 'fulltek_bo_drafts_v1',
+          '');
       if (!purgeSuppliers) {
         restoSuppliers = restoSuppliers
             .map((s) => RestoSupplier(
@@ -13610,6 +13616,12 @@ TOTAL TEST :                     250 MRU
       _saveKarniCustomers();
       reservations.clear();
       privilegeCards.clear();
+    } else if (purgeSales || purgeTreasury) {
+      // Keep client profiles intact, but reset their financial balances to 0
+      karniCustomers = karniCustomers
+          .map((c) => c.copyWith(balanceDueMru: 0, prepaidBalanceMru: 0))
+          .toList();
+      _saveKarniCustomers();
     }
     if (purgeSuppliers) {
       restoSuppliers.clear();
@@ -13658,6 +13670,8 @@ TOTAL TEST :                     250 MRU
       categories.clear();
       recipesBom.clear();
     }
+    // Persist updated state immediately so purged records never resurrect from local cache
+    _saveOfflineCatalogCacheFromState();
     logAuditEvent(
       action: 'PURGE BASE',
       comment: [

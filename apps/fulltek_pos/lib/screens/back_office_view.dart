@@ -9941,18 +9941,22 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
           if (lines.isNotEmpty) {
             totalCtrl.text = linesSum.toStringAsFixed(0);
           }
-          final savedClients = <({String key, String name, String phone})>[
-            ...store.karniCustomers.map((k) => (
-                  key: 'K:${k.id}',
-                  name: k.name,
-                  phone: k.phone,
-                )),
-            ...store.privilegeCards.map((v) => (
-                  key: 'V:${v.id}',
-                  name: v.name,
-                  phone: v.phone,
-                )),
-          ];
+          final seenClients = <String>{};
+          final savedClients = <({String key, String name, String phone})>[];
+          for (final k in store.karniCustomers) {
+            final dedupKey =
+                '${k.name.trim().toLowerCase()}|${k.phone.replaceAll(RegExp(r'[^0-9]'), '')}';
+            if (seenClients.add(dedupKey)) {
+              savedClients.add((key: 'K:${k.id}', name: k.name, phone: k.phone));
+            }
+          }
+          for (final v in store.privilegeCards) {
+            final dedupKey =
+                '${v.name.trim().toLowerCase()}|${v.phone.replaceAll(RegExp(r'[^0-9]'), '')}';
+            if (seenClients.add(dedupKey)) {
+              savedClients.add((key: 'V:${v.id}', name: v.name, phone: v.phone));
+            }
+          }
           return AlertDialog(
             title: Text(docType == 'DEVIS'
                 ? 'Nouveau Devis Client (A4)'
