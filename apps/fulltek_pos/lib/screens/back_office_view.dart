@@ -1204,6 +1204,106 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     );
   }
 
+  Widget _docStatusBadge(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w800,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInlineDraftCard(
+      PosStore store, BackOfficeDraft d, PosPalette p) {
+    final dt = d.updatedAt.toLocal();
+    final stamp =
+        '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.amber.shade700.withValues(alpha: 0.55), width: 1.4),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _docStatusBadge('⏸️ EN ATTENTE', Colors.amber.shade900),
+                    _docStatusBadge(d.docType, p.primary),
+                    Text(
+                      d.tierName.isNotEmpty ? d.tierName : '(Sans tiers)',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w900, color: p.textPrimary),
+                    ),
+                    Text(
+                      stamp,
+                      style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${d.itemCount} ligne(s) enregistrée(s) en brouillon · Total provisoire : ${d.totalMru.toStringAsFixed(0)} MRU',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.amber.shade800,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.play_arrow_rounded, size: 17),
+            label: const Text('Reprendre', style: TextStyle(fontSize: 12)),
+            onPressed: () {
+              if (d.kind == 'PURCHASE') {
+                _openPurchaseDialog(store, resumeDraft: d);
+              } else {
+                _openInvoiceDialog(
+                  store,
+                  docType: d.docType,
+                  resumeDraft: d,
+                );
+              }
+            },
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Supprimer brouillon',
+            icon: Icon(Icons.delete_outline_rounded, size: 18, color: p.danger),
+            onPressed: () {
+              BackOfficeDraftStore.remove(store.tenantCode, d.id);
+              setState(() {});
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPurchasesListWithFilters(PosStore store, PosPalette p) {
     final q = _purSearchQuery.trim().toLowerCase();
     final filtered = store.restoPurchases.where((pur) {
@@ -1290,6 +1390,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             children: [
               for (final item in const [
                 ('ALL', 'Toutes'),
+                ('DRAFT', '⏸️ En attente'),
                 ('UNPAID', '⏳ Impayées'),
                 ('PAID', '✅ Payées'),
               ])
@@ -1366,52 +1467,76 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         ),
         const SizedBox(height: 10),
         Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Text(
-                    store.restoPurchases.isEmpty
-                        ? 'Aucune facture d\'achat enregistrée.'
-                        : 'Aucune facture d\'achat ne correspond à ces filtres.',
-                    style: TextStyle(color: p.textMuted),
+          child: Builder(builder: (_) {
+            final pendingDrafts = (_purStatusFilter == 'ALL' ||
+                    _purStatusFilter == 'DRAFT')
+                ? BackOfficeDraftStore.load(store.tenantCode, kind: 'PURCHASE')
+                    .where((d) =>
+                        q.isEmpty ||
+                        d.tierName.toLowerCase().contains(q))
+                    .toList()
+                : <BackOfficeDraft>[];
+            final visiblePurchases =
+                _purStatusFilter == 'DRAFT' ? <RestoPurchase>[] : filtered;
+            final totalItems = pendingDrafts.length + visiblePurchases.length;
+            if (totalItems == 0) {
+              return Center(
+                child: Text(
+                  store.restoPurchases.isEmpty && pendingDrafts.isEmpty
+                      ? 'Aucune facture d\'achat enregistrée.'
+                      : 'Aucune facture d\'achat ne correspond à ces filtres.',
+                  style: TextStyle(color: p.textMuted),
+                ),
+              );
+            }
+            return ListView.separated(
+              itemCount: totalItems,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (_, idx) {
+                if (idx < pendingDrafts.length) {
+                  return _buildInlineDraftCard(store, pendingDrafts[idx], p);
+                }
+                final pur = visiblePurchases[idx - pendingDrafts.length];
+                final isPaid = pur.status == 'PAID';
+                final isPartial = pur.status == 'PARTIAL';
+                final statusColor = isPaid
+                    ? p.success
+                    : (isPartial ? Colors.blue : Colors.deepOrange);
+                final statusLbl = isPaid
+                    ? '✅ VALIDÉ · PAYÉ'
+                    : (isPartial ? '⏳ VALIDÉ · PARTIEL' : '⏳ VALIDÉ · IMPAYÉ');
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.35)),
                   ),
-                )
-              : ListView.separated(
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, idx) {
-                    final pur = filtered[idx];
-                    final isPaid = pur.status == 'PAID';
-                    return Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: p.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Row(
-                                  children: [
-                                    Text(pur.docNumber,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w900,
-                                            color: p.textPrimary)),
-                                    const SizedBox(width: 8),
-                                    Text(pur.supplierName,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            color: p.primary)),
-                                    const SizedBox(width: 8),
-                                    Text(pur.docDate,
-                                        style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: p.textMuted)),
-                                  ],
-                                ),
+                                _docStatusBadge(statusLbl, statusColor),
+                                Text(pur.docNumber,
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        color: p.textPrimary)),
+                                Text(pur.supplierName,
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: p.primary)),
+                                Text(pur.docDate,
+                                    style: TextStyle(
+                                        fontSize: 11.5, color: p.textMuted)),
+                              ],
+                            ),
                                 const SizedBox(height: 3),
                                 Text(
                                   'HT: ${pur.subtotalHtMru.toStringAsFixed(0)} · TVA: ${pur.tvaMru.toStringAsFixed(0)} · Payé: ${pur.paidMru.toStringAsFixed(0)} MRU (${pur.payMethod})',
@@ -1510,7 +1635,8 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                       ),
                     );
                   },
-                ),
+                );
+          }),
         ),
       ],
     );
@@ -2732,6 +2858,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                       color: p.textPrimary),
                   items: const [
                     DropdownMenuItem(value: 'ALL', child: Text('Tous statuts')),
+                    DropdownMenuItem(value: 'DRAFT', child: Text('⏸️ En attente')),
                     DropdownMenuItem(value: 'UNPAID', child: Text('⏳ Impayés / En cours')),
                     DropdownMenuItem(value: 'PAID', child: Text('✅ Encaissés')),
                     DropdownMenuItem(value: 'CONVERTED', child: Text('✓ Convertis')),
@@ -2784,70 +2911,98 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
           ),
           const SizedBox(height: 10),
           Expanded(
-            child: filteredInvoices.isEmpty
-                ? Center(
-                    child: Text(
-                      store.restoInvoices.isEmpty
-                          ? 'Aucune facture B2B / Traiteur. Créez un devis ou une facture multi-lignes avec aperçu A4.'
-                          : 'Aucun document ne correspond à ces filtres.',
-                      style: TextStyle(color: p.textMuted),
+            child: Builder(builder: (_) {
+              final pendingDrafts = (_invStatusFilter == 'ALL' ||
+                      _invStatusFilter == 'DRAFT')
+                  ? BackOfficeDraftStore.load(store.tenantCode, kind: 'INVOICE')
+                      .where((d) {
+                        if (_invTypeFilter != 'ALL' &&
+                            d.docType.toUpperCase() != _invTypeFilter) {
+                          return false;
+                        }
+                        if (q.isNotEmpty &&
+                            !d.tierName.toLowerCase().contains(q)) {
+                          return false;
+                        }
+                        return true;
+                      })
+                      .toList()
+                  : <BackOfficeDraft>[];
+              final visibleInvoices =
+                  _invStatusFilter == 'DRAFT' ? <RestoB2bInvoice>[] : filteredInvoices;
+              final totalItems = pendingDrafts.length + visibleInvoices.length;
+              if (totalItems == 0) {
+                return Center(
+                  child: Text(
+                    store.restoInvoices.isEmpty && pendingDrafts.isEmpty
+                        ? 'Aucune facture B2B / Traiteur. Créez un devis ou une facture multi-lignes avec aperçu A4.'
+                        : 'Aucun document ne correspond à ces filtres.',
+                    style: TextStyle(color: p.textMuted),
+                  ),
+                );
+              }
+              return ListView.separated(
+                itemCount: totalItems,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (_, idx) {
+                  if (idx < pendingDrafts.length) {
+                    return _buildInlineDraftCard(store, pendingDrafts[idx], p);
+                  }
+                  final inv = visibleInvoices[idx - pendingDrafts.length];
+                  final isPaid = inv.status == 'PAID';
+                  final isPartial = inv.status == 'PARTIAL';
+                  final isConverted = inv.status.toUpperCase() == 'CONVERTED';
+                  final isDevis = inv.docType == 'DEVIS';
+                  final statusColor = isConverted
+                      ? Colors.teal
+                      : (isPaid
+                          ? p.success
+                          : (isPartial
+                              ? Colors.blue
+                              : (isDevis ? Colors.indigo : Colors.deepOrange)));
+                  final statusLbl = isConverted
+                      ? '✓ CONVERTI'
+                      : (isPaid
+                          ? '✅ VALIDÉ · ENCAISSÉ'
+                          : (isPartial
+                              ? '⏳ VALIDÉ · PARTIEL'
+                              : (isDevis
+                                  ? '📋 VALIDÉ · DEVIS'
+                                  : '⏳ VALIDÉ · IMPAYÉ')));
+                  return Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: statusColor.withValues(alpha: 0.35)),
                     ),
-                  )
-                : ListView.separated(
-                    itemCount: filteredInvoices.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, idx) {
-                      final inv = filteredInvoices[idx];
-                      final isPaid = inv.status == 'PAID';
-                      final isDevis = inv.docType == 'DEVIS';
-                      return Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: p.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: p.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: (isDevis
-                                                  ? p.warning
-                                                  : p.primary)
-                                              .withValues(alpha: 0.16),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          inv.docType,
-                                          style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w800,
-                                              color: isDevis
-                                                  ? p.warning
-                                                  : p.primary),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(inv.docNumber,
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.w900,
-                                              color: p.textPrimary)),
-                                      const SizedBox(width: 8),
-                                      Text(inv.clientName,
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              color: p.textPrimary)),
-                                    ],
+                                  _docStatusBadge(
+                                    inv.docType,
+                                    isDevis ? p.warning : p.primary,
                                   ),
+                                  _docStatusBadge(statusLbl, statusColor),
+                                  Text(inv.docNumber,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          color: p.textPrimary)),
+                                  Text(inv.clientName,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          color: p.textPrimary)),
+                                ],
+                              ),
                                   const SizedBox(height: 4),
                                   Text(
                                     '${inv.docDate} · HT: ${inv.subtotalHtMru.toStringAsFixed(0)} · TVA 16%: ${inv.tvaMru.toStringAsFixed(0)} MRU${inv.clientNif.isNotEmpty ? ' · NIF: ${inv.clientNif}' : ''}',
@@ -2964,7 +3119,8 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                         ),
                       );
                     },
-                  ),
+                  );
+            }),
           ),
         ],
       ),
