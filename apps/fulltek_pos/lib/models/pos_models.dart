@@ -1943,11 +1943,11 @@ class SyncQueueItem {
     this.syncedAt,
   });
 
-  SyncQueueItem copyWith({String? status, DateTime? syncedAt}) {
+  SyncQueueItem copyWith({String? status, DateTime? syncedAt, String? summary}) {
     return SyncQueueItem(
       id: id,
       entityType: entityType,
-      summary: summary,
+      summary: summary ?? this.summary,
       payload: payload,
       status: status ?? this.status,
       createdAt: createdAt,

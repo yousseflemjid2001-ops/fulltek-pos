@@ -11687,14 +11687,30 @@ TOTAL TEST :                     250 MRU
 
     try {
       bool allOk = true;
+      int rejectedCount = 0;
+      String lastRejectedReason = '';
+
+      String extractApiError(String body) {
+        try {
+          final dec = jsonDecode(body);
+          if (dec is Map && dec['error'] != null) {
+            return '${dec['error']}'.trim();
+          }
+        } catch (_) {}
+        return body.trim().length > 120
+            ? body.trim().substring(0, 120)
+            : body.trim();
+      }
+
       if (pending.isNotEmpty) {
+        final headers = {
+          'Content-Type': 'application/json',
+          if (cloudJwtToken != null) 'Authorization': 'Bearer $cloudJwtToken',
+        };
         final res = await _httpRequest(
           'POST',
           '$apiBaseUrl/api/pos/sync',
-          headers: {
-            'Content-Type': 'application/json',
-            if (cloudJwtToken != null) 'Authorization': 'Bearer $cloudJwtToken',
-          },
+          headers: headers,
           body: jsonEncode({
             'items': pending
                 .map((q) => {
@@ -11715,11 +11731,60 @@ TOTAL TEST :                     250 MRU
               syncedCount++;
             }
           }
+        } else if (res.statusCode == 400 ||
+            res.statusCode == 404 ||
+            res.statusCode == 422) {
+          // Poison-pill protection: 1 invalid item in a batch must NEVER block
+          // the rest of the Offline-First queue. Isolate item-by-item!
+          final now = DateTime.now();
+          for (int i = 0; i < _syncQueue.length; i++) {
+            if (_syncQueue[i].status != 'pending') continue;
+            final q = _syncQueue[i];
+            final oneRes = await _httpRequest(
+              'POST',
+              '$apiBaseUrl/api/pos/sync',
+              headers: headers,
+              body: jsonEncode({
+                'items': [
+                  {
+                    'id': q.id,
+                    'entity_type': q.entityType,
+                    'payload': q.payload,
+                  }
+                ],
+              }),
+            );
+            if (oneRes.statusCode >= 200 && oneRes.statusCode < 300) {
+              _syncQueue[i] = q.copyWith(status: 'synced', syncedAt: now);
+              syncedCount++;
+            } else if (oneRes.statusCode == 400 ||
+                oneRes.statusCode == 404 ||
+                oneRes.statusCode == 422) {
+              final reason = extractApiError(oneRes.body);
+              lastRejectedReason = reason.isNotEmpty
+                  ? reason
+                  : 'HTTP ${oneRes.statusCode}';
+              _syncQueue[i] = q.copyWith(
+                status: 'rejected',
+                syncedAt: now,
+                summary: '${q.summary} [Ignoré: $lastRejectedReason]',
+              );
+              rejectedCount++;
+            } else {
+              allOk = false;
+              cloudConnected = false;
+              lastSyncMessage =
+                  'API Cloud HTTP ${oneRes.statusCode} — file conservée en local (Offline-First).';
+              break;
+            }
+          }
+          _saveToStorage();
         } else {
           allOk = false;
           cloudConnected = false;
+          final errTxt = extractApiError(res.body);
           lastSyncMessage =
-              'API Cloud HTTP ${res.statusCode} — file conservée en local (Offline-First).';
+              'API Cloud HTTP ${res.statusCode}${errTxt.isNotEmpty ? ' ($errTxt)' : ''} — file conservée en local (Offline-First).';
         }
       }
 
@@ -11742,8 +11807,9 @@ TOTAL TEST :                     250 MRU
       if (allOk) {
         cloudConnected = true;
         _saveToStorage();
-        lastSyncMessage =
-            'Synchronisation Cloud réussie ($syncedCount éléments · POS & ERP).';
+        lastSyncMessage = rejectedCount > 0
+            ? 'Sync Cloud OK ($syncedCount envoyé(s) · $rejectedCount obsolète(s) ignoré(s) : $lastRejectedReason).'
+            : 'Synchronisation Cloud réussie ($syncedCount éléments · POS & ERP).';
         Future.microtask(fetchOwnerNotifications);
       }
     } catch (_) {
