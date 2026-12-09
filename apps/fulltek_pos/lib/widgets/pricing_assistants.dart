@@ -4,15 +4,51 @@ import '../services/export_helper.dart';
 import '../theme/fulltek_themes.dart';
 import 'whatsapp_share_chooser.dart';
 
-class _ContainerImportLine {
+class ContainerImportLineResult {
+  final String ingredientId;
   final String name;
+  final String unit;
+  final double qty;
+  final double landedUnitCostMru;
+  final double landedTotalMru;
+
+  const ContainerImportLineResult({
+    required this.ingredientId,
+    required this.name,
+    required this.unit,
+    required this.qty,
+    required this.landedUnitCostMru,
+    required this.landedTotalMru,
+  });
+}
+
+class ContainerImportResult {
+  final List<ContainerImportLineResult> lines;
+  final double totalLandedMru;
+  final double totalApproachMru;
+  final String summaryNote;
+
+  const ContainerImportResult({
+    required this.lines,
+    required this.totalLandedMru,
+    required this.totalApproachMru,
+    required this.summaryNote,
+  });
+}
+
+class _ContainerImportLine {
+  final String ingredientId;
+  final String name;
+  final String unit;
   final double cartons;
   final double unitsPerCarton;
   final double fobUnitForeign; // price per piece or per carton in selected currency
   final bool pricePerCarton;
 
   const _ContainerImportLine({
+    this.ingredientId = '',
     required this.name,
+    this.unit = 'pcs',
     required this.cartons,
     required this.unitsPerCarton,
     required this.fobUnitForeign,
@@ -22,6 +58,501 @@ class _ContainerImportLine {
   double get totalUnits => (cartons * unitsPerCarton).clamp(0.0, 1e12);
   double get totalFobForeign =>
       pricePerCarton ? (cartons * fobUnitForeign) : (totalUnits * fobUnitForeign);
+}
+
+/// 🚢 Assistant Import Conteneur Multi-Articles relié directement à l'Entrée en Stock.
+Future<ContainerImportResult?> showContainerImportAssistantDialog({
+  required BuildContext context,
+  required PosPalette palette,
+  required List<({String id, String name, String unit})> catalogIngredients,
+}) async {
+  const defaultRates = <String, double>{
+    'MRU': 1.0,
+    'USD': 39.80,
+    'EUR': 43.20,
+    'CNY': 5.50,
+    'MAD': 3.95,
+    'AED': 10.85,
+  };
+  const symbols = <String, String>{
+    'MRU': 'MRU',
+    'USD': '\$',
+    'EUR': '€',
+    'CNY': '¥',
+    'MAD': 'DH',
+    'AED': 'AED',
+  };
+
+  String currency = 'USD';
+  bool freightInForeign = true;
+  String allocMode = 'MIXED';
+  String? selectedIngId =
+      catalogIngredients.isNotEmpty ? catalogIngredients.first.id : null;
+
+  final rateCtrl = TextEditingController(text: '39.80');
+  final freightCtrl = TextEditingController(text: '2500');
+  final customsCtrl = TextEditingController(text: '150000');
+  final transitCtrl = TextEditingController(text: '45000');
+  final bankCtrl = TextEditingController(text: '10000');
+
+  final nameCtrl = TextEditingController();
+  final cartonsCtrl = TextEditingController(text: '20');
+  final upcCtrl = TextEditingController(text: '24');
+  final fobCtrl = TextEditingController(text: '12');
+  bool pricePerCarton = true;
+  final lines = <_ContainerImportLine>[];
+
+  double p(TextEditingController c) =>
+      double.tryParse(c.text.trim().replaceAll(',', '.')) ?? 0.0;
+
+  final res = await showDialog<ContainerImportResult>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) {
+        final rate =
+            currency == 'MRU' ? 1.0 : (p(rateCtrl) <= 0 ? 1.0 : p(rateCtrl));
+        final freightRaw = p(freightCtrl).clamp(0.0, 1e12);
+        final freightMru = (freightInForeign && currency != 'MRU')
+            ? freightRaw * rate
+            : freightRaw;
+        final customsMru = p(customsCtrl).clamp(0.0, 1e12);
+        final transitMru = p(transitCtrl).clamp(0.0, 1e12);
+        final bankMru = p(bankCtrl).clamp(0.0, 1e12);
+        final totalApproachMru = freightMru + customsMru + transitMru + bankMru;
+        final sym = symbols[currency] ?? currency;
+
+        final totalFobMru =
+            lines.fold<double>(0.0, (s, l) => s + (l.totalFobForeign * rate));
+        final totalCartons = lines.fold<double>(0.0, (s, l) => s + l.cartons);
+        final totalLandedMru = totalFobMru + totalApproachMru;
+        final avgCoeff = totalFobMru > 0 ? totalLandedMru / totalFobMru : 1.0;
+
+        final breakdown = lines.map((l) {
+          final fobMru = l.totalFobForeign * rate;
+          final valRatio = totalFobMru > 0 ? fobMru / totalFobMru : 0.0;
+          final ctnRatio = totalCartons > 0 ? l.cartons / totalCartons : 0.0;
+          final double share;
+          if (allocMode == 'CARTONS') {
+            share = totalApproachMru * ctnRatio;
+          } else if (allocMode == 'MIXED') {
+            share = ((customsMru + bankMru) * valRatio) +
+                ((freightMru + transitMru) * ctnRatio);
+          } else {
+            share = totalApproachMru * valRatio;
+          }
+          final landed = fobMru + share;
+          final dpaUnit = l.totalUnits > 0 ? landed / l.totalUnits : 0.0;
+          final coeff = fobMru > 0 ? landed / fobMru : 1.0;
+          return (
+            line: l,
+            fobMru: fobMru,
+            share: share,
+            landed: landed,
+            dpaUnit: dpaUnit,
+            coeff: coeff,
+          );
+        }).toList();
+
+        return AlertDialog(
+          backgroundColor: palette.surface,
+          title: Row(
+            children: [
+              Icon(Icons.directions_boat_filled_rounded, color: palette.primary),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '🚢 Import Conteneur Multi-Articles → Entrée Stock (PMP Auto)',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 860,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ...defaultRates.keys.map((cur) => ChoiceChip(
+                            label: Text(
+                              cur == 'MRU'
+                                  ? 'MRU (Local)'
+                                  : '$cur (${symbols[cur]})',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            selected: currency == cur,
+                            onSelected: (_) => setD(() {
+                              currency = cur;
+                              rateCtrl.text =
+                                  defaultRates[cur]!.toStringAsFixed(2);
+                            }),
+                          )),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 140,
+                        child: TextField(
+                          controller: rateCtrl,
+                          enabled: currency != 'MRU',
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          onChanged: (_) => setD(() {}),
+                          decoration: InputDecoration(
+                            labelText: 'Taux (1 $currency)',
+                            suffixText: 'MRU',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: freightCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          onChanged: (_) => setD(() {}),
+                          decoration: InputDecoration(
+                            labelText:
+                                'Fret (${(freightInForeign && currency != 'MRU') ? sym : 'MRU'})',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      if (currency != 'MRU') ...[
+                        const SizedBox(width: 6),
+                        FilterChip(
+                          label: Text(freightInForeign ? 'En $currency' : 'En MRU',
+                              style: const TextStyle(fontSize: 11)),
+                          selected: freightInForeign,
+                          onSelected: (v) => setD(() => freightInForeign = v),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: customsCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          onChanged: (_) => setD(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Douane & Taxes (MRU)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: transitCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          onChanged: (_) => setD(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Port PANPA / Transit (MRU)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: bankCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          onChanged: (_) => setD(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Banque / Swift (MRU)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        selected: allocMode == 'MIXED',
+                        label: const Text(
+                            '⚖️ Mixte Pro (Douane/Banque Valeur + Fret/Port Cartons)',
+                            style: TextStyle(fontSize: 11.5)),
+                        onSelected: (_) => setD(() => allocMode = 'MIXED'),
+                      ),
+                      ChoiceChip(
+                        selected: allocMode == 'VALUE',
+                        label: const Text('💰 100% Valeur FOB',
+                            style: TextStyle(fontSize: 11.5)),
+                        onSelected: (_) => setD(() => allocMode = 'VALUE'),
+                      ),
+                      ChoiceChip(
+                        selected: allocMode == 'CARTONS',
+                        label: const Text('📦 100% Cartons',
+                            style: TextStyle(fontSize: 11.5)),
+                        onSelected: (_) => setD(() => allocMode = 'CARTONS'),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 18),
+                  Row(
+                    children: [
+                      if (catalogIngredients.isNotEmpty) ...[
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: selectedIngId,
+                            isExpanded: true,
+                            isDense: true,
+                            decoration: const InputDecoration(
+                                labelText: 'Article du stock'),
+                            items: catalogIngredients
+                                .map((i) => DropdownMenuItem(
+                                      value: i.id,
+                                      child: Text('${i.name} (${i.unit})',
+                                          overflow: TextOverflow.ellipsis),
+                                    ))
+                                .toList(),
+                            onChanged: (v) => setD(() => selectedIngId = v),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ] else ...[
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: nameCtrl,
+                            decoration: const InputDecoration(
+                                labelText: 'Désignation article', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: cartonsCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Cartons', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: upcCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Pcs/Carton', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: fobCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: InputDecoration(
+                            labelText: pricePerCarton
+                                ? 'FOB/Ctn ($sym)'
+                                : 'FOB/Pc ($sym)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      FilterChip(
+                        label: Text(pricePerCarton ? '/Ctn' : '/Pc',
+                            style: const TextStyle(fontSize: 11)),
+                        selected: pricePerCarton,
+                        onSelected: (v) => setD(() => pricePerCarton = v),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton.filled(
+                        icon: const Icon(Icons.add_rounded),
+                        onPressed: () {
+                          final ctns = p(cartonsCtrl);
+                          final upc = p(upcCtrl);
+                          final fob = p(fobCtrl);
+                          if (ctns <= 0 || upc <= 0 || fob <= 0) return;
+                          final catItem = catalogIngredients
+                              .where((i) => i.id == selectedIngId)
+                              .firstOrNull;
+                          final nm = catItem?.name ?? nameCtrl.text.trim();
+                          if (nm.isEmpty) return;
+                          setD(() {
+                            lines.add(_ContainerImportLine(
+                              ingredientId: catItem?.id ?? '',
+                              name: nm,
+                              unit: catItem?.unit ?? 'pcs',
+                              cartons: ctns,
+                              unitsPerCarton: upc,
+                              fobUnitForeign: fob,
+                              pricePerCarton: pricePerCarton,
+                            ));
+                            nameCtrl.clear();
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (breakdown.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: Center(
+                        child: Text(
+                          'Ajoutez les articles du conteneur ci-dessus (1 à 50+ articles) puis cliquez sur Transférer vers Réception Stock.',
+                          style:
+                              TextStyle(color: palette.textMuted, fontSize: 12),
+                        ),
+                      ),
+                    )
+                  else
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: DataTable(
+                        headingRowHeight: 34,
+                        dataRowMinHeight: 36,
+                        dataRowMaxHeight: 42,
+                        columnSpacing: 12,
+                        columns: const [
+                          DataColumn(
+                              label: Text('Article',
+                                  style: TextStyle(fontWeight: FontWeight.w800))),
+                          DataColumn(
+                              label: Text('Qté Totale',
+                                  style: TextStyle(fontWeight: FontWeight.w800)),
+                              numeric: true),
+                          DataColumn(
+                              label: Text('FOB (MRU)',
+                                  style: TextStyle(fontWeight: FontWeight.w800)),
+                              numeric: true),
+                          DataColumn(
+                              label: Text('Frais Approche',
+                                  style: TextStyle(fontWeight: FontWeight.w800)),
+                              numeric: true),
+                          DataColumn(
+                              label: Text('Coût Rendu',
+                                  style: TextStyle(fontWeight: FontWeight.w800)),
+                              numeric: true),
+                          DataColumn(
+                              label: Text('DPA Unitaire',
+                                  style: TextStyle(fontWeight: FontWeight.w800)),
+                              numeric: true),
+                          DataColumn(label: Text('')),
+                        ],
+                        rows: List.generate(breakdown.length, (i) {
+                          final r = breakdown[i];
+                          return DataRow(cells: [
+                            DataCell(Text(r.line.name,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 12))),
+                            DataCell(Text(
+                                '${r.line.totalUnits.toStringAsFixed(0)} ${r.line.unit}')),
+                            DataCell(Text(r.fobMru.toStringAsFixed(0))),
+                            DataCell(Text('+${r.share.toStringAsFixed(0)}',
+                                style: TextStyle(color: palette.warning))),
+                            DataCell(Text(r.landed.toStringAsFixed(0),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800))),
+                            DataCell(Text('${r.dpaUnit.toStringAsFixed(2)} MRU',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    color: palette.success))),
+                            DataCell(IconButton(
+                              icon: const Icon(Icons.close_rounded,
+                                  size: 16, color: Colors.redAccent),
+                              onPressed: () => setD(() => lines.removeAt(i)),
+                            )),
+                          ]);
+                        }),
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: palette.primary.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                          color: palette.primary.withValues(alpha: 0.3)),
+                    ),
+                    child: Text(
+                      'FOB : ${totalFobMru.toStringAsFixed(0)} MRU · Frais Approche : +${totalApproachMru.toStringAsFixed(0)} MRU · TOTAL RENDU DÉPÔT : ${totalLandedMru.toStringAsFixed(0)} MRU (Coeff ×${avgCoeff.toStringAsFixed(3)})',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12.5,
+                          color: palette.primary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.download_done_rounded, size: 17),
+              onPressed: breakdown.isEmpty
+                  ? null
+                  : () {
+                      Navigator.of(ctx).pop(
+                        ContainerImportResult(
+                          lines: breakdown
+                              .map((r) => ContainerImportLineResult(
+                                    ingredientId: r.line.ingredientId,
+                                    name: r.line.name,
+                                    unit: r.line.unit,
+                                    qty: r.line.totalUnits,
+                                    landedUnitCostMru: r.dpaUnit,
+                                    landedTotalMru: r.landed,
+                                  ))
+                              .toList(),
+                          totalLandedMru: totalLandedMru,
+                          totalApproachMru: totalApproachMru,
+                          summaryNote:
+                              'Import Conteneur $currency (1 $currency=${rate.toStringAsFixed(2)} MRU · Frais Approche: ${totalApproachMru.toStringAsFixed(0)} MRU · Coeff ×${avgCoeff.toStringAsFixed(2)})',
+                        ),
+                      );
+                    },
+              label: Text(
+                  '📥 Transférer vers Réception Stock (${breakdown.length} art.)'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  rateCtrl.dispose();
+  freightCtrl.dispose();
+  customsCtrl.dispose();
+  transitCtrl.dispose();
+  bankCtrl.dispose();
+  nameCtrl.dispose();
+  cartonsCtrl.dispose();
+  upcCtrl.dispose();
+  fobCtrl.dispose();
+  return res;
 }
 
 class SellingPriceAssistantResult {

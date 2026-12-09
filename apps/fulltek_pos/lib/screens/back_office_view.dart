@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
+import '../services/backoffice_drafts.dart';
 import '../services/export_helper.dart';
 import '../services/local_storage.dart';
 import '../state/pos_store.dart';
@@ -1009,6 +1010,23 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  Builder(builder: (_) {
+                    final drafts = BackOfficeDraftStore.load(store.tenantCode,
+                        kind: 'PURCHASE');
+                    if (drafts.isEmpty) return const SizedBox.shrink();
+                    return FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.amber.withValues(alpha: 0.22),
+                        foregroundColor: Colors.amber.shade900,
+                      ),
+                      onPressed: () =>
+                          _openDraftsModal(store, kind: 'PURCHASE'),
+                      icon: const Icon(Icons.pause_circle_outline_rounded,
+                          size: 17),
+                      label: Text('⏸️ En attente (${drafts.length})',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                    );
+                  }),
                   OutlinedButton.icon(
                     onPressed: () => _openHybridCompensationDialog(store),
                     icon: const Icon(Icons.balance_rounded, size: 17),
@@ -2623,6 +2641,23 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                 spacing: 8,
                 runSpacing: 6,
                 children: [
+                  Builder(builder: (_) {
+                    final drafts = BackOfficeDraftStore.load(store.tenantCode,
+                        kind: 'INVOICE');
+                    if (drafts.isEmpty) return const SizedBox.shrink();
+                    return FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.amber.withValues(alpha: 0.22),
+                        foregroundColor: Colors.amber.shade900,
+                      ),
+                      onPressed: () =>
+                          _openDraftsModal(store, kind: 'INVOICE'),
+                      icon: const Icon(Icons.pause_circle_outline_rounded,
+                          size: 17),
+                      label: Text('⏸️ En attente (${drafts.length})',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                    );
+                  }),
                   OutlinedButton.icon(
                     onPressed: () =>
                         _openInvoiceDialog(store, docType: 'DEVIS'),
@@ -8276,33 +8311,151 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     minCtrl.dispose();
   }
 
+  void _openDraftsModal(PosStore store, {required String kind}) {
+    final title = kind == 'PURCHASE'
+        ? '⏸️ Réceptions / Achats en attente'
+        : '⏸️ Devis / BL / Factures B2B en attente';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final drafts =
+              BackOfficeDraftStore.load(store.tenantCode, kind: kind);
+          return AlertDialog(
+            title: Text(title,
+                style: const TextStyle(
+                    fontSize: 15.5, fontWeight: FontWeight.w900)),
+            content: SizedBox(
+              width: 560,
+              child: drafts.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(
+                        child: Text('Aucun document en attente.'),
+                      ),
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 380),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: drafts.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final d = drafts[i];
+                          final dt = d.updatedAt.toLocal();
+                          final stamp =
+                              '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                          return ListTile(
+                            dense: true,
+                            leading: CircleAvatar(
+                              backgroundColor:
+                                  Colors.amber.withValues(alpha: 0.2),
+                              child: const Icon(
+                                Icons.pause_rounded,
+                                color: Colors.amber,
+                                size: 18,
+                              ),
+                            ),
+                            title: Text(
+                              '${d.docType} · ${d.tierName.isNotEmpty ? d.tierName : '(Sans tiers)'}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            subtitle: Text(
+                              '$stamp · ${d.itemCount} ligne(s) · ${d.totalMru.toStringAsFixed(0)} MRU',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                FilledButton.tonalIcon(
+                                  icon: const Icon(Icons.play_arrow_rounded,
+                                      size: 16),
+                                  label: const Text('Reprendre',
+                                      style: TextStyle(fontSize: 12)),
+                                  onPressed: () {
+                                    Navigator.of(ctx).pop();
+                                    if (kind == 'PURCHASE') {
+                                      _openPurchaseDialog(store,
+                                          resumeDraft: d);
+                                    } else {
+                                      _openInvoiceDialog(
+                                        store,
+                                        docType: d.docType,
+                                        resumeDraft: d,
+                                      );
+                                    }
+                                  },
+                                ),
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  tooltip: 'Supprimer brouillon',
+                                  icon: const Icon(Icons.delete_outline_rounded,
+                                      color: Colors.redAccent, size: 18),
+                                  onPressed: () {
+                                    BackOfficeDraftStore.remove(
+                                        store.tenantCode, d.id);
+                                    setD(() {});
+                                    if (mounted) setState(() {});
+                                  },
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _openPurchaseDialog(
     PosStore store, {
     RestoPurchase? initialPurchase,
+    BackOfficeDraft? resumeDraft,
   }) async {
-    int? supId = initialPurchase?.supplierId ??
+    final dp = resumeDraft?.payload;
+    int? supId = (dp?['supplierId'] as num?)?.toInt() ??
+        initialPurchase?.supplierId ??
         (store.restoSuppliers.isNotEmpty
             ? store.restoSuppliers.first.id
             : null);
     final supNameCtrl = TextEditingController(
-        text: initialPurchase?.supplierName ??
-            (store.restoSuppliers.isNotEmpty
-                ? store.restoSuppliers.first.name
-                : ''));
+        text: dp != null
+            ? '${dp['supplierName'] ?? ''}'
+            : (initialPurchase?.supplierName ??
+                (store.restoSuppliers.isNotEmpty
+                    ? store.restoSuppliers.first.name
+                    : '')));
     final totalCtrl = TextEditingController(
-        text: initialPurchase != null
-            ? initialPurchase.totalTtcMru.toStringAsFixed(0)
-            : '');
-    final paidCtrl = TextEditingController(text: '0');
-    final freightCtrl = TextEditingController(text: '0');
+        text: dp != null
+            ? '${dp['total'] ?? ''}'
+            : (initialPurchase != null
+                ? initialPurchase.totalTtcMru.toStringAsFixed(0)
+                : ''));
+    final paidCtrl =
+        TextEditingController(text: dp != null ? '${dp['paid'] ?? '0'}' : '0');
+    final freightCtrl = TextEditingController(
+        text: dp != null ? '${dp['freight'] ?? '0'}' : '0');
     final notesCtrl = TextEditingController(
-        text: initialPurchase != null
-            ? 'Renouvellement de ${initialPurchase.docNumber}'
-            : '');
+        text: dp != null
+            ? '${dp['notes'] ?? ''}'
+            : (initialPurchase != null
+                ? 'Renouvellement de ${initialPurchase.docNumber}'
+                : ''));
     final lineQtyCtrl = TextEditingController(text: '10');
     final lineCostCtrl = TextEditingController(text: '150');
     final lineTotalCtrl = TextEditingController();
-    bool userOverrodeTotal = false;
+    bool userOverrodeTotal = dp?['userOverrodeTotal'] == true;
     final purScanCtrl = TextEditingController();
     final purScanFocus = FocusNode();
     final purSearchCtrl = TextEditingController();
@@ -8310,7 +8463,17 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     String? selectedIngId =
         store.ingredients.isNotEmpty ? store.ingredients.first.id : null;
     final lines = <RestoPurchaseLine>[
-      if (initialPurchase != null)
+      if (dp != null && dp['lines'] is List)
+        ...(dp['lines'] as List).whereType<Map>().map(
+              (m) => RestoPurchaseLine(
+                ingredientId: '${m['ingredientId'] ?? ''}',
+                name: '${m['name'] ?? ''}',
+                unit: '${m['unit'] ?? 'u'}',
+                qty: (m['qty'] as num?)?.toDouble() ?? 1.0,
+                unitCostMru: (m['unitCostMru'] as num?)?.toDouble() ?? 0.0,
+              ),
+            )
+      else if (initialPurchase != null)
         ...initialPurchase.items.map(
           (l) => RestoPurchaseLine(
             ingredientId: l.ingredientId,
@@ -8353,6 +8516,49 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                   child: Text(
                       'Réception Marchandises / Facture Fournisseur (PMP Auto)'),
                 ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.directions_boat_filled_rounded,
+                      size: 16),
+                  label: const Text('🚢 Import Conteneur',
+                      style: TextStyle(
+                          fontSize: 11.5, fontWeight: FontWeight.w800)),
+                  onPressed: () async {
+                    final contRes = await showContainerImportAssistantDialog(
+                      context: ctx,
+                      palette: FullTekThemes.paletteOf(ctx),
+                      catalogIngredients: store.ingredients
+                          .map((i) => (id: i.id, name: i.nameFr, unit: i.unit))
+                          .toList(),
+                    );
+                    if (contRes != null && contRes.lines.isNotEmpty) {
+                      setD(() {
+                        userOverrodeTotal = false;
+                        for (final cl in contRes.lines) {
+                          lines.add(RestoPurchaseLine(
+                            ingredientId: cl.ingredientId,
+                            name: cl.name,
+                            unit: cl.unit,
+                            qty: cl.qty,
+                            unitCostMru: cl.landedUnitCostMru,
+                          ));
+                        }
+                        if (notesCtrl.text.trim().isEmpty) {
+                          notesCtrl.text = contRes.summaryNote;
+                        } else {
+                          notesCtrl.text =
+                              '${notesCtrl.text.trim()} · ${contRes.summaryNote}';
+                        }
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(width: 6),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
@@ -9083,6 +9289,55 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                 onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                 child: const Text('Annuler'),
               ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.pause_circle_outline_rounded, size: 17),
+                label: const Text('⏸️ Mettre en attente'),
+                onPressed: isSaving
+                    ? null
+                    : () {
+                        final draftId = resumeDraft?.id ??
+                            'DRF-PUR-${DateTime.now().millisecondsSinceEpoch}';
+                        final totalVal =
+                            double.tryParse(totalCtrl.text.trim()) ??
+                                computedTotal;
+                        BackOfficeDraftStore.upsert(
+                          store.tenantCode,
+                          BackOfficeDraft(
+                            id: draftId,
+                            kind: 'PURCHASE',
+                            docType: 'ACHAT',
+                            tierName: supNameCtrl.text.trim(),
+                            itemCount: lines.length,
+                            totalMru: totalVal,
+                            updatedAt: DateTime.now(),
+                            payload: {
+                              'supplierId': supId,
+                              'supplierName': supNameCtrl.text.trim(),
+                              'total': totalCtrl.text.trim(),
+                              'paid': paidCtrl.text.trim(),
+                              'freight': freightCtrl.text.trim(),
+                              'notes': notesCtrl.text.trim(),
+                              'payMethod': payMethod,
+                              'includeTva': includeTva,
+                              'userOverrodeTotal': userOverrodeTotal,
+                              'lines': lines
+                                  .map((l) => {
+                                        'ingredientId': l.ingredientId,
+                                        'name': l.name,
+                                        'unit': l.unit,
+                                        'qty': l.qty,
+                                        'unitCostMru': l.unitCostMru,
+                                      })
+                                  .toList(),
+                            },
+                          ),
+                        );
+                        Navigator.of(ctx).pop();
+                        if (mounted) setState(() {});
+                        _toast(
+                            '⏸️ Réception mise en attente (${lines.length} ligne(s)). Reprenez-la quand vous voulez !');
+                      },
+              ),
               ElevatedButton(
                 onPressed: isSaving
                     ? null
@@ -9137,7 +9392,12 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           _toast(err, isError: true);
                           return;
                         }
+                        if (resumeDraft != null) {
+                          BackOfficeDraftStore.remove(
+                              store.tenantCode, resumeDraft.id);
+                        }
                         if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (mounted) setState(() {});
                         _toast(lines.isNotEmpty
                             ? 'Achat enregistré + Stock & PMP mis à jour !'
                             : 'Achat fournisseur enregistré.');
@@ -9447,27 +9707,48 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     required String docType,
     RestoB2bInvoice? initialInvoice,
     int? convertSourceId,
+    BackOfficeDraft? resumeDraft,
   }) async {
-    final clientCtrl =
-        TextEditingController(text: initialInvoice?.clientName ?? '');
-    final phoneCtrl =
-        TextEditingController(text: initialInvoice?.clientPhone ?? '');
-    final nifCtrl =
-        TextEditingController(text: initialInvoice?.clientNif ?? '');
+    final dp = resumeDraft?.payload;
+    final clientCtrl = TextEditingController(
+        text: dp != null
+            ? '${dp['clientName'] ?? ''}'
+            : (initialInvoice?.clientName ?? ''));
+    final phoneCtrl = TextEditingController(
+        text: dp != null
+            ? '${dp['clientPhone'] ?? ''}'
+            : (initialInvoice?.clientPhone ?? ''));
+    final nifCtrl = TextEditingController(
+        text: dp != null
+            ? '${dp['clientNif'] ?? ''}'
+            : (initialInvoice?.clientNif ?? ''));
     final totalCtrl = TextEditingController(
-        text: initialInvoice != null
-            ? initialInvoice.totalTtcMru.toStringAsFixed(0)
-            : '');
-    final paidCtrl = TextEditingController(text: '0');
+        text: dp != null
+            ? '${dp['total'] ?? ''}'
+            : (initialInvoice != null
+                ? initialInvoice.totalTtcMru.toStringAsFixed(0)
+                : ''));
+    final paidCtrl =
+        TextEditingController(text: dp != null ? '${dp['paid'] ?? '0'}' : '0');
     final notesCtrl = TextEditingController(
-        text: initialInvoice != null
-            ? 'Issu de ${initialInvoice.docType} ${initialInvoice.docNumber}${initialInvoice.notes.isNotEmpty ? ' · ${initialInvoice.notes}' : ''}'
-            : '');
+        text: dp != null
+            ? '${dp['notes'] ?? ''}'
+            : (initialInvoice != null
+                ? 'Issu de ${initialInvoice.docType} ${initialInvoice.docNumber}${initialInvoice.notes.isNotEmpty ? ' · ${initialInvoice.notes}' : ''}'
+                : ''));
     final lineLabelCtrl = TextEditingController();
     final lineQtyCtrl = TextEditingController(text: '1');
     final linePriceCtrl = TextEditingController(text: '1500');
     final lines = <RestoInvoiceLine>[
-      if (initialInvoice != null)
+      if (dp != null && dp['lines'] is List)
+        ...(dp['lines'] as List).whereType<Map>().map(
+              (m) => RestoInvoiceLine(
+                label: '${m['label'] ?? ''}',
+                qty: (m['qty'] as num?)?.toDouble() ?? 1.0,
+                unitPriceMru: (m['unitPriceMru'] as num?)?.toDouble() ?? 0.0,
+              ),
+            )
+      else if (initialInvoice != null)
         ...initialInvoice.items.map(
           (l) => RestoInvoiceLine(
             label: l.label,
@@ -9895,6 +10176,55 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                 onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                 child: const Text('Annuler'),
               ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.pause_circle_outline_rounded, size: 17),
+                label: const Text('⏸️ Mettre en attente'),
+                onPressed: isSaving
+                    ? null
+                    : () {
+                        final draftId = resumeDraft?.id ??
+                            'DRF-INV-${DateTime.now().millisecondsSinceEpoch}';
+                        final totalVal =
+                            double.tryParse(totalCtrl.text.trim()) ??
+                                lines.fold<double>(
+                                    0, (s, l) => s + l.lineTotalMru);
+                        BackOfficeDraftStore.upsert(
+                          store.tenantCode,
+                          BackOfficeDraft(
+                            id: draftId,
+                            kind: 'INVOICE',
+                            docType: docType,
+                            tierName: clientCtrl.text.trim(),
+                            itemCount: lines.length,
+                            totalMru: totalVal,
+                            updatedAt: DateTime.now(),
+                            payload: {
+                              'docType': docType,
+                              'clientName': clientCtrl.text.trim(),
+                              'clientPhone': phoneCtrl.text.trim(),
+                              'clientNif': nifCtrl.text.trim(),
+                              'total': totalCtrl.text.trim(),
+                              'paid': paidCtrl.text.trim(),
+                              'notes': notesCtrl.text.trim(),
+                              'payMethod': payMethod,
+                              'dueDate': dueDateCtrl.text.trim(),
+                              'includeTva': includeTva,
+                              'lines': lines
+                                  .map((l) => {
+                                        'label': l.label,
+                                        'qty': l.qty,
+                                        'unitPriceMru': l.unitPriceMru,
+                                      })
+                                  .toList(),
+                            },
+                          ),
+                        );
+                        Navigator.of(ctx).pop();
+                        if (mounted) setState(() {});
+                        _toast(
+                            '⏸️ $docType mis en attente (${lines.length} ligne(s)). Reprenez-le quand vous voulez !');
+                      },
+              ),
               ElevatedButton(
                 onPressed: isSaving
                     ? null
@@ -9932,7 +10262,12 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           _toast(err, isError: true);
                           return;
                         }
+                        if (resumeDraft != null) {
+                          BackOfficeDraftStore.remove(
+                              store.tenantCode, resumeDraft.id);
+                        }
                         if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (mounted) setState(() {});
                         _toast('$docType enregistré en base de données.');
                         if (mounted && store.restoInvoices.isNotEmpty) {
                           _showA4InvoicePreview(store, store.restoInvoices.first);
