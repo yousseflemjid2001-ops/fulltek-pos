@@ -6258,16 +6258,239 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  bool get allowModifyValidatedInvoices {
+    final k = tenantCode.trim().isNotEmpty
+        ? 'fulltek_allow_mod_inv_${tenantCode.trim()}'
+        : 'fulltek_allow_mod_inv';
+    return localStorageRead(k) == '1';
+  }
+
+  void setAllowModifyValidatedInvoices(bool value) {
+    final k = tenantCode.trim().isNotEmpty
+        ? 'fulltek_allow_mod_inv_${tenantCode.trim()}'
+        : 'fulltek_allow_mod_inv';
+    localStorageWrite(k, value ? '1' : '0');
+    notifyListeners();
+  }
+
+  Future<String?> createCreditNoteForInvoice(
+    int invoiceId, {
+    String reason = 'Annulation / Retour client',
+  }) async {
+    final idx = restoInvoices.indexWhere((i) => i.id == invoiceId);
+    if (idx >= 0) {
+      final src = restoInvoices[idx];
+      if (src.docType.toUpperCase() == 'AVOIR' ||
+          src.status.toUpperCase() == 'CREDITED') {
+        return 'Un avoir a déjà été émis pour cette facture.';
+      }
+    }
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId/credit-note',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({'reason': reason}),
+        );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous.';
+        }
+        if (res.statusCode == 409) {
+          return 'Un avoir a déjà été émis pour cette facture.';
+        }
+        if (res.statusCode >= 400) {
+          return 'Erreur serveur (HTTP ${res.statusCode})';
+        }
+        await fetchBackOfficeData();
+        logAuditEvent(
+          action: 'AVOIR_CLIENT',
+          ticketNumber: idx >= 0 ? restoInvoices[idx].docNumber : 'FAC-$invoiceId',
+          comment: 'Facture d\'avoir émise · $reason',
+        );
+        return null;
+      } catch (_) {
+        return 'Serveur injoignable.';
+      }
+    }
+    if (idx >= 0) {
+      final src = restoInvoices[idx];
+      final avoNum = 'AVO-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      restoInvoices[idx] = RestoB2bInvoice(
+        id: src.id,
+        docType: src.docType,
+        docNumber: src.docNumber,
+        clientName: src.clientName,
+        clientPhone: src.clientPhone,
+        clientNif: src.clientNif,
+        docDate: src.docDate,
+        status: 'CREDITED',
+        subtotalHtMru: src.subtotalHtMru,
+        tvaMru: src.tvaMru,
+        totalTtcMru: src.totalTtcMru,
+        paidMru: src.paidMru,
+        payMethod: src.payMethod,
+        notes: '${src.notes.isNotEmpty ? '${src.notes} · ' : ''}[Avoir → $avoNum]',
+        items: src.items,
+      );
+      restoInvoices.insert(
+        0,
+        RestoB2bInvoice(
+          id: DateTime.now().millisecondsSinceEpoch % 1000000,
+          docType: 'AVOIR',
+          docNumber: avoNum,
+          clientName: src.clientName,
+          clientPhone: src.clientPhone,
+          clientNif: src.clientNif,
+          docDate: today,
+          status: 'CREDITED',
+          subtotalHtMru: -src.subtotalHtMru.abs(),
+          tvaMru: -src.tvaMru.abs(),
+          totalTtcMru: -src.totalTtcMru.abs(),
+          paidMru: -src.paidMru.abs(),
+          payMethod: src.payMethod,
+          notes: 'Avoir sur ${src.docNumber} · $reason',
+          items: src.items,
+        ),
+      );
+      logAuditEvent(
+        action: 'AVOIR_CLIENT',
+        ticketNumber: avoNum,
+        comment: 'Avoir sur ${src.docNumber} · $reason',
+      );
+      notifyListeners();
+    }
+    return null;
+  }
+
+  Future<String?> createSupplierReturnForPurchase(
+    int purchaseId, {
+    String reason = 'Retour marchandise fournisseur',
+  }) async {
+    final idx = restoPurchases.indexWhere((p) => p.id == purchaseId);
+    if (idx >= 0 && restoPurchases[idx].status.toUpperCase() == 'RETURNED') {
+      return 'Un retour/annulation a déjà été émis pour cette réception.';
+    }
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/backoffice/purchases/$purchaseId/return',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({'reason': reason}),
+        );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous.';
+        }
+        if (res.statusCode == 409) {
+          return 'Un retour/annulation a déjà été émis pour cette réception.';
+        }
+        if (res.statusCode >= 400) {
+          return 'Erreur serveur (HTTP ${res.statusCode})';
+        }
+        await fetchBackOfficeData();
+        logAuditEvent(
+          action: 'RETOUR_FOURNISSEUR',
+          ticketNumber:
+              idx >= 0 ? restoPurchases[idx].docNumber : 'ACH-$purchaseId',
+          comment: 'Retour / Annulation fournisseur · $reason',
+        );
+        return null;
+      } catch (_) {
+        return 'Serveur injoignable.';
+      }
+    }
+    if (idx >= 0) {
+      final src = restoPurchases[idx];
+      // Deduct returned stock locally
+      for (final l in src.items) {
+        final iIdx = ingredients.indexWhere(
+            (g) => g.id == l.ingredientId || g.sku == l.ingredientId);
+        if (iIdx >= 0) {
+          final curIng = ingredients[iIdx];
+          ingredients[iIdx] = curIng.copyWith(
+            currentStock:
+                (curIng.currentStock - l.qty).clamp(0.0, double.infinity),
+          );
+        }
+      }
+      final retNum = 'RET-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      restoPurchases[idx] = RestoPurchase(
+        id: src.id,
+        supplierId: src.supplierId,
+        supplierName: src.supplierName,
+        docNumber: src.docNumber,
+        docDate: src.docDate,
+        status: 'RETURNED',
+        subtotalHtMru: src.subtotalHtMru,
+        tvaMru: src.tvaMru,
+        totalTtcMru: src.totalTtcMru,
+        paidMru: src.paidMru,
+        payMethod: src.payMethod,
+        notes: '${src.notes.isNotEmpty ? '${src.notes} · ' : ''}[Retour → $retNum]',
+        items: src.items,
+      );
+      restoPurchases.insert(
+        0,
+        RestoPurchase(
+          id: DateTime.now().millisecondsSinceEpoch % 1000000,
+          supplierId: src.supplierId,
+          supplierName: src.supplierName,
+          docNumber: retNum,
+          docDate: today,
+          status: 'RETURNED',
+          subtotalHtMru: -src.subtotalHtMru.abs(),
+          tvaMru: -src.tvaMru.abs(),
+          totalTtcMru: -src.totalTtcMru.abs(),
+          paidMru: -src.paidMru.abs(),
+          payMethod: src.payMethod,
+          notes: 'Retour/Annulation sur ${src.docNumber} · $reason',
+          items: src.items,
+        ),
+      );
+      logAuditEvent(
+        action: 'RETOUR_FOURNISSEUR',
+        ticketNumber: retNum,
+        comment: 'Retour sur ${src.docNumber} · $reason',
+      );
+      notifyListeners();
+    }
+    return null;
+  }
+
   Future<String?> deleteRestoB2bInvoice(int invoiceId) async {
+    final cur = restoInvoices.where((i) => i.id == invoiceId).firstOrNull;
+    final force = allowModifyValidatedInvoices;
+    if (cur != null && !force) {
+      final t = cur.docType.toUpperCase();
+      final st = cur.status.toUpperCase();
+      if (t == 'FACTURE' ||
+          t == 'AVOIR' ||
+          st == 'CONVERTED' ||
+          st == 'CREDITED') {
+        return 'Document validé/converti verrouillé : utilisez "Facture d\'Avoir" pour conserver la trace comptable.';
+      }
+    }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
         final res = await _httpRequest(
           'DELETE',
-          '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId',
+          '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId${force ? '?force=1' : ''}',
           headers: {'Authorization': 'Bearer $cloudJwtToken'},
         );
         if (res.statusCode == 401) {
           return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+        }
+        if (res.statusCode == 403) {
+          return 'Document validé/converti verrouillé : utilisez "Facture d\'Avoir".';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();

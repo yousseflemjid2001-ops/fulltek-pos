@@ -3837,10 +3837,107 @@ function createApp(options = {}) {
         return sendJson(res, 200, { ok: true, invoice: { ...created, items: parseJson(created.items_json, []) } });
       }
 
+      if (req.method === 'POST' && (m = p.match(/^\/api\/pos\/backoffice\/invoices\/(\d+)\/credit-note$/))) {
+        const iid = Number(m[1]);
+        const cur = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ? AND tenant_id = ?').get(iid, currentTenant.id);
+        if (!cur) return sendJson(res, 404, { error: 'Facture introuvable' });
+        const curType = String(cur.doc_type || '').toUpperCase();
+        const curStatus = String(cur.status || '').toUpperCase();
+        if (curType === 'AVOIR' || curStatus === 'CREDITED') {
+          return sendJson(res, 409, { error: 'Un avoir a déjà été émis pour cette facture.' });
+        }
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const reason = String(b.reason || 'Annulation / Retour client').trim();
+        const avoNum = `AVO-${Date.now().toString().slice(-6)}`;
+        const today = new Date().toISOString().slice(0, 10);
+        const avoNotes = `Avoir sur ${cur.doc_number} · ${reason}`;
+        const ins = database.prepare(`
+          INSERT INTO resto_b2b_invoices (
+            tenant_id, doc_type, doc_number, client_name, client_phone, client_nif, doc_date,
+            status, subtotal_ht_mru, tva_mru, total_ttc_mru, paid_mru, pay_method, items_json, notes
+          ) VALUES (?, 'AVOIR', ?, ?, ?, ?, ?, 'CREDITED', ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          currentTenant.id, avoNum, cur.client_name, cur.client_phone, cur.client_nif, today,
+          -Math.abs(Number(cur.subtotal_ht_mru || 0)),
+          -Math.abs(Number(cur.tva_mru || 0)),
+          -Math.abs(Number(cur.total_ttc_mru || 0)),
+          -Math.abs(Number(cur.paid_mru || 0)),
+          cur.pay_method || 'À terme (Crédit Client)',
+          cur.items_json,
+          avoNotes,
+        );
+        const updatedSrcNotes = `${cur.notes ? `${cur.notes} · ` : ''}[Avoir → ${avoNum}]`;
+        database.prepare("UPDATE resto_b2b_invoices SET status = 'CREDITED', notes = ? WHERE id = ? AND tenant_id = ?")
+          .run(updatedSrcNotes, iid, currentTenant.id);
+        const created = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ?').get(ins.lastInsertRowid);
+        return sendJson(res, 200, { ok: true, creditNote: { ...created, items: parseJson(created.items_json, []) } });
+      }
+
+      if (req.method === 'POST' && (m = p.match(/^\/api\/pos\/backoffice\/purchases\/(\d+)\/return$/))) {
+        const pid = Number(m[1]);
+        const cur = database.prepare('SELECT * FROM resto_purchases WHERE id = ? AND tenant_id = ?').get(pid, currentTenant.id);
+        if (!cur) return sendJson(res, 404, { error: 'Facture d\'achat introuvable' });
+        if (String(cur.status || '').toUpperCase() === 'RETURNED') {
+          return sendJson(res, 409, { error: 'Un retour/annulation a déjà été émis pour cette réception.' });
+        }
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const reason = String(b.reason || 'Retour marchandise fournisseur').trim();
+        const items = parseJson(cur.items_json, []);
+        for (const it of items) {
+          const qty = Number(it.qty || 0);
+          const ingKey = String(it.ingredientId || '').trim();
+          if (qty > 0 && ingKey) {
+            if (/^\d+$/.test(ingKey)) {
+              database.prepare('UPDATE ingredients SET current_stock = MAX(0, current_stock - ?) WHERE tenant_id = ? AND (id = ? OR sku = ?)')
+                .run(qty, currentTenant.id, Number(ingKey), ingKey);
+            } else {
+              database.prepare('UPDATE ingredients SET current_stock = MAX(0, current_stock - ?) WHERE tenant_id = ? AND sku = ?')
+                .run(qty, currentTenant.id, ingKey);
+            }
+          }
+        }
+        const remaining = Math.max(0, Number(cur.total_ttc_mru || 0) - Number(cur.paid_mru || 0));
+        if (cur.supplier_id && remaining > 0) {
+          database.prepare('UPDATE resto_suppliers SET balance_due_mru = MAX(0, balance_due_mru - ?) WHERE id = ? AND tenant_id = ?')
+            .run(remaining, cur.supplier_id, currentTenant.id);
+        }
+        const retNum = `RET-${Date.now().toString().slice(-6)}`;
+        const today = new Date().toISOString().slice(0, 10);
+        const retNotes = `Retour/Annulation sur ${cur.doc_number} · ${reason}`;
+        const ins = database.prepare(`
+          INSERT INTO resto_purchases (
+            tenant_id, supplier_id, supplier_name, doc_number, doc_date, status,
+            subtotal_ht_mru, tva_mru, total_ttc_mru, paid_mru, pay_method, items_json, notes
+          ) VALUES (?, ?, ?, ?, ?, 'RETURNED', ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          currentTenant.id, cur.supplier_id, cur.supplier_name, retNum, today,
+          -Math.abs(Number(cur.subtotal_ht_mru || 0)),
+          -Math.abs(Number(cur.tva_mru || 0)),
+          -Math.abs(Number(cur.total_ttc_mru || 0)),
+          -Math.abs(Number(cur.paid_mru || 0)),
+          cur.pay_method || 'À terme (Crédit Fournisseur)',
+          cur.items_json,
+          retNotes,
+        );
+        const updatedSrcNotes = `${cur.notes ? `${cur.notes} · ` : ''}[Retour → ${retNum}]`;
+        database.prepare("UPDATE resto_purchases SET status = 'RETURNED', notes = ? WHERE id = ? AND tenant_id = ?")
+          .run(updatedSrcNotes, pid, currentTenant.id);
+        const created = database.prepare('SELECT * FROM resto_purchases WHERE id = ?').get(ins.lastInsertRowid);
+        return sendJson(res, 200, { ok: true, returnPurchase: { ...created, items: parseJson(created.items_json, []) } });
+      }
+
       if (req.method === 'DELETE' && (m = p.match(/^\/api\/pos\/backoffice\/invoices\/(\d+)$/))) {
         const iid = Number(m[1]);
-        const cur = database.prepare('SELECT id FROM resto_b2b_invoices WHERE id = ? AND tenant_id = ?').get(iid, currentTenant.id);
+        const cur = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ? AND tenant_id = ?').get(iid, currentTenant.id);
         if (!cur) return sendJson(res, 404, { error: 'Document introuvable' });
+        const forceDelete = urlObj.searchParams.get('force') === '1';
+        const curType = String(cur.doc_type || '').toUpperCase();
+        const curStatus = String(cur.status || '').toUpperCase();
+        if (!forceDelete && (curType === 'FACTURE' || curType === 'AVOIR' || curStatus === 'CONVERTED' || curStatus === 'CREDITED')) {
+          return sendJson(res, 403, { error: 'Document validé/converti verrouillé (conformité fiscale) : utilisez Facture d\'Avoir.' });
+        }
         database.prepare('DELETE FROM resto_b2b_invoices WHERE id = ? AND tenant_id = ?').run(iid, currentTenant.id);
         return sendJson(res, 200, { ok: true, id: iid });
       }

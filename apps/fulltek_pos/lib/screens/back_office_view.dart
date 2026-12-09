@@ -1499,12 +1499,21 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                 final pur = visiblePurchases[idx - pendingDrafts.length];
                 final isPaid = pur.status == 'PAID';
                 final isPartial = pur.status == 'PARTIAL';
-                final statusColor = isPaid
-                    ? p.success
-                    : (isPartial ? Colors.blue : Colors.deepOrange);
-                final statusLbl = isPaid
-                    ? '✅ VALIDÉ · PAYÉ'
-                    : (isPartial ? '⏳ VALIDÉ · PARTIEL' : '⏳ VALIDÉ · IMPAYÉ');
+                final isReturned = pur.status.toUpperCase() == 'RETURNED';
+                final statusColor = isReturned
+                    ? Colors.redAccent
+                    : (isPaid
+                        ? p.success
+                        : (isPartial ? Colors.blue : Colors.deepOrange));
+                final statusLbl = isReturned
+                    ? (pur.docNumber.startsWith('RET-')
+                        ? '↩️ RETOUR FOURN.'
+                        : '↩️ ANNULÉ / RETOURNÉ')
+                    : (isPaid
+                        ? '✅ VALIDÉ · PAYÉ'
+                        : (isPartial
+                            ? '⏳ VALIDÉ · PARTIEL'
+                            : '⏳ VALIDÉ · IMPAYÉ'));
                 return Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -1568,7 +1577,13 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                     color: p.textPrimary),
                               ),
                               const SizedBox(height: 4),
-                              if (isPaid)
+                              if (isReturned)
+                                Text('RETOURNÉ',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.danger))
+                              else if (isPaid)
                                 Text('PAYÉ',
                                     style: TextStyle(
                                         fontSize: 11,
@@ -1606,6 +1621,102 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                           fontWeight: FontWeight.w800),
                                     ),
                                   ),
+                                  if (!isReturned)
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.redAccent,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () async {
+                                        final reasonCtrl = TextEditingController(
+                                            text:
+                                                'Retour marchandise / Annulation réception');
+                                        final ok = await showDialog<bool>(
+                                          context: context,
+                                          builder: (c2) => AlertDialog(
+                                            title: Text(
+                                                '↩️ Retour / Annulation · ${pur.docNumber}'),
+                                            content: SizedBox(
+                                              width: 420,
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  const Text(
+                                                    'Crée une pièce de Retour Fournisseur (RET-xxx), déduit les quantités du stock et ajuste le solde fournisseur tout en conservant la trace comptable.',
+                                                    style: TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.blueGrey),
+                                                  ),
+                                                  const SizedBox(height: 10),
+                                                  TextField(
+                                                    controller: reasonCtrl,
+                                                    decoration:
+                                                        const InputDecoration(
+                                                      labelText:
+                                                          'Motif du retour / annulation',
+                                                      border:
+                                                          OutlineInputBorder(),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () =>
+                                                    Navigator.of(c2).pop(false),
+                                                child: const Text('Annuler'),
+                                              ),
+                                              FilledButton(
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor:
+                                                      Colors.redAccent,
+                                                ),
+                                                onPressed: () =>
+                                                    Navigator.of(c2).pop(true),
+                                                child: const Text(
+                                                    'Confirmer Retour'),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                        final reason = reasonCtrl.text.trim();
+                                        reasonCtrl.dispose();
+                                        if (ok != true) return;
+                                        final err = await store
+                                            .createSupplierReturnForPurchase(
+                                          pur.id,
+                                          reason: reason.isNotEmpty
+                                              ? reason
+                                              : 'Retour fournisseur',
+                                        );
+                                        if (err != null) {
+                                          _toast(err, isError: true);
+                                        } else {
+                                          _toast(
+                                              '↩️ Retour fournisseur créé + Stock & Solde ajustés !');
+                                          if (mounted &&
+                                              store.restoPurchases.isNotEmpty) {
+                                            _showA4PurchasePreview(store,
+                                                store.restoPurchases.first);
+                                          }
+                                        }
+                                      },
+                                      icon: const Icon(Icons.undo_rounded,
+                                          size: 14),
+                                      label: const Text(
+                                        'Retour',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                    ),
                                   TextButton.icon(
                                     style: TextButton.styleFrom(
                                       padding: const EdgeInsets.symmetric(
@@ -2822,6 +2933,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                 for (final item in const [
                   ('ALL', 'Tous'),
                   ('FACTURE', '🧾 Factures'),
+                  ('AVOIR', '↩️ Avoirs'),
                   ('BL', '🚚 BL'),
                   ('DEVIS', '📋 Devis'),
                 ])
@@ -2952,23 +3064,38 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                   final isPaid = inv.status == 'PAID';
                   final isPartial = inv.status == 'PARTIAL';
                   final isConverted = inv.status.toUpperCase() == 'CONVERTED';
+                  final isAvoir = inv.docType.toUpperCase() == 'AVOIR';
+                  final isCredited = inv.status.toUpperCase() == 'CREDITED';
                   final isDevis = inv.docType == 'DEVIS';
-                  final statusColor = isConverted
-                      ? Colors.teal
-                      : (isPaid
-                          ? p.success
-                          : (isPartial
-                              ? Colors.blue
-                              : (isDevis ? Colors.indigo : Colors.deepOrange)));
-                  final statusLbl = isConverted
-                      ? '✓ CONVERTI'
-                      : (isPaid
-                          ? '✅ VALIDÉ · ENCAISSÉ'
-                          : (isPartial
-                              ? '⏳ VALIDÉ · PARTIEL'
-                              : (isDevis
-                                  ? '📋 VALIDÉ · DEVIS'
-                                  : '⏳ VALIDÉ · IMPAYÉ')));
+                  final canDeleteDoc = store.allowModifyValidatedInvoices ||
+                      (!isConverted &&
+                          !isCredited &&
+                          !isAvoir &&
+                          inv.docType.toUpperCase() != 'FACTURE');
+                  final statusColor = (isAvoir || isCredited)
+                      ? Colors.redAccent
+                      : (isConverted
+                          ? Colors.teal
+                          : (isPaid
+                              ? p.success
+                              : (isPartial
+                                  ? Colors.blue
+                                  : (isDevis
+                                      ? Colors.indigo
+                                      : Colors.deepOrange))));
+                  final statusLbl = isAvoir
+                      ? '↩️ FACTURE D\'AVOIR'
+                      : (isCredited
+                          ? '↩️ AVOIR ÉMIS'
+                          : (isConverted
+                              ? '✓ CONVERTI'
+                              : (isPaid
+                                  ? '✅ VALIDÉ · ENCAISSÉ'
+                                  : (isPartial
+                                      ? '⏳ VALIDÉ · PARTIEL'
+                                      : (isDevis
+                                          ? '📋 VALIDÉ · DEVIS'
+                                          : '⏳ VALIDÉ · IMPAYÉ')))));
                   return Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -3092,6 +3219,12 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                     ),
                                     child: const Text('Convertir → Facture'),
                                   )
+                                else if (isAvoir || isCredited)
+                                  Text(isAvoir ? 'AVOIR' : 'AVOIR ÉMIS',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.danger))
                                 else if (!isPaid)
                                   FilledButton.tonal(
                                     onPressed: () =>
@@ -3105,14 +3238,113 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                           fontSize: 11,
                                           fontWeight: FontWeight.w800,
                                           color: p.success)),
-                                IconButton(
-                                  tooltip: 'Supprimer',
-                                  icon: Icon(Icons.delete_outline,
-                                      size: 18, color: p.danger),
-                                  onPressed: () async {
-                                    await store.deleteRestoB2bInvoice(inv.id);
-                                  },
-                                ),
+                                if (inv.docType.toUpperCase() == 'FACTURE' &&
+                                    !isCredited)
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.redAccent,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 6),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    icon: const Icon(Icons.undo_rounded,
+                                        size: 15),
+                                    label: const Text('Avoir',
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800)),
+                                    onPressed: () async {
+                                      final reasonCtrl = TextEditingController(
+                                          text: 'Annulation / Retour client');
+                                      final ok = await showDialog<bool>(
+                                        context: context,
+                                        builder: (c2) => AlertDialog(
+                                          title: Text(
+                                              '↩️ Créer une Facture d\'Avoir · ${inv.docNumber}'),
+                                          content: SizedBox(
+                                            width: 420,
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                const Text(
+                                                  'Une facture validée ne se supprime pas : cette action génère une Facture d\'Avoir officielle (AVO-xxx) qui annule le montant dans le compte client et conserve la trace fiscale.',
+                                                  style: TextStyle(
+                                                      fontSize: 12,
+                                                      color: Colors.blueGrey),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                TextField(
+                                                  controller: reasonCtrl,
+                                                  decoration:
+                                                      const InputDecoration(
+                                                    labelText:
+                                                        'Motif de l\'avoir',
+                                                    border:
+                                                        OutlineInputBorder(),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.of(c2).pop(false),
+                                              child: const Text('Annuler'),
+                                            ),
+                                            FilledButton(
+                                              style: FilledButton.styleFrom(
+                                                backgroundColor:
+                                                    Colors.redAccent,
+                                              ),
+                                              onPressed: () =>
+                                                  Navigator.of(c2).pop(true),
+                                              child: const Text(
+                                                  'Émettre Facture d\'Avoir'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      final reason = reasonCtrl.text.trim();
+                                      reasonCtrl.dispose();
+                                      if (ok != true) return;
+                                      final err = await store
+                                          .createCreditNoteForInvoice(
+                                        inv.id,
+                                        reason: reason.isNotEmpty
+                                            ? reason
+                                            : 'Avoir client',
+                                      );
+                                      if (err != null) {
+                                        _toast(err, isError: true);
+                                      } else {
+                                        _toast(
+                                            '↩️ Facture d\'Avoir officielle émise !');
+                                        if (mounted &&
+                                            store.restoInvoices.isNotEmpty) {
+                                          _showA4InvoicePreview(
+                                              store, store.restoInvoices.first);
+                                        }
+                                      }
+                                    },
+                                  ),
+                                if (canDeleteDoc)
+                                  IconButton(
+                                    tooltip: 'Supprimer',
+                                    icon: Icon(Icons.delete_outline,
+                                        size: 18, color: p.danger),
+                                    onPressed: () async {
+                                      final err = await store
+                                          .deleteRestoB2bInvoice(inv.id);
+                                      if (err != null) {
+                                        _toast(err, isError: true);
+                                      }
+                                    },
+                                  ),
                               ],
                             ),
                           ],
@@ -6611,7 +6843,26 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                 decoration: const InputDecoration(
                     labelText: 'Message pied de ticket 80mm & Facture A4'),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: store.allowModifyValidatedInvoices,
+                onChanged: (v) {
+                  store.setAllowModifyValidatedInvoices(v);
+                  setState(() {});
+                },
+                title: const Text(
+                  '🔓 Autoriser la suppression de factures validées (Mode Souple)',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+                subtitle: Text(
+                  store.allowModifyValidatedInvoices
+                      ? 'Activé : suppression directe autorisée sur factures validées.'
+                      : 'Désactivé (Recommandé · Conformité Fiscale) : les factures validées ne se suppriment pas, utilisez Facture d\'Avoir (AVO-xxx).',
+                  style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                ),
+              ),
+              const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: () async {
                   final err = await store.updateRestaurantInfo(
