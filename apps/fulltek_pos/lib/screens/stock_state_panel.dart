@@ -221,7 +221,7 @@ class _StockStatePanelState extends State<StockStatePanel> {
     final sumPmp = rows.fold<double>(0, (s, r) => s + r.valPmp);
     final sumSale = rows.fold<double>(0, (s, r) => s + r.valSale);
 
-    void exportCsv() {
+    ({String filename, String content}) buildCsvData() {
       final sb = StringBuffer()
         ..writeln(
             '\uFEFFArticle;SKU;Unite;Stock Date ($dateLabel);Stock Actuel;DPA (MRU);PMP (MRU);Prix Vente (MRU);Valeur DPA (MRU);Valeur PMP (MRU);Valeur Vente (MRU)');
@@ -231,12 +231,19 @@ class _StockStatePanelState extends State<StockStatePanel> {
       }
       sb.writeln(
           '"TOTAUX";"";"";"";"";"";"";"";${sumDpa.toStringAsFixed(0)};${sumPmp.toStringAsFixed(0)};${sumSale.toStringAsFixed(0)}');
-      downloadTextFile(
-          'etat_stock_${_fmtDateTime(targetTime).replaceAll(RegExp(r'[^0-9]'), '_')}.csv',
-          sb.toString());
+      return (
+        filename:
+            'etat_stock_${_fmtDateTime(targetTime).replaceAll(RegExp(r'[^0-9]'), '_')}.csv',
+        content: sb.toString(),
+      );
     }
 
-    void exportPdf() {
+    void exportCsv() {
+      final d = buildCsvData();
+      downloadTextFile(d.filename, d.content);
+    }
+
+    String buildPdfHtml() {
       const esc = HtmlEscape();
       final valTitle = _valuationMode == 'DPA'
           ? 'Dernier Prix d\'Achat (DPA)'
@@ -257,9 +264,9 @@ class _StockStatePanelState extends State<StockStatePanel> {
               '<td style="text-align:right;color:#15803d;font-weight:800;">${r.valSale > 0 ? r.valSale.toStringAsFixed(0) : '—'}</td>'
               '</tr>')
           .join('');
-      final html = '''
+      return '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:10px;">
-  <h2 style="margin:0 0 4px;color:#1e3a8a;">📊 État de Stock & Valorisation — ${esc.convert(store.tenantName)}</h2>
+  <h2 style="margin:0 0 4px;color:#1e3a8a;">État de Stock & Valorisation — ${esc.convert(store.tenantName)}</h2>
   <div style="font-size:12px;color:#475569;margin-bottom:10px;">
     <b>${esc.convert(dateLabel)}</b> · Valorisation : <b>$valTitle</b> · ${rows.length} article(s)<br/>
     Valeur DPA : <b>${sumDpa.toStringAsFixed(0)} MRU</b> · Valeur PMP : <b>${sumPmp.toStringAsFixed(0)} MRU</b> · Valeur Vente : <b>${sumSale.toStringAsFixed(0)} MRU</b>
@@ -274,16 +281,21 @@ class _StockStatePanelState extends State<StockStatePanel> {
     </tfoot>
   </table>
 </div>''';
-      printReportA4Html('État de Stock — $dateLabel', html);
     }
 
-    void shareWhatsApp() {
-      final msg = '''📊 *État de Stock — ${store.tenantName}*
-📅 $dateLabel · ${rows.length} article(s)
+    void exportPdf() {
+      printReportA4Html('État de Stock — $dateLabel', buildPdfHtml());
+    }
+
+    String buildWhatsAppMessage() => '''*État de Stock — ${store.tenantName}*
+$dateLabel · ${rows.length} article(s)
 • Valeur Dernier Prix d'Achat (DPA) : *${sumDpa.toStringAsFixed(0)} MRU*
 • Valeur Prix Moyen Pondéré (PMP) : *${sumPmp.toStringAsFixed(0)} MRU*
 • Valeur Prix de Vente (CA potentiel) : *${sumSale.toStringAsFixed(0)} MRU*''';
-      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+
+    void shareWhatsApp() {
+      openExternalUrl(
+          'https://wa.me/?text=${Uri.encodeComponent(buildWhatsAppMessage())}');
     }
 
     Widget kpiBox(String label, String val, Color c, bool active) {
@@ -434,6 +446,10 @@ class _StockStatePanelState extends State<StockStatePanel> {
                       onOpenWhatsApp: shareWhatsApp,
                       onExportPdf: exportPdf,
                       onExportCsv: exportCsv,
+                      messageText: buildWhatsAppMessage(),
+                      tenantCode: store.tenantCode,
+                      buildPdfHtml: buildPdfHtml,
+                      buildCsvData: buildCsvData,
                     ),
                     icon: const Icon(Icons.share_rounded, size: 15),
                     label:

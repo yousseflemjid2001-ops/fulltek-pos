@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/backoffice_models.dart';
 import '../state/pos_store.dart';
 import '../services/export_helper.dart';
+import 'whatsapp_share_chooser.dart';
 
 /// Displays an official printable Payment Receipt right after collecting
 /// a B2B client invoice payment or paying a supplier invoice.
@@ -95,21 +96,27 @@ void showPaymentReceiptDialog(
 </div>''';
   }
 
-  void shareWhatsapp() {
+  String buildWhatsappMsg() {
     final sb = StringBuffer()
-      ..writeln('🧾 *$titleFr*')
-      ..writeln('🏢 ${store.tenantName}')
+      ..writeln('*$titleFr*')
+      ..writeln(store.tenantName)
       ..writeln('• N° Reçu : *$receiptNo* ($dateStr)')
       ..writeln('• ${isSupplier ? 'Fournisseur' : 'Client'} : *$tierName*')
       ..writeln('• Facture : $docNumber')
       ..writeln('• *Montant ${isSupplier ? 'versé' : 'encaissé'} : ${amountPaidMru.toStringAsFixed(0)} MRU*')
       ..writeln('• Mode : $payMethod${reference.isNotEmpty ? ' (Réf: $reference)' : ''}')
-      ..writeln('• Reste à payer : ${remainingAfter > 0.01 ? '${remainingAfter.toStringAsFixed(0)} MRU' : '0 MRU (SOLDÉ ✅)'}');
-    final digits = tierPhone.replaceAll(RegExp(r'[^0-9]'), '');
-    final fullPhone = digits.length == 8 ? '222$digits' : digits;
+      ..writeln('• Reste à payer : ${remainingAfter > 0.01 ? '${remainingAfter.toStringAsFixed(0)} MRU' : '0 MRU (SOLDÉ)'}');
+    return sb.toString();
+  }
+
+  final digits = tierPhone.replaceAll(RegExp(r'[^0-9]'), '');
+  final fullPhone = digits.length == 8 ? '222$digits' : digits;
+
+  void shareWhatsapp() {
+    final msg = buildWhatsappMsg();
     final url = fullPhone.isNotEmpty
-        ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(sb.toString())}'
-        : 'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}';
+        ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(msg)}'
+        : 'https://wa.me/?text=${Uri.encodeComponent(msg)}';
     openExternalUrl(url);
   }
 
@@ -217,7 +224,17 @@ void showPaymentReceiptDialog(
           ),
           icon: const Icon(Icons.share_rounded, size: 16),
           label: const Text('WhatsApp'),
-          onPressed: shareWhatsapp,
+          onPressed: () => showWhatsAppShareChooser(
+            context: ctx,
+            title: '$titleFr $receiptNo',
+            onOpenWhatsApp: shareWhatsapp,
+            onExportPdf: () =>
+                printReportA4Html('$titleFr $receiptNo', buildHtml(isA5: false)),
+            messageText: buildWhatsappMsg(),
+            phone: fullPhone,
+            tenantCode: store.tenantCode,
+            buildPdfHtml: () => buildHtml(isA5: false),
+          ),
         ),
       ],
     ),

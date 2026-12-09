@@ -160,7 +160,7 @@ void showClientStatementDialog(
           ? 'Avance Client : ${(-running).toStringAsFixed(0)} MRU'
           : 'Solde : 0 MRU (Soldé)');
 
-  void exportCsv() {
+  ({String filename, String content}) buildCsvData() {
     final sb = StringBuffer()
       ..writeln(
           '\uFEFFDate;Piece;Libelle;Debit (Facture MRU);Credit (Regle MRU);Solde (MRU)');
@@ -171,10 +171,15 @@ void showClientStatementDialog(
     sb.writeln(
         '"";"";"TOTAUX";${totalDebit.toStringAsFixed(0)};${totalCredit.toStringAsFixed(0)};${running.toStringAsFixed(0)}');
     final safeName = effectiveName.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    downloadTextFile('releve_client_$safeName.csv', sb.toString());
+    return (filename: 'releve_client_$safeName.csv', content: sb.toString());
   }
 
-  void exportPdf() {
+  void exportCsv() {
+    final d = buildCsvData();
+    downloadTextFile(d.filename, d.content);
+  }
+
+  String buildPdfHtml() {
     final rowsHtml = ledger
         .map((r) => '<tr>'
             '<td style="padding:6px;border-bottom:1px solid #e2e8f0;">${r.date}</td>'
@@ -185,7 +190,7 @@ void showClientStatementDialog(
             '<td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${r.solde.toStringAsFixed(0)} MRU</td>'
             '</tr>')
         .join('');
-    final html = '''
+    return '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:8px;">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
     <div>
@@ -220,20 +225,23 @@ void showClientStatementDialog(
     </tfoot>
   </table>
 </div>''';
-    printReportA4Html('Relevé Client — $effectiveName', html);
   }
 
-  void shareWhatsapp() {
+  void exportPdf() {
+    printReportA4Html('Relevé Client — $effectiveName', buildPdfHtml());
+  }
+
+  String buildWhatsappMessage() {
     final sb = StringBuffer()
-      ..writeln('📑 *Relevé Client ($accountRef) — $effectiveName*')
-      ..writeln('🏢 ${store.tenantName}')
+      ..writeln('*Relevé Client ($accountRef) — $effectiveName*')
+      ..writeln(store.tenantName)
       ..writeln('')
       ..writeln('• Total Débit (Facturé / Achats) : ${totalDebit.toStringAsFixed(0)} MRU')
       ..writeln('• Total Crédit (Réglé / Encaissé) : ${totalCredit.toStringAsFixed(0)} MRU')
       ..writeln('• *$soldeLabel*');
     if (ledger.isNotEmpty) {
       sb.writeln('');
-      sb.writeln('📋 Derniers mouvements (${ledger.length} au total) :');
+      sb.writeln('Derniers mouvements (${ledger.length} au total) :');
       for (final r in ledger.reversed.take(6)) {
         final mvTxt = r.debit > 0 && r.credit == 0
             ? '+${r.debit.toStringAsFixed(0)} MRU (Facturé)'
@@ -243,11 +251,17 @@ void showClientStatementDialog(
         sb.writeln('  · ${r.date} · ${r.ref} : $mvTxt');
       }
     }
-    final digits = effectivePhone.replaceAll(RegExp(r'[^0-9]'), '');
-    final fullPhone = digits.length == 8 ? '222$digits' : digits;
+    return sb.toString();
+  }
+
+  final digits = effectivePhone.replaceAll(RegExp(r'[^0-9]'), '');
+  final fullPhone = digits.length == 8 ? '222$digits' : digits;
+
+  void shareWhatsapp() {
+    final msg = buildWhatsappMessage();
     final url = fullPhone.isNotEmpty
-        ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(sb.toString())}'
-        : 'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}';
+        ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(msg)}'
+        : 'https://wa.me/?text=${Uri.encodeComponent(msg)}';
     openExternalUrl(url);
   }
 
@@ -315,6 +329,11 @@ void showClientStatementDialog(
                   onOpenWhatsApp: shareWhatsapp,
                   onExportPdf: exportPdf,
                   onExportCsv: exportCsv,
+                  messageText: buildWhatsappMessage(),
+                  phone: fullPhone,
+                  tenantCode: store.tenantCode,
+                  buildPdfHtml: buildPdfHtml,
+                  buildCsvData: buildCsvData,
                 ),
               ),
             ],

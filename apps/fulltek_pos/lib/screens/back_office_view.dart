@@ -1334,7 +1334,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     final sumTtc = filtered.fold<double>(0, (s, x) => s + x.totalTtcMru);
     final sumRem = filtered.fold<double>(0, (s, x) => s + x.remainingMru);
 
-    void exportPurchasesCsv() {
+    ({String filename, String content}) buildPurchasesCsvData() {
       final sb = StringBuffer()
         ..writeln(
             '\uFEFFNumero;Date;Fournisseur;HT (MRU);TVA (MRU);TTC (MRU);Paye (MRU);Reste (MRU);Statut;Mode;Articles');
@@ -1346,10 +1346,18 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         sb.writeln(
             '"${pur.docNumber}";"${pur.docDate}";"${pur.supplierName.replaceAll('"', '""')}";${pur.subtotalHtMru.toStringAsFixed(0)};${pur.tvaMru.toStringAsFixed(0)};${pur.totalTtcMru.toStringAsFixed(0)};${pur.paidMru.toStringAsFixed(0)};${pur.remainingMru.toStringAsFixed(0)};"${pur.status}";"${pur.payMethod}";"$arts"');
       }
-      downloadTextFile('achats_fournisseurs_$_purPeriodFilter.csv', sb.toString());
+      return (
+        filename: 'achats_fournisseurs_$_purPeriodFilter.csv',
+        content: sb.toString(),
+      );
     }
 
-    void exportPurchasesPdf() {
+    void exportPurchasesCsv() {
+      final d = buildPurchasesCsvData();
+      downloadTextFile(d.filename, d.content);
+    }
+
+    String buildPurchasesPdfHtml() {
       const esc = HtmlEscape();
       final rows = filtered
           .map((pur) => '<tr>'
@@ -1362,7 +1370,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
               '<td>${esc.convert(pur.status)}</td>'
               '</tr>')
           .join('');
-      final html = '''
+      return '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:10px;">
   <h2 style="margin:0 0 4px;">Journal Factures & Réceptions Fournisseurs (Entrées Stock) — ${esc.convert(store.tenantName)}</h2>
   <div style="font-size:12px;color:#475569;margin-bottom:10px;">Période : $_purPeriodFilter · Statut : $_purStatusFilter · ${filtered.length} pièce(s) · Total TTC : ${sumTtc.toStringAsFixed(0)} MRU · Reste Dû : ${sumRem.toStringAsFixed(0)} MRU</div>
@@ -1373,15 +1381,20 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     <tbody>$rows</tbody>
   </table>
 </div>''';
-      printReportA4Html('Journal Achats Fournisseurs', html);
     }
 
-    void sharePurchasesWhatsApp() {
-      final msg = '''📦 *Factures & Réceptions Fournisseurs (${store.tenantName})*
+    void exportPurchasesPdf() {
+      printReportA4Html('Journal Achats Fournisseurs', buildPurchasesPdfHtml());
+    }
+
+    String buildPurchasesWhatsAppMsg() => '''*Factures & Réceptions Fournisseurs (${store.tenantName})*
 • Filtre : $_purStatusFilter ($_purPeriodFilter) · ${filtered.length} réception(s)
 • Total Achats TTC : *${sumTtc.toStringAsFixed(0)} MRU*
 • Reste à Payer : *${sumRem.toStringAsFixed(0)} MRU*''';
-      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+
+    void sharePurchasesWhatsApp() {
+      openExternalUrl(
+          'https://wa.me/?text=${Uri.encodeComponent(buildPurchasesWhatsAppMsg())}');
     }
 
     return Column(
@@ -1469,6 +1482,10 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                   onOpenWhatsApp: sharePurchasesWhatsApp,
                   onExportPdf: exportPurchasesPdf,
                   onExportCsv: exportPurchasesCsv,
+                  messageText: buildPurchasesWhatsAppMsg(),
+                  tenantCode: store.tenantCode,
+                  buildPdfHtml: buildPurchasesPdfHtml,
+                  buildCsvData: buildPurchasesCsvData,
                 ),
                 icon: const Icon(Icons.share_rounded, size: 15),
                 label: const Text('WhatsApp', style: TextStyle(fontSize: 11.5)),
@@ -1881,10 +1898,10 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
 </div>''';
     }
 
-    void shareWhatsapp() {
+    String buildPurchaseWhatsappMsg() {
       final sb = StringBuffer()
-        ..writeln('📦 *Bon de Réception / Facture Achat · ${pur.docNumber}*')
-        ..writeln('🏢 ${store.tenantName}')
+        ..writeln('*Bon de Réception / Facture Achat · ${pur.docNumber}*')
+        ..writeln(store.tenantName)
         ..writeln('• Fournisseur : *${pur.supplierName}*')
         ..writeln('• Date : ${pur.docDate}')
         ..writeln('• *Total TTC : ${pur.totalTtcMru.toStringAsFixed(0)} MRU*')
@@ -1892,17 +1909,23 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         ..writeln('• Reste à payer : *${pur.remainingMru.toStringAsFixed(0)} MRU*');
       if (pur.items.isNotEmpty) {
         sb.writeln('');
-        sb.writeln('📋 Articles reçus :');
+        sb.writeln('Articles reçus :');
         for (final l in pur.items) {
           sb.writeln(
               '  · ${l.name} : ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(0)} = ${(l.qty * l.unitCostMru).toStringAsFixed(0)} MRU');
         }
       }
-      final digits = supPhone.replaceAll(RegExp(r'[^0-9]'), '');
-      final fullPhone = digits.length == 8 ? '222$digits' : digits;
-      final url = fullPhone.isNotEmpty
-          ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(sb.toString())}'
-          : 'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}';
+      return sb.toString();
+    }
+
+    final purDigits = supPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    final purFullPhone = purDigits.length == 8 ? '222$purDigits' : purDigits;
+
+    void shareWhatsapp() {
+      final msg = buildPurchaseWhatsappMsg();
+      final url = purFullPhone.isNotEmpty
+          ? 'https://wa.me/$purFullPhone?text=${Uri.encodeComponent(msg)}'
+          : 'https://wa.me/?text=${Uri.encodeComponent(msg)}';
       openExternalUrl(url);
     }
 
@@ -2042,7 +2065,17 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
               backgroundColor: const Color(0xFF16A34A),
               foregroundColor: Colors.white,
             ),
-            onPressed: shareWhatsapp,
+            onPressed: () => showWhatsAppShareChooser(
+              context: ctx,
+              title: 'Réception ${pur.docNumber}',
+              onOpenWhatsApp: shareWhatsapp,
+              onExportPdf: () => printReportA4Html(
+                  'Réception ${pur.docNumber} (A4)', buildHtml(a5: false)),
+              messageText: buildPurchaseWhatsappMsg(),
+              phone: purFullPhone,
+              tenantCode: store.tenantCode,
+              buildPdfHtml: () => buildHtml(a5: false),
+            ),
             icon: const Icon(Icons.share_rounded, size: 16),
             label: const Text('WhatsApp'),
           ),
@@ -2815,7 +2848,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
     final countBl =
         filteredInvoices.where((i) => i.docType == 'BL' && i.status != 'CONVERTED').length;
 
-    void exportInvoicesCsv() {
+    ({String filename, String content}) buildInvoicesCsvData() {
       final sb = StringBuffer()
         ..writeln(
             '\uFEFFType;Numero;Date;Client;Telephone;HT (MRU);TVA (MRU);TTC (MRU);Paye (MRU);Reste (MRU);Statut;Mode');
@@ -2823,10 +2856,18 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
         sb.writeln(
             '"${i.docType}";"${i.docNumber}";"${i.docDate}";"${i.clientName.replaceAll('"', '""')}";"${i.clientPhone}";${i.subtotalHtMru.toStringAsFixed(0)};${i.tvaMru.toStringAsFixed(0)};${i.totalTtcMru.toStringAsFixed(0)};${i.paidMru.toStringAsFixed(0)};${i.remainingMru.toStringAsFixed(0)};"${i.status}";"${i.payMethod}"');
       }
-      downloadTextFile('facturation_b2b_${_invTypeFilter.toLowerCase()}.csv', sb.toString());
+      return (
+        filename: 'facturation_b2b_${_invTypeFilter.toLowerCase()}.csv',
+        content: sb.toString(),
+      );
     }
 
-    void exportInvoicesPdf() {
+    void exportInvoicesCsv() {
+      final d = buildInvoicesCsvData();
+      downloadTextFile(d.filename, d.content);
+    }
+
+    String buildInvoicesPdfHtml() {
       const esc = HtmlEscape();
       final rows = filteredInvoices
           .map((i) => '<tr>'
@@ -2840,7 +2881,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
               '<td>${esc.convert(i.status)}</td>'
               '</tr>')
           .join('');
-      final html = '''
+      return '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:10px;">
   <h2 style="margin:0 0 4px;">Journal Facturation Ventes (Devis · BL · Factures) — ${esc.convert(store.tenantName)}</h2>
   <div style="font-size:12px;color:#475569;margin-bottom:10px;">Filtre : $_invTypeFilter · Période : $_invPeriodFilter · ${filteredInvoices.length} document(s) · Factures TTC : ${totalB2b.toStringAsFixed(0)} MRU · Créances : ${totalRemaining.toStringAsFixed(0)} MRU</div>
@@ -2851,16 +2892,21 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
     <tbody>$rows</tbody>
   </table>
 </div>''';
-      printReportA4Html('Journal Facturation Ventes', html);
     }
 
-    void shareInvoicesWhatsApp() {
-      final msg = '''📑 *Facturation Ventes (${store.tenantName})*
+    void exportInvoicesPdf() {
+      printReportA4Html('Journal Facturation Ventes', buildInvoicesPdfHtml());
+    }
+
+    String buildInvoicesWhatsAppMsg() => '''*Facturation Ventes (${store.tenantName})*
 • Filtre : $_invTypeFilter ($_invPeriodFilter) · ${filteredInvoices.length} doc(s)
 • Factures B2B TTC : *${totalB2b.toStringAsFixed(0)} MRU*
 • Créances restantes : *${totalRemaining.toStringAsFixed(0)} MRU*
 • Devis en cours : $countDevis · BL en cours : $countBl''';
-      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+
+    void shareInvoicesWhatsApp() {
+      openExternalUrl(
+          'https://wa.me/?text=${Uri.encodeComponent(buildInvoicesWhatsAppMsg())}');
     }
 
     return Padding(
@@ -3025,6 +3071,10 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                     onOpenWhatsApp: shareInvoicesWhatsApp,
                     onExportPdf: exportInvoicesPdf,
                     onExportCsv: exportInvoicesCsv,
+                    messageText: buildInvoicesWhatsAppMsg(),
+                    tenantCode: store.tenantCode,
+                    buildPdfHtml: buildInvoicesPdfHtml,
+                    buildCsvData: buildInvoicesCsvData,
                   ),
                   icon: const Icon(Icons.share_rounded, size: 15),
                   label: const Text('WhatsApp', style: TextStyle(fontSize: 11.5)),
@@ -6237,7 +6287,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
         .where((e) => e.deltaMru < 0)
         .fold<double>(0.0, (s, e) => s + (-e.deltaMru));
 
-    void exportLedgerCsv() {
+    ({String filename, String content}) buildLedgerCsvData() {
       final buf = StringBuffer('\uFEFF');
       buf.writeln('Date;Piece;Categorie;Libelle;Entree (MRU);Sortie (MRU)');
       for (final e in entries) {
@@ -6248,13 +6298,20 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
         buf.writeln(
             '"$dtStr";"${e.piece}";"${e.category}";"${e.label.replaceAll('"', '""')}";$inc;$out');
       }
-      final ok = downloadTextFile(
-          'FullTek_GrandLivre_${account.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')}.csv',
-          buf.toString());
+      return (
+        filename:
+            'FullTek_GrandLivre_${account.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')}.csv',
+        content: buf.toString(),
+      );
+    }
+
+    void exportLedgerCsv() {
+      final d = buildLedgerCsvData();
+      final ok = downloadTextFile(d.filename, d.content);
       _toast(ok ? '📊 Export Excel Grand Livre téléchargé.' : 'Export prêt.');
     }
 
-    void exportLedgerPdf() {
+    String buildLedgerPdfHtml() {
       final rowsHtml = entries.map((e) {
         final dtStr =
             '${e.date.day.toString().padLeft(2, '0')}/${e.date.month.toString().padLeft(2, '0')}/${e.date.year} ${e.date.hour.toString().padLeft(2, '0')}:${e.date.minute.toString().padLeft(2, '0')}';
@@ -6266,7 +6323,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             : '—';
         return '<tr><td>$dtStr</td><td><b>${e.piece}</b></td><td>${e.category}</td><td>${e.label}</td><td style="text-align:right">$inc</td><td style="text-align:right">$out</td></tr>';
       }).join();
-      final html = '''
+      return '''
         <style>@page { size: A4 portrait; margin: 14mm; }</style>
         <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;">
           <h2 style="margin:0;">${store.tenantName} — Grand Livre : $account (${_treasuryCodeFor(account)})</h2>
@@ -6283,17 +6340,22 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
           </table>
         </div>
       ''';
-      printReportA4Html('Grand Livre $account', html);
     }
 
-    void shareLedgerWhatsApp() {
-      final msg = '''💳 *Grand Livre · $account (${_treasuryCodeFor(account)})*
-🏢 ${store.tenantName}
+    void exportLedgerPdf() {
+      printReportA4Html('Grand Livre $account', buildLedgerPdfHtml());
+    }
+
+    String buildLedgerWhatsAppMsg() => '''*Grand Livre · $account (${_treasuryCodeFor(account)})*
+${store.tenantName}
 • Total Entrées : +${totalIn.toStringAsFixed(0)} MRU
 • Total Sorties / Retraits : -${totalOut.toStringAsFixed(0)} MRU
 • *Solde Actuel : ${currentBalance.toStringAsFixed(0)} MRU*
 • Mouvements : ${entries.length} opération(s)''';
-      openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+
+    void shareLedgerWhatsApp() {
+      openExternalUrl(
+          'https://wa.me/?text=${Uri.encodeComponent(buildLedgerWhatsAppMsg())}');
     }
 
     String ledgerFilter = 'ALL'; // ALL | IN | OUT | DEPENSE | ACHAT | PAIE | TIERS
@@ -6377,6 +6439,10 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                         onOpenWhatsApp: shareLedgerWhatsApp,
                         onExportPdf: exportLedgerPdf,
                         onExportCsv: exportLedgerCsv,
+                        messageText: buildLedgerWhatsAppMsg(),
+                        tenantCode: store.tenantCode,
+                        buildPdfHtml: buildLedgerPdfHtml,
+                        buildCsvData: buildLedgerCsvData,
                       ),
                       icon: const Icon(Icons.share_rounded, size: 15),
                       label: const Text('WhatsApp'),
@@ -7314,7 +7380,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
       ));
     }
 
-    void exportCsv() {
+    ({String filename, String content}) buildCsvData() {
       final sb = StringBuffer()
         ..writeln(
             '\uFEFFDate;Piece;Libelle;Debit (Regle MRU);Credit (Facture MRU);Solde (MRU)');
@@ -7325,10 +7391,15 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
       sb.writeln(
           '"";"";"TOTAUX";${totalDebit.toStringAsFixed(0)};${totalCredit.toStringAsFixed(0)};${running.toStringAsFixed(0)}');
       final safeName = sup.name.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-      downloadTextFile('releve_fournisseur_$safeName.csv', sb.toString());
+      return (filename: 'releve_fournisseur_$safeName.csv', content: sb.toString());
     }
 
-    void exportPdf() {
+    void exportCsv() {
+      final d = buildCsvData();
+      downloadTextFile(d.filename, d.content);
+    }
+
+    String buildPdfHtml() {
       final rowsHtml = ledger
           .map((r) => '<tr>'
               '<td style="padding:6px;border-bottom:1px solid #e2e8f0;">${r.date}</td>'
@@ -7339,7 +7410,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
               '<td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${r.solde.toStringAsFixed(0)} MRU</td>'
               '</tr>')
           .join('');
-      final html = '''
+      return '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:8px;">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f172a;padding-bottom:8px;margin-bottom:12px;">
     <div>
@@ -7374,22 +7445,31 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     </tfoot>
   </table>
 </div>''';
-      printReportA4Html('Relevé Fournisseur — ${sup.name}', html);
     }
 
-    void shareWhatsapp() {
+    void exportPdf() {
+      printReportA4Html('Relevé Fournisseur — ${sup.name}', buildPdfHtml());
+    }
+
+    String buildWhatsappMsg() {
       final sb = StringBuffer()
-        ..writeln('📑 *Relevé Fournisseur (401) — ${sup.name}*')
-        ..writeln('🏢 ${store.tenantName}')
+        ..writeln('*Relevé Fournisseur (401) — ${sup.name}*')
+        ..writeln(store.tenantName)
         ..writeln('')
         ..writeln('• Total Crédit (Facturé) : ${totalCredit.toStringAsFixed(0)} MRU')
         ..writeln('• Total Débit (Réglé) : ${totalDebit.toStringAsFixed(0)} MRU')
         ..writeln('• *Solde Dû : ${running.toStringAsFixed(0)} MRU*');
-      final digits = sup.phone.replaceAll(RegExp(r'[^0-9]'), '');
-      final fullPhone = digits.length == 8 ? '222$digits' : digits;
-      final url = fullPhone.isNotEmpty
-          ? 'https://wa.me/$fullPhone?text=${Uri.encodeComponent(sb.toString())}'
-          : 'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}';
+      return sb.toString();
+    }
+
+    final supDigits = sup.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    final supFullPhone = supDigits.length == 8 ? '222$supDigits' : supDigits;
+
+    void shareWhatsapp() {
+      final msg = buildWhatsappMsg();
+      final url = supFullPhone.isNotEmpty
+          ? 'https://wa.me/$supFullPhone?text=${Uri.encodeComponent(msg)}'
+          : 'https://wa.me/?text=${Uri.encodeComponent(msg)}';
       openExternalUrl(url);
     }
 
@@ -7446,6 +7526,11 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                 onOpenWhatsApp: shareWhatsapp,
                 onExportPdf: exportPdf,
                 onExportCsv: exportCsv,
+                messageText: buildWhatsappMsg(),
+                phone: supFullPhone,
+                tenantCode: store.tenantCode,
+                buildPdfHtml: buildPdfHtml,
+                buildCsvData: buildCsvData,
               ),
             ),
           ],
@@ -7817,13 +7902,28 @@ $words.
           ),
           OutlinedButton.icon(
             onPressed: () {
-              final wa = '''📄 *$docTitle N° ${inv.docNumber}* — ${store.tenantName}
+              final wa = '''*$docTitle N° ${inv.docNumber}* — ${store.tenantName}
 Client : ${inv.clientName}
 Date : ${inv.docDate}
 Total TTC : *${inv.totalTtcMru.toStringAsFixed(0)} MRU*
 Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.toStringAsFixed(0)} MRU*
 (${inv.payMethod}${inv.notes.isNotEmpty ? ' · ${inv.notes}' : ''})''';
-              openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(wa)}');
+              final invDigits = inv.clientPhone.replaceAll(RegExp(r'[^0-9]'), '');
+              final invPhone = invDigits.length == 8 ? '222$invDigits' : invDigits;
+              showWhatsAppShareChooser(
+                context: ctx,
+                title: '$docTitle ${inv.docNumber}',
+                onOpenWhatsApp: () => openExternalUrl(invPhone.isNotEmpty
+                    ? 'https://wa.me/$invPhone?text=${Uri.encodeComponent(wa)}'
+                    : 'https://wa.me/?text=${Uri.encodeComponent(wa)}'),
+                onExportPdf: () => printReportA4Html(
+                    '${inv.docType} ${inv.docNumber} (A4)',
+                    buildPrintableHtml(a5: false)),
+                messageText: wa,
+                phone: invPhone,
+                tenantCode: store.tenantCode,
+                buildPdfHtml: () => buildPrintableHtml(a5: false),
+              );
             },
             icon: const Icon(Icons.share_rounded, size: 16),
             label: const Text('WhatsApp'),

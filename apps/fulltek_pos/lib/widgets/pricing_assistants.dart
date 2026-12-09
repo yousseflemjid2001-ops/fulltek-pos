@@ -881,7 +881,7 @@ Future<double?> showPurchasePriceAssistantDialog({
 
         final breakdown = multiMode ? computeContainerBreakdown() : const [];
 
-        void exportContainerCsv() {
+        ({String filename, String content}) buildContainerCsvData() {
           final sb = StringBuffer()
             ..writeln(
                 '\uFEFFArticle;Cartons;Pcs/Carton;Qte Totale;FOB ($currency);FOB (MRU);Part Frais Approche (MRU);Cout Rendu Total (MRU);DPA Unitaire (MRU);Cout Carton (MRU);Coeff');
@@ -891,10 +891,18 @@ Future<double?> showPurchasePriceAssistantDialog({
           }
           sb.writeln(
               '"TOTAUX CONTENEUR";${totalContCartons.toStringAsFixed(0)};"";"";"";${totalContFobMru.toStringAsFixed(0)};${totalApproachMru.toStringAsFixed(0)};${totalContLandedMru.toStringAsFixed(0)};"";"";${avgContCoeff.toStringAsFixed(3)}');
-          downloadTextFile('cout_revient_conteneur_import.csv', sb.toString());
+          return (
+            filename: 'cout_revient_conteneur_import.csv',
+            content: sb.toString(),
+          );
         }
 
-        void exportContainerPdf() {
+        void exportContainerCsv() {
+          final d = buildContainerCsvData();
+          downloadTextFile(d.filename, d.content);
+        }
+
+        String buildContainerPdfHtml() {
           const esc = HtmlEscape();
           final modeLbl = allocMode == 'MIXED'
               ? 'Mixte (Douane/Banque par Valeur + Fret/Port par Cartons)'
@@ -913,9 +921,9 @@ Future<double?> showPurchasePriceAssistantDialog({
                   '<td style="text-align:right;">×${r.coeff.toStringAsFixed(2)}</td>'
                   '</tr>')
               .join('');
-          final html = '''
+          return '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:12px;">
-  <h2 style="margin:0 0 4px;color:#1e3a8a;">🚢 Fiche de Coût de Revient Import — Conteneur Multi-Articles (${breakdown.length} articles)</h2>
+  <h2 style="margin:0 0 4px;color:#1e3a8a;">Fiche de Coût de Revient Import — Conteneur Multi-Articles (${breakdown.length} articles)</h2>
   <div style="font-size:12px;color:#475569;margin-bottom:10px;">
     Devise : $currency (1 $currency = ${rate.toStringAsFixed(2)} MRU) · Clé : $modeLbl<br/>
     FOB Total : <b>${totalContFobMru.toStringAsFixed(0)} MRU</b> · Frais d'Approche : <b>+${totalApproachMru.toStringAsFixed(0)} MRU</b> (Fret: ${freightMru.toStringAsFixed(0)} · Douane: ${customsMru.toStringAsFixed(0)} · Port/Transit: ${transitMru.toStringAsFixed(0)} · Banque: ${bankMru.toStringAsFixed(0)}) ·
@@ -931,12 +939,16 @@ Future<double?> showPurchasePriceAssistantDialog({
     </tfoot>
   </table>
 </div>''';
-          printReportA4Html('Coût Revient Conteneur Multi-Articles', html);
         }
 
-        void shareContainerWhatsApp() {
+        void exportContainerPdf() {
+          printReportA4Html(
+              'Coût Revient Conteneur Multi-Articles', buildContainerPdfHtml());
+        }
+
+        String buildContainerWhatsAppMsg() {
           final sb = StringBuffer()
-            ..writeln('🚢 *Coût de Revient Conteneur Import (${breakdown.length} articles)*')
+            ..writeln('*Coût de Revient Conteneur Import (${breakdown.length} articles)*')
             ..writeln('• Devise : $currency (1 $currency = ${rate.toStringAsFixed(2)} MRU)')
             ..writeln('• Valeur FOB Totale : ${totalContFobMru.toStringAsFixed(0)} MRU')
             ..writeln('• Frais d\'Approche : +${totalApproachMru.toStringAsFixed(0)} MRU')
@@ -944,9 +956,14 @@ Future<double?> showPurchasePriceAssistantDialog({
             ..writeln('');
           for (final r in breakdown.take(15)) {
             sb.writeln(
-                '· *${r.line.name}* (${r.line.totalUnits.toStringAsFixed(0)} pcs) → *DPA ${r.dpaUnitMru.toStringAsFixed(2)} MRU/pc* (Carton: ${r.dpaCartonMru.toStringAsFixed(0)} MRU)');
+                '· *${r.line.name}* (${r.line.totalUnits.toStringAsFixed(0)} pcs) -> *DPA ${r.dpaUnitMru.toStringAsFixed(2)} MRU/pc* (Carton: ${r.dpaCartonMru.toStringAsFixed(0)} MRU)');
           }
-          openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(sb.toString())}');
+          return sb.toString();
+        }
+
+        void shareContainerWhatsApp() {
+          openExternalUrl(
+              'https://wa.me/?text=${Uri.encodeComponent(buildContainerWhatsAppMsg())}');
         }
 
         return AlertDialog(
@@ -1005,6 +1022,9 @@ Future<double?> showPurchasePriceAssistantDialog({
                         onOpenWhatsApp: shareContainerWhatsApp,
                         onExportPdf: exportContainerPdf,
                         onExportCsv: exportContainerCsv,
+                        messageText: buildContainerWhatsAppMsg(),
+                        buildPdfHtml: buildContainerPdfHtml,
+                        buildCsvData: buildContainerCsvData,
                       ),
                       icon: const Icon(Icons.share_rounded, size: 15),
                       label: const Text('WhatsApp', style: TextStyle(fontSize: 11.5)),

@@ -1,6 +1,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const {
   createDb,
   getDb,
@@ -1465,6 +1466,140 @@ function createApp(options = {}) {
           tenants: cnt,
           pgBackup: pgBackup ? pgBackup.getStatus() : { enabled: false },
         });
+      }
+
+      // 1a. Shared Documents (Instant WhatsApp PDF A4 & Excel/CSV links)
+      if (req.method === 'POST' && p === '/api/shared-docs') {
+        database.exec(`
+          CREATE TABLE IF NOT EXISTS shared_docs (
+            token TEXT PRIMARY KEY,
+            tenant_code TEXT DEFAULT '',
+            kind TEXT NOT NULL,
+            title TEXT DEFAULT '',
+            filename TEXT DEFAULT '',
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          )
+        `);
+        const body = await readJsonBody(req, 2 * 1024 * 1024);
+        const kind = body.kind === 'csv' ? 'csv' : 'pdf_html';
+        const content = typeof body.content === 'string' ? body.content : '';
+        if (!content.trim()) {
+          return sendJson(res, 400, { error: 'Contenu du document vide.' });
+        }
+        const title = String(body.title || 'Document Full-Tek').slice(0, 180);
+        const safeFilename = String(body.filename || (kind === 'csv' ? 'export.csv' : 'document.pdf'))
+          .replace(/[^a-zA-Z0-9._-]/g, '_')
+          .slice(0, 120);
+        const tenantCode = String(body.tenantCode || '').slice(0, 64);
+        const token = crypto.randomBytes(8).toString('hex');
+        const nowIso = new Date().toISOString();
+        database.prepare(
+          'INSERT INTO shared_docs (token, tenant_code, kind, title, filename, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        ).run(token, tenantCode, kind, title, safeFilename, content, nowIso);
+        // Opportunistic cleanup of docs older than 90 days
+        try {
+          const cutoff = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
+          database.prepare('DELETE FROM shared_docs WHERE created_at < ?').run(cutoff);
+        } catch (_) {}
+        const proto = req.headers['x-forwarded-proto'] || 'https';
+        const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'api.full-tek.com';
+        const ext = kind === 'csv' ? '.csv' : '';
+        return sendJson(res, 200, {
+          ok: true,
+          token,
+          url: `${proto}://${hostHeader}/d/${token}${ext}`,
+        });
+      }
+
+      if (req.method === 'GET' && p.startsWith('/d/')) {
+        database.exec(`
+          CREATE TABLE IF NOT EXISTS shared_docs (
+            token TEXT PRIMARY KEY,
+            tenant_code TEXT DEFAULT '',
+            kind TEXT NOT NULL,
+            title TEXT DEFAULT '',
+            filename TEXT DEFAULT '',
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
+          )
+        `);
+        const rawTok = p.slice(3).replace(/\.csv$/i, '').replace(/[^a-fA-F0-9]/g, '');
+        if (!rawTok) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Document introuvable.');
+          return;
+        }
+        const doc = database.prepare('SELECT * FROM shared_docs WHERE token = ?').get(rawTok);
+        if (!doc) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Document expiré ou introuvable.');
+          return;
+        }
+        if (doc.kind === 'csv') {
+          const fname = (doc.filename || 'export_fulltek.csv').endsWith('.csv')
+            ? (doc.filename || 'export_fulltek.csv')
+            : `${doc.filename}.csv`;
+          const csvBody = doc.content.startsWith('\uFEFF') ? doc.content : `\uFEFF${doc.content}`;
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${fname}"`,
+            'Cache-Control': 'public, max-age=86400',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(csvBody);
+          return;
+        }
+        const escTitle = String(doc.title || 'Document Full-Tek')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+        const trimmed = String(doc.content || '').trim();
+        const isFullDoc = trimmed.toLowerCase().startsWith('<!doctype') || trimmed.toLowerCase().startsWith('<html');
+        const htmlOut = isFullDoc ? trimmed : `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escTitle}</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; background: #f8fafc; font-size: 12.5px; line-height: 1.45; }
+  .toolbar { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; padding: 12px 18px; background: #0f172a; color: #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
+  .toolbar button { background: #16a34a; color: #ffffff; border: none; border-radius: 8px; padding: 9px 18px; font-weight: 800; font-size: 13px; cursor: pointer; }
+  .page { max-width: 210mm; margin: 16px auto; padding: 16px 20px 28px; background: #ffffff; box-shadow: 0 2px 14px rgba(15,23,42,0.08); border-radius: 8px; overflow-x: auto; }
+  .header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
+  .header h1 { margin: 0 0 4px; font-size: 18px; color: #0f172a; }
+  .meta { font-size: 11px; color: #475569; }
+  h2 { margin: 16px 0 6px; font-size: 13.5px; color: #0f172a; background: #f1f5f9; padding: 6px 10px; border-left: 4px solid #10b981; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+  th, td { border: 1px solid #cbd5e1; padding: 5px 8px; text-align: left; }
+  th { background: #f8fafc; font-weight: 800; font-size: 11px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .total-row td { font-weight: 900; background: #ecfdf5; }
+  @media print {
+    body { background: #ffffff; }
+    .toolbar { display: none !important; }
+    .page { margin: 0; padding: 0; box-shadow: none; border-radius: 0; max-width: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <div><b>${escTitle}</b> · Full-Tek ERP</div>
+    <button onclick="window.print()">Télécharger / Imprimer PDF</button>
+  </div>
+  <div class="page">${doc.content}</div>
+</body>
+</html>`;
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(htmlOut);
+        return;
       }
 
       // 1b. Public Full-Tek Print Bridge Downloads (100% Native Windows 1-click installer, zero Node.js)
