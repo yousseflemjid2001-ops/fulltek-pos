@@ -3723,6 +3723,54 @@ function createApp(options = {}) {
         return sendJson(res, 201, { ok: true, expense: created });
       }
 
+      if (req.method === 'PATCH' && (m = p.match(/^\/api\/pos\/backoffice\/expenses\/(\d+)$/))) {
+        const eid = Number(m[1]);
+        const cur = database.prepare('SELECT * FROM resto_expenses WHERE id = ? AND tenant_id = ?').get(eid, currentTenant.id);
+        if (!cur) return sendJson(res, 404, { error: 'Charge introuvable' });
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const label = String(b.label ?? cur.label ?? '').trim();
+        const amount = Number(b.amountMru ?? cur.amount_mru ?? 0);
+        if (!label || !Number.isFinite(amount) || amount < 0) {
+          return sendJson(res, 400, { error: 'Libellé et montant valide requis' });
+        }
+        const includeTva = b.includeTva === true;
+        const tvaMru = includeTva ? Math.round((amount * 16) / 116) : 0;
+        database.prepare(`
+          UPDATE resto_expenses
+          SET category = ?, label = ?, amount_mru = ?, tva_mru = ?, pay_method = ?, notes = ?
+          WHERE id = ? AND tenant_id = ?
+        `).run(
+          String(b.category ?? cur.category ?? 'Loyer').trim(),
+          label,
+          amount,
+          tvaMru,
+          String(b.payMethod ?? cur.pay_method ?? 'Cash').trim(),
+          String(b.notes ?? cur.notes ?? '').trim(),
+          eid,
+          currentTenant.id,
+        );
+        const updated = database.prepare('SELECT * FROM resto_expenses WHERE id = ?').get(eid);
+        return sendJson(res, 200, { ok: true, expense: updated });
+      }
+
+      if (req.method === 'POST' && (m = p.match(/^\/api\/pos\/backoffice\/expenses\/(\d+)\/cancel$/))) {
+        const eid = Number(m[1]);
+        const cur = database.prepare('SELECT * FROM resto_expenses WHERE id = ? AND tenant_id = ?').get(eid, currentTenant.id);
+        if (!cur) return sendJson(res, 404, { error: 'Charge introuvable' });
+        if (String(cur.notes || '').includes('[ANNULÉE')) {
+          return sendJson(res, 409, { error: 'Cette charge est déjà annulée.' });
+        }
+        const parsed = await readJsonBody(req, standardLimit);
+        const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        const reason = String(b.reason || 'Erreur de saisie').trim();
+        const cancelNote = `[ANNULÉE · Montant initial: ${Number(cur.amount_mru || 0)} MRU · Motif: ${reason}]${cur.notes ? ` · ${cur.notes}` : ''}`;
+        database.prepare('UPDATE resto_expenses SET amount_mru = 0, tva_mru = 0, notes = ? WHERE id = ? AND tenant_id = ?')
+          .run(cancelNote, eid, currentTenant.id);
+        const updated = database.prepare('SELECT * FROM resto_expenses WHERE id = ?').get(eid);
+        return sendJson(res, 200, { ok: true, expense: updated });
+      }
+
       if (req.method === 'DELETE' && (m = p.match(/^\/api\/pos\/backoffice\/expenses\/(\d+)$/))) {
         const eid = Number(m[1]);
         const cur = database.prepare('SELECT id FROM resto_expenses WHERE id = ? AND tenant_id = ?').get(eid, currentTenant.id);

@@ -6039,6 +6039,134 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  Future<String?> updateRestoExpense({
+    required int id,
+    required String category,
+    required String label,
+    required double amountMru,
+    bool includeTva = false,
+    String payMethod = 'Cash',
+    String notes = '',
+  }) async {
+    if (label.trim().isEmpty || amountMru < 0) return 'Libellé et montant requis.';
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'PATCH',
+          '$apiBaseUrl/api/pos/backoffice/expenses/$id',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({
+            'category': category,
+            'label': label.trim(),
+            'amountMru': amountMru,
+            'includeTva': includeTva,
+            'payMethod': payMethod,
+            'notes': notes.trim(),
+          }),
+        );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous.';
+        }
+        if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
+        await fetchBackOfficeData();
+        logAuditEvent(
+          action: 'MODIF_CHARGE',
+          ticketNumber: 'DEP-$id',
+          comment: '$category · ${label.trim()} · ${amountMru.toStringAsFixed(0)} MRU ($payMethod)',
+        );
+        return null;
+      } catch (_) {
+        return 'Serveur injoignable.';
+      }
+    }
+    final idx = restoExpenses.indexWhere((e) => e.id == id);
+    if (idx >= 0) {
+      final cur = restoExpenses[idx];
+      final tva = includeTva ? (amountMru * 16 / 116).roundToDouble() : 0.0;
+      restoExpenses[idx] = RestoExpense(
+        id: cur.id,
+        category: category,
+        label: label.trim(),
+        amountMru: amountMru,
+        tvaMru: tva,
+        payMethod: payMethod,
+        expenseDate: cur.expenseDate,
+        ref: cur.ref,
+        notes: notes.trim(),
+      );
+      logAuditEvent(
+        action: 'MODIF_CHARGE',
+        ticketNumber: 'DEP-$id',
+        comment: '$category · ${label.trim()} · ${amountMru.toStringAsFixed(0)} MRU ($payMethod)',
+      );
+      notifyListeners();
+    }
+    return null;
+  }
+
+  Future<String?> cancelRestoExpense(int id, {required String reason}) async {
+    final cleanReason = reason.trim().isNotEmpty ? reason.trim() : 'Erreur de saisie';
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/backoffice/expenses/$id/cancel',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({'reason': cleanReason}),
+        );
+        if (res.statusCode == 401) {
+          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous.';
+        }
+        if (res.statusCode == 409) {
+          return 'Cette charge est déjà annulée.';
+        }
+        if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
+        await fetchBackOfficeData();
+        logAuditEvent(
+          action: 'ANNULATION_CHARGE',
+          ticketNumber: 'DEP-$id',
+          comment: 'Charge annulée · Motif : $cleanReason',
+        );
+        return null;
+      } catch (_) {
+        return 'Serveur injoignable.';
+      }
+    }
+    final idx = restoExpenses.indexWhere((e) => e.id == id);
+    if (idx >= 0) {
+      final cur = restoExpenses[idx];
+      if (cur.notes.contains('[ANNULÉE')) {
+        return 'Cette charge est déjà annulée.';
+      }
+      final cancelNote =
+          '[ANNULÉE · Montant initial: ${cur.amountMru.toStringAsFixed(0)} MRU · Motif: $cleanReason]${cur.notes.isNotEmpty ? ' · ${cur.notes}' : ''}';
+      restoExpenses[idx] = RestoExpense(
+        id: cur.id,
+        category: cur.category,
+        label: cur.label,
+        amountMru: 0,
+        tvaMru: 0,
+        payMethod: cur.payMethod,
+        expenseDate: cur.expenseDate,
+        ref: cur.ref,
+        notes: cancelNote,
+      );
+      logAuditEvent(
+        action: 'ANNULATION_CHARGE',
+        ticketNumber: 'DEP-$id',
+        comment: 'Charge annulée · Motif : $cleanReason',
+      );
+      notifyListeners();
+    }
+    return null;
+  }
+
   Future<String?> deleteRestoExpense(int id) async {
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {

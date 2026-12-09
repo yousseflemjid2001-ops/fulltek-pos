@@ -1819,7 +1819,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
       </div>
     </div>
     <div style="text-align:right;">
-      <div class="badge">BON DE RÉCEPTION / FACTURE ACHAT</div>
+      <div class="badge" style="${(pur.docNumber.startsWith('RET-') || pur.totalTtcMru < 0) ? 'background:#dc2626;' : ''}">${(pur.docNumber.startsWith('RET-') || pur.totalTtcMru < 0) ? 'BON DE RETOUR / ANNULATION FOURNISSEUR' : 'BON DE RÉCEPTION / FACTURE ACHAT'}</div>
       <div class="meta" style="margin-top:6px;"><b>N° ${esc.convert(pur.docNumber)}</b></div>
       <div class="meta">Date : ${esc.convert(pur.docDate)}</div>
     </div>
@@ -5460,42 +5460,312 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                                         color: p.danger)),
                                               ),
                                               const SizedBox(width: 8),
+                                              if (exp.notes.contains('[ANNULÉE')) ...[
+                                                _docStatusBadge(
+                                                    '❌ ANNULÉE', Colors.redAccent),
+                                                const SizedBox(width: 6),
+                                              ],
                                               Text(exp.label,
                                                   style: TextStyle(
                                                       fontWeight:
                                                           FontWeight.w800,
+                                                      decoration: exp.notes
+                                                              .contains(
+                                                                  '[ANNULÉE')
+                                                          ? TextDecoration
+                                                              .lineThrough
+                                                          : null,
                                                       color: p.textPrimary)),
                                             ],
                                           ),
                                           const SizedBox(height: 3),
                                           Text(
-                                            '${exp.expenseDate} · ${exp.payMethod}${exp.tvaMru > 0 ? ' · TVA: ${exp.tvaMru.toStringAsFixed(0)} MRU' : ''}',
+                                            '${exp.expenseDate} · ${exp.payMethod}${exp.tvaMru > 0 ? ' · TVA: ${exp.tvaMru.toStringAsFixed(0)} MRU' : ''}${exp.notes.isNotEmpty ? ' · ${exp.notes}' : ''}',
                                             style: TextStyle(
                                                 fontSize: 12,
-                                                color: p.textMuted),
+                                                color: exp.notes
+                                                        .contains('[ANNULÉE')
+                                                    ? Colors.redAccent
+                                                    : p.textMuted),
                                           ),
                                         ],
                                       ),
                                     ),
                                     Text(
-                                      '- ${exp.amountMru.toStringAsFixed(0)} MRU',
+                                      exp.notes.contains('[ANNULÉE')
+                                          ? '0 MRU (Annulée)'
+                                          : '- ${exp.amountMru.toStringAsFixed(0)} MRU',
                                       style: TextStyle(
                                           fontWeight: FontWeight.w900,
-                                          fontSize: 15,
-                                          color: p.danger),
+                                          fontSize: 14.5,
+                                          color: exp.notes.contains('[ANNULÉE')
+                                              ? p.textMuted
+                                              : p.danger),
                                     ),
-                                    IconButton(
-                                      tooltip: 'Supprimer',
-                                      icon: Icon(Icons.delete_outline,
-                                          size: 18, color: p.danger),
-                                      onPressed: () async {
-                                        final err = await store
-                                            .deleteRestoExpense(exp.id);
-                                        if (err != null) {
-                                          _toast(err, isError: true);
-                                        }
-                                      },
-                                    ),
+                                    if (!exp.notes.contains('[ANNULÉE')) ...[
+                                      const SizedBox(width: 6),
+                                      IconButton(
+                                        tooltip: 'Modifier cette charge',
+                                        icon: Icon(Icons.edit_outlined,
+                                            size: 18, color: p.primary),
+                                        onPressed: () async {
+                                          final lblCtrl = TextEditingController(
+                                              text: exp.label);
+                                          final amtCtrl = TextEditingController(
+                                              text: exp.amountMru
+                                                  .toStringAsFixed(0));
+                                          final noteCtrl =
+                                              TextEditingController(
+                                                  text: exp.notes);
+                                          final payChoices = <String>{
+                                            ..._payMethods,
+                                            ...store.activeWallets,
+                                            exp.payMethod,
+                                          }.toList();
+                                          String editCat = exp.category;
+                                          String editPay = exp.payMethod;
+                                          bool editTva = exp.tvaMru > 0;
+                                          final saved = await showDialog<bool>(
+                                            context: context,
+                                            builder: (c2) => StatefulBuilder(
+                                              builder: (c2, setE) => AlertDialog(
+                                                title: const Text(
+                                                    '✏️ Modifier la Charge'),
+                                                content: SizedBox(
+                                                  width: 440,
+                                                  child: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      TextField(
+                                                        controller: lblCtrl,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                          labelText: 'Libellé *',
+                                                          border:
+                                                              OutlineInputBorder(),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 10),
+                                                      TextField(
+                                                        controller: amtCtrl,
+                                                        keyboardType:
+                                                            TextInputType.number,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                          labelText:
+                                                              'Montant (MRU) *',
+                                                          suffixText: 'MRU',
+                                                          border:
+                                                              OutlineInputBorder(),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 10),
+                                                      DropdownButtonFormField<
+                                                          String>(
+                                                        initialValue: payChoices
+                                                                .contains(
+                                                                    editPay)
+                                                            ? editPay
+                                                            : payChoices.first,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                          labelText:
+                                                              'Mode de règlement',
+                                                          border:
+                                                              OutlineInputBorder(),
+                                                        ),
+                                                        items: payChoices
+                                                            .map((m) =>
+                                                                DropdownMenuItem(
+                                                                    value: m,
+                                                                    child:
+                                                                        Text(m)))
+                                                            .toList(),
+                                                        onChanged: (v) {
+                                                          if (v != null) {
+                                                            setE(() =>
+                                                                editPay = v);
+                                                          }
+                                                        },
+                                                      ),
+                                                      const SizedBox(height: 10),
+                                                      TextField(
+                                                        controller: noteCtrl,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                          labelText:
+                                                              'Motif / Notes',
+                                                          border:
+                                                              OutlineInputBorder(),
+                                                        ),
+                                                      ),
+                                                      SwitchListTile(
+                                                        contentPadding:
+                                                            EdgeInsets.zero,
+                                                        value: editTva,
+                                                        onChanged: (v) => setE(
+                                                            () => editTva = v),
+                                                        title: const Text(
+                                                            'Inclure TVA 16 %',
+                                                            style: TextStyle(
+                                                                fontSize: 13)),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                actions: [
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        Navigator.of(c2)
+                                                            .pop(false),
+                                                    child:
+                                                        const Text('Annuler'),
+                                                  ),
+                                                  FilledButton(
+                                                    onPressed: () =>
+                                                        Navigator.of(c2)
+                                                            .pop(true),
+                                                    child: const Text(
+                                                        'Enregistrer'),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          );
+                                          final newLbl = lblCtrl.text.trim();
+                                          final newAmt = double.tryParse(
+                                                  amtCtrl.text.trim()) ??
+                                              -1;
+                                          final newNotes = noteCtrl.text.trim();
+                                          lblCtrl.dispose();
+                                          amtCtrl.dispose();
+                                          noteCtrl.dispose();
+                                          if (saved != true ||
+                                              newLbl.isEmpty ||
+                                              newAmt < 0) {
+                                            return;
+                                          }
+                                          final err =
+                                              await store.updateRestoExpense(
+                                            id: exp.id,
+                                            category: editCat,
+                                            label: newLbl,
+                                            amountMru: newAmt,
+                                            includeTva: editTva,
+                                            payMethod: editPay,
+                                            notes: newNotes,
+                                          );
+                                          if (err != null) {
+                                            _toast(err, isError: true);
+                                          } else {
+                                            _toast(
+                                                '✏️ Charge modifiée & tracée en audit !');
+                                          }
+                                        },
+                                      ),
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: Colors.redAccent,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 4),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                        icon: const Icon(Icons.undo_rounded,
+                                            size: 14),
+                                        label: const Text('Annuler',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800)),
+                                        onPressed: () async {
+                                          final rCtrl = TextEditingController(
+                                              text: 'Erreur de saisie');
+                                          final ok = await showDialog<bool>(
+                                            context: context,
+                                            builder: (c2) => AlertDialog(
+                                              title: Text(
+                                                  '↩️ Annuler la Charge · ${exp.label}'),
+                                              content: SizedBox(
+                                                width: 400,
+                                                child: Column(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    const Text(
+                                                      'La charge passe à 0 MRU avec le badge ❌ ANNULÉE et son motif reste conservé en trace comptable & audit.',
+                                                      style: TextStyle(
+                                                          fontSize: 12,
+                                                          color:
+                                                              Colors.blueGrey),
+                                                    ),
+                                                    const SizedBox(height: 10),
+                                                    TextField(
+                                                      controller: rCtrl,
+                                                      decoration:
+                                                          const InputDecoration(
+                                                        labelText:
+                                                            'Motif d\'annulation *',
+                                                        border:
+                                                            OutlineInputBorder(),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () =>
+                                                      Navigator.of(c2)
+                                                          .pop(false),
+                                                  child: const Text('Fermer'),
+                                                ),
+                                                FilledButton(
+                                                  style: FilledButton.styleFrom(
+                                                      backgroundColor:
+                                                          Colors.redAccent),
+                                                  onPressed: () =>
+                                                      Navigator.of(c2)
+                                                          .pop(true),
+                                                  child: const Text(
+                                                      'Confirmer Annulation'),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                          final motif = rCtrl.text.trim();
+                                          rCtrl.dispose();
+                                          if (ok != true) return;
+                                          final err =
+                                              await store.cancelRestoExpense(
+                                            exp.id,
+                                            reason: motif,
+                                          );
+                                          if (err != null) {
+                                            _toast(err, isError: true);
+                                          } else {
+                                            _toast(
+                                                '↩️ Charge annulée avec trace & motif !');
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                    if (store.allowModifyValidatedInvoices)
+                                      IconButton(
+                                        tooltip: 'Supprimer définitivement',
+                                        icon: Icon(Icons.delete_outline,
+                                            size: 18, color: p.danger),
+                                        onPressed: () async {
+                                          final err = await store
+                                              .deleteRestoExpense(exp.id);
+                                          if (err != null) {
+                                            _toast(err, isError: true);
+                                          }
+                                        },
+                                      ),
                                   ],
                                 ),
                               );
@@ -7337,7 +7607,9 @@ $words.
 
     final docTitle = inv.docType == 'DEVIS'
         ? 'DEVIS COMMERCIAL'
-        : (inv.docType == 'BL' ? 'BON DE LIVRAISON' : 'FACTURE DE VENTE');
+        : (inv.docType == 'AVOIR'
+            ? 'FACTURE D\'AVOIR'
+            : (inv.docType == 'BL' ? 'BON DE LIVRAISON' : 'FACTURE DE VENTE'));
     final monogram = store.tenantName.trim().isNotEmpty
         ? store.tenantName.trim().substring(0, 1).toUpperCase()
         : 'F';

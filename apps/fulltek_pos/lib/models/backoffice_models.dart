@@ -265,7 +265,11 @@ class RestoB2bInvoice {
 /// Converts a Mauritanian Ouguiya (MRU) amount into French legal invoice words.
 String restoAmountToFrenchWords(double amount) {
   final n = amount.round();
-  if (n <= 0) return 'zéro Ouguiya (0 MRU)';
+  if (n == 0) return 'zéro Ouguiya (0 MRU)';
+  if (n < 0) {
+    final pos = restoAmountToFrenchWords(amount.abs());
+    return 'moins $pos'.replaceAll('(${amount.abs().round()} MRU)', '($n MRU)');
+  }
   const units = [
     '',
     'un',
