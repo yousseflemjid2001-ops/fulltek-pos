@@ -17,6 +17,7 @@ class _ParkingTicket {
   DateTime? exitAt;
   double? paidMru;
   String? paymentMethod;
+  bool paidAtEntry;
 
   _ParkingTicket({
     required this.id,
@@ -28,15 +29,17 @@ class _ParkingTicket {
     this.exitAt,
     this.paidMru,
     this.paymentMethod,
+    this.paidAtEntry = false,
   });
 
   bool get isActive => exitAt == null;
+  bool get isPaid => paidMru != null;
 
   Duration elapsed([DateTime? now]) =>
       (exitAt ?? now ?? DateTime.now()).difference(entryAt);
 
   double computeDueMru({int freeMinutes = 15, DateTime? now}) {
-    if (paidMru != null) return paidMru!;
+    if (paidMru != null) return 0;
     final mins = elapsed(now).inMinutes;
     if (rateMode == 'FIXED') return rateAmountMru;
     if (mins <= freeMinutes) return 0;
@@ -54,6 +57,7 @@ class _ParkingTicket {
         'exitAt': exitAt?.toIso8601String(),
         'paidMru': paidMru,
         'paymentMethod': paymentMethod,
+        'paidAtEntry': paidAtEntry,
       };
 
   factory _ParkingTicket.fromJson(Map<String, dynamic> j) => _ParkingTicket(
@@ -66,6 +70,7 @@ class _ParkingTicket {
         exitAt: j['exitAt'] != null ? DateTime.tryParse('${j['exitAt']}') : null,
         paidMru: (j['paidMru'] as num?)?.toDouble(),
         paymentMethod: j['paymentMethod'] as String?,
+        paidAtEntry: j['paidAtEntry'] == true,
       );
 }
 
@@ -154,8 +159,16 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
   double _pkFixedRateMru = 100;
   double _pkHourlyRateMru = 50;
   int _pkFreeMinutes = 15;
-  String _selectedVehicle = 'Voiture';
-  String _selectedPkMode = 'FIXED'; // FIXED | HOURLY
+  final List<Map<String, dynamic>> _parkingRates = [
+    {'name': 'Voiture', 'mode': 'FIXED', 'price': 100.0},
+    {'name': '4x4 / SUV', 'mode': 'FIXED', 'price': 150.0},
+    {'name': 'Moto', 'mode': 'FIXED', 'price': 50.0},
+    {'name': 'Camion', 'mode': 'FIXED', 'price': 200.0},
+    {'name': 'Tarif Horaire', 'mode': 'HOURLY', 'price': 50.0},
+  ];
+  int _selectedRateIdx = 0;
+  bool _payAtEntry = true; // Paiement à l'entrée par défaut
+  String _pkPayMethod = 'Espèces';
   final _plateCtrl = TextEditingController();
 
   // Kids / Attractions state
@@ -203,6 +216,27 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
       _pkFixedRateMru = (m['pkFixedRateMru'] as num?)?.toDouble() ?? 100;
       _pkHourlyRateMru = (m['pkHourlyRateMru'] as num?)?.toDouble() ?? 50;
       _pkFreeMinutes = (m['pkFreeMinutes'] as num?)?.toInt() ?? 15;
+      if (m['payAtEntry'] is bool) _payAtEntry = m['payAtEntry'] as bool;
+      final savedRates = m['parkingRates'];
+      if (savedRates is List && savedRates.isNotEmpty) {
+        final parsed = savedRates
+            .whereType<Map>()
+            .map((e) => {
+                  'name': '${e['name'] ?? 'Tarif'}'.trim(),
+                  'mode': '${e['mode'] ?? 'FIXED'}' == 'HOURLY'
+                      ? 'HOURLY'
+                      : 'FIXED',
+                  'price': (e['price'] as num?)?.toDouble() ?? 100.0,
+                })
+            .where((e) => (e['name'] as String).isNotEmpty)
+            .toList();
+        if (parsed.isNotEmpty) {
+          _parkingRates
+            ..clear()
+            ..addAll(parsed);
+          if (_selectedRateIdx >= _parkingRates.length) _selectedRateIdx = 0;
+        }
+      }
       final pkList = (m['parkingTickets'] as List?) ?? const [];
       _parkingTickets
         ..clear()
@@ -228,6 +262,8 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
           'pkFixedRateMru': _pkFixedRateMru,
           'pkHourlyRateMru': _pkHourlyRateMru,
           'pkFreeMinutes': _pkFreeMinutes,
+          'payAtEntry': _payAtEntry,
+          'parkingRates': _parkingRates,
           'parkingTickets': _parkingTickets.take(250).map((e) => e.toJson()).toList(),
           'kidsSessions': _kidsSessions.take(250).map((e) => e.toJson()).toList(),
         }),
@@ -307,16 +343,27 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
         : '${t.rateAmountMru.toStringAsFixed(0)} MRU/h (${_pkFreeMinutes}m gratuit)';
     return [
       '====================================',
-      '        TICKET ENTREE PARKING',
+      t.paidAtEntry
+          ? '    TICKET PARKING (PAYE ENTREE)'
+          : '        TICKET ENTREE PARKING',
       '          ${store.tenantName}',
       sep,
       'Ticket: #${t.id}',
-      'Vehicule: ${t.vehicleType}',
+      'Caissier: ${store.currentStaff?.name ?? 'Staff'}',
+      'Tarif / Type: ${t.vehicleType}',
       if (t.plate.isNotEmpty) 'Matricule: ${t.plate}',
       'Entree: ${_fmtDateHm(t.entryAt)}',
       'Tarif: $tarifStr',
+      if (t.paidAtEntry) ...[
+        sep,
+        'TOTAL PAYE:             ${ReceiptFormatter.formatMru(t.paidMru ?? 0)}',
+        'Mode: ${t.paymentMethod ?? 'Especes'}',
+        'STATUT: PAYE A L\'ENTREE',
+      ],
       sep,
-      'Conservez ce ticket pour la sortie.',
+      t.paidAtEntry
+          ? 'Ticket regle. Merci et bonne visite !'
+          : 'Conservez ce ticket pour la sortie.',
       '====================================',
     ].join('\n');
   }
@@ -370,27 +417,73 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
     ].join('\n');
   }
 
+  Map<String, dynamic> get _currentRate {
+    if (_parkingRates.isEmpty) {
+      return {'name': 'Voiture', 'mode': 'FIXED', 'price': _pkFixedRateMru};
+    }
+    final idx = _selectedRateIdx.clamp(0, _parkingRates.length - 1);
+    return _parkingRates[idx];
+  }
+
   Future<void> _registerParkingEntry() async {
     final id = 'PK-${_pkCounter.toString().padLeft(3, '0')}';
     _pkCounter++;
-    final rate = _selectedPkMode == 'FIXED' ? _pkFixedRateMru : _pkHourlyRateMru;
+    final rateCfg = _currentRate;
+    final rateName = '${rateCfg['name'] ?? 'Voiture'}';
+    final rateMode = '${rateCfg['mode'] ?? 'FIXED'}';
+    final ratePrice = (rateCfg['price'] as num?)?.toDouble() ?? _pkFixedRateMru;
+    final isOffert = _pkPayMethod.startsWith('Offert');
+    final paidNow = _payAtEntry;
+    final paidAmt = paidNow ? (isOffert ? 0.0 : ratePrice) : null;
+
     final ticket = _ParkingTicket(
       id: id,
       plate: _plateCtrl.text.trim().toUpperCase(),
-      vehicleType: _selectedVehicle,
+      vehicleType: rateName,
       entryAt: DateTime.now(),
-      rateMode: _selectedPkMode,
-      rateAmountMru: rate,
+      rateMode: rateMode,
+      rateAmountMru: ratePrice,
+      paidMru: paidAmt,
+      paymentMethod: paidNow ? _pkPayMethod : null,
+      paidAtEntry: paidNow,
     );
     setState(() {
       _parkingTickets.insert(0, ticket);
       _plateCtrl.clear();
     });
     _save();
-    await _printTicket80mm('Ticket Entrée Parking #$id', _buildParkingEntryText(ticket));
+    if (paidNow) {
+      widget.store.recordDirectServiceSale(
+        serviceTag: 'PARKING',
+        ticketId: ticket.id,
+        itemLabel:
+            'Parking ${ticket.vehicleType}${ticket.plate.isNotEmpty ? ' (${ticket.plate})' : ''}',
+        amountMru: paidAmt ?? 0.0,
+        paymentMethodLabel: _pkPayMethod,
+      );
+    }
+    await _printTicket80mm(
+      paidNow ? 'Ticket Parking Payé #$id' : 'Ticket Entrée Parking #$id',
+      _buildParkingEntryText(ticket),
+    );
   }
 
   Future<void> _checkoutParkingTicket(_ParkingTicket t) async {
+    if (t.isPaid) {
+      setState(() {
+        t.exitAt = DateTime.now();
+      });
+      _save();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                '✅ Sortie validée pour #${t.id} (déjà payé à l\'entrée : ${(t.paidMru ?? 0).toStringAsFixed(0)} MRU).'),
+          ),
+        );
+      }
+      return;
+    }
     final p = FullTekThemes.paletteOf(context);
     final due = t.computeDueMru(freeMinutes: _pkFreeMinutes);
     String method = 'Espèces';
@@ -525,62 +618,230 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
   }
 
   Future<void> _openParkingRatesDialog() async {
-    final fixedCtrl = TextEditingController(text: _pkFixedRateMru.toStringAsFixed(0));
-    final hourCtrl = TextEditingController(text: _pkHourlyRateMru.toStringAsFixed(0));
+    final nameCtrl = TextEditingController();
+    final priceCtrl = TextEditingController(text: '100');
     final freeCtrl = TextEditingController(text: '$_pkFreeMinutes');
-    final ok = await showDialog<bool>(
+    String newMode = 'FIXED';
+    int? editingIdx;
+
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('⚙️ Tarifs Poste Parking'),
-        content: SizedBox(
-          width: 340,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Row(
             children: [
-              TextField(
-                controller: fixedCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'Tarif Forfait fixe (MRU)', suffixText: 'MRU'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: hourCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'Tarif Horaire (MRU / heure)', suffixText: 'MRU'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: freeCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'Minutes gratuites (mode horaire)',
-                    suffixText: 'min'),
+              Icon(Icons.tune_rounded, color: Colors.blueAccent, size: 22),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Tarifs Poste Parking (Personnalisables)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                ),
               ),
             ],
           ),
+          content: SizedBox(
+            width: 520,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Créer / Modifier un tarif
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: nameCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Nom du tarif / véhicule *',
+                          hintText: 'ex: Voiture, VIP, Nuit...',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 110,
+                      child: TextField(
+                        controller: priceCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Prix (MRU) *',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    ChoiceChip(
+                      selected: newMode == 'FIXED',
+                      label: const Text('Forfait fixe',
+                          style: TextStyle(fontSize: 12)),
+                      onSelected: (_) => setD(() => newMode = 'FIXED'),
+                    ),
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      selected: newMode == 'HOURLY',
+                      label: const Text('Horaire (/ heure)',
+                          style: TextStyle(fontSize: 12)),
+                      onSelected: (_) => setD(() => newMode = 'HOURLY'),
+                    ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      onPressed: () {
+                        final nm = nameCtrl.text.trim();
+                        final pr = double.tryParse(priceCtrl.text.trim());
+                        if (nm.isEmpty || pr == null || pr < 0) return;
+                        setState(() {
+                          final entry = {
+                            'name': nm,
+                            'mode': newMode,
+                            'price': pr,
+                          };
+                          if (editingIdx != null &&
+                              editingIdx! >= 0 &&
+                              editingIdx! < _parkingRates.length) {
+                            _parkingRates[editingIdx!] = entry;
+                          } else {
+                            _parkingRates.add(entry);
+                          }
+                          if (newMode == 'FIXED') _pkFixedRateMru = pr;
+                          if (newMode == 'HOURLY') _pkHourlyRateMru = pr;
+                        });
+                        _save();
+                        nameCtrl.clear();
+                        priceCtrl.text = '100';
+                        editingIdx = null;
+                        setD(() {});
+                      },
+                      icon: Icon(
+                          editingIdx != null ? Icons.save : Icons.add_rounded,
+                          size: 16),
+                      label: Text(editingIdx != null ? 'Modifier' : 'Ajouter'),
+                    ),
+                  ],
+                ),
+                const Divider(height: 18),
+                SizedBox(
+                  height: 220,
+                  child: _parkingRates.isEmpty
+                      ? const Center(
+                          child: Text('Aucun tarif configuré. Ajoutez-en un ci-dessus.'),
+                        )
+                      : ListView.separated(
+                          itemCount: _parkingRates.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (_, i) {
+                            final r = _parkingRates[i];
+                            final isHourly = r['mode'] == 'HOURLY';
+                            final pr = (r['price'] as num).toDouble();
+                            return ListTile(
+                              dense: true,
+                              leading: Icon(
+                                isHourly
+                                    ? Icons.schedule_rounded
+                                    : Icons.local_parking_rounded,
+                                color: isHourly ? Colors.orange : Colors.blue,
+                              ),
+                              title: Text('${r['name']}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13)),
+                              subtitle: Text(
+                                isHourly
+                                    ? '${pr.toStringAsFixed(0)} MRU / heure'
+                                    : 'Forfait fixe · ${pr.toStringAsFixed(0)} MRU',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Modifier',
+                                    icon: const Icon(Icons.edit_outlined,
+                                        size: 18),
+                                    onPressed: () {
+                                      editingIdx = i;
+                                      nameCtrl.text = '${r['name']}';
+                                      priceCtrl.text = pr.toStringAsFixed(0);
+                                      newMode = isHourly ? 'HOURLY' : 'FIXED';
+                                      setD(() {});
+                                    },
+                                  ),
+                                  if (_parkingRates.length > 1)
+                                    IconButton(
+                                      tooltip: 'Supprimer',
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 18, color: Colors.redAccent),
+                                      onPressed: () {
+                                        setState(() {
+                                          _parkingRates.removeAt(i);
+                                          if (_selectedRateIdx >=
+                                              _parkingRates.length) {
+                                            _selectedRateIdx = 0;
+                                          }
+                                        });
+                                        _save();
+                                        setD(() {});
+                                      },
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                const Divider(height: 16),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Minutes gratuites (mode horaire uniquement) :',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 100,
+                      child: TextField(
+                        controller: freeCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          suffixText: 'min',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (v) {
+                          final m = int.tryParse(v.trim());
+                          if (m != null && m >= 0) {
+                            setState(() => _pkFreeMinutes = m);
+                            _save();
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Fermer'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Annuler')),
-          FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Enregistrer')),
-        ],
       ),
     );
-    if (ok == true) {
-      setState(() {
-        _pkFixedRateMru = double.tryParse(fixedCtrl.text.trim()) ?? _pkFixedRateMru;
-        _pkHourlyRateMru = double.tryParse(hourCtrl.text.trim()) ?? _pkHourlyRateMru;
-        _pkFreeMinutes = int.tryParse(freeCtrl.text.trim()) ?? _pkFreeMinutes;
-      });
-      _save();
-    }
-    fixedCtrl.dispose();
-    hourCtrl.dispose();
+    nameCtrl.dispose();
+    priceCtrl.dispose();
     freeCtrl.dispose();
   }
 
@@ -595,8 +856,11 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
     final closedParkingToday = _parkingTickets
         .where((t) => !t.isActive && isToday(t.exitAt ?? t.entryAt))
         .toList();
-    final parkingRevenueToday = closedParkingToday.fold<double>(
-        0, (s, t) => s + (t.paidMru ?? 0));
+    final parkingRevenueToday = _parkingTickets
+        .where((t) =>
+            t.paidMru != null &&
+            isToday(t.paidAtEntry ? t.entryAt : (t.exitAt ?? t.entryAt)))
+        .fold<double>(0, (s, t) => s + (t.paidMru ?? 0));
 
     final activeKids = _kidsSessions.where((s) => s.isActive).toList();
     final todayKids = _kidsSessions.where((s) => isToday(s.startAt)).toList();
@@ -712,70 +976,137 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('🚗 Nouvelle Entrée Véhicule',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 15,
-                          color: p.textPrimary)),
-                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('🚗 Nouvelle Entrée Véhicule',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              color: p.textPrimary)),
+                      IconButton(
+                        tooltip: 'Créer / Modifier Tarifs Parking',
+                        onPressed: _openParkingRatesDialog,
+                        icon: const Icon(Icons.add_circle_outline_rounded,
+                            size: 20),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   TextField(
                     key: const Key('pk_plate_input'),
                     controller: _plateCtrl,
                     textCapitalization: TextCapitalization.characters,
                     decoration: const InputDecoration(
-                      labelText: 'Immatriculation (ex: 4521 AA 00)',
+                      labelText: 'Immatriculation (optionnel)',
                       prefixIcon: Icon(Icons.directions_car_rounded),
                     ),
                   ),
                   const SizedBox(height: 10),
+                  Text('Tarif / Type véhicule :',
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.textMuted)),
+                  const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
-                    children: ['Voiture', '4x4 / SUV', 'Moto', 'Camion'].map((v) {
+                    children: List.generate(_parkingRates.length, (i) {
+                      final r = _parkingRates[i];
+                      final isH = r['mode'] == 'HOURLY';
+                      final pr = (r['price'] as num).toDouble();
                       return ChoiceChip(
-                        label: Text(v, style: const TextStyle(fontSize: 12)),
-                        selected: _selectedVehicle == v,
-                        onSelected: (_) => setState(() => _selectedVehicle = v),
+                        label: Text(
+                          '${r['name']} · ${pr.toStringAsFixed(0)} MRU${isH ? '/h' : ''}',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: _selectedRateIdx == i,
+                        onSelected: (_) => setState(() {
+                          _selectedRateIdx = i;
+                          _payAtEntry = !isH;
+                        }),
                       );
-                    }).toList(),
+                    }),
                   ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
                         child: ChoiceChip(
-                          label: Text(
-                              'Forfait ${_pkFixedRateMru.toStringAsFixed(0)} MRU',
-                              style: const TextStyle(fontSize: 11.5)),
-                          selected: _selectedPkMode == 'FIXED',
-                          onSelected: (_) =>
-                              setState(() => _selectedPkMode = 'FIXED'),
+                          label: const Text('💵 Paiement Entrée',
+                              style: TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w800)),
+                          selected: _payAtEntry,
+                          onSelected: (_) {
+                            setState(() => _payAtEntry = true);
+                            _save();
+                          },
                         ),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: ChoiceChip(
-                          label: Text(
-                              '${_pkHourlyRateMru.toStringAsFixed(0)} MRU/h',
-                              style: const TextStyle(fontSize: 11.5)),
-                          selected: _selectedPkMode == 'HOURLY',
-                          onSelected: (_) =>
-                              setState(() => _selectedPkMode = 'HOURLY'),
+                          label: const Text('⏱️ Paiement Sortie',
+                              style: TextStyle(fontSize: 11.5)),
+                          selected: !_payAtEntry,
+                          onSelected: (_) {
+                            setState(() => _payAtEntry = false);
+                            _save();
+                          },
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    key: const Key('pk_entry_submit_btn'),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                  if (_payAtEntry) ...[
+                    const SizedBox(height: 10),
+                    Text('Mode de règlement :',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.textMuted)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        'Espèces',
+                        ...widget.store.activeWallets,
+                        'Offert (Client Resto)',
+                      ].map((m) {
+                        return ChoiceChip(
+                          label: Text(m, style: const TextStyle(fontSize: 11.5)),
+                          selected: _pkPayMethod == m,
+                          onSelected: (_) => setState(() => _pkPayMethod = m),
+                        );
+                      }).toList(),
                     ),
-                    onPressed: _registerParkingEntry,
-                    icon: const Icon(Icons.confirmation_number_rounded),
-                    label: const Text('Entrée + Imprimer Ticket 80mm',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                  ),
+                  ],
+                  const SizedBox(height: 14),
+                  Builder(builder: (_) {
+                    final r = _currentRate;
+                    final pr = _pkPayMethod.startsWith('Offert')
+                        ? 0.0
+                        : ((r['price'] as num?)?.toDouble() ?? _pkFixedRateMru);
+                    return FilledButton.icon(
+                      key: const Key('pk_entry_submit_btn'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _payAtEntry ? p.success : p.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      onPressed: _registerParkingEntry,
+                      icon: Icon(_payAtEntry
+                          ? Icons.payments_rounded
+                          : Icons.confirmation_number_rounded),
+                      label: Text(
+                        _payAtEntry
+                            ? 'Encaisser ${pr.toStringAsFixed(0)} MRU + Ticket 80mm'
+                            : 'Entrée + Imprimer Ticket 80mm',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),
@@ -831,7 +1162,9 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
                                         fontWeight: FontWeight.w800),
                                   ),
                                   subtitle: Text(
-                                    'Entrée ${_fmtHm(t.entryAt)} · Durée : ${_fmtDuration(t.elapsed())} · À payer : ${due.toStringAsFixed(0)} MRU',
+                                    t.isPaid
+                                        ? 'Entrée ${_fmtHm(t.entryAt)} · Durée : ${_fmtDuration(t.elapsed())} · ✅ PAYÉ À L\'ENTRÉE (${(t.paidMru ?? 0).toStringAsFixed(0)} MRU · ${t.paymentMethod ?? ''})'
+                                        : 'Entrée ${_fmtHm(t.entryAt)} · Durée : ${_fmtDuration(t.elapsed())} · À payer : ${due.toStringAsFixed(0)} MRU',
                                   ),
                                   trailing: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -846,13 +1179,20 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
                                             size: 20),
                                       ),
                                       FilledButton.icon(
+                                        style: t.isPaid
+                                            ? FilledButton.styleFrom(
+                                                backgroundColor: p.success,
+                                                foregroundColor: Colors.white,
+                                              )
+                                            : null,
                                         onPressed: () =>
                                             _checkoutParkingTicket(t),
                                         icon: const Icon(
                                             Icons.exit_to_app_rounded,
                                             size: 16),
-                                        label: Text(
-                                            'Sortie · ${due.toStringAsFixed(0)} MRU'),
+                                        label: Text(t.isPaid
+                                            ? 'Sortie (Payé ✓)'
+                                            : 'Sortie · ${due.toStringAsFixed(0)} MRU'),
                                       ),
                                     ],
                                   ),

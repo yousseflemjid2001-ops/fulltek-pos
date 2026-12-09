@@ -1007,7 +1007,6 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                   ),
                   ChoiceChip(
                     selected: _supplierSubTab == 5,
-                    selectedColor: p.primary.withValues(alpha: 0.22),
                     onSelected: (_) => setState(() => _supplierSubTab = 5),
                     label: Text(store.lang == 'ar'
                         ? '📦 حالة المخزون (التاريخ والقيمة)'
