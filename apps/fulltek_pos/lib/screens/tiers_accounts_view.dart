@@ -831,7 +831,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: PosStore.treasuryAccounts.map((acc) {
+                      children: store.dynamicTreasuryAccounts.map((acc) {
                         final bal = balances[acc] ?? 0;
                         return ChoiceChip(
                           label: Text(
@@ -967,7 +967,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: PosStore.treasuryAccounts.map((acc) {
+                      children: store.dynamicTreasuryAccounts.map((acc) {
                         final bal = balances[acc] ?? 0;
                         return ChoiceChip(
                           label: Text(

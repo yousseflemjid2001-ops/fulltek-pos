@@ -98,7 +98,7 @@ Future<ContainerImportResult?> showContainerImportAssistantDialog({
   final nameCtrl = TextEditingController();
   final cartonsCtrl = TextEditingController(text: '20');
   final upcCtrl = TextEditingController(text: '24');
-  final fobCtrl = TextEditingController(text: '12');
+  final fobCtrl = TextEditingController();
   bool pricePerCarton = true;
   final lines = <_ContainerImportLine>[];
 
@@ -368,15 +368,16 @@ Future<ContainerImportResult?> showContainerImportAssistantDialog({
                               decimal: true),
                           decoration: InputDecoration(
                             labelText: pricePerCarton
-                                ? 'FOB/Ctn ($sym)'
-                                : 'FOB/Pc ($sym)',
+                                ? 'Prix Achat / Carton ($sym)'
+                                : 'Prix Achat / Pièce ($sym)',
+                            hintText: 'Ex: 15.50',
                             isDense: true,
                           ),
                         ),
                       ),
                       const SizedBox(width: 6),
                       FilterChip(
-                        label: Text(pricePerCarton ? '/Ctn' : '/Pc',
+                        label: Text(pricePerCarton ? '/Carton' : '/Pièce',
                             style: const TextStyle(fontSize: 11)),
                         selected: pricePerCarton,
                         onSelected: (v) => setD(() => pricePerCarton = v),
@@ -405,6 +406,7 @@ Future<ContainerImportResult?> showContainerImportAssistantDialog({
                               pricePerCarton: pricePerCarton,
                             ));
                             nameCtrl.clear();
+                            fobCtrl.clear();
                           });
                         },
                       ),
@@ -416,7 +418,7 @@ Future<ContainerImportResult?> showContainerImportAssistantDialog({
                       padding: const EdgeInsets.symmetric(vertical: 18),
                       child: Center(
                         child: Text(
-                          'Ajoutez les articles du conteneur ci-dessus (1 à 50+ articles) puis cliquez sur Transférer vers Réception Stock.',
+                          'Ajoutez chaque article du conteneur avec son propre Prix d\'Achat FOB ($sym), puis cliquez sur Transférer vers Réception Stock.',
                           style:
                               TextStyle(color: palette.textMuted, fontSize: 12),
                         ),
@@ -430,31 +432,36 @@ Future<ContainerImportResult?> showContainerImportAssistantDialog({
                         dataRowMinHeight: 36,
                         dataRowMaxHeight: 42,
                         columnSpacing: 12,
-                        columns: const [
-                          DataColumn(
+                        columns: [
+                          const DataColumn(
                               label: Text('Article',
                                   style: TextStyle(fontWeight: FontWeight.w800))),
                           DataColumn(
+                              label: Text('Prix FOB ($sym)',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800)),
+                              numeric: true),
+                          const DataColumn(
                               label: Text('Qté Totale',
                                   style: TextStyle(fontWeight: FontWeight.w800)),
                               numeric: true),
-                          DataColumn(
+                          const DataColumn(
                               label: Text('FOB (MRU)',
                                   style: TextStyle(fontWeight: FontWeight.w800)),
                               numeric: true),
-                          DataColumn(
+                          const DataColumn(
                               label: Text('Frais Approche',
                                   style: TextStyle(fontWeight: FontWeight.w800)),
                               numeric: true),
-                          DataColumn(
+                          const DataColumn(
                               label: Text('Coût Rendu',
                                   style: TextStyle(fontWeight: FontWeight.w800)),
                               numeric: true),
-                          DataColumn(
+                          const DataColumn(
                               label: Text('DPA Unitaire',
                                   style: TextStyle(fontWeight: FontWeight.w800)),
                               numeric: true),
-                          DataColumn(label: Text('')),
+                          const DataColumn(label: Text('')),
                         ],
                         rows: List.generate(breakdown.length, (i) {
                           final r = breakdown[i];
@@ -462,6 +469,13 @@ Future<ContainerImportResult?> showContainerImportAssistantDialog({
                             DataCell(Text(r.line.name,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w700, fontSize: 12))),
+                            DataCell(Text(
+                              '${r.line.fobUnitForeign.toStringAsFixed(2)} $sym/${r.line.pricePerCarton ? 'Ctn' : 'Pc'}',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: palette.primary,
+                                  fontSize: 11.5),
+                            )),
                             DataCell(Text(
                                 '${r.line.totalUnits.toStringAsFixed(0)} ${r.line.unit}')),
                             DataCell(Text(r.fobMru.toStringAsFixed(0))),
@@ -474,10 +488,149 @@ Future<ContainerImportResult?> showContainerImportAssistantDialog({
                                 style: TextStyle(
                                     fontWeight: FontWeight.w900,
                                     color: palette.success))),
-                            DataCell(IconButton(
-                              icon: const Icon(Icons.close_rounded,
-                                  size: 16, color: Colors.redAccent),
-                              onPressed: () => setD(() => lines.removeAt(i)),
+                            DataCell(Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Modifier Prix FOB / Qté',
+                                  icon: Icon(Icons.edit_rounded,
+                                      size: 16, color: palette.primary),
+                                  onPressed: () async {
+                                    final eCtn = TextEditingController(
+                                        text: r.line.cartons.toStringAsFixed(0));
+                                    final eUpc = TextEditingController(
+                                        text: r.line.unitsPerCarton
+                                            .toStringAsFixed(0));
+                                    final eFob = TextEditingController(
+                                        text: r.line.fobUnitForeign
+                                            .toStringAsFixed(2));
+                                    bool ePerCtn = r.line.pricePerCarton;
+                                    final edited =
+                                        await showDialog<_ContainerImportLine>(
+                                      context: ctx,
+                                      builder: (c2) => StatefulBuilder(
+                                        builder: (c2, setE) => AlertDialog(
+                                          title: Text('✏️ ${r.line.name}',
+                                              style: const TextStyle(
+                                                  fontSize: 15)),
+                                          content: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: TextField(
+                                                      controller: eCtn,
+                                                      keyboardType: const TextInputType
+                                                          .numberWithOptions(
+                                                          decimal: true),
+                                                      decoration:
+                                                          const InputDecoration(
+                                                        labelText: 'Cartons',
+                                                        border:
+                                                            OutlineInputBorder(),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                    child: TextField(
+                                                      controller: eUpc,
+                                                      keyboardType: const TextInputType
+                                                          .numberWithOptions(
+                                                          decimal: true),
+                                                      decoration:
+                                                          const InputDecoration(
+                                                        labelText: 'Pcs/Carton',
+                                                        border:
+                                                            OutlineInputBorder(),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 10),
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: TextField(
+                                                      controller: eFob,
+                                                      autofocus: true,
+                                                      keyboardType: const TextInputType
+                                                          .numberWithOptions(
+                                                          decimal: true),
+                                                      decoration:
+                                                          InputDecoration(
+                                                        labelText: ePerCtn
+                                                            ? 'Prix Achat / Carton ($sym)'
+                                                            : 'Prix Achat / Pièce ($sym)',
+                                                        border:
+                                                            const OutlineInputBorder(),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  FilterChip(
+                                                    label: Text(ePerCtn
+                                                        ? '/Carton'
+                                                        : '/Pièce'),
+                                                    selected: ePerCtn,
+                                                    onSelected: (v) =>
+                                                        setE(() => ePerCtn = v),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.of(c2).pop(),
+                                              child: const Text('Annuler'),
+                                            ),
+                                            FilledButton(
+                                              onPressed: () {
+                                                final nc = p(eCtn);
+                                                final nu = p(eUpc);
+                                                final nf = p(eFob);
+                                                if (nc > 0 &&
+                                                    nu > 0 &&
+                                                    nf > 0) {
+                                                  Navigator.of(c2).pop(
+                                                    _ContainerImportLine(
+                                                      ingredientId:
+                                                          r.line.ingredientId,
+                                                      name: r.line.name,
+                                                      unit: r.line.unit,
+                                                      cartons: nc,
+                                                      unitsPerCarton: nu,
+                                                      fobUnitForeign: nf,
+                                                      pricePerCarton: ePerCtn,
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              child: const Text('Modifier'),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                    eCtn.dispose();
+                                    eUpc.dispose();
+                                    eFob.dispose();
+                                    if (edited != null) {
+                                      setD(() => lines[i] = edited);
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.close_rounded,
+                                      size: 16, color: Colors.redAccent),
+                                  onPressed: () =>
+                                      setD(() => lines.removeAt(i)),
+                                ),
+                              ],
                             )),
                           ]);
                         }),

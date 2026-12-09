@@ -546,7 +546,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: PosStore.treasuryAccounts.map((acc) {
+                      children: widget.store.dynamicTreasuryAccounts.map((acc) {
                         final bal = balances[acc] ?? 0;
                         return ChoiceChip(
                           label: Text('$acc (${bal.toStringAsFixed(0)})',
@@ -782,7 +782,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: PosStore.treasuryAccounts.map((acc) {
+                      children: widget.store.dynamicTreasuryAccounts.map((acc) {
                         final bal = balances[acc] ?? 0;
                         return ChoiceChip(
                           label: Text('$acc (${bal.toStringAsFixed(0)})',
@@ -919,7 +919,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,
-                        children: PosStore.treasuryAccounts.map((acc) {
+                        children: widget.store.dynamicTreasuryAccounts.map((acc) {
                           final bal = balances[acc] ?? 0;
                           return ChoiceChip(
                             label: Text('$acc (${bal.toStringAsFixed(0)})',
@@ -1089,7 +1089,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: PosStore.treasuryAccounts.map((acc) {
+                      children: widget.store.dynamicTreasuryAccounts.map((acc) {
                         final bal = balances[acc] ?? 0;
                         return ChoiceChip(
                           label: Text('$acc (${bal.toStringAsFixed(0)})',
@@ -1194,7 +1194,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: PosStore.treasuryAccounts.map((acc) {
+                  children: widget.store.dynamicTreasuryAccounts.map((acc) {
                     final bal = balances[acc] ?? 0;
                     return ChoiceChip(
                       label: Text('$acc (${bal.toStringAsFixed(0)})',
