@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fulltek_pos/main.dart';
+import 'package:fulltek_pos/services/hotel_store.dart';
 import 'package:fulltek_pos/models/backoffice_models.dart';
 import 'package:fulltek_pos/models/pos_models.dart';
 import 'package:fulltek_pos/services/http_bridge.dart';
@@ -903,6 +904,61 @@ void main() {
         isNull,
       );
       expect(store.waitingOrders, isEmpty);
+    });
+
+    test(
+        'Full-Tek Hotel PMS: Réservation -> Check-In -> Room Charge POS -> Folio Split A/B -> Night Audit USALI -> Check-Out',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_pms_suite');
+      expect(hotel.rooms, isNotEmpty);
+      expect(hotel.roomTypes, isNotEmpty);
+
+      final room = hotel.rooms.first;
+      final res = hotel.createReservation(
+        guestName: 'M. Cheikh Ould Mohamed',
+        guestPhone: '36112233',
+        companyName: 'Banque Centrale',
+        roomId: room.id,
+        ratePlanCode: 'BB',
+        checkInDate: hotel.businessDate,
+        checkOutDate: '2026-12-15',
+        nightlyRateMru: 18000,
+        autoRouteExtrasToFolioB: true,
+        depositMru: 10000,
+      );
+      expect(res.status, 'CONFIRMED');
+      expect(res.totalCreditsMru, 10000);
+
+      // Check-In posts first night on Folio A
+      hotel.checkIn(res.id);
+      final afterIn = hotel.reservations.firstWhere((r) => r.id == res.id);
+      expect(afterIn.isInHouse, isTrue);
+      expect(afterIn.totalChargesFor('A'), 18000);
+
+      // POS Room Charge auto-routes to Folio B
+      final err = hotel.postRoomCharge(
+        reservationId: res.id,
+        kind: 'POS_RESTO',
+        label: 'Dîner Restaurant #FT-901',
+        amountMru: 2500,
+        detail: '2× Grillades, 2× Jus',
+      );
+      expect(err, isNull);
+      final afterPos = hotel.reservations.firstWhere((r) => r.id == res.id);
+      expect(afterPos.totalChargesFor('B'), 2500);
+      expect(afterPos.balanceDueMru, 18000 + 2500 - 10000);
+
+      // Night Audit computes USALI KPIs and rolls Business Date
+      final prevDate = hotel.businessDate;
+      final audit = hotel.runNightAudit(auditedBy: 'Admin');
+      expect(audit.businessDate, prevDate);
+      expect(audit.roomRevenueMru, greaterThanOrEqualTo(18000));
+      expect(audit.fbRevenueMru, greaterThanOrEqualTo(2500));
+      expect(hotel.businessDate, isNot(prevDate));
+
+      // Check-Out marks room SALE for Housekeeping
+      hotel.checkOut(res.id);
+      expect(hotel.roomById(room.id)!.housekeepingStatus, 'SALE');
     });
   });
 }

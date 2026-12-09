@@ -13,6 +13,7 @@ import 'back_office_view.dart';
 import 'checkout_dialog.dart';
 import 'closing_z_view.dart';
 import 'floor_plan_view.dart';
+import 'hotel_pms_view.dart';
 import 'karni_view.dart';
 import 'kds_view.dart';
 import 'kiosk_client_screen.dart';
@@ -1412,6 +1413,18 @@ class _PosShellScreenState extends State<PosShellScreen> {
         ),
       if (!isKitchenOnly)
         (
+          id: 'hotel_pms',
+          navKey: const Key('nav_tab_hotel_pms'),
+          icon: Icons.hotel_outlined,
+          selectedIcon: Icons.hotel_rounded,
+          label: 'Hôtel PMS',
+          subtitle: 'Rack Chambres, Check-In/Out, Folios, Gouvernance & Night Audit',
+          color: const Color(0xFF0D9488),
+          badge: false,
+          view: HotelPmsView(store: store),
+        ),
+      if (!isKitchenOnly)
+        (
           id: 'parking_kids',
           navKey: const Key('nav_tab_parking_kids'),
           icon: Icons.local_parking_outlined,
@@ -1436,7 +1449,9 @@ class _PosShellScreenState extends State<PosShellScreen> {
         ),
     ];
 
-    final preferredDefault = _defaultViewForRole(staff?.role);
+    final isHotelDomain = Uri.base.host.toLowerCase().contains('hotel.');
+    final preferredDefault =
+        isHotelDomain ? 'hotel_pms' : _defaultViewForRole(staff?.role);
     final activeTab = tabs.where((t) => t.id == _activeViewId).firstOrNull ??
         tabs.where((t) => t.id == preferredDefault).firstOrNull ??
         tabs.first;

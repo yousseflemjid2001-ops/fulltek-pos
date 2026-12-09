@@ -30,6 +30,7 @@ const Map<String, Map<String, String>> _wizStrings = {
     'mod_market': 'Market',
     'mod_pharma': 'Pharma',
     'mod_commercial': 'Commercial',
+    'mod_hotel': 'Hôtel',
     'sub_h': 'Type d\'établissement',
     'trade': 'Nom du commerce *',
     'mgr': 'Nom complet du gérant *',
@@ -214,6 +215,7 @@ const Map<String, Map<String, String>> _wizStrings = {
     'mod_market': 'Market',
     'mod_pharma': 'Pharma',
     'mod_commercial': 'Commercial',
+    'mod_hotel': 'Hôtel',
     'sub_h': 'Establishment type',
     'trade': 'Business name *',
     'mgr': 'Manager full name *',
@@ -317,6 +319,12 @@ const Map<StoreModule, List<List<String>>> _subTypes = {
     ['Grossiste / Import-Export', 'تاجر جملة / استيراد وتصدير', 'Wholesaler / Import-Export'],
     ['Quincaillerie / Matériaux', 'خردوات ومواد البناء', 'Hardware / Building Materials'],
     ['Services & Facturation B2B', 'خدمات وفوترة للشركات', 'B2B Services & Invoicing'],
+  ],
+  StoreModule.hotel: [
+    ['Hôtel & Restaurant', 'فندق ومطعم', 'Hotel & Restaurant'],
+    ['Appart-Hôtel / Résidence', 'شقق فندقية', 'Apart-Hotel / Residence'],
+    ['Resort / Complexe Loisirs', 'منتجع ومجمع ترفيهي', 'Resort / Leisure Complex'],
+    ['Auberge / Maison d\'hôtes', 'نزل / دار ضيافة', 'Boutique Hotel / Guesthouse'],
   ],
 };
 
@@ -479,6 +487,8 @@ class _NewStoreWizardState extends State<NewStoreWizard> {
         return {'printer', 'scanner', 'drawer'};
       case StoreModule.commercial:
         return {'printer', 'scanner', 'drawer'};
+      case StoreModule.hotel:
+        return {'printer', 'tablet'};
     }
   }
 
@@ -502,6 +512,8 @@ class _NewStoreWizardState extends State<NewStoreWizard> {
         return FTColors.pharma;
       case StoreModule.commercial:
         return FTColors.commercial;
+      case StoreModule.hotel:
+        return const Color(0xFF0D9488);
     }
   }
 
@@ -872,6 +884,7 @@ class _NewStoreWizardState extends State<NewStoreWizard> {
       (StoreModule.market, Icons.shopping_cart_outlined, FTColors.market),
       (StoreModule.pharma, Icons.local_pharmacy_outlined, FTColors.pharma),
       (StoreModule.commercial, Icons.business_center_outlined, FTColors.commercial),
+      (StoreModule.hotel, Icons.hotel_rounded, const Color(0xFF0D9488)),
     ];
     final subs = _subTypes[_mod]!;
 

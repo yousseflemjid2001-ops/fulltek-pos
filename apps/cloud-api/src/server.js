@@ -4229,6 +4229,55 @@ function createApp(options = {}) {
         return sendJson(res, 404, { error: 'Route not found' });
       }
 
+      // 2j. Full-Tek Hotel PMS State Sync (Multi-Device Réception / Resto / Housekeeping)
+      if (p === '/api/hotel/state') {
+        currentTenant = requireTenantAuth(req, res, database, {
+          jwtSecret: effectiveJwtSecret,
+          sendJson,
+        });
+        if (!currentTenant) return;
+
+        database.exec(`
+          CREATE TABLE IF NOT EXISTS hotel_pms_state (
+            tenant_id INTEGER PRIMARY KEY,
+            state_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )
+        `);
+
+        if (req.method === 'GET') {
+          const row = database
+            .prepare('SELECT state_json, updated_at FROM hotel_pms_state WHERE tenant_id = ?')
+            .get(currentTenant.id);
+          if (!row) {
+            return sendJson(res, 200, { ok: true, state: null, updatedAt: null });
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            state: parseJson(row.state_json, null),
+            updatedAt: row.updated_at,
+          });
+        }
+
+        if (req.method === 'PUT' || req.method === 'POST') {
+          const body = await readJsonBody(req, 4 * 1024 * 1024);
+          const stateObj = body && body.state && typeof body.state === 'object' ? body.state : body;
+          const nowIso = new Date().toISOString();
+          database
+            .prepare(`
+              INSERT INTO hotel_pms_state (tenant_id, state_json, updated_at)
+              VALUES (?, ?, ?)
+              ON CONFLICT(tenant_id) DO UPDATE SET
+                state_json = excluded.state_json,
+                updated_at = excluded.updated_at
+            `)
+            .run(currentTenant.id, JSON.stringify(stateObj || {}), nowIso);
+          return sendJson(res, 200, { ok: true, updatedAt: nowIso });
+        }
+
+        return sendJson(res, 405, { error: 'Method not allowed' });
+      }
+
       // 3. Public Ed25519 License Key & Verification Endpoints
       if (req.method === 'GET' && p === '/api/licenses/public-key') {
         const keyId = url.searchParams.get('keyId');

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-enum StoreModule { resto, market, pharma, commercial }
+enum StoreModule { resto, market, pharma, commercial, hotel }
 
 enum StoreStatus { active, trial, warn, expired, locked }
 
@@ -151,6 +151,8 @@ class TenantStore {
         return FTColors.pharma;
       case StoreModule.commercial:
         return FTColors.commercial;
+      case StoreModule.hotel:
+        return const Color(0xFF0D9488);
     }
   }
 
@@ -164,6 +166,8 @@ class TenantStore {
         return 'Full·Tek Pharma';
       case StoreModule.commercial:
         return 'Full·Tek Commercial';
+      case StoreModule.hotel:
+        return 'Full·Tek Hotel';
     }
   }
 }
@@ -786,6 +790,11 @@ String catalogSampleCsvForModule(StoreModule module) {
           'COM-001,6150000004012,Ramette Papier A4 80g,رزمة ورق A4,Fournitures Bureau,ramette,240,210,175,120,false,false\n'
           'COM-002,6150000004029,Ciment CPJ45 Sac 50kg,أسمنت CPJ45 50كغ,Matériaux,sac,380,355,320,250,false,false\n'
           'COM-003,6150000004036,Câble Réseau Cat6 305m,كابل شبكة Cat6 305م,Équipements IT,carton,2800,2500,2150,18,false,false\n';
+    case StoreModule.hotel:
+      return 'sku,barcode,name_fr,name_ar,category,unit,price_retail,price_whole,price_cost,track_fefo,requires_cnam\n'
+          'HTL-001,6150000005011,Petit-Déjeuner Buffet,فطور صباحي بوفيه,Restauration Hôtel,pers,350,300,140,false,false\n'
+          'HTL-002,6150000005028,Room Service Grillade,خدمة الغرف مشويات,Room Service,plat,550,500,250,false,false\n'
+          'HTL-003,6150000005035,Blanchisserie Chemise,غسيل وكي قميص,Services Hôtel,pièce,150,150,40,false,false\n';
   }
 }
 

@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Full·Tek Hotel — Étude Approfondie SaaS, Architecture PMS & Intégration POS/ERP</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm 16mm 14mm;
+    @bottom-left {
+      content: "Full·Tek Hotel — Étude de Marché & Architecture SaaS Premium (2026)";
+      font-family: 'Segoe UI', Arial, sans-serif;
+      font-size: 8.5px;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " / " counter(pages);
+      font-family: 'Segoe UI', Arial, sans-serif;
+      font-size: 8.5px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+  }
+  @page :first {
+    margin: 0;
+    @bottom-left { content: none; }
+    @bottom-right { content: none; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+    color: #0f172a;
+    background: #ffffff;
+    font-size: 10.5px;
+    line-height: 1.5;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Cover Page */
+  .cover {
+    width: 210mm;
+    height: 297mm;
+    background: linear-gradient(155deg, #0b132b 0%, #162447 52%, #1b3a5c 100%);
+    color: #ffffff;
+    padding: 26mm 22mm 20mm 22mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    page-break-after: always;
+    position: relative;
+    overflow: hidden;
+  }
+  .cover::before {
+    content: "";
+    position: absolute;
+    top: -60mm;
+    right: -50mm;
+    width: 170mm;
+    height: 170mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(16,185,129,0.22) 0%, rgba(16,185,129,0) 70%);
+  }
+  .cover::after {
+    content: "";
+    position: absolute;
+    bottom: -45mm;
+    left: -35mm;
+    width: 140mm;
+    height: 140mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(245,158,11,0.18) 0%, rgba(245,158,11,0) 70%);
+  }
+  .cover-top { position: relative; z-index: 2; }
+  .brand-pill {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(16,185,129,0.16);
+    border: 1px solid rgba(16,185,129,0.55);
+    color: #6ee7b7;
+    font-weight: 800;
+    font-size: 10px;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+  }
+  .cover h1 {
+    margin: 22px 0 12px;
+    font-size: 36px;
+    line-height: 1.12;
+    font-weight: 900;
+    letter-spacing: -0.6px;
+  }
+  .cover h1 span { color: #34d399; }
+  .cover-sub {
+    font-size: 14px;
+    line-height: 1.55;
+    color: #cbd5e1;
+    max-width: 155mm;
+    margin-bottom: 24px;
+  }
+  .cover-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 24px;
+    position: relative;
+    z-index: 2;
+  }
+  .cover-kpi {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .cover-kpi .k-num { font-size: 20px; font-weight: 900; color: #34d399; }
+  .cover-kpi .k-lbl { font-size: 10px; color: #cbd5e1; margin-top: 3px; }
+  .cover-toc {
+    background: rgba(15,23,42,0.55);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 14px;
+    padding: 16px 20px;
+    position: relative;
+    z-index: 2;
+  }
+  .cover-toc h3 {
+    margin: 0 0 10px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #fbbf24;
+  }
+  .toc-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 18px;
+    font-size: 10.5px;
+    color: #e2e8f0;
+  }
+  .toc-list b { color: #34d399; }
+  .cover-footer {
+    position: relative;
+    z-index: 2;
+    border-top: 1px solid rgba(255,255,255,0.18);
+    padding-top: 12px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: #94a3b8;
+  }
+
+  /* Content Typography & Layout */
+  .section-tag {
+    display: inline-block;
+    font-size: 9px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: #059669;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    padding: 3px 9px;
+    border-radius: 999px;
+    margin-bottom: 5px;
+  }
+  h2 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 900;
+    color: #0f172a;
+    border-bottom: 2.5px solid #0f172a;
+    padding-bottom: 5px;
+    page-break-after: avoid;
+  }
+  h3 {
+    margin: 14px 0 6px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #1e3a8a;
+    page-break-after: avoid;
+  }
+  p { margin: 0 0 8px; color: #334155; }
+  ul { margin: 4px 0 10px 16px; padding: 0; }
+  li { margin-bottom: 3.5px; color: #334155; }
+  li b { color: #0f172a; }
+
+  .page-break { page-break-before: always; }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0 14px;
+    font-size: 9.5px;
+    page-break-inside: auto;
+  }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 6px 7px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #0f172a;
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 9.2px;
+  }
+  tbody tr:nth-child(even) { background: #f8fafc; }
+  .col-ft {
+    background: #ecfdf5 !important;
+    font-weight: 700;
+    color: #065f46;
+  }
+  th.col-ft {
+    background: #059669 !important;
+    color: #ffffff;
+  }
+
+  /* Cards & Grids */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 8px 0 12px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+    margin: 8px 0 12px;
+  }
+  .card {
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: #ffffff;
+    page-break-inside: avoid;
+  }
+  .card.accent {
+    background: #f8fafc;
+    border-left: 4px solid #1e3a8a;
+  }
+  .card.emerald {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-left: 4px solid #059669;
+  }
+  .card.amber {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-left: 4px solid #d97706;
+  }
+  .card-title {
+    font-weight: 900;
+    font-size: 11px;
+    color: #0f172a;
+    margin-bottom: 4px;
+  }
+  .callout {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-left: 4px solid #2563eb;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 10px 0;
+    page-break-inside: avoid;
+  }
+  .callout b { color: #1e3a8a; }
+  .badge {
+    display: inline-block;
+    padding: 1.5px 6px;
+    border-radius: 4px;
+    font-size: 8.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+  }
+  .b-green { background: #dcfce7; color: #166534; }
+  .b-blue { background: #dbeafe; color: #1e40af; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+  .b-purple { background: #f3e8ff; color: #6b21a8; }
+
+  .diagram-box {
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 12px;
+    background: #f8fafc;
+    margin: 10px 0 14px;
+    page-break-inside: avoid;
+  }
+  .phase-box {
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    page-break-inside: avoid;
+  }
+  .phase-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 5px;
+  }
+  .phase-head .p-title { font-weight: 900; font-size: 11.5px; color: #0f172a; }
+  .phase-head .p-time { font-size: 9.5px; font-weight: 800; color: #059669; background: #ecfdf5; padding: 2px 8px; border-radius: 999px; }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 : COUVERTURE ==================== -->
+<div class="cover">
+  <div class="cover-top">
+    <span class="brand-pill">Full·Tek Hospitality Suite · Blueprint Produit 2026</span>
+    <h1>Full·Tek <span>Hotel</span><br/>PMS Cloud, ERP &amp; IA</h1>
+    <div class="cover-sub">
+      Étude approfondie du marché mondial des SaaS d'hôtellerie (Mews, Cloudbeds, Oracle OPERA Cloud, Stayntouch, RoomRaccoon), architecture fonctionnelle complète, liaison native <b>POS Resto / Parking / Attractions ↔ Chambres (Room Charge &amp; Folios)</b>, et comptabilité hôtelière <b>USALI &amp; Back-Office</b>.
+    </div>
+
+    <div class="cover-grid">
+      <div class="cover-kpi">
+        <div class="k-num">6 Leaders</div>
+        <div class="k-lbl">SaaS PMS analysés &amp; comparés (fonctionnalités, forces, limites)</div>
+      </div>
+      <div class="cover-kpi">
+        <div class="k-num">100 % Unifié</div>
+        <div class="k-lbl">PMS Hôtel + POS Resto + ERP Compta + Trésorerie sur un seul socle</div>
+      </div>
+      <div class="cover-kpi">
+        <div class="k-num">Offline-First</div>
+        <div class="k-lbl">Continuité 24/7 sans Internet + Wallets locaux (Bankily, Masrvi, Sedad...)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cover-toc">
+    <h3>Sommaire de l'Étude</h3>
+    <div class="toc-list">
+      <div><b>01.</b> Benchmark SaaS Hôtellerie (2026)</div>
+      <div><b>04.</b> Back-Office, Facturation &amp; Compta USALI</div>
+      <div><b>02.</b> Modules PMS Complets Full·Tek Hotel</div>
+      <div><b>05.</b> 8 Idées Hôtel à réutiliser dans Full·Tek Resto</div>
+      <div><b>03.</b> Liaison POS ↔ Chambre (Room Charge &amp; Folio)</div>
+      <div><b>06.</b> IA Hôtelière, Modèle de Données &amp; Roadmap</div>
+    </div>
+  </div>
+
+  <div class="cover-footer">
+    <div>Document Stratégique &amp; Technique · Full·Tek ERP / POS / Hotel</div>
+    <div>Date : Décembre 2026 · Version 1.0</div>
+  </div>
+</div>
+
+<!-- ==================== SECTION 1 : BENCHMARK SAAS ==================== -->
+<div class="section-tag">Section 01 · Benchmark Marché Mondial</div>
+<h2>1. Analyse des Leaders SaaS d'Hôtellerie (2026)</h2>
+<p>
+  Le marché mondial des <b>PMS (Property Management Systems)</b> Cloud s'est structuré autour de cinq plateformes de référence : <b>Mews</b>, <b>Cloudbeds</b>, <b>Oracle OPERA Cloud</b>, <b>Stayntouch</b> et <b>RoomRaccoon</b>. Aucun de ces acteurs occidentaux n'adresse nativement les réalités opérationnelles de la Mauritanie, du Maghreb et de l'Afrique de l'Ouest : <b>mode Offline-First</b> en cas de coupure réseau, <b>paiements mobiles locaux</b> (Bankily, Masrvi, Sedad, BIM-Bank, Click, Amanty…), <b>bilinguisme FR/AR RTL</b>, <b>WhatsApp natif</b>, et <b>ERP + POS Restaurant + Parking/Attractions unifiés sans frais de connecteurs tiers</b>.
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:15%;">Critère</th>
+      <th style="width:14%;">Mews</th>
+      <th style="width:14%;">Cloudbeds</th>
+      <th style="width:14%;">Oracle OPERA Cloud</th>
+      <th style="width:13%;">Stayntouch</th>
+      <th style="width:13%;">RoomRaccoon</th>
+      <th class="col-ft" style="width:17%;">Full·Tek Hotel (Cible)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>Cible Principale</b></td>
+      <td>Hôtels boutique tech, groupes modernes</td>
+      <td>Hôtels indépendants, resorts, auberges</td>
+      <td>Grandes chaînes 5★, resorts complexes</td>
+      <td>Hôtels lifestyle &amp; équipes mobiles</td>
+      <td>Petits &amp; moyens hôtels indépendants</td>
+      <td class="col-ft">Hôtels 2★ à 5★, Appart-hôtels, Complexes Hôtel + Resto + Loisirs</td>
+    </tr>
+    <tr>
+      <td><b>Point Fort Majeur</b></td>
+      <td>Automatisation extrême &amp; +1 000 intégrations API</td>
+      <td>Suite tout-en-un (PMS + Channel Mgr + Booking)</td>
+      <td>Profondeur financière, groupes &amp; corporate</td>
+      <td>100 % Mobile/Tablette (réception sans comptoir)</td>
+      <td>Upselling pré-arrivée &amp; déploiement rapide</td>
+      <td class="col-ft">Écosystème natif 100 % intégré : PMS + POS Resto + ERP + Trésorerie + IA</td>
+    </tr>
+    <tr>
+      <td><b>POS Resto &amp; Room Charge</b></td>
+      <td>Via connecteurs payants (Lightspeed, etc.)</td>
+      <td>POS basique ou connecteur externe</td>
+      <td>Simphony POS (coût licence très élevé)</td>
+      <td>Connecteurs tiers uniquement</td>
+      <td>Connecteurs tiers uniquement</td>
+      <td class="col-ft"><b>Natif</b> (Full·Tek Resto, Bar, Room Service, Parking &amp; Jeux liés au Folio)</td>
+    </tr>
+    <tr>
+      <td><b>Mode Hors-Ligne</b></td>
+      <td>Limité (100 % cloud)</td>
+      <td>Limité (100 % cloud)</td>
+      <td>Mode dégradé complexe</td>
+      <td>Cloud uniquement</td>
+      <td>Cloud uniquement</td>
+      <td class="col-ft"><b>Offline-First natif</b> + Synchro auto + Impression 80mm locale</td>
+    </tr>
+    <tr>
+      <td><b>Paiements &amp; Devises</b></td>
+      <td>Mews Payments (Stripe, cartes)</td>
+      <td>Cloudbeds Payments (cartes)</td>
+      <td>OPI (passerelles bancaires)</td>
+      <td>Passerelles US/EU</td>
+      <td>RaccoonPay (EU)</td>
+      <td class="col-ft"><b>Cash + 16 Wallets locaux</b> (Bankily, Masrvi, Sedad…) + Cartes + MRU/EUR/USD</td>
+    </tr>
+    <tr>
+      <td><b>Compta &amp; Back-Office</b></td>
+      <td>Exports vers Xero/QuickBooks</td>
+      <td>Exports comptables basiques</td>
+      <td>OHIP → ERP externe (SAP/Oracle)</td>
+      <td>Exports vers M3 / Sage</td>
+      <td>Facturation simple</td>
+      <td class="col-ft"><b>ERP Comptable intégré</b> (USALI, Night Audit, TVA 16 %, Bilan, Stock PMP, Paie)</td>
+    </tr>
+    <tr>
+      <td><b>Expérience Client</b></td>
+      <td>Check-in web &amp; bornes</td>
+      <td>Portail client email</td>
+      <td>App chaîne hôtelière</td>
+      <td>Kiosque &amp; mobile</td>
+      <td>Emails upsell auto</td>
+      <td class="col-ft"><b>WhatsApp Natif</b> (Confirmation, PDF Facture, Check-in, Concierge IA) + FR/AR/EN</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <b>Avantage compétitif décisif de Full·Tek Hotel :</b> Dans l'hôtellerie classique, un hôtel paie <b>4 à 5 abonnements séparés</b> (PMS + POS Restaurant + Channel Manager + Logiciel Comptable/Stock + Outil WhatsApp) avec des interfaces fragiles entre eux. <b>Full·Tek Hotel</b> réunit toute la chaîne dans <b>une seule plateforme cohérente</b>, à un coût compétitif et adaptée au terrain africain/maghrébin.
+</div>
+
+<!-- ==================== SECTION 2 : MODULES PMS ==================== -->
+<div class="page-break"></div>
+<div class="section-tag">Section 02 · Périmètre Fonctionnel PMS</div>
+<h2>2. Les 7 Piliers Fonctionnels de Full·Tek Hotel</h2>
+<p>
+  Pour rivaliser avec Mews, Cloudbeds et OPERA Cloud tout en restant fluide et rapide à prendre en main, <b>Full·Tek Hotel</b> s'articule autour de 7 modules métier complets :
+</p>
+
+<div class="grid-2">
+  <div class="card accent">
+    <div class="card-title">1. Rack / Tape Chart Interactif &amp; Réservations</div>
+    <ul>
+      <li><b>Planning visuel Drag &amp; Drop</b> (jour / semaine / mois) par type de chambre (Standard, Suite, Familiale, Villa, Appart).</li>
+      <li><b>Réservations Multi-types</b> : Individuel, Groupe / Délégation (bloc de chambres + Master Folio), Corporate / Ambassade / ONG, Day-Use (usage journée).</li>
+      <li><b>Actions 1-clic</b> : Déplacer une chambre, prolonger un séjour, changer de catégorie (Upgrade gratuit ou payant), Early Check-In / Late Check-Out.</li>
+      <li><b>Gestion des statuts</b> : Option (non garantie), Confirmée (avec acompte), En cours (In-House), Départ prévu, Check-Out, No-Show, Annulée.</li>
+    </ul>
+  </div>
+
+  <div class="card accent">
+    <div class="card-title">2. Front-Office, Check-In Digital &amp; Police</div>
+    <ul>
+      <li><b>Check-In Express (&lt; 30 sec)</b> : Saisie ou scan photo Passeport / CNI / NNIE, signature digitale sur tablette.</li>
+      <li><b>Fiche de Police &amp; Registre Officiel</b> : Génération automatique de la fiche réglementaire (Sûreté / Police des frontières) + export PDF/Excel journalier.</li>
+      <li><b>Cautions &amp; Dépôts</b> : Encaissement de caution (Cash / Bankily / Pré-autorisation carte) suivie séparément et restituable au Check-Out.</li>
+      <li><b>Notifications WhatsApp Auto</b> : Confirmation de réservation, rappel J-1, lien Check-In rapide, envoi de facture PDF A4 au départ.</li>
+    </ul>
+  </div>
+
+  <div class="card accent">
+    <div class="card-title">3. Gouvernance (Housekeeping) &amp; Maintenance</div>
+    <ul>
+      <li><b>Vue Mobile Temps Réel</b> pour les femmes de chambre et la gouvernante par étage.</li>
+      <li><b>Cycle de propreté strict</b> : <span class="badge b-amber">Sale</span> → <span class="badge b-blue">En nettoyage</span> → <span class="badge b-purple">À inspecter</span> → <span class="badge b-green">Propre / Prête</span> + <b>Ne pas déranger (DND)</b> &amp; <b>Recouche vs Départ</b>.</li>
+      <li><b>Maintenance &amp; Chambres Hors-Service (OOO / OOS)</b> : Création d'un ticket panne avec photo (clim, plomberie, TV), blocage automatique de la vente de la chambre jusqu'à résolution.</li>
+      <li><b>Suivi Linge &amp; Consommables</b> : Liaison directe avec le stock Back-Office (draps, serviettes, produits d'accueil).</li>
+    </ul>
+  </div>
+
+  <div class="card accent">
+    <div class="card-title">4. Services Hôteliers, Extras &amp; Salles (MICE)</div>
+    <ul>
+      <li><b>Minibar &amp; Blanchisserie</b> : Saisie ultra-rapide par N° de chambre (avec déstockage automatique du stock minibar !).</li>
+      <li><b>Salles de Conférence &amp; Banquets (MICE)</b> : Réservation à la demi-journée/journée, devis A4 traiteur + pauses café + matériel audiovisuel, lié directement à la facturation B2B existante.</li>
+      <li><b>Spa, Piscine, Transferts Aéroport &amp; Conciergerie</b> : Facturation directe ou report sur chambre + suivi prestataires (chauffeurs/excursions).</li>
+      <li><b>Serrures Connectées (RFID / Mobile Key)</b> : Interface prête pour encodage automatique des cartes d'accès aux dates du séjour.</li>
+    </ul>
+  </div>
+
+  <div class="card accent">
+    <div class="card-title">5. Tarification Dynamique &amp; Distribution (OTAs)</div>
+    <ul>
+      <li><b>Plans Tarifaires Multiples</b> : Chambre Seule (RO), Petit-Déjeuner (BB), Demi-Pension (HB), Pension Complète (FB), All-Inclusive, Tarifs Négociés Entreprises/ONG.</li>
+      <li><b>Règles de Yield Management</b> : Saisons, tarifs week-end, séjour minimum (MinLOS), hausse automatique selon taux d'occupation (ex. +15 % au-delà de 80 % d'occupation).</li>
+      <li><b>Moteur de Réservation Direct (0 % commission)</b> : Page web / lien WhatsApp permettant de réserver et payer un acompte par Bankily / Carte.</li>
+      <li><b>Channel Manager</b> : Connexion bi-directionnelle (API / iCal / Channex / SiteMinder) vers Booking.com, Expedia, Airbnb, Agoda.</li>
+    </ul>
+  </div>
+
+  <div class="card accent">
+    <div class="card-title">6. CRM Hôtel, Profils Clients &amp; Corporate</div>
+    <ul>
+      <li><b>Fiche Client 360°</b> : Historique de tous les séjours, chiffre d'affaires cumulé (Hébergement + Resto), préférences (étage calme, lit bébé, allergies), statut VIP ou alerte Blacklist.</li>
+      <li><b>Comptes Entreprises, Ambassades &amp; Agences</b> : Tarifs contractuels dédiés, plafonds de crédit City Ledger, facturation groupée mensuelle avec relevé PDF/Excel WhatsApp.</li>
+      <li><b>Upselling Automatique</b> : Proposition avant l'arrivée (WhatsApp) de transfert aéroport, surclassement Suite, ou dîner d'accueil.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ==================== SECTION 3 : ROOM CHARGE & FOLIO ==================== -->
+<div class="page-break"></div>
+<div class="section-tag">Section 03 · Cœur de l'Intégration Hôtel ↔ Resto</div>
+<h2>3. Comment Lier un Ticket / Facture (Resto, Bar, Parking, Jeux) à une Chambre ?</h2>
+<p>
+  C'est l'une des fonctions les plus importantes d'un vrai logiciel hôtelier : un client qui déjeune au restaurant, commande un Room Service, utilise le parking ou l'espace enfants doit pouvoir dire <b>« Mettez-le sur ma chambre 204 »</b> — sans erreur, sans fraude et sans double comptabilisation !
+</p>
+
+<!-- Architecture SVG Flow Diagram -->
+<div class="diagram-box">
+  <div style="font-weight:900;font-size:11px;color:#0f172a;margin-bottom:8px;text-align:center;">
+    FLUX COMPLET « ROOM CHARGE » (POS RESTO / BAR / ROOM SERVICE / PARKING / JEUX → FOLIO CHAMBRE → CHECK-OUT &amp; COMPTA)
+  </div>
+  <svg viewBox="0 0 760 225" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:Segoe UI,Arial,sans-serif;">
+    <!-- Step 1: POS Outlets -->
+    <rect x="8" y="18" width="152" height="190" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
+    <text x="84" y="38" text-anchor="middle" font-size="11" font-weight="900" fill="#1e3a8a">1. POINTS DE VENTE</text>
+    <rect x="18" y="48" width="132" height="28" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="84" y="66" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">Restaurant &amp; Bar POS</text>
+    <rect x="18" y="83" width="132" height="28" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="84" y="101" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">Room Service / QR Ch.</text>
+    <rect x="18" y="118" width="132" height="28" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="84" y="136" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">Parking &amp; Attractions</text>
+    <rect x="18" y="153" width="132" height="28" rx="6" fill="#ffffff" stroke="#93c5fd"/>
+    <text x="84" y="171" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">Minibar / Spa / Pressing</text>
+    <text x="84" y="199" text-anchor="middle" font-size="9" font-weight="800" fill="#2563eb">Paiement : « Sur Chambre »</text>
+
+    <!-- Arrow 1->2 -->
+    <line x1="160" y1="112" x2="195" y2="112" stroke="#0f172a" stroke-width="2"/>
+    <polygon points="195,107 205,112 195,117" fill="#0f172a"/>
+
+    <!-- Step 2: Validation & Security -->
+    <rect x="206" y="34" width="154" height="156" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <text x="283" y="54" text-anchor="middle" font-size="11" font-weight="900" fill="#92400e">2. CONTRÔLE AUTO</text>
+    <text x="218" y="76" font-size="9.5" fill="#0f172a">✓ Chambre Occupée ?</text>
+    <text x="218" y="94" font-size="9.5" fill="#0f172a">✓ Nom client vérifié</text>
+    <text x="218" y="112" font-size="9.5" fill="#0f172a">✓ Pas de blocage « No Post »</text>
+    <text x="218" y="130" font-size="9.5" fill="#0f172a">✓ Plafond crédit OK</text>
+    <text x="218" y="148" font-size="9.5" fill="#0f172a">✓ Signature / Ticket 80mm</text>
+    <rect x="218" y="160" width="130" height="20" rx="5" fill="#fef3c7" stroke="#f59e0b"/>
+    <text x="283" y="173" text-anchor="middle" font-size="8.8" font-weight="800" fill="#92400e">Sécurité Anti-Fraude</text>
+
+    <!-- Arrow 2->3 -->
+    <line x1="360" y1="112" x2="395" y2="112" stroke="#0f172a" stroke-width="2"/>
+    <polygon points="395,107 405,112 395,117" fill="#0f172a"/>
+
+    <!-- Step 3: Guest Folio & Routing -->
+    <rect x="406" y="18" width="164" height="190" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <text x="488" y="38" text-anchor="middle" font-size="11" font-weight="900" fill="#065f46">3. FOLIO CHAMBRE 204</text>
+    <rect x="416" y="48" width="144" height="68" rx="6" fill="#ffffff" stroke="#6ee7b7"/>
+    <text x="424" y="63" font-size="9.5" font-weight="800" fill="#1e3a8a">Folio A · Entreprise</text>
+    <text x="424" y="77" font-size="9" fill="#334155">• Nuitées + Petit-Déj</text>
+    <text x="424" y="90" font-size="9" fill="#334155">• Taxe de séjour</text>
+    <text x="424" y="105" font-size="8.5" font-weight="700" fill="#059669">→ Facture B2B / City Ledger</text>
+
+    <rect x="416" y="124" width="144" height="74" rx="6" fill="#ffffff" stroke="#6ee7b7"/>
+    <text x="424" y="139" font-size="9.5" font-weight="800" fill="#065f46">Folio B · Client Personnel</text>
+    <text x="424" y="153" font-size="9" fill="#334155">• Ticket Resto #FT-1204</text>
+    <text x="424" y="166" font-size="9" fill="#334155">• Minibar / Parking / Spa</text>
+    <text x="424" y="181" font-size="8.5" font-weight="700" fill="#059669">→ Payé au Check-Out</text>
+
+    <!-- Arrow 3->4 -->
+    <line x1="570" y1="112" x2="605" y2="112" stroke="#0f172a" stroke-width="2"/>
+    <polygon points="605,107 615,112 605,117" fill="#0f172a"/>
+
+    <!-- Step 4: Accounting & Check-out -->
+    <rect x="616" y="24" width="136" height="178" rx="10" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.8"/>
+    <text x="684" y="44" text-anchor="middle" font-size="10.5" font-weight="900" fill="#5b21b6">4. COMPTA &amp; SORTIE</text>
+    <text x="625" y="66" font-size="9" font-weight="700" fill="#0f172a">Jour J (Vente Resto) :</text>
+    <text x="625" y="79" font-size="8.5" fill="#334155">D: 4111 Guest Ledger</text>
+    <text x="625" y="91" font-size="8.5" fill="#334155">C: 701 Ventes F&amp;B</text>
+    <text x="625" y="103" font-size="8.5" fill="#334155">C: 4457 TVA 16 %</text>
+    <line x1="625" y1="114" x2="742" y2="114" stroke="#c4b5fd" stroke-width="1"/>
+    <text x="625" y="129" font-size="9" font-weight="700" fill="#0f172a">Jour Départ (Check-Out):</text>
+    <text x="625" y="142" font-size="8.5" fill="#334155">D: 531 Cash / Bankily</text>
+    <text x="625" y="154" font-size="8.5" fill="#334155">C: 4111 Guest Ledger</text>
+    <text x="625" y="172" font-size="8.5" font-weight="800" fill="#5b21b6">✓ Facture A4 Unique</text>
+    <text x="625" y="185" font-size="8.5" font-weight="800" fill="#5b21b6">✓ Envoi WhatsApp PDF</text>
+  </svg>
+</div>
+
+<h3>Mécanique exacte de liaison dans Full·Tek (Zero Friction)</h3>
+<div class="grid-2">
+  <div class="card emerald">
+    <div class="card-title">Côté Caisse (Full·Tek Resto / Parking / Jeux)</div>
+    <ul>
+      <li>Dans l'écran d'encaissement (<code>CheckoutDialog</code>), un bouton <b>« 🏨 Note de Chambre »</b> s'ajoute aux modes de paiement (Cash, Bankily, Karni…).</li>
+      <li>Le caissier tape le <b>N° de chambre</b> (ou scanne le QR/carte chambre) : l'écran affiche immédiatement la <b>photo/nom du client</b>, la date de départ et le statut autorisé.</li>
+      <li>Le ticket 80mm sort avec une ligne <b>« Signature Client — Report sur Chambre 204 »</b> (montant = 0 MRU en caisse cash du serveur : aucun écart de caisse au Rapport X/Z !).</li>
+      <li><b>Traçabilité totale</b> : dans le Folio de la chambre, cliquer sur la ligne <i>« Restaurant #FT-1204 »</i> affiche le détail exact des plats commandés !</li>
+    </ul>
+  </div>
+  <div class="card emerald">
+    <div class="card-title">Division de Facture (Folio Split) &amp; Règles de Routage</div>
+    <ul>
+      <li><b>Cas classique Entreprise / ONG / Ministère</b> : l'entreprise paie uniquement la chambre + petit-déjeuner (<b>Folio A → Facture B2B / City Ledger 4112</b>), tandis que le client paie lui-même ses dîners, boissons, minibar et blanchisserie (<b>Folio B → Encaissé au Check-Out</b>).</li>
+      <li><b>Routage Automatique</b> : à la création de la réservation, une règle route automatiquement <i>Hébergement → Folio A</i> et <i>Extras/F&amp;B → Folio B</i>.</li>
+      <li><b>Transfert inter-chambres</b> : en 1 clic, un père de famille ou un chef de délégation peut rassembler les notes des chambres 204, 205 et 206 sur un <b>Master Folio unique</b>.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ==================== SECTION 4 : BACK-OFFICE & COMPTA USALI ==================== -->
+<div class="page-break"></div>
+<div class="section-tag">Section 04 · Back-Office, Facturation &amp; Comptabilité Hôtelière</div>
+<h2>4. Comptabilité Hôtelière (USALI), Night Audit &amp; Facturation Pro</h2>
+<p>
+  La comptabilité hôtelière suit un standard mondial appelé <b>USALI (Uniform System of Accounts for the Lodging Industry)</b>, parfaitement compatible avec le Plan Comptable Mauritanien / SYSCOHADA déjà présent dans Full·Tek. Voici les 4 mécanismes essentiels qui font passer le Back-Office au niveau supérieur :
+</p>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-title">1. Night Audit (Clôture Journalière &amp; Main Courante)</div>
+    <p>L'équivalent hôtelier renforcé de la Clôture Z, exécuté chaque nuit (ex. 23h59 ou 02h00) en 1 clic guidé :</p>
+    <ul>
+      <li>Vérifie les <b>Arrivées en attente</b> (marquage No-Show ou report) et les <b>Départs non clôturés</b>.</li>
+      <li>Poste automatiquement le <b>tarif nuitée + taxe de séjour</b> sur le Folio de chaque chambre occupée.</li>
+      <li>Contrôle la <b>Balance des Folios</b> (Guest Ledger) et les caisses Réception + Restaurant.</li>
+      <li>Verrouille la journée comptable (<b>Business Date</b>) et génère le <b>Flash Report Direction</b> (Taux d'Occupation %, ADR, RevPAR, TRevPAR, CA par département) envoyé automatiquement par WhatsApp au propriétaire !</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <div class="card-title">2. Séparation des 3 Comptes Clients Hôteliers</div>
+    <ul>
+      <li><b>4191 · Arrhes &amp; Acomptes Réservations (Passif)</b> : un acompte versé aujourd'hui pour un séjour le mois prochain n'est <i>pas encore du chiffre d'affaires</i>. Il reste en 4191 jusqu'au Check-In, puis est transféré automatiquement sur le Folio.</li>
+      <li><b>4111 · Guest Ledger (En-cours Séjournants)</b> : représente tout ce que les clients <i>actuellement dans l'hôtel</i> ont consommé (chambres + resto + extras) et pas encore payé.</li>
+      <li><b>4112 · City Ledger (Débiteurs Divers / B2B &amp; OTAs)</b> : factures d'entreprises, ambassades, agences de voyages et cartes virtuelles Booking.com à encaisser après le départ (avec échéances 15j/30j/60j et relances).</li>
+    </ul>
+  </div>
+</div>
+
+<h3>Tableau de Bord KPIs Hôteliers &amp; Compte de Résultat Analytique (USALI)</h3>
+<table>
+  <thead>
+    <tr>
+      <th style="width:22%;">Indicateur / Département</th>
+      <th style="width:32%;">Formule / Contenu</th>
+      <th style="width:46%;">Utilité Stratégique pour le Propriétaire</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>Taux d'Occupation (TO %)</b></td>
+      <td>(Chambres occupées ÷ Chambres disponibles) × 100</td>
+      <td>Mesure le remplissage réel (hors chambres OOO en maintenance).</td>
+    </tr>
+    <tr>
+      <td><b>ADR (Prix Moyen Chambre)</b></td>
+      <td>CA Hébergement HT ÷ Chambres vendues</td>
+      <td>Évalue la qualité du prix vendu (tarif moyen par nuitée).</td>
+    </tr>
+    <tr>
+      <td><b>RevPAR</b></td>
+      <td>CA Hébergement HT ÷ Total Chambres disponibles (= TO × ADR)</td>
+      <td><b>KPI N°1 mondial</b> de performance hôtelière : combine remplissage et prix.</td>
+    </tr>
+    <tr>
+      <td><b>TRevPAR &amp; GOPPAR</b></td>
+      <td>CA Total (Chambres + Resto + Spa + Parking) ÷ Chambres disp.</td>
+      <td>Mesure la rentabilité globale de l'établissement (marge opérationnelle GOP).</td>
+    </tr>
+    <tr>
+      <td><b>Analytique USALI</b></td>
+      <td>P&amp;L séparé : <b>706 Hébergement</b> · <b>701 Resto/Bar</b> · <b>708 Salles/Parking/Jeux</b></td>
+      <td>Identifie immédiatement quel département gagne de l'argent et où sont les coûts (Food Cost, Linge, Énergie, Paie par service).</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ==================== SECTION 5 : IDÉES POUR FULL·TEK RESTO ==================== -->
+<div class="section-tag">Section 05 · Synergie Produit (Hôtel → Resto)</div>
+<h2>5. 8 Idées Back-Office &amp; Compta issues de l'Hôtellerie à intégrer aussi dans Full·Tek Resto</h2>
+<p>
+  Comme vous l'avez souligné, l'étude des standards hôteliers fait ressortir <b>8 fonctionnalités Back-Office &amp; Comptables très fortes</b> qui n'existent pas encore dans Full·Tek Resto et qui profiteront aux deux produits :
+</p>
+
+<div class="grid-2">
+  <div class="card amber">
+    <div class="card-title">1. Journée Commerciale (« Business Date »)</div>
+    Pour les restaurants/hôtels ouverts après minuit (ex. jusqu'à 03h00), toutes les ventes entre 00h00 et la Clôture Z restent rattachées à la <b>journée commerciale de la veille</b>. Fini les rapports coupés en deux à minuit !
+  </div>
+  <div class="card amber">
+    <div class="card-title">2. Comptabilité Analytique par Centre de Profit</div>
+    Dans Comptabilité → Résultat, ventiler automatiquement le CA, les achats et la marge par département : <b>Salle, Livraison, Traiteur B2B, Parking, Attractions, Hébergement</b>.
+  </div>
+  <div class="card amber">
+    <div class="card-title">3. Suivi Comptable des Arrhes / Acomptes (4191)</div>
+    Isoler les <i>Arboun Khaima VIP</i>, acomptes Traiteur B2B et acomptes Chambres dans un compte 4191 distinct jusqu'à la réalisation de la prestation (conformité comptable parfaite).
+  </div>
+  <div class="card amber">
+    <div class="card-title">4. Facturation Multi-Devises (MRU / EUR / USD)</div>
+    Émettre une facture ou un devis en <b>EUR ou USD</b> (pour clients étrangers, ONG, ambassades) avec conversion automatique en MRU dans la comptabilité et suivi des écarts de change.
+  </div>
+  <div class="card amber">
+    <div class="card-title">5. Taxes Multiples &amp; Exonérations Fiscales</div>
+    Gérer plusieurs taux simultanés (TVA 16 %, TVA réduite, Taxe de Séjour fixe/nuitée) + bouton <b>« Exonéré de TVA »</b> (Ambassades / ONG / Export) avec mention légale automatique sur le PDF A4.
+  </div>
+  <div class="card amber">
+    <div class="card-title">6. Relances Automatisées des Impayés (WhatsApp)</div>
+    Tableau d'échéancier âgée (<b>Balance Âgée 0-30j / 30-60j / +60j</b>) pour les comptes Clients 411 &amp; City Ledger, avec envoi en 1 clic d'une relance WhatsApp + lien PDF du relevé.
+  </div>
+  <div class="card amber">
+    <div class="card-title">7. Budget &amp; Prévisionnel (Forecast vs Réel)</div>
+    Fixer des objectifs mensuels de CA et de charges par catégorie (Loyer, Salaires, Matières, Énergie) et suivre en temps réel l'écart % Réalisé vs Budget.
+  </div>
+  <div class="card amber">
+    <div class="card-title">8. Suivi des Commissions &amp; Rapprochement</div>
+    Calculer automatiquement les commissions prélevées par les plateformes (Booking.com 15 %, livreurs, wallets/cartes) et rapprocher le net viré en banque avec les ventes encaissées.
+  </div>
+</div>
+
+<!-- ==================== SECTION 6 : IA, ARCHITECTURE & ROADMAP ==================== -->
+<div class="page-break"></div>
+<div class="section-tag">Section 06 · Intelligence Artificielle, Architecture &amp; Roadmap</div>
+<h2>6. Intelligence Artificielle (Full·Tek Hotel AI) &amp; Architecture Technique</h2>
+
+<h3>Modules IA Premium intégrables à forte valeur ajoutée</h3>
+<div class="grid-3">
+  <div class="card">
+    <div class="card-title">🤖 Concierge WhatsApp IA 24/7</div>
+    Répond automatiquement aux clients en <b>Français, Arabe et Anglais</b> : disponibilités, tarifs, photos des chambres, commande Room Service, demande de serviettes ou transfert aéroport.
+  </div>
+  <div class="card">
+    <div class="card-title">📈 Smart Pricing (Yield IA)</div>
+    Suggère chaque matin les ajustements de prix selon le taux d'occupation, la vitesse de réservation (Pick-Up), les événements locaux et la saisonnalité.
+  </div>
+  <div class="card">
+    <div class="card-title">🛡️ Audit Anti-Fraude IA</div>
+    Détecte automatiquement les anomalies : chambre occupée sans nuitée facturée, remises manuelles anormales, annulations tardives de tickets Room Charge, écarts stock minibar.
+  </div>
+</div>
+
+<h3>Architecture Technique (100 % alignée sur votre socle Full·Tek existant)</h3>
+<p>
+  <b>Full·Tek Hotel</b> ne repart pas de zéro : il s'intègre comme un <b>module activable par établissement</b> dans le Super-Admin (<code>module_hotel_pms = true</code>) en réutilisant l'intégralité de votre infrastructure déjà éprouvée en production :
+</p>
+<ul>
+  <li><b>Frontend unifié</b> : Flutter Web / Desktop / Tablette / Mobile (<code>app.full-tek.com</code>) avec thèmes, FR/AR RTL, impression 80mm, PDF A4 et liens WhatsApp Cloud.</li>
+  <li><b>Backend &amp; Synchronisation</b> : <code>api.full-tek.com</code> (Node.js + SQLite/PostgreSQL Multi-Tenant + Offline-First SyncQueue) étendu avec 7 nouvelles tables dédiées :
+    <code>hotel_room_types</code>, <code>hotel_rooms</code>, <code>hotel_rate_plans</code>, <code>hotel_reservations</code>, <code>hotel_folios</code>, <code>hotel_folio_lines</code>, <code>hotel_housekeeping_logs</code> et <code>hotel_night_audits</code>.</li>
+  <li><b>Intégration POS ↔ PMS temps réel</b> : API interne directe (<code>POST /api/hotel/room-charge</code>) + mode hors-ligne sécurisé pour que le Restaurant, le Bar, le Parking et les Attractions postent instantanément sur le Folio de la chambre.</li>
+</ul>
+
+<h3>Feuille de Route de Développement Recommandée (4 Phases)</h3>
+
+<div class="phase-box">
+  <div class="phase-head">
+    <div class="p-title">Phase 1 · Core PMS, Rack Interactif &amp; Liaison POS Room Charge (MVP Pro)</div>
+    <div class="p-time">Priorité 1 · 2 à 3 semaines</div>
+  </div>
+  <ul>
+    <li>Paramétrage des <b>Catégories de Chambres</b>, <b>Chambres / Étages</b> et <b>Plans Tarifaires</b> (RO / BB / HB / FB / Corporate).</li>
+    <li><b>Rack / Calendrier visuel interactif</b> (vue 7/14/30 jours) : créer réservation, Check-In, Check-Out, changement de chambre, prolongation.</li>
+    <li><b>Folio Chambre complet</b> + bouton <b>« 🏨 Sur la Chambre (Room Charge) »</b> dans la Caisse Resto, Parking &amp; Attractions + <b>Facture Hôtel A4 PDF &amp; WhatsApp</b>.</li>
+  </ul>
+</div>
+
+<div class="phase-box">
+  <div class="phase-head">
+    <div class="p-title">Phase 2 · Housekeeping, Night Audit, Folio Split &amp; Comptabilité USALI</div>
+    <div class="p-time">Priorité 2 · 2 semaines</div>
+  </div>
+  <ul>
+    <li><b>Folio Split (Folio A Entreprise / Folio B Client)</b> + Transferts inter-chambres + <b>City Ledger (4112)</b> + <b>Arrhes (4191)</b>.</li>
+    <li><b>Night Audit 1-clic</b> (posting automatique des nuitées, verrouillage Business Date, <b>Flash Report WhatsApp</b> : TO, ADR, RevPAR, TRevPAR).</li>
+    <li><b>Module Gouvernance (Housekeeping) &amp; Maintenance</b> + <b>Fiche de Police automatique</b> + <b>Multi-Devises (MRU / EUR / USD)</b> + <b>Taxe de séjour</b>.</li>
+  </ul>
+</div>
+
+<div class="phase-box">
+  <div class="phase-head">
+    <div class="p-title">Phase 3 · Distribution Directe, Channel Manager (OTAs) &amp; Groupes / Salles</div>
+    <div class="p-time">Priorité 3 · 2 à 3 semaines</div>
+  </div>
+  <ul>
+    <li><b>Moteur de Réservation Direct (0 % commission)</b> avec paiement d'acompte en ligne (Bankily / Carte) et confirmation WhatsApp.</li>
+    <li><b>Channel Manager</b> (synchronisation Booking.com, Expedia, Airbnb via passerelle certifiée / iCal + API).</li>
+    <li><b>Gestion Groupes / Délégations (Master Folio)</b> + <b>Salles de Conférence &amp; Banquets (MICE)</b> reliées aux Fiches Techniques &amp; Devis B2B.</li>
+  </ul>
+</div>
+
+<div class="phase-box">
+  <div class="phase-head">
+    <div class="p-title">Phase 4 · Full·Tek Hotel AI, CRM Fidélité &amp; Serrures Connectées</div>
+    <div class="p-time">Priorité 4 · Évolution Premium</div>
+  </div>
+  <ul>
+    <li><b>Concierge WhatsApp IA 24/7</b> (FR/AR/EN) + <b>Upselling pré-arrivée</b> + <b>Smart Pricing dynamique</b>.</li>
+    <li><b>Balance Âgée &amp; Relances automatiques WhatsApp</b> + <b>Budget vs Réel</b> + <b>Interface Serrures RFID / Cartes d'accès</b>.</li>
+  </ul>
+</div>
+
+<div class="callout" style="margin-top:12px;">
+  <b>Prochaine étape immédiate :</b> Dès votre validation de cette architecture, nous pouvons lancer directement la <b>Phase 1 (Core PMS + Rack interactif + Folio + Room Charge POS Resto/Parking/Jeux)</b> directement dans votre écosystème Full·Tek !
+</div>
+
+</body>
+</html>

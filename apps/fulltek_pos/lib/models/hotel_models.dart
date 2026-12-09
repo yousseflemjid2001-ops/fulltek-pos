@@ -1,0 +1,424 @@
+/// Full·Tek Hotel PMS — Data Models (Phase 1 Core PMS + Folio Split + Night Audit USALI)
+
+class HotelRoomType {
+  final String id;
+  final String name;
+  final int capacityAdults;
+  final int capacityChildren;
+  final double baseRateMru;
+  final double weekendRateMru;
+  final int colorValue;
+
+  const HotelRoomType({
+    required this.id,
+    required this.name,
+    this.capacityAdults = 2,
+    this.capacityChildren = 1,
+    required this.baseRateMru,
+    double? weekendRateMru,
+    this.colorValue = 0xFF0D9488,
+  }) : weekendRateMru = weekendRateMru ?? baseRateMru;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'capacityAdults': capacityAdults,
+        'capacityChildren': capacityChildren,
+        'baseRateMru': baseRateMru,
+        'weekendRateMru': weekendRateMru,
+        'colorValue': colorValue,
+      };
+
+  factory HotelRoomType.fromJson(Map<String, dynamic> j) => HotelRoomType(
+        id: '${j['id'] ?? 'RT-1'}',
+        name: '${j['name'] ?? 'Standard'}',
+        capacityAdults: (j['capacityAdults'] as num?)?.toInt() ?? 2,
+        capacityChildren: (j['capacityChildren'] as num?)?.toInt() ?? 1,
+        baseRateMru: (j['baseRateMru'] as num?)?.toDouble() ?? 15000,
+        weekendRateMru: (j['weekendRateMru'] as num?)?.toDouble(),
+        colorValue: (j['colorValue'] as num?)?.toInt() ?? 0xFF0D9488,
+      );
+}
+
+class HotelRoom {
+  final String id;
+  final String number;
+  final String floor;
+  final String roomTypeId;
+  /// PROPRE | SALE | EN_COURS | A_INSPECTER | OOO
+  final String housekeepingStatus;
+  final String note;
+
+  const HotelRoom({
+    required this.id,
+    required this.number,
+    required this.floor,
+    required this.roomTypeId,
+    this.housekeepingStatus = 'PROPRE',
+    this.note = '',
+  });
+
+  bool get isOutOfOrder => housekeepingStatus == 'OOO';
+
+  HotelRoom copyWith({
+    String? number,
+    String? floor,
+    String? roomTypeId,
+    String? housekeepingStatus,
+    String? note,
+  }) =>
+      HotelRoom(
+        id: id,
+        number: number ?? this.number,
+        floor: floor ?? this.floor,
+        roomTypeId: roomTypeId ?? this.roomTypeId,
+        housekeepingStatus: housekeepingStatus ?? this.housekeepingStatus,
+        note: note ?? this.note,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'number': number,
+        'floor': floor,
+        'roomTypeId': roomTypeId,
+        'housekeepingStatus': housekeepingStatus,
+        'note': note,
+      };
+
+  factory HotelRoom.fromJson(Map<String, dynamic> j) => HotelRoom(
+        id: '${j['id'] ?? 'RM-101'}',
+        number: '${j['number'] ?? '101'}',
+        floor: '${j['floor'] ?? '1er Étage'}',
+        roomTypeId: '${j['roomTypeId'] ?? 'RT-STD'}',
+        housekeepingStatus: '${j['housekeepingStatus'] ?? 'PROPRE'}',
+        note: '${j['note'] ?? ''}',
+      );
+}
+
+class HotelRatePlan {
+  final String code; // RO | BB | HB | FB | CORP
+  final String name;
+  final double supplementPerNightMru;
+
+  const HotelRatePlan({
+    required this.code,
+    required this.name,
+    this.supplementPerNightMru = 0,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'name': name,
+        'supplementPerNightMru': supplementPerNightMru,
+      };
+
+  factory HotelRatePlan.fromJson(Map<String, dynamic> j) => HotelRatePlan(
+        code: '${j['code'] ?? 'RO'}',
+        name: '${j['name'] ?? 'Chambre Seule (RO)'}',
+        supplementPerNightMru:
+            (j['supplementPerNightMru'] as num?)?.toDouble() ?? 0,
+      );
+}
+
+class HotelFolioLine {
+  final String id;
+  final String date; // YYYY-MM-DD
+  final String folioCode; // 'A' (Principal / Entreprise) | 'B' (Extras / Personnel)
+  /// NIGHT | POS_RESTO | PARKING | ATTRACTIONS | MINIBAR | LAUNDRY | SPA | CITY_TAX | DEPOSIT | PAYMENT
+  final String kind;
+  final String label;
+  final double amountMru; // positive = charge, negative or PAYMENT/DEPOSIT = credit
+  final String detail;
+  final String payMethod;
+  final String refId;
+
+  const HotelFolioLine({
+    required this.id,
+    required this.date,
+    this.folioCode = 'A',
+    required this.kind,
+    required this.label,
+    required this.amountMru,
+    this.detail = '',
+    this.payMethod = '',
+    this.refId = '',
+  });
+
+  bool get isCredit => kind == 'PAYMENT' || kind == 'DEPOSIT';
+
+  HotelFolioLine copyWith({String? folioCode}) => HotelFolioLine(
+        id: id,
+        date: date,
+        folioCode: folioCode ?? this.folioCode,
+        kind: kind,
+        label: label,
+        amountMru: amountMru,
+        detail: detail,
+        payMethod: payMethod,
+        refId: refId,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'date': date,
+        'folioCode': folioCode,
+        'kind': kind,
+        'label': label,
+        'amountMru': amountMru,
+        'detail': detail,
+        'payMethod': payMethod,
+        'refId': refId,
+      };
+
+  factory HotelFolioLine.fromJson(Map<String, dynamic> j) => HotelFolioLine(
+        id: '${j['id'] ?? ''}',
+        date: '${j['date'] ?? ''}',
+        folioCode: '${j['folioCode'] ?? 'A'}',
+        kind: '${j['kind'] ?? 'NIGHT'}',
+        label: '${j['label'] ?? ''}',
+        amountMru: (j['amountMru'] as num?)?.toDouble() ?? 0,
+        detail: '${j['detail'] ?? ''}',
+        payMethod: '${j['payMethod'] ?? ''}',
+        refId: '${j['refId'] ?? ''}',
+      );
+}
+
+class HotelReservation {
+  final String id;
+  final String code; // RES-0001
+  final String guestName;
+  final String guestPhone;
+  final String idNumber; // Passeport / CNI / NNIE
+  final String nationality;
+  final String companyName;
+  final String roomId;
+  final String ratePlanCode;
+  final String checkInDate; // YYYY-MM-DD
+  final String checkOutDate; // YYYY-MM-DD
+  final int adults;
+  final int children;
+  final double nightlyRateMru;
+  /// OPTION | CONFIRMED | IN_HOUSE | CHECKED_OUT | NO_SHOW | CANCELLED
+  final String status;
+  final bool noPost; // Block POS Room Charges
+  final double creditLimitMru; // 0 = illimité
+  final bool autoRouteExtrasToFolioB;
+  final double depositMru;
+  final String notes;
+  final List<HotelFolioLine> folioLines;
+
+  const HotelReservation({
+    required this.id,
+    required this.code,
+    required this.guestName,
+    this.guestPhone = '',
+    this.idNumber = '',
+    this.nationality = 'Mauritanie',
+    this.companyName = '',
+    required this.roomId,
+    this.ratePlanCode = 'BB',
+    required this.checkInDate,
+    required this.checkOutDate,
+    this.adults = 1,
+    this.children = 0,
+    required this.nightlyRateMru,
+    this.status = 'CONFIRMED',
+    this.noPost = false,
+    this.creditLimitMru = 0,
+    this.autoRouteExtrasToFolioB = false,
+    this.depositMru = 0,
+    this.notes = '',
+    this.folioLines = const [],
+  });
+
+  int get nightsCount {
+    final a = DateTime.tryParse(checkInDate);
+    final b = DateTime.tryParse(checkOutDate);
+    if (a == null || b == null) return 1;
+    final diff = b.difference(a).inDays;
+    return diff < 1 ? 1 : diff;
+  }
+
+  double totalChargesFor(String? folioCode) => folioLines
+      .where((l) => !l.isCredit && (folioCode == null || l.folioCode == folioCode))
+      .fold<double>(0, (s, l) => s + l.amountMru);
+
+  double totalCreditsFor(String? folioCode) => folioLines
+      .where((l) => l.isCredit && (folioCode == null || l.folioCode == folioCode))
+      .fold<double>(0, (s, l) => s + l.amountMru);
+
+  double balanceDueFor(String? folioCode) =>
+      totalChargesFor(folioCode) - totalCreditsFor(folioCode);
+
+  double get totalChargesMru => totalChargesFor(null);
+  double get totalCreditsMru => totalCreditsFor(null);
+  double get balanceDueMru => balanceDueFor(null);
+
+  bool get isInHouse => status == 'IN_HOUSE';
+  bool get isActiveOnRack =>
+      status == 'OPTION' || status == 'CONFIRMED' || status == 'IN_HOUSE';
+
+  HotelReservation copyWith({
+    String? guestName,
+    String? guestPhone,
+    String? idNumber,
+    String? nationality,
+    String? companyName,
+    String? roomId,
+    String? ratePlanCode,
+    String? checkInDate,
+    String? checkOutDate,
+    int? adults,
+    int? children,
+    double? nightlyRateMru,
+    String? status,
+    bool? noPost,
+    double? creditLimitMru,
+    bool? autoRouteExtrasToFolioB,
+    double? depositMru,
+    String? notes,
+    List<HotelFolioLine>? folioLines,
+  }) =>
+      HotelReservation(
+        id: id,
+        code: code,
+        guestName: guestName ?? this.guestName,
+        guestPhone: guestPhone ?? this.guestPhone,
+        idNumber: idNumber ?? this.idNumber,
+        nationality: nationality ?? this.nationality,
+        companyName: companyName ?? this.companyName,
+        roomId: roomId ?? this.roomId,
+        ratePlanCode: ratePlanCode ?? this.ratePlanCode,
+        checkInDate: checkInDate ?? this.checkInDate,
+        checkOutDate: checkOutDate ?? this.checkOutDate,
+        adults: adults ?? this.adults,
+        children: children ?? this.children,
+        nightlyRateMru: nightlyRateMru ?? this.nightlyRateMru,
+        status: status ?? this.status,
+        noPost: noPost ?? this.noPost,
+        creditLimitMru: creditLimitMru ?? this.creditLimitMru,
+        autoRouteExtrasToFolioB:
+            autoRouteExtrasToFolioB ?? this.autoRouteExtrasToFolioB,
+        depositMru: depositMru ?? this.depositMru,
+        notes: notes ?? this.notes,
+        folioLines: folioLines ?? this.folioLines,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'guestName': guestName,
+        'guestPhone': guestPhone,
+        'idNumber': idNumber,
+        'nationality': nationality,
+        'companyName': companyName,
+        'roomId': roomId,
+        'ratePlanCode': ratePlanCode,
+        'checkInDate': checkInDate,
+        'checkOutDate': checkOutDate,
+        'adults': adults,
+        'children': children,
+        'nightlyRateMru': nightlyRateMru,
+        'status': status,
+        'noPost': noPost,
+        'creditLimitMru': creditLimitMru,
+        'autoRouteExtrasToFolioB': autoRouteExtrasToFolioB,
+        'depositMru': depositMru,
+        'notes': notes,
+        'folioLines': folioLines.map((e) => e.toJson()).toList(),
+      };
+
+  factory HotelReservation.fromJson(Map<String, dynamic> j) => HotelReservation(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'RES-0001'}',
+        guestName: '${j['guestName'] ?? ''}',
+        guestPhone: '${j['guestPhone'] ?? ''}',
+        idNumber: '${j['idNumber'] ?? ''}',
+        nationality: '${j['nationality'] ?? 'Mauritanie'}',
+        companyName: '${j['companyName'] ?? ''}',
+        roomId: '${j['roomId'] ?? ''}',
+        ratePlanCode: '${j['ratePlanCode'] ?? 'BB'}',
+        checkInDate: '${j['checkInDate'] ?? ''}',
+        checkOutDate: '${j['checkOutDate'] ?? ''}',
+        adults: (j['adults'] as num?)?.toInt() ?? 1,
+        children: (j['children'] as num?)?.toInt() ?? 0,
+        nightlyRateMru: (j['nightlyRateMru'] as num?)?.toDouble() ?? 15000,
+        status: '${j['status'] ?? 'CONFIRMED'}',
+        noPost: j['noPost'] == true,
+        creditLimitMru: (j['creditLimitMru'] as num?)?.toDouble() ?? 0,
+        autoRouteExtrasToFolioB: j['autoRouteExtrasToFolioB'] == true,
+        depositMru: (j['depositMru'] as num?)?.toDouble() ?? 0,
+        notes: '${j['notes'] ?? ''}',
+        folioLines: ((j['folioLines'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => HotelFolioLine.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+      );
+}
+
+class HotelNightAuditRecord {
+  final String businessDate;
+  final String auditedAt;
+  final String auditedBy;
+  final int occupiedRooms;
+  final int availableRooms;
+  final double occupancyPct;
+  final double roomRevenueMru;
+  final double fbRevenueMru;
+  final double otherRevenueMru;
+  final double adrMru;
+  final double revParMru;
+  final double trevParMru;
+  final int nightsPostedCount;
+
+  const HotelNightAuditRecord({
+    required this.businessDate,
+    required this.auditedAt,
+    required this.auditedBy,
+    required this.occupiedRooms,
+    required this.availableRooms,
+    required this.occupancyPct,
+    required this.roomRevenueMru,
+    required this.fbRevenueMru,
+    required this.otherRevenueMru,
+    required this.adrMru,
+    required this.revParMru,
+    required this.trevParMru,
+    required this.nightsPostedCount,
+  });
+
+  double get totalRevenueMru => roomRevenueMru + fbRevenueMru + otherRevenueMru;
+
+  Map<String, dynamic> toJson() => {
+        'businessDate': businessDate,
+        'auditedAt': auditedAt,
+        'auditedBy': auditedBy,
+        'occupiedRooms': occupiedRooms,
+        'availableRooms': availableRooms,
+        'occupancyPct': occupancyPct,
+        'roomRevenueMru': roomRevenueMru,
+        'fbRevenueMru': fbRevenueMru,
+        'otherRevenueMru': otherRevenueMru,
+        'adrMru': adrMru,
+        'revParMru': revParMru,
+        'trevParMru': trevParMru,
+        'nightsPostedCount': nightsPostedCount,
+      };
+
+  factory HotelNightAuditRecord.fromJson(Map<String, dynamic> j) =>
+      HotelNightAuditRecord(
+        businessDate: '${j['businessDate'] ?? ''}',
+        auditedAt: '${j['auditedAt'] ?? ''}',
+        auditedBy: '${j['auditedBy'] ?? ''}',
+        occupiedRooms: (j['occupiedRooms'] as num?)?.toInt() ?? 0,
+        availableRooms: (j['availableRooms'] as num?)?.toInt() ?? 0,
+        occupancyPct: (j['occupancyPct'] as num?)?.toDouble() ?? 0,
+        roomRevenueMru: (j['roomRevenueMru'] as num?)?.toDouble() ?? 0,
+        fbRevenueMru: (j['fbRevenueMru'] as num?)?.toDouble() ?? 0,
+        otherRevenueMru: (j['otherRevenueMru'] as num?)?.toDouble() ?? 0,
+        adrMru: (j['adrMru'] as num?)?.toDouble() ?? 0,
+        revParMru: (j['revParMru'] as num?)?.toDouble() ?? 0,
+        trevParMru: (j['trevParMru'] as num?)?.toDouble() ?? 0,
+        nightsPostedCount: (j['nightsPostedCount'] as num?)?.toInt() ?? 0,
+      );
+}

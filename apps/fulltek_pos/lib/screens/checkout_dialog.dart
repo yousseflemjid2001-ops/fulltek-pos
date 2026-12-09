@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/hotel_store.dart';
 import '../services/receipt_formatter.dart';
 import '../services/web_printer.dart';
 import '../state/pos_store.dart';
@@ -78,6 +79,127 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
       _refCtrl.clear();
       _amountCtrl.text = _remaining.toStringAsFixed(0);
     });
+  }
+
+  Future<void> _postToHotelRoom() async {
+    final hotel = HotelStore.forStore(widget.store);
+    final occupied = hotel.inHouseReservations;
+    final order = widget.store.activeOrder;
+    if (occupied.isEmpty || order == null) return;
+
+    String selectedResId = occupied.first.id;
+    String? roomErr;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.hotel_rounded, color: Color(0xFF0D9488)),
+              SizedBox(width: 8),
+              Text('🏨 Reporter sur une Chambre (Room Charge)',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Montant du ticket : ${_orderTotal.toStringAsFixed(0)} MRU (0 MRU en caisse cash — reporté directement sur le Folio de la chambre).',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                const SizedBox(height: 10),
+                if (roomErr != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(roomErr!,
+                        style: const TextStyle(
+                            color: Colors.red, fontWeight: FontWeight.w700)),
+                  ),
+                DropdownButtonFormField<String>(
+                  value: selectedResId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Sélectionner la Chambre Occupée',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: occupied.map((r) {
+                    final rmNum = hotel.roomNumberFor(r.roomId);
+                    return DropdownMenuItem(
+                      value: r.id,
+                      child: Text(
+                        'Ch. $rmNum · ${r.guestName}${r.noPost ? ' [NO POST]' : ''} (Départ ${r.checkOutDate})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (v) {
+                    if (v != null) setD(() => selectedResId = v);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Annuler')),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF0D9488),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: const Text('Valider Note de Chambre'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+
+    final itemsSummary = order.items
+        .map((it) => '${it.quantity}× ${it.item.nameFr}')
+        .join(', ');
+    final resObj = occupied.firstWhere((r) => r.id == selectedResId);
+    final rmNum = hotel.roomNumberFor(resObj.roomId);
+    final err = hotel.postRoomCharge(
+      reservationId: selectedResId,
+      kind: 'POS_RESTO',
+      label: 'Restaurant #${order.ticketNumber} (Ch. $rmNum)',
+      amountMru: _orderTotal,
+      detail: itemsSummary,
+      refId: order.ticketNumber,
+    );
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+
+    final completed = widget.store.completeCheckout([
+      PaymentEntry(
+        method: PaymentMethod.click,
+        walletLabel: 'Note Chambre $rmNum',
+        amountMru: _orderTotal,
+        reference: 'ROOM-$rmNum-${resObj.code}',
+      ),
+    ]);
+    if (completed == null) {
+      setState(() => _error = 'Impossible de clôturer le ticket POS.');
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(completed);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+            '🏨 Ticket #${order.ticketNumber} (${_orderTotal.toStringAsFixed(0)} MRU) reporté sur Chambre $rmNum (${resObj.guestName}) !'),
+      ),
+    );
   }
 
   Future<void> _finalize() async {
@@ -332,6 +454,23 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                     icon: Icons.menu_book_rounded,
                     p: p,
                   ),
+                  if (HotelStore.forStore(widget.store)
+                      .inHouseReservations
+                      .isNotEmpty)
+                    ActionChip(
+                      key: const Key('pay_method_room_charge'),
+                      avatar: const Icon(Icons.hotel_rounded,
+                          size: 16, color: Colors.white),
+                      backgroundColor: const Color(0xFF0D9488),
+                      label: const Text(
+                        'Note de Chambre',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12),
+                      ),
+                      onPressed: _postToHotelRoom,
+                    ),
                 ],
               ),
               const SizedBox(height: 14),
