@@ -6,6 +6,7 @@ import '../models/pos_models.dart';
 import '../services/backoffice_drafts.dart';
 import '../services/export_helper.dart';
 import '../services/local_storage.dart';
+import '../services/stock_families_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
@@ -61,6 +62,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto, 3 = Mouvements & Retours Stock
   int _financeSubTab = 0; // 0 = Comptes Tiers (411/401), 1 = Paie & Prêts (421)
   int _recipesSubTab = 0; // 0 = Fiches Articles, 1 = Sous-Recettes, 2 = Marchandises, 3 = Menu Engineering
+  String _merchandiseFamilyFilter = 'ALL'; // ALL | NONE | <familyCode>
   final Map<String, double> _restockQtyByIngId = {};
   final Set<String> _restockSelectedIds = {};
   final List<Map<String, dynamic>> _inventoryVarianceLogs = [];
@@ -3935,18 +3937,34 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     String unit = (existing != null && allowedUnits.contains(existing.unit))
         ? existing.unit
         : 'kg';
+    String selectedFamilyCode = existing != null
+        ? (StockFamiliesStore.familyCodeFor(
+              store.tenantCode,
+              ingredientId: existing.id,
+              sku: existing.sku,
+            ) ??
+            '')
+        : '';
 
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
+        builder: (ctx, setD) {
+          final families = StockFamiliesStore.loadFamilies(store.tenantCode);
+          if (selectedFamilyCode.isNotEmpty &&
+              !families.any((f) => f.code == selectedFamilyCode)) {
+            selectedFamilyCode = '';
+          }
+          return AlertDialog(
           title: Text(existing == null
               ? 'Nouvelle Marchandise / Matière Première (Stock)'
               : 'Modifier la Marchandise (${existing.nameFr})'),
           content: SizedBox(
-            width: 440,
-            child: Column(
+            width: 480,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -3961,6 +3979,49 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     labelText: 'Nom de la marchandise / matière première',
                     isDense: true,
                   ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: selectedFamilyCode,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Famille de Marchandise',
+                          prefixIcon: Icon(Icons.category_outlined, size: 18),
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('Sans famille'),
+                          ),
+                          ...families.map(
+                            (f) => DropdownMenuItem(
+                              value: f.code,
+                              child: Text(f.displayLabel),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) =>
+                            setD(() => selectedFamilyCode = v ?? ''),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await showStockFamiliesManagerDialog(
+                          ctx,
+                          store,
+                          onChanged: () => setD(() {}),
+                        );
+                        setD(() {});
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Famille'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -4061,6 +4122,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                   ],
                 ),
               ],
+              ),
             ),
           ),
           actions: [
@@ -4079,9 +4141,10 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                 final costVal =
                     double.tryParse(costCtrl.text.trim().replaceAll(',', '.')) ??
                         0;
+                final trimmedName = nameCtrl.text.trim();
                 final err = existing == null
                     ? await store.addIngredient(
-                        nameFr: nameCtrl.text.trim(),
+                        nameFr: trimmedName,
                         barcode: barcodeCtrl.text.trim(),
                         unit: unit,
                         currentStock: stockVal,
@@ -4090,7 +4153,7 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                       )
                     : await store.updateIngredient(
                         id: existing.id,
-                        nameFr: nameCtrl.text.trim(),
+                        nameFr: trimmedName,
                         barcode: barcodeCtrl.text.trim(),
                         unit: unit,
                         currentStock: stockVal,
@@ -4101,10 +4164,27 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                   _toast(err, isError: true);
                   return;
                 }
+                // Persist Merchandise Family assignment
+                Ingredient? savedIng = existing;
+                if (savedIng == null) {
+                  final matches = store.ingredients.where((i) =>
+                      i.nameFr.trim().toLowerCase() ==
+                      trimmedName.toLowerCase());
+                  if (matches.isNotEmpty) savedIng = matches.last;
+                }
+                if (savedIng != null) {
+                  StockFamiliesStore.assignIngredient(
+                    store.tenantCode,
+                    ingredientId: savedIng.id,
+                    sku: savedIng.sku,
+                    familyCode: selectedFamilyCode,
+                  );
+                }
+                if (mounted) setState(() {});
                 if (ctx.mounted) Navigator.of(ctx).pop();
                 _toast(existing == null
                     ? 'Marchandise ajoutée au stock ! Vous pouvez maintenant la lier à vos articles.'
-                    : 'Marchandise « ${nameCtrl.text.trim()} » mise à jour.');
+                    : 'Marchandise « $trimmedName » mise à jour.');
               },
               icon: Icon(
                   existing == null ? Icons.add_rounded : Icons.check_rounded,
@@ -4112,7 +4192,8 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
               label: const Text('Enregistrer'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     nameCtrl.dispose();
@@ -4418,6 +4499,16 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     label: const Text('+ Nouvelle Marchandise (Stock)'),
                   ),
                   OutlinedButton.icon(
+                    key: const Key('merchandise_families_btn'),
+                    onPressed: () => showStockFamiliesManagerDialog(
+                      context,
+                      store,
+                      onChanged: () => setState(() {}),
+                    ),
+                    icon: const Icon(Icons.category_outlined, size: 17),
+                    label: const Text('Familles Marchandises'),
+                  ),
+                  OutlinedButton.icon(
                     key: const Key('ai_purchase_assistant_btn'),
                     onPressed: store.ingredients.isEmpty
                         ? null
@@ -4477,50 +4568,198 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                           ],
                         ),
                       )
-                    : ListView.separated(
-                        itemCount: store.ingredients.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, idx) {
-                          final ing = store.ingredients[idx];
-                          final low = ing.currentStock <= ing.minStock;
-                          return Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: p.surface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                  color: low
-                                      ? p.danger.withValues(alpha: 0.5)
-                                      : p.border),
-                            ),
-                            child: Row(
-                              children: [
-                                CircleAvatar(
-                                  backgroundColor: (low ? p.danger : p.primary)
-                                      .withValues(alpha: 0.14),
-                                  child: Icon(Icons.inventory_2_rounded,
-                                      color: low ? p.danger : p.primary,
-                                      size: 19),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(ing.nameFr,
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              color: p.textPrimary)),
-                                      Text(
-                                        'Unité : ${ing.unit}${ing.barcode.isNotEmpty ? ' · Code-barres : ${ing.barcode}' : ''} · Stock actuel : ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (alerte ≤ ${ing.minStock.toStringAsFixed(1)}) · PMP : ${ing.pmpCostMru.toStringAsFixed(0)} MRU/${ing.unit}',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: low ? p.danger : p.textMuted),
-                                      ),
-                                    ],
+                    : Builder(
+                        builder: (context) {
+                          final families =
+                              StockFamiliesStore.loadFamilies(store.tenantCode);
+                          final famMap = StockFamiliesStore.loadAssignments(
+                              store.tenantCode);
+                          final filteredIngs = store.ingredients.where((ing) {
+                            final famCode = StockFamiliesStore.familyCodeFor(
+                              store.tenantCode,
+                              ingredientId: ing.id,
+                              sku: ing.sku,
+                              cachedMap: famMap,
+                            );
+                            if (_merchandiseFamilyFilter == 'ALL') return true;
+                            if (_merchandiseFamilyFilter == 'NONE') {
+                              return famCode == null || famCode.isEmpty;
+                            }
+                            return famCode == _merchandiseFamilyFilter;
+                          }).toList();
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  ChoiceChip(
+                                    label: Text(
+                                        'Toutes (${store.ingredients.length})'),
+                                    selected:
+                                        _merchandiseFamilyFilter == 'ALL',
+                                    onSelected: (_) => setState(
+                                        () => _merchandiseFamilyFilter = 'ALL'),
                                   ),
-                                ),
+                                  ChoiceChip(
+                                    label: const Text('Sans famille'),
+                                    selected:
+                                        _merchandiseFamilyFilter == 'NONE',
+                                    onSelected: (_) => setState(() =>
+                                        _merchandiseFamilyFilter = 'NONE'),
+                                  ),
+                                  ...families.map((f) {
+                                    final cnt = store.ingredients
+                                        .where((ing) =>
+                                            StockFamiliesStore.familyCodeFor(
+                                              store.tenantCode,
+                                              ingredientId: ing.id,
+                                              sku: ing.sku,
+                                              cachedMap: famMap,
+                                            ) ==
+                                            f.code)
+                                        .length;
+                                    return ChoiceChip(
+                                      label: Text('${f.displayLabel} ($cnt)'),
+                                      selected:
+                                          _merchandiseFamilyFilter == f.code,
+                                      onSelected: (_) => setState(() =>
+                                          _merchandiseFamilyFilter = f.code),
+                                    );
+                                  }),
+                                  ActionChip(
+                                    avatar: const Icon(Icons.add_rounded,
+                                        size: 16),
+                                    label: const Text('Gérer Familles'),
+                                    onPressed: () =>
+                                        showStockFamiliesManagerDialog(
+                                      context,
+                                      store,
+                                      onChanged: () => setState(() {}),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Expanded(
+                                child: filteredIngs.isEmpty
+                                    ? Center(
+                                        child: Text(
+                                          'Aucune marchandise dans cette famille.',
+                                          style: TextStyle(color: p.textMuted),
+                                        ),
+                                      )
+                                    : ListView.separated(
+                                        itemCount: filteredIngs.length,
+                                        separatorBuilder: (_, _) =>
+                                            const SizedBox(height: 8),
+                                        itemBuilder: (_, idx) {
+                                          final ing = filteredIngs[idx];
+                                          final low =
+                                              ing.currentStock <= ing.minStock;
+                                          final fam =
+                                              StockFamiliesStore.familyFor(
+                                            store.tenantCode,
+                                            ingredientId: ing.id,
+                                            sku: ing.sku,
+                                            cachedFamilies: families,
+                                            cachedMap: famMap,
+                                          );
+                                          return Container(
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              color: p.surface,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                  color: low
+                                                      ? p.danger
+                                                          .withValues(alpha: 0.5)
+                                                      : p.border),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                CircleAvatar(
+                                                  backgroundColor: (low
+                                                          ? p.danger
+                                                          : p.primary)
+                                                      .withValues(alpha: 0.14),
+                                                  child: Icon(
+                                                      Icons.inventory_2_rounded,
+                                                      color: low
+                                                          ? p.danger
+                                                          : p.primary,
+                                                      size: 19),
+                                                ),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Wrap(
+                                                        spacing: 8,
+                                                        runSpacing: 4,
+                                                        crossAxisAlignment:
+                                                            WrapCrossAlignment
+                                                                .center,
+                                                        children: [
+                                                          Text(ing.nameFr,
+                                                              style: TextStyle(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w800,
+                                                                  color: p
+                                                                      .textPrimary)),
+                                                          if (fam != null)
+                                                            Container(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                      horizontal:
+                                                                          7,
+                                                                      vertical:
+                                                                          2),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: p.accent
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.15),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            6),
+                                                              ),
+                                                              child: Text(
+                                                                fam.displayLabel,
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        10.5,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w800,
+                                                                    color: p
+                                                                        .accent),
+                                                              ),
+                                                            ),
+                                                        ],
+                                                      ),
+                                                      Text(
+                                                        'Unité : ${ing.unit}${ing.barcode.isNotEmpty ? ' · Code-barres : ${ing.barcode}' : ''} · Stock actuel : ${ing.currentStock.toStringAsFixed(2)} ${ing.unit} (alerte ≤ ${ing.minStock.toStringAsFixed(1)}) · PMP : ${ing.pmpCostMru.toStringAsFixed(0)} MRU/${ing.unit}',
+                                                        style: TextStyle(
+                                                            fontSize: 12,
+                                                            color: low
+                                                                ? p.danger
+                                                                : p.textMuted),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
                                 IconButton(
                                   key: Key('edit_merchandise_${ing.id}'),
                                   tooltip: 'Modifier la marchandise',
@@ -4595,6 +4834,11 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                 ),
                               ],
                             ),
+                          );
+                                        },
+                                      ),
+                              ),
+                            ],
                           );
                         },
                       ))
