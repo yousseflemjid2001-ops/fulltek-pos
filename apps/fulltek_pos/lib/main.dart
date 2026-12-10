@@ -88,7 +88,9 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
         final i18n = _store.i18n;
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          title: i18n.t('app_title'),
+          title: Uri.base.host.toLowerCase().contains('hotel.')
+              ? 'Full·Tek Hotel — PMS Cloud, Chambres & ERP'
+              : i18n.t('app_title'),
           theme: _store.themeSpec.toThemeData(),
           builder: (context, child) {
             final g = _store.themeSpec.bgGradient;

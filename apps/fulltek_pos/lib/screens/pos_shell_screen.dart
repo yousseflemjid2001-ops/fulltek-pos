@@ -34,7 +34,8 @@ class PosShellScreen extends StatefulWidget {
 }
 
 class _PosShellScreenState extends State<PosShellScreen> {
-  String _activeViewId = 'pos';
+  String _activeViewId =
+      Uri.base.host.toLowerCase().contains('hotel.') ? 'hotel_pms' : 'pos';
   bool _isFullscreen = isFullscreenActive();
   Timer? _qrPollTimer;
 
@@ -1479,67 +1480,128 @@ class _PosShellScreenState extends State<PosShellScreen> {
                 child: Row(
                   children: [
                     if (!isKitchenOnly) ...[
-                      if (tabs.any((t) => t.id == 'pos'))
+                      if (isHotelDomain &&
+                          tabs.any((t) => t.id == 'hotel_pms')) ...[
                         _topTouchNavButton(
-                          key: const Key('nav_tab_pos'),
+                          key: const Key('nav_tab_hotel_pms'),
                           p: p,
-                          icon: Icons.point_of_sale_rounded,
-                          label: store.lang == 'ar' ? 'الكاشير' : 'Caisse',
-                          active: activeTab.id == 'pos',
-                          onTap: () => setState(() => _activeViewId = 'pos'),
-                        ),
-                      if (tabs.any((t) => t.id == 'floor')) ...[
-                        const SizedBox(width: 6),
-                        _topTouchNavButton(
-                          key: const Key('nav_tab_floor'),
-                          p: p,
-                          icon: Icons.table_restaurant_rounded,
-                          label: occupiedCount > 0
-                              ? '${store.lang == 'ar' ? 'الصالة' : 'Plan de salle'} ($occupiedCount)'
-                              : (store.lang == 'ar' ? 'الصالة' : 'Plan de salle'),
-                          active: activeTab.id == 'floor',
-                          badgeColor: occupiedCount > 0 ? p.warning : null,
-                          onTap: () => setState(() => _activeViewId = 'floor'),
-                        ),
-                      ],
-                      if (tabs.any((t) => t.id == 'kds')) ...[
-                        const SizedBox(width: 6),
-                        Builder(
-                          builder: (_) {
-                            final kdsCnt = store.visibleKdsOrCallBadgeCount;
-                            final baseLabel = store.kdsScreensEnabled
-                                ? (store.lang == 'ar' ? 'المطبخ' : 'Cuisine')
-                                : (store.lang == 'ar'
-                                    ? 'نداء الزبون'
-                                    : 'Appel Client');
-                            return _topTouchNavButton(
-                              key: const Key('nav_tab_kds'),
-                              p: p,
-                              icon: store.kdsScreensEnabled
-                                  ? Icons.soup_kitchen_rounded
-                                  : Icons.tv_rounded,
-                              label: kdsCnt > 0
-                                  ? '$baseLabel ($kdsCnt)'
-                                  : baseLabel,
-                              active: activeTab.id == 'kds',
-                              badgeColor: kdsCnt > 0 ? p.danger : null,
-                              onTap: () =>
-                                  setState(() => _activeViewId = 'kds'),
-                            );
-                          },
-                        ),
-                      ],
-                      if (tabs.any((t) => t.id == 'closing')) ...[
-                        const SizedBox(width: 6),
-                        _topTouchNavButton(
-                          key: const Key('nav_tab_closing'),
-                          p: p,
-                          icon: Icons.receipt_long_rounded,
-                          label: store.lang == 'ar' ? 'إغلاق Z' : 'Clôture Z',
-                          active: activeTab.id == 'closing',
+                          icon: Icons.hotel_rounded,
+                          label: store.lang == 'ar'
+                              ? 'إدارة الفندق PMS'
+                              : 'Hôtel PMS',
+                          active: activeTab.id == 'hotel_pms',
                           onTap: () =>
-                              setState(() => _activeViewId = 'closing'),
+                              setState(() => _activeViewId = 'hotel_pms'),
                         ),
+                        if (tabs.any((t) => t.id == 'pos')) ...[
+                          const SizedBox(width: 6),
+                          _topTouchNavButton(
+                            key: const Key('nav_tab_pos'),
+                            p: p,
+                            icon: Icons.room_service_rounded,
+                            label: store.lang == 'ar'
+                                ? 'المطعم وخدمة الغرف'
+                                : 'Resto / Room Service',
+                            active: activeTab.id == 'pos',
+                            onTap: () => setState(() => _activeViewId = 'pos'),
+                          ),
+                        ],
+                        if (tabs.any((t) => t.id == 'parking_kids')) ...[
+                          const SizedBox(width: 6),
+                          _topTouchNavButton(
+                            key: const Key('nav_tab_parking_kids'),
+                            p: p,
+                            icon: Icons.local_parking_rounded,
+                            label: store.lang == 'ar'
+                                ? 'الموقف والترفيه'
+                                : 'Parking & Loisirs',
+                            active: activeTab.id == 'parking_kids',
+                            onTap: () =>
+                                setState(() => _activeViewId = 'parking_kids'),
+                          ),
+                        ],
+                        if (tabs.any((t) => t.id == 'closing')) ...[
+                          const SizedBox(width: 6),
+                          _topTouchNavButton(
+                            key: const Key('nav_tab_closing'),
+                            p: p,
+                            icon: Icons.receipt_long_rounded,
+                            label: store.lang == 'ar'
+                                ? 'إغلاق Z'
+                                : 'Clôture Z',
+                            active: activeTab.id == 'closing',
+                            onTap: () =>
+                                setState(() => _activeViewId = 'closing'),
+                          ),
+                        ],
+                      ] else ...[
+                        if (tabs.any((t) => t.id == 'pos'))
+                          _topTouchNavButton(
+                            key: const Key('nav_tab_pos'),
+                            p: p,
+                            icon: Icons.point_of_sale_rounded,
+                            label: store.lang == 'ar' ? 'الكاشير' : 'Caisse',
+                            active: activeTab.id == 'pos',
+                            onTap: () => setState(() => _activeViewId = 'pos'),
+                          ),
+                        if (tabs.any((t) => t.id == 'floor')) ...[
+                          const SizedBox(width: 6),
+                          _topTouchNavButton(
+                            key: const Key('nav_tab_floor'),
+                            p: p,
+                            icon: Icons.table_restaurant_rounded,
+                            label: occupiedCount > 0
+                                ? '${store.lang == 'ar' ? 'الصالة' : 'Plan de salle'} ($occupiedCount)'
+                                : (store.lang == 'ar'
+                                    ? 'الصالة'
+                                    : 'Plan de salle'),
+                            active: activeTab.id == 'floor',
+                            badgeColor: occupiedCount > 0 ? p.warning : null,
+                            onTap: () =>
+                                setState(() => _activeViewId = 'floor'),
+                          ),
+                        ],
+                        if (tabs.any((t) => t.id == 'kds')) ...[
+                          const SizedBox(width: 6),
+                          Builder(
+                            builder: (_) {
+                              final kdsCnt = store.visibleKdsOrCallBadgeCount;
+                              final baseLabel = store.kdsScreensEnabled
+                                  ? (store.lang == 'ar' ? 'المطبخ' : 'Cuisine')
+                                  : (store.lang == 'ar'
+                                      ? 'نداء الزبون'
+                                      : 'Appel Client');
+                              return _topTouchNavButton(
+                                key: const Key('nav_tab_kds'),
+                                p: p,
+                                icon: store.kdsScreensEnabled
+                                    ? Icons.soup_kitchen_rounded
+                                    : Icons.tv_rounded,
+                                label: kdsCnt > 0
+                                    ? '$baseLabel ($kdsCnt)'
+                                    : baseLabel,
+                                active: activeTab.id == 'kds',
+                                badgeColor: kdsCnt > 0 ? p.danger : null,
+                                onTap: () =>
+                                    setState(() => _activeViewId = 'kds'),
+                              );
+                            },
+                          ),
+                        ],
+                        if (tabs.any((t) => t.id == 'closing')) ...[
+                          const SizedBox(width: 6),
+                          _topTouchNavButton(
+                            key: const Key('nav_tab_closing'),
+                            p: p,
+                            icon: Icons.receipt_long_rounded,
+                            label: store.lang == 'ar'
+                                ? 'إغلاق Z'
+                                : 'Clôture Z',
+                            active: activeTab.id == 'closing',
+                            onTap: () =>
+                                setState(() => _activeViewId = 'closing'),
+                          ),
+                        ],
                       ],
                     ] else
                       Container(
