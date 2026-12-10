@@ -48,6 +48,9 @@ class HotelStore extends ChangeNotifier {
   List<HotelAuditLogEntry> auditTrail = [];
   List<HotelMonthlyBudget> monthlyBudgets = [];
   List<HotelOtaCommission> otaCommissions = [];
+  List<HotelGuestPortalRequest> guestPortalRequests = [];
+  HotelDirectBookingSettings directBookingSettings =
+      const HotelDirectBookingSettings();
   List<HotelNightAuditRecord> nightAudits = [];
   double cityTaxPerNightMru = 0;
   double tptPerNightMru = 0;
@@ -405,6 +408,17 @@ class HotelStore extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => HotelOtaCommission.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final gpr = (m['guestPortalRequests'] as List?) ?? const [];
+    guestPortalRequests = gpr
+        .whereType<Map>()
+        .map((e) =>
+            HotelGuestPortalRequest.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    if (m['directBookingSettings'] is Map) {
+      directBookingSettings = HotelDirectBookingSettings.fromJson(
+        Map<String, dynamic>.from(m['directBookingSettings'] as Map),
+      );
+    }
     final na = (m['nightAudits'] as List?) ?? const [];
     nightAudits = na
         .whereType<Map>()
@@ -441,6 +455,9 @@ class HotelStore extends ChangeNotifier {
         'auditTrail': auditTrail.take(300).map((e) => e.toJson()).toList(),
         'monthlyBudgets': monthlyBudgets.map((e) => e.toJson()).toList(),
         'otaCommissions': otaCommissions.map((e) => e.toJson()).toList(),
+        'guestPortalRequests':
+            guestPortalRequests.take(200).map((e) => e.toJson()).toList(),
+        'directBookingSettings': directBookingSettings.toJson(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
         'tptPerNightMru': tptPerNightMru,
@@ -2004,6 +2021,90 @@ class HotelStore extends ChangeNotifier {
     otaCommissions[idx] =
         otaCommissions[idx].copyWith(reconciled: !otaCommissions[idx].reconciled);
     _persist();
+  }
+
+  // ==================== SPRINT 7 : BOOKING ENGINE DIRECT & PORTAIL CLIENT QR ====================
+
+  String get directBookingPublicUrl =>
+      '${kSharedDocApiBase.replaceAll(RegExp(r'/+$'), '')}/book/${Uri.encodeComponent(tenantCode)}';
+
+  String guestPortalRoomUrl(String roomNumber) =>
+      '${kSharedDocApiBase.replaceAll(RegExp(r'/+$'), '')}/guest/${Uri.encodeComponent(tenantCode)}/${Uri.encodeComponent(roomNumber)}';
+
+  int get pendingGuestRequestsCount =>
+      guestPortalRequests.where((r) => r.status != 'DONE').length;
+
+  void updateDirectBookingSettings(HotelDirectBookingSettings next) {
+    directBookingSettings = next;
+    _persist();
+  }
+
+  HotelGuestPortalRequest addGuestPortalRequest({
+    required String roomNumber,
+    String reservationId = '',
+    String guestName = '',
+    required String category,
+    required String title,
+    String details = '',
+    double amountMru = 0,
+  }) {
+    final now = DateTime.now();
+    final ts =
+        '$businessDate ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final req = HotelGuestPortalRequest(
+      id: 'GQR-${now.microsecondsSinceEpoch}',
+      createdAt: ts,
+      roomNumber: roomNumber.trim(),
+      reservationId: reservationId,
+      guestName: guestName.trim(),
+      category: category,
+      title: title.trim(),
+      details: details.trim(),
+      amountMru: amountMru,
+      status: 'NEW',
+    );
+    guestPortalRequests.insert(0, req);
+    _persist();
+    return req;
+  }
+
+  void updateGuestRequestStatus(
+    String id,
+    String status, {
+    String handledBy = '',
+  }) {
+    final idx = guestPortalRequests.indexWhere((r) => r.id == id);
+    if (idx < 0) return;
+    guestPortalRequests[idx] = guestPortalRequests[idx].copyWith(
+      status: status,
+      handledBy: handledBy.isNotEmpty
+          ? handledBy
+          : guestPortalRequests[idx].handledBy,
+    );
+    _persist();
+  }
+
+  /// Forces a fresh cloud pull (e.g. to fetch new Direct Web Bookings & QR Guest Requests).
+  Future<bool> syncFromCloudForce() async {
+    if (_jwtToken == null || _jwtToken!.isEmpty) return false;
+    try {
+      final base = kSharedDocApiBase.replaceAll(RegExp(r'/+$'), '');
+      final resp = await httpBridgeRequest(
+        'GET',
+        '$base/api/hotel/state',
+        headers: {'Authorization': 'Bearer $_jwtToken'},
+      );
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map && decoded['state'] is Map) {
+          _applyStateMap(Map<String, dynamic>.from(decoded['state'] as Map));
+          _saveLocal();
+          notifyListeners();
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   // ==================== ROOM CHARGE (POS <-> PMS) & FOLIOS ====================

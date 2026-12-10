@@ -12,6 +12,7 @@ const {
   verifyPassword,
 } = require('./db');
 const { createPgBackupManager } = require('./pg_sync');
+const { handlePublicHotelRoute } = require('./hotel_public_routes');
 const {
   getPublicKey,
   issueOfflineLicense,
@@ -1891,6 +1892,24 @@ function createApp(options = {}) {
       }
 
       let m;
+
+      // 2a-hotel. Public Hotel Direct Booking Engine (/book/:tenantCode) & QR Guest Portal (/guest/:tenantCode/:room)
+      if (
+        p.startsWith('/book/') ||
+        p.startsWith('/guest/') ||
+        p.startsWith('/public/hotel/')
+      ) {
+        const handledHotel = await handlePublicHotelRoute({
+          req,
+          res,
+          pathname: p,
+          database,
+          sendJson,
+          readJsonBody,
+          standardLimit,
+        });
+        if (handledHotel) return;
+      }
 
       // 2a. Public QR Menu Web App (/m/:tenantCode) & Public Ordering APIs (/public/*)
       if (p.startsWith('/m/') || p.startsWith('/public/')) {

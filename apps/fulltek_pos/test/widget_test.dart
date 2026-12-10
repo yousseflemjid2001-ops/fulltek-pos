@@ -1378,5 +1378,33 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+        'Full-Tek Hotel Sprint 7: Booking Engine Direct URL, QR Guest Portal Settings & Inbox Workflow',
+        () {
+      final hotel = HotelStore.forTenant('FT-9001');
+      expect(hotel.directBookingPublicUrl, contains('/book/FT-9001'));
+      expect(hotel.guestPortalRoomUrl('204'), contains('/guest/FT-9001/204'));
+
+      hotel.updateDirectBookingSettings(
+        hotel.directBookingSettings.copyWith(
+          wifiSsid: 'Palace-5G',
+          wifiPassword: 'VIP2026',
+          depositPct: 25,
+        ),
+      );
+      expect(hotel.directBookingSettings.wifiSsid, 'Palace-5G');
+      expect(hotel.directBookingSettings.depositPct, 25);
+
+      final req = hotel.addGuestPortalRequest(
+        roomNumber: '204',
+        guestName: 'M. Client QR',
+        category: 'HOUSEKEEPING',
+        title: 'Serviettes supplémentaires',
+      );
+      expect(hotel.pendingGuestRequestsCount, 1);
+      hotel.updateGuestRequestStatus(req.id, 'DONE', handledBy: 'Gouvernante');
+      expect(hotel.pendingGuestRequestsCount, 0);
+    });
   });
 }

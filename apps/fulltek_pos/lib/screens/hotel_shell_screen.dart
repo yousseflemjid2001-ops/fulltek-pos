@@ -4,6 +4,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
 import 'hotel_crm_view.dart';
+import 'hotel_direct_portal_view.dart';
 import 'hotel_finance_view.dart';
 import 'hotel_night_audit_pro_view.dart';
 import 'hotel_pms_view.dart';
@@ -82,6 +83,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
         return (
           'Night Audit & KPIs Direction (USALI)',
           'Clôture journalière 1-clic · Taux d\'Occupation, ADR, RevPAR, TRevPAR & Flash Report WhatsApp'
+        );
+      case 'direct_portal':
+        return (
+          'Moteur de Réservation Direct (0 %) & Portail Client QR',
+          'Lien réservation en ligne sans commission, Chevalets QR Chambres & Boîte de réception demandes clients'
         );
       case 'room_service':
         return (
@@ -269,6 +275,15 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                       ),
                       const SizedBox(height: 12),
                       _navGroupLabel('SERVICES HÔTELIERS'),
+                      _navItem(
+                        id: 'direct_portal',
+                        icon: Icons.qr_code_2_rounded,
+                        label: 'Booking Direct & QR',
+                        badge: _hotel.pendingGuestRequestsCount > 0
+                            ? '${_hotel.pendingGuestRequestsCount}'
+                            : null,
+                        badgeColor: Colors.redAccent,
+                      ),
                       _navItem(
                         id: 'room_service',
                         icon: Icons.room_service_rounded,
@@ -470,6 +485,8 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                         'crm_clients' => HotelCrmView(store: store),
                         'night_audit' =>
                             HotelNightAuditProView(store: store, initialTab: 0),
+                        'direct_portal' =>
+                            HotelDirectPortalView(store: store, initialTab: 0),
                         'room_service' => HotelServicesView(
                             store: store,
                             initialTab: 0,

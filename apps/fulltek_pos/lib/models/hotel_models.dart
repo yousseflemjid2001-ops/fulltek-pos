@@ -1349,3 +1349,145 @@ class HotelOtaCommission {
         reconciled: j['reconciled'] == true,
       );
 }
+
+// ==================== SPRINT 7 : BOOKING ENGINE DIRECT (0%) & PORTAIL CLIENT QR ====================
+
+class HotelDirectBookingSettings {
+  final bool enabled;
+  final String tagline;
+  final String wifiSsid;
+  final String wifiPassword;
+  final String breakfastHours;
+  final String whatsappNumber;
+  final double depositPct; // e.g. 30%
+  final String googleReviewUrl;
+
+  const HotelDirectBookingSettings({
+    this.enabled = true,
+    this.tagline = 'Réservez en direct au meilleur tarif garanti (0 % commission)',
+    this.wifiSsid = 'FullTek-Hotel-VIP',
+    this.wifiPassword = 'Palace2026',
+    this.breakfastHours = '06h30 - 10h30',
+    this.whatsappNumber = '',
+    this.depositPct = 30,
+    this.googleReviewUrl = '',
+  });
+
+  HotelDirectBookingSettings copyWith({
+    bool? enabled,
+    String? tagline,
+    String? wifiSsid,
+    String? wifiPassword,
+    String? breakfastHours,
+    String? whatsappNumber,
+    double? depositPct,
+    String? googleReviewUrl,
+  }) =>
+      HotelDirectBookingSettings(
+        enabled: enabled ?? this.enabled,
+        tagline: tagline ?? this.tagline,
+        wifiSsid: wifiSsid ?? this.wifiSsid,
+        wifiPassword: wifiPassword ?? this.wifiPassword,
+        breakfastHours: breakfastHours ?? this.breakfastHours,
+        whatsappNumber: whatsappNumber ?? this.whatsappNumber,
+        depositPct: depositPct ?? this.depositPct,
+        googleReviewUrl: googleReviewUrl ?? this.googleReviewUrl,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'tagline': tagline,
+        'wifiSsid': wifiSsid,
+        'wifiPassword': wifiPassword,
+        'breakfastHours': breakfastHours,
+        'whatsappNumber': whatsappNumber,
+        'depositPct': depositPct,
+        'googleReviewUrl': googleReviewUrl,
+      };
+
+  factory HotelDirectBookingSettings.fromJson(Map<String, dynamic> j) =>
+      HotelDirectBookingSettings(
+        enabled: j['enabled'] != false,
+        tagline: '${j['tagline'] ?? 'Réservez en direct au meilleur tarif garanti (0 % commission)'}',
+        wifiSsid: '${j['wifiSsid'] ?? 'FullTek-Hotel-VIP'}',
+        wifiPassword: '${j['wifiPassword'] ?? 'Palace2026'}',
+        breakfastHours: '${j['breakfastHours'] ?? '06h30 - 10h30'}',
+        whatsappNumber: '${j['whatsappNumber'] ?? ''}',
+        depositPct: (j['depositPct'] as num?)?.toDouble() ?? 30,
+        googleReviewUrl: '${j['googleReviewUrl'] ?? ''}',
+      );
+}
+
+class HotelGuestPortalRequest {
+  final String id;
+  final String createdAt;
+  final String roomNumber;
+  final String reservationId;
+  final String guestName;
+  /// ROOM_SERVICE | HOUSEKEEPING | MAINTENANCE | CONCIERGE | CHECKOUT
+  final String category;
+  final String title;
+  final String details;
+  final double amountMru;
+  /// NEW | IN_PROGRESS | DONE
+  final String status;
+  final String handledBy;
+
+  const HotelGuestPortalRequest({
+    required this.id,
+    required this.createdAt,
+    required this.roomNumber,
+    this.reservationId = '',
+    this.guestName = '',
+    required this.category,
+    required this.title,
+    this.details = '',
+    this.amountMru = 0,
+    this.status = 'NEW',
+    this.handledBy = '',
+  });
+
+  HotelGuestPortalRequest copyWith({String? status, String? handledBy}) =>
+      HotelGuestPortalRequest(
+        id: id,
+        createdAt: createdAt,
+        roomNumber: roomNumber,
+        reservationId: reservationId,
+        guestName: guestName,
+        category: category,
+        title: title,
+        details: details,
+        amountMru: amountMru,
+        status: status ?? this.status,
+        handledBy: handledBy ?? this.handledBy,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'createdAt': createdAt,
+        'roomNumber': roomNumber,
+        'reservationId': reservationId,
+        'guestName': guestName,
+        'category': category,
+        'title': title,
+        'details': details,
+        'amountMru': amountMru,
+        'status': status,
+        'handledBy': handledBy,
+      };
+
+  factory HotelGuestPortalRequest.fromJson(Map<String, dynamic> j) =>
+      HotelGuestPortalRequest(
+        id: '${j['id'] ?? ''}',
+        createdAt: '${j['createdAt'] ?? ''}',
+        roomNumber: '${j['roomNumber'] ?? ''}',
+        reservationId: '${j['reservationId'] ?? ''}',
+        guestName: '${j['guestName'] ?? ''}',
+        category: '${j['category'] ?? 'CONCIERGE'}',
+        title: '${j['title'] ?? ''}',
+        details: '${j['details'] ?? ''}',
+        amountMru: (j['amountMru'] as num?)?.toDouble() ?? 0,
+        status: '${j['status'] ?? 'NEW'}',
+        handledBy: '${j['handledBy'] ?? ''}',
+      );
+}

@@ -16,8 +16,8 @@
 | 6 | **Services Hôteliers (Room Service, MICE, Valet, Spa)** | Room Service, Minibar déstocké, MICE + BEO, Valet, Spa/Piscine, Conciergerie | Oui (Phase 2 & 3) | Room Service/Extras, MICE basique + PDF/WhatsApp, Parking/Valet Hôtel | 🟡 **55 %** |
 | 7 | **Yield Management, Saisons & Multi-Devises** | Saisons, MinLOS, Stop-Sell, Prix dynamique par occupation, MRU/EUR/USD, Taxe séjour | Oui (Phase 2 & 3) | **FAIT** : Simulateur & Yield RMS par occupation, Saisons & Restrictions (MinLOS/CTA/CTD/Stop-Sell), Codes Promo, Multi-Devises (MRU/EUR/USD/MAD/XOF) & Déclaration Taxe Séjour/TPT/TVA PDF | 🟢 **95 %** |
 | 8 | **Night Audit, Compta USALI & Anti-Fraude** | Night Audit 5 étapes, Main Courante, USALI complet, Budget, Commissions OTA, Audit Trail | Oui (Phase 2) | **FAIT** : Assistant Night Audit 5 étapes, Main Courante PDF/Excel, Flash WhatsApp, Forecast 7/30/60/90j, Budget USALI vs Réalisé, Commissions OTA & Audit Trail Anti-Fraude | 🟢 **95 %** |
-| 9 | **Parcours Client WhatsApp & Portail QR** | Pré-Check-In mobile, Upsell pré-arrivée, QR Room Service/Concierge, Avis post-séjour | Oui (Phase 2 & 3) | Envoi Facture PDF & Flash Report WhatsApp ; pas de portail QR ni scénarios auto | 🔴 **20 %** |
-| 10 | **Moteur de Réservation Direct (0 % com.)** | Site réservation public, dispo temps réel, paiement acompte en ligne | Oui (Phase 3) | Non implémenté | 🔴 **0 %** |
+| 9 | **Parcours Client WhatsApp & Portail QR** | Pré-Check-In mobile, Upsell pré-arrivée, QR Room Service/Concierge, Avis post-séjour | Oui (Phase 2 & 3) | **FAIT** : Portail Client QR live (`/guest/:code/:ch`), Chevalets QR A4, Boîte demandes QR + Parcours WhatsApp FR/AR/EN | 🟢 **95 %** |
+| 10 | **Moteur de Réservation Direct (0 % com.)** | Site réservation public, dispo temps réel, paiement acompte en ligne | Oui (Phase 3) | **FAIT** : Page publique live (`/book/:code`) 0 % commission + injection auto dans le Rack PMS + Affiche QR A4 | 🟢 **95 %** |
 | 11 | **Channel Manager (Booking, Expedia, Airbnb)** | Synchro bi-directionnelle iCal + API (Dispos, Prix, Restrictions, VCC) | Oui (Phase 3) | Non implémenté | 🔴 **0 %** |
 | 12 | **IA Hôtelière, Multi-Hôtels & Hardware (Serrures)** | Concierge IA WhatsApp, Yield IA, Audit Anti-Fraude IA, Multi-propriétés, Serrures RFID | Oui (Phase 4) | Non implémenté | 🔴 **0 %** |
 
@@ -142,17 +142,10 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 7 — Moteur de Réservation Direct (0 % Commission) & Portail Client QR
 *Vendre sans payer 15-20 % de commission aux OTAs et digitaliser l'expérience client.*
 
-- [ ] **7.1 Booking Engine Direct (`book.full-tek.com/<hotel>`)**
-  - Page web responsive luxe aux couleurs de l'hôtel (FR / AR / EN).
-  - Recherche en temps réel sur les disponibilités du Rack PMS (dates, adultes, enfants, code promo).
-  - Galerie photos HD des catégories de chambres, équipements, choix du plan tarifaire (RO/BB/HB), ajout d'extras (transfert aéroport, lit bébé).
-  - Paiement d'acompte (Bankily / Masrvi / Carte) ou garantie → **injection instantanée dans le Rack PMS** + confirmation WhatsApp auto.
-- [ ] **7.2 Portail Client Sans App (QR Code en Chambre)**
-  - Le client scanne le QR Code de sa chambre 204 :
-    - **Pré-Check-In en ligne** avant l'arrivée (upload passeport + signature).
-    - **Commande Room Service / Minibar** directe vers la cuisine & le Folio.
-    - **Demandes Conciergerie & Housekeeping** (serviettes supplémentaires, oreiller, ménage maintenant, signaler une panne clim) → crée instantanément une tâche dans le PMS !
-    - **Consultation de sa note (Folio) en temps réel** + demande de Check-Out Express.
+- [x] **7.1 Booking Engine Direct (`api.full-tek.com/book/<hotel>`)**
+  - Page web responsive luxe aux couleurs de l'hôtel (0 % commission), recherche dates/catégories/plans tarifaires, garantie Bankily/Masrvi/Sedad/Sur Place, injection instantanée dans le Rack PMS + Affiche QR A4.
+- [x] **7.2 Portail Client Sans App (`api.full-tek.com/guest/<hotel>/<chambre>`)**
+  - Chevalets QR imprimables par chambre (Wi-Fi + Petit-déj), consultation du solde Folio en direct, demandes 1-clic (Serviettes, Ménage, Room Service, Maintenance, Taxi, Check-Out Express) arrivant dans la Boîte de Réception PMS.
 
 ---
 
