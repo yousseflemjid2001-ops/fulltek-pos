@@ -4086,18 +4086,24 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                         border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
                       ChoiceChip(
                         selected: folio == 'A',
                         label: const Text('Folio A (Principal)'),
                         onSelected: (_) => setD(() => folio = 'A'),
                       ),
-                      const SizedBox(width: 8),
                       ChoiceChip(
                         selected: folio == 'B',
                         label: const Text('Folio B (Extras)'),
                         onSelected: (_) => setD(() => folio = 'B'),
+                      ),
+                      ChoiceChip(
+                        selected: folio == 'C',
+                        label: const Text('Folio C (Tiers/Agence)'),
+                        onSelected: (_) => setD(() => folio = 'C'),
                       ),
                     ],
                   ),
@@ -4217,6 +4223,469 @@ class _HotelPmsViewState extends State<HotelPmsView> {
       amtCtrl.dispose();
     }
 
+    Future<void> openSplitLineDialog(HotelFolioLine line) async {
+      final half = (line.amountMru / 2).round();
+      final amtCtrl = TextEditingController(text: '$half');
+      String targetFolio = line.folioCode == 'A' ? 'B' : 'A';
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setD) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.call_split_rounded, color: Color(0xFF0D9488)),
+                SizedBox(width: 8),
+                Text('Fractionner Ligne Folio',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+              ],
+            ),
+            content: SizedBox(
+              width: 410,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('${line.label} (${line.amountMru.toStringAsFixed(0)} MRU)',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      ActionChip(
+                        label: Text('50 / 50 ($half MRU)'),
+                        onPressed: () => setD(() => amtCtrl.text = '$half'),
+                      ),
+                      ActionChip(
+                        label: Text(
+                            '25 % (${(line.amountMru * 0.25).round()} MRU)'),
+                        onPressed: () => setD(() => amtCtrl.text =
+                            '${(line.amountMru * 0.25).round()}'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amtCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Montant à transférer (Part 2 en MRU)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final f in const ['A', 'B', 'C'])
+                        ChoiceChip(
+                          selected: targetFolio == f,
+                          label: Text('Vers Folio $f'),
+                          onSelected: (_) => setD(() => targetFolio = f),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton(
+                onPressed: () {
+                  final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                  final err = _hotel.splitFolioLine(
+                    currentRes.id,
+                    line.id,
+                    splitAmountMru: amt,
+                    targetFolioCode: targetFolio,
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast(err ??
+                      '✅ Ligne fractionnée (${amt.toStringAsFixed(0)} MRU → Folio $targetFolio).');
+                },
+                child: const Text('Fractionner'),
+              ),
+            ],
+          ),
+        ),
+      );
+      amtCtrl.dispose();
+    }
+
+    Future<void> openTransferLineDialog(HotelFolioLine line) async {
+      final otherRooms = _hotel.reservations
+          .where((r) => r.id != currentRes.id && r.isActiveOnRack)
+          .toList();
+      if (otherRooms.isEmpty) {
+        _toast('Aucune autre chambre active disponible pour transfert.');
+        return;
+      }
+      String targetResId = otherRooms.first.id;
+      String targetFolio = 'A';
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setD) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.drive_file_move_rounded, color: Color(0xFF4F46E5)),
+                SizedBox(width: 8),
+                Text('Transférer vers une autre Chambre',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('${line.label} · ${line.amountMru.toStringAsFixed(0)} MRU',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: targetResId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Chambre / Client destinataire',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: otherRooms
+                        .map((r) => DropdownMenuItem(
+                              value: r.id,
+                              child: Text(
+                                  'Ch. ${_hotel.roomNumberFor(r.roomId)} · ${r.guestName} (${r.code})'),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setD(() => targetResId = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final f in const ['A', 'B', 'C'])
+                        ChoiceChip(
+                          selected: targetFolio == f,
+                          label: Text('Folio $f'),
+                          onSelected: (_) => setD(() => targetFolio = f),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton.icon(
+                icon: const Icon(Icons.send_rounded, size: 16),
+                label: const Text('Transférer'),
+                onPressed: () {
+                  final err = _hotel.transferFolioLineToRoom(
+                    currentRes.id,
+                    line.id,
+                    targetResId,
+                    targetFolioCode: targetFolio,
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast(err ?? '✅ Ligne transférée vers l\'autre chambre.');
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Future<void> openCreditNoteDialog({HotelFolioLine? refLine}) async {
+      String folio = refLine?.folioCode ?? 'A';
+      final amtCtrl = TextEditingController(
+          text: refLine != null ? refLine.amountMru.toStringAsFixed(0) : '');
+      final reasonCtrl = TextEditingController();
+      String? err;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setD) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.assignment_return_rounded, color: Colors.redAccent),
+                SizedBox(width: 8),
+                Text('Émettre un Avoir / Note de Crédit',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Conformité comptable : les lignes facturées ne sont jamais effacées silencieusement — un Avoir tracé est généré.',
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 6),
+                    Text(err!,
+                        style: const TextStyle(
+                            color: Colors.red,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700)),
+                  ],
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final f in const ['A', 'B', 'C'])
+                        ChoiceChip(
+                          selected: folio == f,
+                          label: Text('Folio $f'),
+                          onSelected: (_) => setD(() => folio = f),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: amtCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Montant de l\'Avoir (MRU) *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Motif comptable obligatoire *',
+                      hintText: 'ex: Erreur de saisie, Geste commercial Direction',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                icon: const Icon(Icons.check_rounded, size: 16),
+                label: const Text('Valider Avoir'),
+                onPressed: () {
+                  final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                  final resErr = _hotel.postCreditNote(
+                    currentRes.id,
+                    folioCode: folio,
+                    amountMru: amt,
+                    reason: reasonCtrl.text.trim(),
+                    refLineLabel: refLine?.label ?? '',
+                  );
+                  if (resErr != null) {
+                    setD(() => err = resErr);
+                    return;
+                  }
+                  Navigator.of(ctx).pop();
+                  _toast(
+                      '🧾 Avoir de ${amt.toStringAsFixed(0)} MRU émis sur Folio $folio.');
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+      amtCtrl.dispose();
+      reasonCtrl.dispose();
+    }
+
+    Future<void> openRoutingRulesDialog() async {
+      final rules = Map<String, String>.from(currentRes.routingRules);
+      final payerA = TextEditingController(
+          text: currentRes.folioPayers['A'] ??
+              (currentRes.companyName.isNotEmpty
+                  ? currentRes.companyName
+                  : 'Principal / Entreprise'));
+      final payerB = TextEditingController(
+          text: currentRes.folioPayers['B'] ?? 'Client Personnel');
+      final payerC = TextEditingController(
+          text: currentRes.folioPayers['C'] ?? 'Tiers / Agence / Divers');
+      bool noPost = currentRes.noPost;
+      final limitCtrl = TextEditingController(
+          text: currentRes.creditLimitMru.toStringAsFixed(0));
+
+      const categories = [
+        ('NIGHT', 'Hébergement / Nuitées'),
+        ('CITY_TAX', 'Taxe de séjour'),
+        ('POS_RESTO', 'Restaurant & Room Service POS'),
+        ('MINIBAR', 'Minibar'),
+        ('LAUNDRY', 'Blanchisserie / Pressing'),
+        ('SPA', 'Spa / Piscine / Transferts'),
+        ('PARKING', 'Parking & Valet'),
+      ];
+
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setD) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.alt_route_rounded, color: Color(0xFFD4AF37)),
+                SizedBox(width: 8),
+                Text('Routage Automatique, Payeurs & Sécurité Room Charge',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+              ],
+            ),
+            content: SizedBox(
+              width: 540,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('1. Payeurs par Folio (affichés sur les factures) :',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 12)),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: payerA,
+                            decoration: const InputDecoration(
+                                labelText: 'Payeur Folio A',
+                                isDense: true,
+                                border: OutlineInputBorder()),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: payerB,
+                            decoration: const InputDecoration(
+                                labelText: 'Payeur Folio B',
+                                isDense: true,
+                                border: OutlineInputBorder()),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: payerC,
+                            decoration: const InputDecoration(
+                                labelText: 'Payeur Folio C',
+                                isDense: true,
+                                border: OutlineInputBorder()),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                        '2. Routage Automatique des Prestations (POS / Extras → Folio) :',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 12)),
+                    const SizedBox(height: 6),
+                    for (final cat in categories)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                                child: Text(cat.$2,
+                                    style: const TextStyle(fontSize: 12))),
+                            SegmentedButton<String>(
+                              segments: const [
+                                ButtonSegment(value: 'A', label: Text('A')),
+                                ButtonSegment(value: 'B', label: Text('B')),
+                                ButtonSegment(value: 'C', label: Text('C')),
+                              ],
+                              selected: {
+                                rules[cat.$1] ??
+                                    (currentRes.autoRouteExtrasToFolioB &&
+                                            cat.$1 != 'NIGHT' &&
+                                            cat.$1 != 'CITY_TAX'
+                                        ? 'B'
+                                        : 'A')
+                              },
+                              onSelectionChanged: (s) =>
+                                  setD(() => rules[cat.$1] = s.first),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const Divider(height: 16),
+                    const Text('3. Sécurité Anti-Fraude Room Charge POS :',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 12)),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: noPost,
+                      title: const Text('Bloquer "No Post" (Interdit report Resto/Parking sur chambre)',
+                          style: TextStyle(fontSize: 12)),
+                      onChanged: (v) => setD(() => noPost = v),
+                    ),
+                    TextField(
+                      controller: limitCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Plafond Crédit Chambre (MRU · 0 = Illimité)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton.icon(
+                icon: const Icon(Icons.check_rounded, size: 16),
+                label: const Text('Enregistrer Routage'),
+                onPressed: () {
+                  _hotel.updateFolioRouting(
+                    currentRes.id,
+                    routingRules: rules,
+                    folioPayers: {
+                      'A': payerA.text.trim(),
+                      'B': payerB.text.trim(),
+                      'C': payerC.text.trim(),
+                    },
+                  );
+                  _hotel.updateFolioControls(
+                    currentRes.id,
+                    noPost: noPost,
+                    creditLimitMru: double.tryParse(limitCtrl.text.trim()) ?? 0,
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast('✅ Règles de routage & sécurité Folio enregistrées.');
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+      payerA.dispose();
+      payerB.dispose();
+      payerC.dispose();
+      limitCtrl.dispose();
+    }
+
     Widget buildFolioPane(String code, String title, Color accent) {
       final lines = currentRes.folioLines
           .where((l) => l.folioCode == code)
@@ -4235,13 +4704,17 @@ class _HotelPmsViewState extends State<HotelPmsView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title,
-                    style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 13.5,
-                        color: accent)),
+                Expanded(
+                  child: Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13,
+                          color: accent)),
+                ),
                 Text(
-                  'Solde : ${bal.toStringAsFixed(0)} MRU',
+                  '${bal.toStringAsFixed(0)} MRU',
                   style: TextStyle(
                       fontWeight: FontWeight.w900,
                       fontSize: 13,
@@ -4261,15 +4734,18 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (_, i) {
                         final l = lines[i];
+                        final isAvoir = l.kind == 'CREDIT_NOTE';
                         return ListTile(
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Text(l.label,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w700, fontSize: 12)),
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11.8,
+                                  color: isAvoir ? Colors.redAccent : null)),
                           subtitle: Text(
                             '${l.date}${l.detail.isNotEmpty ? ' · ${l.detail}' : ''}',
-                            style: const TextStyle(fontSize: 10.5),
+                            style: const TextStyle(fontSize: 10),
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -4278,17 +4754,60 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                 '${l.isCredit ? '-' : '+'}${l.amountMru.toStringAsFixed(0)} MRU',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w900,
-                                  fontSize: 12,
-                                  color: l.isCredit ? p.success : p.textPrimary,
+                                  fontSize: 11.5,
+                                  color: isAvoir
+                                      ? Colors.redAccent
+                                      : (l.isCredit
+                                          ? p.success
+                                          : p.textPrimary),
                                 ),
                               ),
-                              IconButton(
-                                tooltip:
-                                    'Basculer vers Folio ${code == 'A' ? 'B' : 'A'}',
-                                icon: const Icon(Icons.swap_horiz_rounded,
-                                    size: 18),
-                                onPressed: () => _hotel.toggleFolioLineSplit(
-                                    currentRes.id, l.id),
+                              PopupMenuButton<String>(
+                                tooltip: 'Actions ligne Folio',
+                                icon: const Icon(Icons.more_vert_rounded,
+                                    size: 17),
+                                onSelected: (action) {
+                                  if (action.startsWith('MOVE_')) {
+                                    final dst = action.substring(5);
+                                    _hotel.moveFolioLine(
+                                        currentRes.id, l.id, dst);
+                                    _toast('Ligne déplacée vers Folio $dst.');
+                                  } else if (action == 'SPLIT') {
+                                    openSplitLineDialog(l);
+                                  } else if (action == 'TRANSFER') {
+                                    openTransferLineDialog(l);
+                                  } else if (action == 'AVOIR') {
+                                    openCreditNoteDialog(refLine: l);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  for (final dst in const ['A', 'B', 'C'])
+                                    if (dst != code)
+                                      PopupMenuItem(
+                                        value: 'MOVE_$dst',
+                                        child: Text('↔️ Déplacer → Folio $dst',
+                                            style: const TextStyle(fontSize: 12)),
+                                      ),
+                                  if (!l.isCredit)
+                                    const PopupMenuItem(
+                                      value: 'SPLIT',
+                                      child: Text('✂️ Fractionner (50/50 / MRU)',
+                                          style: TextStyle(fontSize: 12)),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: 'TRANSFER',
+                                    child: Text('🏨 Transférer vers autre chambre',
+                                        style: TextStyle(fontSize: 12)),
+                                  ),
+                                  if (!l.isCredit)
+                                    const PopupMenuItem(
+                                      value: 'AVOIR',
+                                      child: Text('🧾 Émettre Avoir / Crédit',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.redAccent)),
+                                    ),
+                                ],
                               ),
                             ],
                           ),
@@ -4308,7 +4827,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   ),
                   onPressed: () => openPayFolioDialog(code),
                   icon: const Icon(Icons.payments_rounded, size: 15),
-                  label: Text('Encaisser Folio $code'),
+                  label: Text('Encaisser $code'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => printReportA4Html(
@@ -4316,7 +4835,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     _buildFolioInvoiceHtml(currentRes, folioFilter: code),
                   ),
                   icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
-                  label: Text('PDF Folio $code'),
+                  label: Text('PDF $code'),
                 ),
               ],
             ),
@@ -4333,6 +4852,18 @@ Séjour : ${currentRes.checkInDate} -> ${currentRes.checkOutDate}
 Total Prestations : *${currentRes.totalChargesMru.toStringAsFixed(0)} MRU*
 Total Réglé : ${currentRes.totalCreditsMru.toStringAsFixed(0)} MRU
 Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
+
+    final payerALbl = currentRes.folioPayers['A']?.trim().isNotEmpty == true
+        ? currentRes.folioPayers['A']!
+        : (currentRes.companyName.isNotEmpty
+            ? currentRes.companyName
+            : 'Principal / Entreprise');
+    final payerBLbl = currentRes.folioPayers['B']?.trim().isNotEmpty == true
+        ? currentRes.folioPayers['B']!
+        : 'Extras / Personnel';
+    final payerCLbl = currentRes.folioPayers['C']?.trim().isNotEmpty == true
+        ? currentRes.folioPayers['C']!
+        : 'Tiers / Agence';
 
     return Container(
       decoration: BoxDecoration(
@@ -4351,7 +4882,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SizedBox(
-                width: 330,
+                width: 310,
                 child: DropdownButtonFormField<String>(
                   value: currentRes.id,
                   isExpanded: true,
@@ -4379,15 +4910,42 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                   OutlinedButton.icon(
                     onPressed: currentRes.isInHouse ? openAddExtraDialog : null,
                     icon: const Icon(Icons.add_shopping_cart_rounded, size: 15),
-                    label: const Text('+ Extra (Minibar/Spa)'),
+                    label: const Text('+ Extra'),
                   ),
+                  OutlinedButton.icon(
+                    onPressed: openRoutingRulesDialog,
+                    icon: const Icon(Icons.alt_route_rounded, size: 15),
+                    label: Text(
+                      currentRes.noPost
+                          ? 'Routage · 🚫 No-Post'
+                          : 'Routage & Payeurs',
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => openCreditNoteDialog(),
+                    icon: const Icon(Icons.assignment_return_rounded,
+                        size: 15, color: Colors.redAccent),
+                    label: const Text('Avoir'),
+                  ),
+                  if (currentRes.isGroupBooking)
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.merge_type_rounded, size: 15),
+                      label: const Text('Consolider Groupe'),
+                      onPressed: () {
+                        final n = _hotel
+                            .consolidateGroupToMasterFolio(currentRes.groupId);
+                        _toast(n > 0
+                            ? '✅ $n ligne(s) consolidées sur le Master Folio !'
+                            : 'Master Folio déjà à jour.');
+                      },
+                    ),
                   OutlinedButton.icon(
                     onPressed: () => printReportA4Html(
                       'Facture Complète ${currentRes.code}',
                       _buildFolioInvoiceHtml(currentRes),
                     ),
                     icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
-                    label: const Text('Facture PDF A4'),
+                    label: const Text('Facture A4'),
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
@@ -4410,7 +4968,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                       buildPdfHtml: () => _buildFolioInvoiceHtml(currentRes),
                     ),
                     icon: const Icon(Icons.share_rounded, size: 15),
-                    label: const Text('WhatsApp PDF'),
+                    label: const Text('WhatsApp'),
                   ),
                   if (currentRes.isInHouse)
                     FilledButton.icon(
@@ -4424,7 +4982,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                             '✅ Check-Out validé pour Ch. $rmNum (marquée SALE pour Gouvernance).');
                       },
                       icon: const Icon(Icons.logout_rounded, size: 16),
-                      label: const Text('Valider Check-Out'),
+                      label: const Text('Check-Out'),
                     ),
                 ],
               ),
@@ -4437,16 +4995,24 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                 Expanded(
                   child: buildFolioPane(
                     'A',
-                    'Folio A · Principal / Entreprise${currentRes.companyName.isNotEmpty ? ' (${currentRes.companyName})' : ''}',
+                    'Folio A · $payerALbl',
                     const Color(0xFF1E3A8A),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: buildFolioPane(
                     'B',
-                    'Folio B · Extras / Personnel (Resto · Minibar · Parking)',
+                    'Folio B · $payerBLbl',
                     const Color(0xFF0D9488),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: buildFolioPane(
+                    'C',
+                    'Folio C · $payerCLbl',
+                    const Color(0xFF7C3AED),
                   ),
                 ),
               ],

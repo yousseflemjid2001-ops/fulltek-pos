@@ -1131,5 +1131,95 @@ void main() {
       expect(settled.totalChargesFor('B'), 2500);
       expect(settled.totalCreditsFor('B'), 2500);
     });
+
+    test(
+        'Full-Tek Hotel Folio Pro: Multi-Folios A/B/C, Routage Auto, Fractionnement, Transfert inter-chambres & Avoir',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_folio_pro_suite');
+      final r1 = hotel.createReservation(
+        guestName: 'M. Parent Ch.101',
+        roomId: 'RM-101',
+        checkInDate: hotel.businessDate,
+        checkOutDate: '2026-12-20',
+        nightlyRateMru: 15000,
+      );
+      final r2 = hotel.createReservation(
+        guestName: 'Enfants Ch.102',
+        roomId: 'RM-102',
+        checkInDate: hotel.businessDate,
+        checkOutDate: '2026-12-20',
+        nightlyRateMru: 15000,
+      );
+      hotel.checkIn(r1.id);
+      hotel.checkIn(r2.id);
+
+      // 1. Auto-routing rules: SPA -> Folio C, POS_RESTO -> Folio B
+      hotel.updateFolioRouting(
+        r1.id,
+        routingRules: const {'SPA': 'C', 'POS_RESTO': 'B'},
+        folioPayers: const {'A': 'Entreprise', 'B': 'Client', 'C': 'Agence'},
+      );
+      expect(
+        hotel.postRoomCharge(
+          reservationId: r1.id,
+          kind: 'SPA',
+          label: 'Massage Royal',
+          amountMru: 6000,
+        ),
+        isNull,
+      );
+      var cur1 = hotel.reservations.firstWhere((r) => r.id == r1.id);
+      expect(cur1.totalChargesFor('C'), 6000);
+
+      // 2. Split a 6000 MRU charge 50/50 between Folio C and Folio B
+      final spaLine = cur1.folioLines.firstWhere((l) => l.kind == 'SPA');
+      expect(
+        hotel.splitFolioLine(r1.id, spaLine.id,
+            splitAmountMru: 3000, targetFolioCode: 'B'),
+        isNull,
+      );
+      cur1 = hotel.reservations.firstWhere((r) => r.id == r1.id);
+      expect(cur1.totalChargesFor('C'), 3000);
+      expect(cur1.totalChargesFor('B'), 3000);
+
+      // 3. Inter-room transfer: move restaurant charge from Ch.102 -> Ch.101 Folio A
+      hotel.postRoomCharge(
+        reservationId: r2.id,
+        kind: 'POS_RESTO',
+        label: 'Dîner Enfants #99',
+        amountMru: 2400,
+      );
+      final r2Line = hotel.reservations
+          .firstWhere((r) => r.id == r2.id)
+          .folioLines
+          .firstWhere((l) => l.kind == 'POS_RESTO');
+      expect(
+        hotel.transferFolioLineToRoom(r2.id, r2Line.id, r1.id,
+            targetFolioCode: 'A'),
+        isNull,
+      );
+      cur1 = hotel.reservations.firstWhere((r) => r.id == r1.id);
+      expect(cur1.folioLines.any((l) => l.label.contains('Dîner Enfants #99')),
+          isTrue);
+
+      // 4. Official Credit Note (Avoir) with mandatory reason reduces Folio A balance
+      expect(
+        hotel.postCreditNote(r1.id,
+            folioCode: 'A', amountMru: 2400, reason: 'Geste commercial'),
+        isNull,
+      );
+      cur1 = hotel.reservations.firstWhere((r) => r.id == r1.id);
+      expect(cur1.totalCreditsFor('A'), 2400);
+
+      // 5. No-Post lock blocks POS Room Charge
+      hotel.updateFolioControls(r1.id, noPost: true, creditLimitMru: 50000);
+      final blocked = hotel.postRoomCharge(
+        reservationId: r1.id,
+        kind: 'POS_RESTO',
+        label: 'Bar',
+        amountMru: 500,
+      );
+      expect(blocked, isNotNull);
+    });
   });
 }

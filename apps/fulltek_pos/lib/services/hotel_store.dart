@@ -1067,10 +1067,13 @@ class HotelStore extends ChangeNotifier {
     if (r.creditLimitMru > 0 && (r.balanceDueMru + amountMru) > r.creditLimitMru) {
       return 'Plafond crédit chambre dépassé (${r.creditLimitMru.toStringAsFixed(0)} MRU max).';
     }
+    final routedByRule = r.routingRules[kind];
     final targetFolio = forceFolioCode ??
-        (r.autoRouteExtrasToFolioB && kind != 'NIGHT' && kind != 'CITY_TAX'
-            ? 'B'
-            : 'A');
+        ((routedByRule != null && routedByRule.isNotEmpty)
+            ? routedByRule
+            : (r.autoRouteExtrasToFolioB && kind != 'NIGHT' && kind != 'CITY_TAX'
+                ? 'B'
+                : 'A'));
     final line = HotelFolioLine(
       id: 'FL-${DateTime.now().microsecondsSinceEpoch}',
       date: businessDate,
@@ -1118,9 +1121,163 @@ class HotelStore extends ChangeNotifier {
     final r = reservations[idx];
     final updatedLines = r.folioLines.map((l) {
       if (l.id != lineId) return l;
-      return l.copyWith(folioCode: l.folioCode == 'A' ? 'B' : 'A');
+      final next = l.folioCode == 'A' ? 'B' : (l.folioCode == 'B' ? 'C' : 'A');
+      return l.copyWith(folioCode: next);
     }).toList();
     reservations[idx] = r.copyWith(folioLines: updatedLines);
+    _persist();
+  }
+
+  /// Moves a Folio line explicitly to Folio A, B, or C.
+  void moveFolioLine(String reservationId, String lineId, String targetFolioCode) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return;
+    final r = reservations[idx];
+    final updatedLines = r.folioLines
+        .map((l) => l.id == lineId ? l.copyWith(folioCode: targetFolioCode) : l)
+        .toList();
+    reservations[idx] = r.copyWith(folioLines: updatedLines);
+    _persist();
+  }
+
+  /// Splits a single Folio charge line into 2 lines across folios (e.g. 50/50 or custom MRU).
+  String? splitFolioLine(
+    String reservationId,
+    String lineId, {
+    required double splitAmountMru,
+    required String targetFolioCode,
+  }) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return 'Réservation introuvable.';
+    final r = reservations[idx];
+    final lIdx = r.folioLines.indexWhere((l) => l.id == lineId);
+    if (lIdx < 0) return 'Ligne folio introuvable.';
+    final orig = r.folioLines[lIdx];
+    if (orig.isCredit) return 'Impossible de fractionner un règlement ou avoir.';
+    if (splitAmountMru <= 0 || splitAmountMru >= orig.amountMru) {
+      return 'Montant de fractionnement invalide (doit être entre 1 et ${(orig.amountMru - 1).toStringAsFixed(0)} MRU).';
+    }
+    final remaining = orig.amountMru - splitAmountMru;
+    final nextLines = List<HotelFolioLine>.from(r.folioLines);
+    nextLines[lIdx] = orig.copyWith(
+      amountMru: remaining,
+      detail: [
+        if (orig.detail.isNotEmpty) orig.detail,
+        'Fractionné (Part 1)'
+      ].join(' · '),
+    );
+    nextLines.insert(
+      lIdx + 1,
+      HotelFolioLine(
+        id: 'FL-SPL-${DateTime.now().microsecondsSinceEpoch}',
+        date: orig.date,
+        folioCode: targetFolioCode,
+        kind: orig.kind,
+        label: '${orig.label} (Part 2)',
+        amountMru: splitAmountMru,
+        detail: 'Fractionné depuis Folio ${orig.folioCode}',
+        refId: orig.id,
+      ),
+    );
+    reservations[idx] = r.copyWith(folioLines: nextLines);
+    _persist();
+    return null;
+  }
+
+  /// Transfers a Folio line from one room/reservation to another active room (Inter-Room Transfer).
+  String? transferFolioLineToRoom(
+    String sourceResId,
+    String lineId,
+    String targetResId, {
+    String targetFolioCode = 'A',
+  }) {
+    if (sourceResId == targetResId) {
+      return 'Sélectionnez une chambre différente.';
+    }
+    final sIdx = reservations.indexWhere((r) => r.id == sourceResId);
+    final tIdx = reservations.indexWhere((r) => r.id == targetResId);
+    if (sIdx < 0 || tIdx < 0) return 'Réservation source ou cible introuvable.';
+    final src = reservations[sIdx];
+    final dst = reservations[tIdx];
+    final lIdx = src.folioLines.indexWhere((l) => l.id == lineId);
+    if (lIdx < 0) return 'Ligne folio introuvable.';
+    final line = src.folioLines[lIdx];
+
+    final srcLines = List<HotelFolioLine>.from(src.folioLines)..removeAt(lIdx);
+    final dstLines = List<HotelFolioLine>.from(dst.folioLines)
+      ..add(HotelFolioLine(
+        id: 'FL-TRF-${DateTime.now().microsecondsSinceEpoch}',
+        date: line.date,
+        folioCode: targetFolioCode,
+        kind: line.kind,
+        label: '[Ch. ${roomNumberFor(src.roomId)}] ${line.label}',
+        amountMru: line.amountMru,
+        detail: 'Transféré depuis ${src.code} (${src.guestName})',
+        payMethod: line.payMethod,
+        refId: src.code,
+      ));
+    reservations[sIdx] = src.copyWith(folioLines: srcLines);
+    reservations[tIdx] = dst.copyWith(folioLines: dstLines);
+    _persist();
+    return null;
+  }
+
+  /// Posts an official Credit Note (Avoir / Correction comptable) with mandatory reason.
+  String? postCreditNote(
+    String reservationId, {
+    required String folioCode,
+    required double amountMru,
+    required String reason,
+    String refLineLabel = '',
+  }) {
+    if (amountMru <= 0) return 'Le montant de l\'avoir doit être positif.';
+    if (reason.trim().isEmpty) return 'Un motif comptable est obligatoire pour un Avoir.';
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return 'Réservation introuvable.';
+    final r = reservations[idx];
+    final line = HotelFolioLine(
+      id: 'FL-AV-${DateTime.now().microsecondsSinceEpoch}',
+      date: businessDate,
+      folioCode: folioCode,
+      kind: 'CREDIT_NOTE',
+      label:
+          'Avoir / Note de Crédit${refLineLabel.isNotEmpty ? " ($refLineLabel)" : ""}',
+      amountMru: amountMru,
+      detail: 'Motif : ${reason.trim()}',
+      payMethod: 'AVOIR',
+    );
+    reservations[idx] = r.copyWith(folioLines: [...r.folioLines, line]);
+    _persist();
+    return null;
+  }
+
+  /// Updates automatic routing rules by charge category & custom payer labels for Folio A/B/C.
+  void updateFolioRouting(
+    String reservationId, {
+    required Map<String, String> routingRules,
+    required Map<String, String> folioPayers,
+  }) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return;
+    reservations[idx] = reservations[idx].copyWith(
+      routingRules: Map<String, String>.from(routingRules),
+      folioPayers: Map<String, String>.from(folioPayers),
+    );
+    _persist();
+  }
+
+  /// Updates No-Post lock and Room Credit Limit live from the Folio screen.
+  void updateFolioControls(
+    String reservationId, {
+    required bool noPost,
+    required double creditLimitMru,
+  }) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return;
+    reservations[idx] = reservations[idx].copyWith(
+      noPost: noPost,
+      creditLimitMru: creditLimitMru < 0 ? 0 : creditLimitMru,
+    );
     _persist();
   }
 

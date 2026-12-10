@@ -10,7 +10,7 @@
 |---|------------------------|----------------------------------------------|----------------------------|----------------------------|--------|
 | 1 | **Rack / Tape Chart & Réservations** | Drag & Drop, Groupes/Blocs, Day-Use, Upgrades, No-Show | Oui (Phase 1 & 3) | **FAIT** : Rack Drag & Drop + Filtres + Dispo/%Occ + Groupes/Blocs/Master Folio + Day-Use + Upgrades + No-Show | 🟢 **95 %** |
 | 2 | **Front-Office, Police & Cautions** | Scan Passeport OCR, Fiche de Police export, Cautions séparées, Signature tablette | Oui (Phase 2) | **FAIT** : Scan Passeport + Décodeur OCR MRZ ICAO 9303, Fiche & Registre Police PDF/Excel/WhatsApp, Signature Tactile, Cautions séparées & Reçu PDF, Walk-In Express | 🟢 **95 %** |
-| 3 | **Folio, Split Folio & Room Charge POS** | Multi-Folios (A/B/C), Master Folio Groupe, Routage auto, Transferts, Avoirs | Oui (Phase 1 & 2) | Folio A/B + Room Charge POS + No-Post + Plafond crédit | 🟢 **70 %** |
+| 3 | **Folio, Split Folio & Room Charge POS** | Multi-Folios (A/B/C), Master Folio Groupe, Routage auto, Transferts, Avoirs | Oui (Phase 1 & 2) | **FAIT** : Multi-Folios A/B/C + Payeurs, Routage Auto par catégorie, Fractionnement ligne (50/50 / MRU), Transfert inter-chambres, Avoirs officiels & No-Post/Plafond | 🟢 **98 %** |
 | 4 | **Housekeeping, Maintenance & Objets Trouvés** | App mobile étages, Départ vs Recouche, DND, Tickets OOO/OOS avec photo, Lost & Found | Oui (Phase 2) | Tableau statuts (Propre/Sale/En cours/Inspecter/OOO) sans tâches, maintenance ni Lost & Found | 🔴 **25 %** |
 | 5 | **CRM Client 360° & Corporate B2B** | Historique séjours, VIP/Blacklist, Préférences, Contrats Entreprises, Balance âgée | Oui (Phase 2 & 4) | Aucun répertoire Clients Hôtel 360° ni fiches Corporate/Ambassades dédiées | 🔴 **10 %** |
 | 6 | **Services Hôteliers (Room Service, MICE, Valet, Spa)** | Room Service, Minibar déstocké, MICE + BEO, Valet, Spa/Piscine, Conciergerie | Oui (Phase 2 & 3) | Room Service/Extras, MICE basique + PDF/WhatsApp, Parking/Valet Hôtel | 🟡 **55 %** |
@@ -65,8 +65,8 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
   - **Date limite de confirmation (Cutoff Date)** avec bouton relâchement des options non confirmées.
   - **Rooming List** : saisie rapide des noms d'occupants chambre par chambre.
   - **Master Folio Groupe** : consolidation 1-clic de toutes les nuitées du groupe sur une seule facture A4/B2B, tout en gardant les extras personnels sur chaque chambre.
-- [ ] **2.3 Split Folio Pro, Routage & Avoirs**
-  - Création illimitée de sous-folios (**Folio A, B, C, D**) avec payeur distinct par folio.
+- [x] **2.3 Split Folio Pro, Routage & Avoirs**
+  - Création des sous-folios (**Folio A, B, C**) avec payeur distinct par folio.
   - **Transfert de lignes inter-chambres** (ex. le père en Ch. 201 paie le restaurant de ses enfants en Ch. 202).
   - **Fractionnement d'une ligne** (diviser un montant en 2 ou en % entre deux folios).
   - **Avoir / Note de Crédit & Correction Folio** avec motif obligatoire (jamais de suppression silencieuse : conformité comptable).

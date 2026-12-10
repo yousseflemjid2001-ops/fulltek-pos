@@ -144,16 +144,23 @@ class HotelFolioLine {
     this.refId = '',
   });
 
-  bool get isCredit => kind == 'PAYMENT' || kind == 'DEPOSIT';
+  bool get isCredit =>
+      kind == 'PAYMENT' || kind == 'DEPOSIT' || kind == 'CREDIT_NOTE';
 
-  HotelFolioLine copyWith({String? folioCode}) => HotelFolioLine(
+  HotelFolioLine copyWith({
+    String? folioCode,
+    double? amountMru,
+    String? label,
+    String? detail,
+  }) =>
+      HotelFolioLine(
         id: id,
         date: date,
         folioCode: folioCode ?? this.folioCode,
         kind: kind,
-        label: label,
-        amountMru: amountMru,
-        detail: detail,
+        label: label ?? this.label,
+        amountMru: amountMru ?? this.amountMru,
+        detail: detail ?? this.detail,
         payMethod: payMethod,
         refId: refId,
       );
@@ -238,6 +245,9 @@ class HotelReservation {
   final double securityDepositRetainedMru;
   final String securityDepositNote;
   final String securityDepositDate;
+  // --- Pilier 3: Multi-Folios (A/B/C), Payeurs & Routage Auto par Catégorie ---
+  final Map<String, String> folioPayers;
+  final Map<String, String> routingRules;
 
   const HotelReservation({
     required this.id,
@@ -290,6 +300,8 @@ class HotelReservation {
     this.securityDepositRetainedMru = 0,
     this.securityDepositNote = '',
     this.securityDepositDate = '',
+    this.folioPayers = const {},
+    this.routingRules = const {},
   });
 
   bool get isGroupBooking => groupId.isNotEmpty;
@@ -387,6 +399,8 @@ class HotelReservation {
     double? securityDepositRetainedMru,
     String? securityDepositNote,
     String? securityDepositDate,
+    Map<String, String>? folioPayers,
+    Map<String, String>? routingRules,
   }) =>
       HotelReservation(
         id: id,
@@ -444,6 +458,8 @@ class HotelReservation {
             securityDepositRetainedMru ?? this.securityDepositRetainedMru,
         securityDepositNote: securityDepositNote ?? this.securityDepositNote,
         securityDepositDate: securityDepositDate ?? this.securityDepositDate,
+        folioPayers: folioPayers ?? this.folioPayers,
+        routingRules: routingRules ?? this.routingRules,
       );
 
   Map<String, dynamic> toJson() => {
@@ -497,6 +513,8 @@ class HotelReservation {
         'securityDepositRetainedMru': securityDepositRetainedMru,
         'securityDepositNote': securityDepositNote,
         'securityDepositDate': securityDepositDate,
+        'folioPayers': folioPayers,
+        'routingRules': routingRules,
       };
 
   factory HotelReservation.fromJson(Map<String, dynamic> j) => HotelReservation(
@@ -555,6 +573,14 @@ class HotelReservation {
             (j['securityDepositRetainedMru'] as num?)?.toDouble() ?? 0,
         securityDepositNote: '${j['securityDepositNote'] ?? ''}',
         securityDepositDate: '${j['securityDepositDate'] ?? ''}',
+        folioPayers: (j['folioPayers'] is Map)
+            ? (j['folioPayers'] as Map)
+                .map((k, v) => MapEntry('$k', '$v'))
+            : const {},
+        routingRules: (j['routingRules'] is Map)
+            ? (j['routingRules'] as Map)
+                .map((k, v) => MapEntry('$k', '$v'))
+            : const {},
       );
 }
 
