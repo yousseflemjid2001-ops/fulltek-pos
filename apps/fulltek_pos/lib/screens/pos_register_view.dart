@@ -6424,106 +6424,48 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           ),
           const SizedBox(height: 8),
 
-          // Action row: 2 Large Visual Primary Buttons (Envoyer Cuisine [F3] + Note [F5])
-          // Secondary actions (Qté, Remise, Diviser Note, Retour/Offert, Mixte, Compte) live cleanly in Plus [F9].
-          Row(
-            children: [
-              Expanded(
-                flex: 13,
-                child: FilledButton(
-                  key: const Key('send_kitchen_btn'),
-                  onPressed: hasUnsent ? _sendToKitchen : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFEA580C),
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor:
-                        const Color(0xFFEA580C).withValues(alpha: 0.24),
-                    disabledForegroundColor: p.textMuted,
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 12, horizontal: 10),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(Icons.soup_kitchen_rounded,
-                            size: 19, color: Colors.white),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          '${i18n.t('send_kitchen')} [F3]',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.8,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 9,
-                child: OutlinedButton(
-                  key: const Key('print_addition_btn'),
-                  onPressed: items.isNotEmpty ? _printAddition : null,
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor:
-                        const Color(0xFF0284C7).withValues(alpha: 0.14),
-                    foregroundColor:
-                        Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF38BDF8)
-                            : const Color(0xFF0369A1),
-                    side: BorderSide(
-                      width: 1.4,
-                      color:
-                          items.isNotEmpty ? const Color(0xFF0284C7) : p.border,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 12, horizontal: 8),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.receipt_long_rounded, size: 19),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          store.lang == 'ar' ? 'فاتورة [F5]' : 'Note [F5]',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12.5, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // 5 Large Visual 1-Click Payment Buttons: Cash + 4 Mauritanian Wallets (Bankily, Sedad, Masrivi, Bimbank)
+          // Uniform 3x3 POS Action & Payment Grid — all 9 buttons share the exact same size
+          // with distinct colors, icons & Mauritanian wallet badges.
           Column(
             children: [
+              // Row 1: Envoyer Cuisine [F3] | Note [F5] | Plus [F9]
+              Row(
+                children: [
+                  _quickPayChip(
+                    key: const Key('send_kitchen_btn'),
+                    label: store.lang == 'ar' ? 'المطبخ' : 'Cuisine',
+                    sublabel: '[F3]',
+                    color: const Color(0xFFEA580C),
+                    icon: Icons.soup_kitchen_rounded,
+                    onTap: hasUnsent ? _sendToKitchen : null,
+                  ),
+                  const SizedBox(width: 6),
+                  _quickPayChip(
+                    key: const Key('print_addition_btn'),
+                    label: store.lang == 'ar' ? 'فاتورة' : 'Note',
+                    sublabel: '[F5]',
+                    color: const Color(0xFF0284C7),
+                    icon: Icons.receipt_long_rounded,
+                    onTap: items.isNotEmpty ? _printAddition : null,
+                  ),
+                  const SizedBox(width: 6),
+                  _quickPayChip(
+                    key: const Key('pos_quick_functions_btn'),
+                    label: store.lang == 'ar' ? 'المزيد' : 'Plus',
+                    sublabel: '[F9]',
+                    color: const Color(0xFF6D28D9),
+                    icon: Icons.apps_rounded,
+                    onTap: _openPosQuickFunctionsSheet,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              // Row 2: Cash | Bankily | Sedad
               Row(
                 children: [
                   _quickPayChip(
                     key: const Key('quick_pay_cash_btn'),
-                    label: store.lang == 'ar' ? 'نقداً (Cash)' : 'Cash',
+                    label: store.lang == 'ar' ? 'نقداً' : 'Cash',
                     color: const Color(0xFF059669),
                     icon: Icons.payments_rounded,
                     onTap: canPay
@@ -6545,9 +6487,9 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   _quickPayChip(
                     key: const Key('quick_pay_sedad_btn'),
                     label: 'Sedad',
-                    color: const Color(0xFF0284C7),
+                    color: const Color(0xFF0891B2),
                     badgeCode: 'S',
-                    badgeAccent: const Color(0xFF0369A1),
+                    badgeAccent: const Color(0xFF0E7490),
                     onTap: canPay
                         ? () => _quickPaySingle(PaymentMethod.sedad)
                         : null,
@@ -6555,6 +6497,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 ],
               ),
               const SizedBox(height: 6),
+              // Row 3: Masrivi | Bimbank | Encaisser [F2] (or Clôturer Offert)
               Row(
                 children: [
                   _quickPayChip(
@@ -6578,89 +6521,45 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         ? () => _quickPaySingle(PaymentMethod.bimbank)
                         : null,
                   ),
+                  const SizedBox(width: 6),
+                  if (items.isNotEmpty && (order?.netTotal ?? 0) <= 0.01)
+                    _quickPayChip(
+                      key: const Key('close_comp_ticket_btn'),
+                      label: store.lang == 'ar' ? 'ضيافة' : 'Offert',
+                      sublabel: '0 MRU',
+                      color: const Color(0xFF16A34A),
+                      icon: Icons.card_giftcard_rounded,
+                      onTap: store.canCurrent(PosPermission.checkout)
+                          ? () {
+                              final closed = store.completeCheckout(const []);
+                              if (closed != null && mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      store.lang == 'ar'
+                                          ? '🎁 تم إغلاق التذكرة ${closed.ticketNumber} (ضيافة · 0 أوقية)'
+                                          : '🎁 Ticket ${closed.ticketNumber} clôturé (OFFERT · 0 MRU)',
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
+                          : null,
+                    )
+                  else
+                    _quickPayChip(
+                      key: const Key('open_checkout_btn'),
+                      label: store.lang == 'ar' ? 'تحصيل' : 'Encaisser',
+                      sublabel:
+                          '${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
+                      color: const Color(0xFF0F172A),
+                      icon: Icons.point_of_sale_rounded,
+                      onTap: canPay ? _openCheckout : null,
+                    ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 8),
-
-          // Primary Checkout Button (or Close 0 MRU Comp Ticket)
-          if (items.isNotEmpty && (order?.netTotal ?? 0) <= 0.01)
-            ElevatedButton.icon(
-              key: const Key('close_comp_ticket_btn'),
-              onPressed: store.canCurrent(PosPermission.checkout)
-                  ? () {
-                      final closed = store.completeCheckout(const []);
-                      if (closed != null && mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              store.lang == 'ar'
-                                  ? '🎁 تم إغلاق التذكرة ${closed.ticketNumber} (ضيافة · 0 أوقية)'
-                                  : '🎁 Ticket ${closed.ticketNumber} clôturé (OFFERT · 0 MRU)',
-                            ),
-                          ),
-                        );
-                      }
-                    }
-                  : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: p.success,
-                foregroundColor: Colors.white,
-              ),
-              icon: const Icon(Icons.card_giftcard_rounded),
-              label: Text(
-                store.lang == 'ar'
-                    ? 'إغلاق ضيافة · 0 أوقية'
-                    : 'CLÔTURER OFFERT · 0 MRU',
-                style: const TextStyle(
-                    fontSize: 14.5, fontWeight: FontWeight.w900),
-              ),
-            )
-          else
-            Row(
-              children: [
-                OutlinedButton(
-                  key: const Key('pos_quick_functions_btn'),
-                  style: OutlinedButton.styleFrom(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: isCompact ? 9 : 11, vertical: 13),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onPressed: _openPosQuickFunctionsSheet,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.apps_rounded, size: 18),
-                      const SizedBox(width: 4),
-                      Text(
-                        store.lang == 'ar' ? 'المزيد [F9]' : 'Plus [F9]',
-                        style: const TextStyle(
-                            fontSize: 11.5, fontWeight: FontWeight.w800),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    key: const Key('open_checkout_btn'),
-                    onPressed: canPay ? _openCheckout : null,
-                    icon: const Icon(Icons.point_of_sale_rounded, size: 19),
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '${i18n.t('checkout').toUpperCase()} [F2] · ${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
-                        style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w900),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
         ],
       ),
     );
@@ -8407,6 +8306,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   Widget _quickPayChip({
     required Key key,
     required String label,
+    String? sublabel,
     required Color color,
     IconData? icon,
     String? badgeCode,
@@ -8415,65 +8315,87 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   }) {
     final active = onTap != null;
     return Expanded(
-      child: Material(
-        color: active ? color : color.withValues(alpha: 0.35),
-        elevation: active ? 1.5 : 0,
-        borderRadius: BorderRadius.circular(11),
-        child: InkWell(
-          key: key,
-          onTap: onTap,
+      child: SizedBox(
+        height: 48,
+        child: Material(
+          color: active ? color : color.withValues(alpha: 0.35),
+          elevation: active ? 1.5 : 0,
           borderRadius: BorderRadius.circular(11),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[
-                  Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.22),
-                      borderRadius: BorderRadius.circular(7),
+          child: InkWell(
+            key: key,
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(11),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.20),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Icon(icon, color: Colors.white, size: 16.5),
                     ),
-                    child: Icon(icon, color: Colors.white, size: 17),
-                  ),
-                  const SizedBox(width: 6),
-                ] else if (badgeCode != null) ...[
-                  Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                    child: Center(
-                      child: Text(
-                        badgeCode,
-                        style: TextStyle(
-                          color: badgeAccent ?? color,
-                          fontWeight: FontWeight.w900,
-                          fontSize: badgeCode.length > 1 ? 10.5 : 13,
-                          letterSpacing: -0.5,
+                    const SizedBox(width: 6),
+                  ] else if (badgeCode != null) ...[
+                    Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Center(
+                        child: Text(
+                          badgeCode,
+                          style: TextStyle(
+                            color: badgeAccent ?? color,
+                            fontWeight: FontWeight.w900,
+                            fontSize: badgeCode.length > 1 ? 10.5 : 13,
+                            letterSpacing: -0.5,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 12.2,
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 11.8,
+                            height: 1.1,
+                          ),
+                        ),
+                        if (sublabel != null && sublabel.isNotEmpty)
+                          Text(
+                            sublabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.86),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 9.8,
+                              height: 1.15,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
