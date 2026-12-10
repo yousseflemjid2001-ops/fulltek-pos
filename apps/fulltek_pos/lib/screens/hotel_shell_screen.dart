@@ -3,6 +3,7 @@ import '../services/hotel_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
+import 'hotel_crm_view.dart';
 import 'hotel_finance_view.dart';
 import 'hotel_pms_view.dart';
 import 'hotel_services_view.dart';
@@ -69,6 +70,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
         return (
           'Gouvernance (Housekeeping) & Maintenance',
           'Statut propreté en temps réel par étage & chambres Hors-Service (OOO)'
+        );
+      case 'crm_clients':
+        return (
+          'CRM Clients 360°, Corporate (B2B) & WhatsApp',
+          'Fiches clients VIP / Blacklist, contrats Ambassades/ONG (Exonéré TVA), Balance âgée & Parcours WhatsApp'
         );
       case 'night_audit':
         return (
@@ -242,6 +248,12 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                         label: 'Gouvernance',
                         badge: dirtyCount > 0 ? '$dirtyCount' : null,
                         badgeColor: Colors.redAccent,
+                      ),
+                      _navItem(
+                        id: 'crm_clients',
+                        icon: Icons.people_alt_rounded,
+                        label: 'CRM Clients & Corporate',
+                        badge: '${_hotel.guestProfiles.length}',
                       ),
                       _navItem(
                         id: 'night_audit',
@@ -443,6 +455,7 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                             store: store, externalTab: 2, hideTopNav: true),
                         'housekeeping' => HotelPmsView(
                             store: store, externalTab: 3, hideTopNav: true),
+                        'crm_clients' => HotelCrmView(store: store),
                         'night_audit' => HotelPmsView(
                             store: store, externalTab: 4, hideTopNav: true),
                         'room_service' => HotelServicesView(

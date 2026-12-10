@@ -240,6 +240,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                         flex: 3,
                         child: TextField(
                           controller: nameCtrl,
+                          onChanged: (_) => setD(() {}),
                           decoration: const InputDecoration(
                             labelText: 'Nom complet du client *',
                             isDense: true,
@@ -252,6 +253,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                         flex: 2,
                         child: TextField(
                           controller: phoneCtrl,
+                          onChanged: (_) => setD(() {}),
                           keyboardType: TextInputType.phone,
                           decoration: const InputDecoration(
                             labelText: 'Téléphone / WhatsApp',
@@ -262,6 +264,48 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       ),
                     ],
                   ),
+                  Builder(builder: (_) {
+                    final matched = _hotel.findGuestProfile(
+                      name: nameCtrl.text,
+                      phone: phoneCtrl.text,
+                    );
+                    if (matched == null) return const SizedBox.shrink();
+                    if (matched.isBlacklist) {
+                      return Container(
+                        margin: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.redAccent),
+                        ),
+                        child: Text(
+                          '🚫 ALERTE BLACKLIST : ${matched.fullName} — ${matched.blacklistReason.isEmpty ? "Client signalé à la direction" : matched.blacklistReason}',
+                          style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900),
+                        ),
+                      );
+                    }
+                    if (matched.isVip || matched.preferences.isNotEmpty) {
+                      return Container(
+                        margin: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD4AF37).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFD4AF37)),
+                        ),
+                        child: Text(
+                          '⭐ CLIENT CONNU (${matched.vipTier}) · Préférences : ${matched.preferences.isEmpty ? "Aucune" : matched.preferences}',
+                          style: const TextStyle(
+                              fontSize: 11.5, fontWeight: FontWeight.w800),
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  }),
                   const SizedBox(height: 8),
                   Row(
                     children: [

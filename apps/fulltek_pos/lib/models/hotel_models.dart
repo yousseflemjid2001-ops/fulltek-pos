@@ -749,3 +749,217 @@ class HotelNightAuditRecord {
         nightsPostedCount: (j['nightsPostedCount'] as num?)?.toInt() ?? 0,
       );
 }
+
+// ==================== SPRINT 4 : CRM CLIENT 360° & COMPTES CORPORATE B2B ====================
+
+class HotelGuestProfile {
+  final String id;
+  final String fullName;
+  final String phone;
+  final String email;
+  final String nationality;
+  final String idDocType;
+  final String idNumber;
+  final String companyName;
+  /// STANDARD | FIDELE | VIP | AMBASSADE | BLACKLIST
+  final String vipTier;
+  final String blacklistReason;
+  final String preferences;
+  final String notes;
+  final String createdAt;
+
+  const HotelGuestProfile({
+    required this.id,
+    required this.fullName,
+    this.phone = '',
+    this.email = '',
+    this.nationality = 'Mauritanie',
+    this.idDocType = 'PASSEPORT',
+    this.idNumber = '',
+    this.companyName = '',
+    this.vipTier = 'STANDARD',
+    this.blacklistReason = '',
+    this.preferences = '',
+    this.notes = '',
+    this.createdAt = '',
+  });
+
+  bool get isBlacklist => vipTier == 'BLACKLIST';
+  bool get isVip => vipTier == 'VIP' || vipTier == 'AMBASSADE';
+
+  HotelGuestProfile copyWith({
+    String? fullName,
+    String? phone,
+    String? email,
+    String? nationality,
+    String? idDocType,
+    String? idNumber,
+    String? companyName,
+    String? vipTier,
+    String? blacklistReason,
+    String? preferences,
+    String? notes,
+  }) =>
+      HotelGuestProfile(
+        id: id,
+        fullName: fullName ?? this.fullName,
+        phone: phone ?? this.phone,
+        email: email ?? this.email,
+        nationality: nationality ?? this.nationality,
+        idDocType: idDocType ?? this.idDocType,
+        idNumber: idNumber ?? this.idNumber,
+        companyName: companyName ?? this.companyName,
+        vipTier: vipTier ?? this.vipTier,
+        blacklistReason: blacklistReason ?? this.blacklistReason,
+        preferences: preferences ?? this.preferences,
+        notes: notes ?? this.notes,
+        createdAt: createdAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fullName': fullName,
+        'phone': phone,
+        'email': email,
+        'nationality': nationality,
+        'idDocType': idDocType,
+        'idNumber': idNumber,
+        'companyName': companyName,
+        'vipTier': vipTier,
+        'blacklistReason': blacklistReason,
+        'preferences': preferences,
+        'notes': notes,
+        'createdAt': createdAt,
+      };
+
+  factory HotelGuestProfile.fromJson(Map<String, dynamic> j) =>
+      HotelGuestProfile(
+        id: '${j['id'] ?? ''}',
+        fullName: '${j['fullName'] ?? ''}',
+        phone: '${j['phone'] ?? ''}',
+        email: '${j['email'] ?? ''}',
+        nationality: '${j['nationality'] ?? 'Mauritanie'}',
+        idDocType: '${j['idDocType'] ?? 'PASSEPORT'}',
+        idNumber: '${j['idNumber'] ?? ''}',
+        companyName: '${j['companyName'] ?? ''}',
+        vipTier: '${j['vipTier'] ?? 'STANDARD'}',
+        blacklistReason: '${j['blacklistReason'] ?? ''}',
+        preferences: '${j['preferences'] ?? ''}',
+        notes: '${j['notes'] ?? ''}',
+        createdAt: '${j['createdAt'] ?? ''}',
+      );
+}
+
+class HotelCorporateAccount {
+  final String id;
+  final String code; // CORP-001
+  final String name;
+  /// ENTREPRISE | AMBASSADE | ONG | AGENCE | MINISTERE
+  final String category;
+  final String contactName;
+  final String contactPhone;
+  final String contactEmail;
+  final String nif;
+  final String rc;
+  final String address;
+  final double negotiatedDiscountPct;
+  final double creditLimitMru;
+  final int paymentTermsDays; // 15 | 30 | 60
+  final bool vatExempt; // Exonéré de TVA (Ambassades / ONG)
+  final String notes;
+  final String createdAt;
+
+  const HotelCorporateAccount({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.category = 'ENTREPRISE',
+    this.contactName = '',
+    this.contactPhone = '',
+    this.contactEmail = '',
+    this.nif = '',
+    this.rc = '',
+    this.address = '',
+    this.negotiatedDiscountPct = 0,
+    this.creditLimitMru = 500000,
+    this.paymentTermsDays = 30,
+    this.vatExempt = false,
+    this.notes = '',
+    this.createdAt = '',
+  });
+
+  HotelCorporateAccount copyWith({
+    String? name,
+    String? category,
+    String? contactName,
+    String? contactPhone,
+    String? contactEmail,
+    String? nif,
+    String? rc,
+    String? address,
+    double? negotiatedDiscountPct,
+    double? creditLimitMru,
+    int? paymentTermsDays,
+    bool? vatExempt,
+    String? notes,
+  }) =>
+      HotelCorporateAccount(
+        id: id,
+        code: code,
+        name: name ?? this.name,
+        category: category ?? this.category,
+        contactName: contactName ?? this.contactName,
+        contactPhone: contactPhone ?? this.contactPhone,
+        contactEmail: contactEmail ?? this.contactEmail,
+        nif: nif ?? this.nif,
+        rc: rc ?? this.rc,
+        address: address ?? this.address,
+        negotiatedDiscountPct:
+            negotiatedDiscountPct ?? this.negotiatedDiscountPct,
+        creditLimitMru: creditLimitMru ?? this.creditLimitMru,
+        paymentTermsDays: paymentTermsDays ?? this.paymentTermsDays,
+        vatExempt: vatExempt ?? this.vatExempt,
+        notes: notes ?? this.notes,
+        createdAt: createdAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'name': name,
+        'category': category,
+        'contactName': contactName,
+        'contactPhone': contactPhone,
+        'contactEmail': contactEmail,
+        'nif': nif,
+        'rc': rc,
+        'address': address,
+        'negotiatedDiscountPct': negotiatedDiscountPct,
+        'creditLimitMru': creditLimitMru,
+        'paymentTermsDays': paymentTermsDays,
+        'vatExempt': vatExempt,
+        'notes': notes,
+        'createdAt': createdAt,
+      };
+
+  factory HotelCorporateAccount.fromJson(Map<String, dynamic> j) =>
+      HotelCorporateAccount(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'CORP-001'}',
+        name: '${j['name'] ?? ''}',
+        category: '${j['category'] ?? 'ENTREPRISE'}',
+        contactName: '${j['contactName'] ?? ''}',
+        contactPhone: '${j['contactPhone'] ?? ''}',
+        contactEmail: '${j['contactEmail'] ?? ''}',
+        nif: '${j['nif'] ?? ''}',
+        rc: '${j['rc'] ?? ''}',
+        address: '${j['address'] ?? ''}',
+        negotiatedDiscountPct:
+            (j['negotiatedDiscountPct'] as num?)?.toDouble() ?? 0,
+        creditLimitMru: (j['creditLimitMru'] as num?)?.toDouble() ?? 500000,
+        paymentTermsDays: (j['paymentTermsDays'] as num?)?.toInt() ?? 30,
+        vatExempt: j['vatExempt'] == true,
+        notes: '${j['notes'] ?? ''}',
+        createdAt: '${j['createdAt'] ?? ''}',
+      );
+}

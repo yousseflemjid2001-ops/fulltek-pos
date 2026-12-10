@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fulltek_pos/main.dart';
+import 'package:fulltek_pos/models/hotel_models.dart';
 import 'package:fulltek_pos/services/hotel_police_service.dart';
 import 'package:fulltek_pos/services/hotel_store.dart';
 import 'package:fulltek_pos/models/backoffice_models.dart';
@@ -1220,6 +1221,74 @@ void main() {
         amountMru: 500,
       );
       expect(blocked, isNotNull);
+    });
+
+    test(
+        'Full-Tek Hotel Sprint 4: CRM Client 360°, Blacklist, Match & Merge, Corporate Exonéré TVA, Balance Âgée & WhatsApp Journey',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_crm_sprint4');
+
+      // 1. Auto-sync Guest CRM + VIP / Blacklist lookup
+      final res = hotel.createReservation(
+        guestName: 'M. Diplomate VIP',
+        guestPhone: '36998877',
+        companyName: 'Ambassade Test',
+        roomId: 'RM-101',
+        checkInDate: hotel.businessDate,
+        checkOutDate: '2026-12-20',
+        nightlyRateMru: 25000,
+      );
+      hotel.checkIn(res.id);
+      final found = hotel.findGuestProfile(phone: '36998877');
+      expect(found, isNotNull);
+      expect(hotel.guestStats(found!).staysCount, 1);
+
+      // Mark VIP + Preferences & merge duplicate
+      hotel.upsertGuestProfile(found.copyWith(
+        vipTier: 'VIP',
+        preferences: 'Étage calme',
+      ));
+      final dup = HotelGuestProfile(
+        id: 'GST-DUP-1',
+        fullName: 'M. Diplomate Doublon',
+        preferences: 'Lit King',
+      );
+      hotel.upsertGuestProfile(dup);
+      hotel.mergeGuestProfiles(found.id, dup.id);
+      final merged = hotel.guestProfiles.firstWhere((g) => g.id == found.id);
+      expect(merged.preferences, contains('Lit King'));
+      expect(hotel.guestProfiles.any((g) => g.id == dup.id), isFalse);
+
+      // 2. Corporate Account (Ambassade Exonéré TVA) + Aging Balance
+      final corp = hotel.upsertCorporateAccount(const HotelCorporateAccount(
+        id: '',
+        code: '',
+        name: 'Ambassade Test',
+        category: 'AMBASSADE',
+        vatExempt: true,
+        negotiatedDiscountPct: 15,
+        creditLimitMru: 1000000,
+      ));
+      expect(corp.vatExempt, isTrue);
+      final aging = hotel.corporateAging(corp);
+      expect(aging.balanceDueMru, greaterThanOrEqualTo(25000));
+
+      // 3. WhatsApp Guest Journey (FR / AR / EN)
+      final msgFr = hotel.buildWhatsAppJourneyMessage(
+        stage: 'PRE_ARRIVAL_UPSELL',
+        res: res,
+        hotelName: 'Hôtel Palace',
+        lang: 'fr',
+      );
+      expect(msgFr, contains('Transfert Aéroport'));
+      final msgAr = hotel.buildWhatsAppJourneyMessage(
+        stage: 'WELCOME_INHOUSE',
+        res: res,
+        hotelName: 'Hôtel Palace',
+        wifiCode: 'PALACE2026',
+        lang: 'ar',
+      );
+      expect(msgAr, contains('PALACE2026'));
     });
   });
 }

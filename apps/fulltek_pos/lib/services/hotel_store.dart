@@ -39,11 +39,14 @@ class HotelStore extends ChangeNotifier {
   List<HotelRatePlan> ratePlans = [];
   List<HotelReservation> reservations = [];
   List<HotelGroupBlock> groupBlocks = [];
+  List<HotelGuestProfile> guestProfiles = [];
+  List<HotelCorporateAccount> corporateAccounts = [];
   List<HotelNightAuditRecord> nightAudits = [];
   double cityTaxPerNightMru = 0;
   String businessDate = _todayYmd();
   int _resCounter = 1;
   int _groupCounter = 1;
+  int _corpCounter = 1;
   bool _cloudHydrated = false;
 
   HotelStore._(this.tenantCode, {String? jwtToken}) : _jwtToken = jwtToken {
@@ -170,6 +173,61 @@ class HotelStore extends ChangeNotifier {
       ),
     ];
     _resCounter = 3;
+    _corpCounter = 3;
+    guestProfiles = [
+      HotelGuestProfile(
+        id: 'GST-DEMO-1',
+        fullName: 'M. Ahmed Ould Salem',
+        phone: '36322225',
+        nationality: 'Mauritanie',
+        idDocType: 'NNI',
+        idNumber: 'NNI-1988041200',
+        companyName: 'SNIM Corporate',
+        vipTier: 'VIP',
+        preferences: 'Étage calme, Lit King, Presse matinale',
+        createdAt: today,
+      ),
+      HotelGuestProfile(
+        id: 'GST-DEMO-2',
+        fullName: 'Mme Mariem Mint Sidi',
+        phone: '46112233',
+        nationality: 'Mauritanie',
+        vipTier: 'FIDELE',
+        preferences: 'Vue piscine, Oreiller ferme',
+        createdAt: today,
+      ),
+    ];
+    corporateAccounts = [
+      HotelCorporateAccount(
+        id: 'CORP-DEMO-1',
+        code: 'CORP-001',
+        name: 'SNIM Corporate',
+        category: 'ENTREPRISE',
+        contactName: 'Direction Achats SNIM',
+        contactPhone: '36322225',
+        nif: '01234567',
+        rc: 'NKC-2020-B-441',
+        negotiatedDiscountPct: 15,
+        creditLimitMru: 1500000,
+        paymentTermsDays: 30,
+        vatExempt: false,
+        createdAt: today,
+      ),
+      HotelCorporateAccount(
+        id: 'CORP-DEMO-2',
+        code: 'CORP-002',
+        name: 'Mission PNUD / ONU',
+        category: 'ONG',
+        contactName: 'Service Logistique PNUD',
+        contactPhone: '45250000',
+        negotiatedDiscountPct: 10,
+        creditLimitMru: 2000000,
+        paymentTermsDays: 30,
+        vatExempt: true,
+        notes: 'Exonération TVA diplomatique / ONG sur présentation attestation',
+        createdAt: today,
+      ),
+    ];
     businessDate = today;
     _saveLocal();
   }
@@ -216,6 +274,16 @@ class HotelStore extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => HotelGroupBlock.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final gp = (m['guestProfiles'] as List?) ?? const [];
+    guestProfiles = gp
+        .whereType<Map>()
+        .map((e) => HotelGuestProfile.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final ca = (m['corporateAccounts'] as List?) ?? const [];
+    corporateAccounts = ca
+        .whereType<Map>()
+        .map((e) => HotelCorporateAccount.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     final na = (m['nightAudits'] as List?) ?? const [];
     nightAudits = na
         .whereType<Map>()
@@ -228,6 +296,8 @@ class HotelStore extends ChangeNotifier {
     _resCounter = (m['resCounter'] as num?)?.toInt() ?? (reservations.length + 1);
     _groupCounter =
         (m['groupCounter'] as num?)?.toInt() ?? (groupBlocks.length + 1);
+    _corpCounter =
+        (m['corpCounter'] as num?)?.toInt() ?? (corporateAccounts.length + 1);
   }
 
   Map<String, dynamic> _toStateMap() => {
@@ -236,11 +306,14 @@ class HotelStore extends ChangeNotifier {
         'ratePlans': ratePlans.map((e) => e.toJson()).toList(),
         'reservations': reservations.map((e) => e.toJson()).toList(),
         'groupBlocks': groupBlocks.map((e) => e.toJson()).toList(),
+        'guestProfiles': guestProfiles.map((e) => e.toJson()).toList(),
+        'corporateAccounts': corporateAccounts.map((e) => e.toJson()).toList(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
         'businessDate': businessDate,
         'resCounter': _resCounter,
         'groupCounter': _groupCounter,
+        'corpCounter': _corpCounter,
       };
 
   void _saveLocal() {
@@ -500,6 +573,7 @@ class HotelStore extends ChangeNotifier {
       dayUseSlot: dayUseSlot,
     );
     reservations.insert(0, res);
+    _syncGuestProfileFromReservation(res);
     _persist();
     return res;
   }
@@ -1039,6 +1113,304 @@ class HotelStore extends ChangeNotifier {
       folioLines: lines,
     );
     _persist();
+  }
+
+  // ==================== SPRINT 4 : CRM 360°, CORPORATE B2B & WHATSAPP JOURNEY ====================
+
+  void _syncGuestProfileFromReservation(HotelReservation res) {
+    final cleanName = res.guestName.trim();
+    if (cleanName.isEmpty) return;
+    final cleanPhone = res.guestPhone.replaceAll(RegExp(r'\D'), '');
+    final idx = guestProfiles.indexWhere((g) {
+      final gp = g.phone.replaceAll(RegExp(r'\D'), '');
+      if (cleanPhone.isNotEmpty && gp.isNotEmpty && gp == cleanPhone) return true;
+      return g.fullName.trim().toLowerCase() == cleanName.toLowerCase();
+    });
+    if (idx >= 0) {
+      final g = guestProfiles[idx];
+      guestProfiles[idx] = g.copyWith(
+        phone: res.guestPhone.isNotEmpty ? res.guestPhone : g.phone,
+        nationality:
+            res.nationality.isNotEmpty ? res.nationality : g.nationality,
+        idDocType: res.idDocType.isNotEmpty ? res.idDocType : g.idDocType,
+        idNumber: res.idNumber.isNotEmpty ? res.idNumber : g.idNumber,
+        companyName:
+            res.companyName.isNotEmpty ? res.companyName : g.companyName,
+      );
+    } else {
+      guestProfiles.insert(
+        0,
+        HotelGuestProfile(
+          id: 'GST-${DateTime.now().microsecondsSinceEpoch}',
+          fullName: cleanName,
+          phone: res.guestPhone.trim(),
+          nationality: res.nationality.trim(),
+          idDocType: res.idDocType,
+          idNumber: res.idNumber.trim(),
+          companyName: res.companyName.trim(),
+          createdAt: businessDate,
+        ),
+      );
+    }
+  }
+
+  HotelGuestProfile? findGuestProfile({String name = '', String phone = ''}) {
+    final cleanName = name.trim().toLowerCase();
+    final cleanPhone = phone.replaceAll(RegExp(r'\D'), '');
+    if (cleanName.isEmpty && cleanPhone.isEmpty) return null;
+    for (final g in guestProfiles) {
+      final gp = g.phone.replaceAll(RegExp(r'\D'), '');
+      if (cleanPhone.length >= 6 && gp.isNotEmpty && gp.endsWith(cleanPhone)) {
+        return g;
+      }
+      if (cleanName.length >= 3 &&
+          g.fullName.trim().toLowerCase() == cleanName) {
+        return g;
+      }
+    }
+    return null;
+  }
+
+  void upsertGuestProfile(HotelGuestProfile profile) {
+    final idx = guestProfiles.indexWhere((g) => g.id == profile.id);
+    if (idx >= 0) {
+      guestProfiles[idx] = profile;
+    } else {
+      guestProfiles.insert(0, profile);
+    }
+    _persist();
+  }
+
+  void deleteGuestProfile(String id) {
+    guestProfiles.removeWhere((g) => g.id == id);
+    _persist();
+  }
+
+  /// Merges [duplicateId] into [keepId], combining preferences/notes and reassigning reservations.
+  void mergeGuestProfiles(String keepId, String duplicateId) {
+    if (keepId == duplicateId) return;
+    final kIdx = guestProfiles.indexWhere((g) => g.id == keepId);
+    final dIdx = guestProfiles.indexWhere((g) => g.id == duplicateId);
+    if (kIdx < 0 || dIdx < 0) return;
+    final keep = guestProfiles[kIdx];
+    final dup = guestProfiles[dIdx];
+    final mergedPrefs = [
+      if (keep.preferences.trim().isNotEmpty) keep.preferences.trim(),
+      if (dup.preferences.trim().isNotEmpty &&
+          !keep.preferences.contains(dup.preferences.trim()))
+        dup.preferences.trim(),
+    ].join(', ');
+    guestProfiles[kIdx] = keep.copyWith(
+      phone: keep.phone.isNotEmpty ? keep.phone : dup.phone,
+      email: keep.email.isNotEmpty ? keep.email : dup.email,
+      idNumber: keep.idNumber.isNotEmpty ? keep.idNumber : dup.idNumber,
+      companyName:
+          keep.companyName.isNotEmpty ? keep.companyName : dup.companyName,
+      preferences: mergedPrefs,
+    );
+    // Re-point matching reservations from dup name to keep name
+    for (int i = 0; i < reservations.length; i++) {
+      final r = reservations[i];
+      if (r.guestName.trim().toLowerCase() ==
+          dup.fullName.trim().toLowerCase()) {
+        reservations[i] = r.copyWith(
+          guestName: keep.fullName,
+          guestPhone: keep.phone.isNotEmpty ? keep.phone : r.guestPhone,
+        );
+      }
+    }
+    guestProfiles.removeAt(dIdx > kIdx ? dIdx : dIdx);
+    _persist();
+  }
+
+  ({
+    int staysCount,
+    int totalNights,
+    double totalRevenueMru,
+    double roomRevenueMru,
+    double fbRevenueMru,
+    double balanceDueMru,
+    String lastStayDate,
+  }) guestStats(HotelGuestProfile g) {
+    final gp = g.phone.replaceAll(RegExp(r'\D'), '');
+    final gn = g.fullName.trim().toLowerCase();
+    final matched = reservations.where((r) {
+      if (r.status == 'CANCELLED') return false;
+      final rp = r.guestPhone.replaceAll(RegExp(r'\D'), '');
+      if (gp.isNotEmpty && rp.isNotEmpty && gp == rp) return true;
+      return r.guestName.trim().toLowerCase() == gn;
+    }).toList();
+
+    int nights = 0;
+    double roomRev = 0;
+    double fbRev = 0;
+    double totalRev = 0;
+    double bal = 0;
+    String lastDate = '';
+
+    for (final r in matched) {
+      nights += r.nightsCount;
+      bal += r.balanceDueMru;
+      if (r.checkInDate.compareTo(lastDate) > 0) lastDate = r.checkInDate;
+      for (final l in r.folioLines) {
+        if (l.isCredit) continue;
+        totalRev += l.amountMru;
+        if (l.kind == 'NIGHT' || l.kind == 'CITY_TAX') {
+          roomRev += l.amountMru;
+        } else if (l.kind == 'POS_RESTO' || l.kind == 'MINIBAR') {
+          fbRev += l.amountMru;
+        }
+      }
+    }
+    return (
+      staysCount: matched.length,
+      totalNights: nights,
+      totalRevenueMru: totalRev,
+      roomRevenueMru: roomRev,
+      fbRevenueMru: fbRev,
+      balanceDueMru: bal,
+      lastStayDate: lastDate,
+    );
+  }
+
+  HotelCorporateAccount upsertCorporateAccount(HotelCorporateAccount acc) {
+    final idx = corporateAccounts.indexWhere((c) => c.id == acc.id);
+    if (idx >= 0) {
+      corporateAccounts[idx] = acc;
+      _persist();
+      return acc;
+    }
+    final code = acc.code.isNotEmpty
+        ? acc.code
+        : 'CORP-${_corpCounter.toString().padLeft(3, '0')}';
+    _corpCounter++;
+    final created = HotelCorporateAccount(
+      id: acc.id.isNotEmpty
+          ? acc.id
+          : 'CORP-${DateTime.now().microsecondsSinceEpoch}',
+      code: code,
+      name: acc.name.trim(),
+      category: acc.category,
+      contactName: acc.contactName.trim(),
+      contactPhone: acc.contactPhone.trim(),
+      contactEmail: acc.contactEmail.trim(),
+      nif: acc.nif.trim(),
+      rc: acc.rc.trim(),
+      address: acc.address.trim(),
+      negotiatedDiscountPct: acc.negotiatedDiscountPct,
+      creditLimitMru: acc.creditLimitMru,
+      paymentTermsDays: acc.paymentTermsDays,
+      vatExempt: acc.vatExempt,
+      notes: acc.notes.trim(),
+      createdAt: acc.createdAt.isNotEmpty ? acc.createdAt : businessDate,
+    );
+    corporateAccounts.insert(0, created);
+    _persist();
+    return created;
+  }
+
+  void deleteCorporateAccount(String id) {
+    corporateAccounts.removeWhere((c) => c.id == id);
+    _persist();
+  }
+
+  /// Computes live City Ledger Aging Balance (0-30j / 31-60j / +60j) for a Corporate Account.
+  ({
+    double totalBilledMru,
+    double totalPaidMru,
+    double balanceDueMru,
+    double bucket0_30,
+    double bucket31_60,
+    double bucket60Plus,
+    List<HotelReservation> reservationsList,
+  }) corporateAging(HotelCorporateAccount c) {
+    final key = c.name.trim().toLowerCase();
+    final matched = reservations
+        .where((r) =>
+            r.companyName.trim().toLowerCase() == key ||
+            r.groupName.trim().toLowerCase() == key)
+        .toList();
+    final refDt = DateTime.tryParse(businessDate) ?? DateTime.now();
+
+    double billed = 0;
+    double paid = 0;
+    double b0 = 0;
+    double b31 = 0;
+    double b60 = 0;
+
+    for (final r in matched) {
+      billed += r.totalChargesMru;
+      paid += r.totalCreditsMru;
+      final due = r.balanceDueMru;
+      if (due > 0.01) {
+        final outDt = DateTime.tryParse(r.checkOutDate) ?? refDt;
+        final ageDays = refDt.difference(outDt).inDays;
+        if (ageDays > 60) {
+          b60 += due;
+        } else if (ageDays > 30) {
+          b31 += due;
+        } else {
+          b0 += due;
+        }
+      }
+    }
+    final netDue = billed - paid;
+    return (
+      totalBilledMru: billed,
+      totalPaidMru: paid,
+      balanceDueMru: netDue > 0 ? netDue : 0,
+      bucket0_30: b0,
+      bucket31_60: b31,
+      bucket60Plus: b60,
+      reservationsList: matched,
+    );
+  }
+
+  /// Generates localized (FR / AR / EN) WhatsApp Guest Journey messages for all 4 stages.
+  String buildWhatsAppJourneyMessage({
+    required String stage, // CONFIRMATION | PRE_ARRIVAL_UPSELL | WELCOME_INHOUSE | POST_STAY_REVIEW
+    required HotelReservation res,
+    required String hotelName,
+    String hotelAddress = '',
+    String wifiCode = 'FullTek-VIP',
+    String lang = 'fr',
+  }) {
+    final rm = roomNumberFor(res.roomId);
+    if (lang == 'ar') {
+      switch (stage) {
+        case 'CONFIRMATION':
+          return 'مرحباً ${res.guestName}،\nتم تأكيد حجزكم في *$hotelName* (${res.code}).\nالغرفة: $rm · الدخول: ${res.checkInDate} · المغادرة: ${res.checkOutDate}\nالسعر: ${res.nightlyRateMru.toStringAsFixed(0)} أوقية/ليلة.\nالعنوان: $hotelAddress\nنتشرف باستقبالكم قريباً!';
+        case 'PRE_ARRIVAL_UPSELL':
+          return 'مرحباً ${res.guestName}،\nننتظركم غداً في *$hotelName* (${res.checkInDate}).\nهل ترغبون في حجز:\n- توصيل من المطار\n- ترقية إلى جناح VIP\n- عشاء ترحيبي؟\nأخبرونا بوقت وصولكم المتوقع!';
+        case 'WELCOME_INHOUSE':
+          return 'أهلاً بكم في *$hotelName* (الغرفة $rm)!\nكلمة سر الواي فاي: *$wifiCode*\nالإفطار: 06:30 - 10:30\nلطلب خدمة الغرف أو المناشف أو أي مساعدة، أرسلوا لنا رسالة هنا مباشرة.';
+        default:
+          return 'شكراً لإقامتكم في *$hotelName*، ${res.guestName}!\nسعدنا بخدمتكم (الحجز ${res.code}).\nيسعدنا تقييمكم لتجربتكم معنا، ونتطلع لاستقبالكم مجدداً.';
+      }
+    }
+    if (lang == 'en') {
+      switch (stage) {
+        case 'CONFIRMATION':
+          return 'Hello ${res.guestName},\nYour booking *${res.code}* at *$hotelName* is confirmed!\nRoom: $rm · Check-in: ${res.checkInDate} · Check-out: ${res.checkOutDate}\nRate: ${res.nightlyRateMru.toStringAsFixed(0)} MRU/night.\nLocation: $hotelAddress\nWe look forward to welcoming you!';
+        case 'PRE_ARRIVAL_UPSELL':
+          return 'Hello ${res.guestName},\nWe look forward to welcoming you tomorrow at *$hotelName* (${res.checkInDate}).\nWould you like to add:\n- Airport Transfer\n- VIP Suite Upgrade\n- Welcome Dinner?\nReply with your estimated arrival time!';
+        case 'WELCOME_INHOUSE':
+          return 'Welcome to *$hotelName* (Room $rm)!\nWi-Fi password: *$wifiCode*\nBreakfast: 06:30 - 10:30\nFor Room Service, extra towels, or concierge assistance, simply reply to this WhatsApp message.';
+        default:
+          return 'Thank you for staying with us at *$hotelName*, ${res.guestName}!\nWe hope you had a wonderful stay (${res.code}).\nWe would love your feedback — safe travels and see you again soon!';
+      }
+    }
+    // Default FR
+    switch (stage) {
+      case 'CONFIRMATION':
+        return 'Bonjour ${res.guestName},\nVotre réservation *${res.code}* à *$hotelName* est confirmée !\nChambre : $rm · Arrivée : ${res.checkInDate} · Départ : ${res.checkOutDate}\nTarif : ${res.nightlyRateMru.toStringAsFixed(0)} MRU/nuit (${res.ratePlanCode}).\nAdresse : $hotelAddress\nAu plaisir de vous accueillir !';
+      case 'PRE_ARRIVAL_UPSELL':
+        return 'Bonjour ${res.guestName},\nNous sommes ravis de vous accueillir demain à *$hotelName* (${res.checkInDate}).\nSouhaitez-vous préparer votre arrivée ?\n- Transfert Aéroport VIP\n- Surclassement en Suite\n- Dîner d\'accueil au restaurant\nRépondez-nous avec votre heure d\'arrivée prévue !';
+      case 'WELCOME_INHOUSE':
+        return 'Bienvenue à *$hotelName* (Chambre $rm) !\nCode Wi-Fi : *$wifiCode*\nPetit-déjeuner : 06h30 - 10h30\nBesoin d\'un Room Service, de serviettes ou d\'un voiturier ? Répondez simplement à ce message WhatsApp.';
+      default:
+        return 'Merci pour votre séjour à *$hotelName*, ${res.guestName} !\nNous espérons que votre expérience (${res.code}) a été parfaite.\nN\'hésitez pas à nous laisser un avis — bon retour et à très bientôt !';
+    }
   }
 
   // ==================== ROOM CHARGE (POS <-> PMS) & FOLIOS ====================

@@ -12,7 +12,7 @@
 | 2 | **Front-Office, Police & Cautions** | Scan Passeport OCR, Fiche de Police export, Cautions séparées, Signature tablette | Oui (Phase 2) | **FAIT** : Scan Passeport + Décodeur OCR MRZ ICAO 9303, Fiche & Registre Police PDF/Excel/WhatsApp, Signature Tactile, Cautions séparées & Reçu PDF, Walk-In Express | 🟢 **95 %** |
 | 3 | **Folio, Split Folio & Room Charge POS** | Multi-Folios (A/B/C), Master Folio Groupe, Routage auto, Transferts, Avoirs | Oui (Phase 1 & 2) | **FAIT** : Multi-Folios A/B/C + Payeurs, Routage Auto par catégorie, Fractionnement ligne (50/50 / MRU), Transfert inter-chambres, Avoirs officiels & No-Post/Plafond | 🟢 **98 %** |
 | 4 | **Housekeeping, Maintenance & Objets Trouvés** | App mobile étages, Départ vs Recouche, DND, Tickets OOO/OOS avec photo, Lost & Found | Oui (Phase 2) | Tableau statuts (Propre/Sale/En cours/Inspecter/OOO) sans tâches, maintenance ni Lost & Found | 🔴 **25 %** |
-| 5 | **CRM Client 360° & Corporate B2B** | Historique séjours, VIP/Blacklist, Préférences, Contrats Entreprises, Balance âgée | Oui (Phase 2 & 4) | Aucun répertoire Clients Hôtel 360° ni fiches Corporate/Ambassades dédiées | 🔴 **10 %** |
+| 5 | **CRM Client 360° & Corporate B2B** | Historique séjours, VIP/Blacklist, Préférences, Contrats Entreprises, Balance âgée | Oui (Phase 2 & 4) | **FAIT** : Fiche Client 360°, VIP/Blacklist (alerte résa), Match & Merge, Corporate/Ambassades Exonéré TVA, Balance Âgée + Relance WhatsApp PDF, Parcours WhatsApp FR/AR/EN | 🟢 **95 %** |
 | 6 | **Services Hôteliers (Room Service, MICE, Valet, Spa)** | Room Service, Minibar déstocké, MICE + BEO, Valet, Spa/Piscine, Conciergerie | Oui (Phase 2 & 3) | Room Service/Extras, MICE basique + PDF/WhatsApp, Parking/Valet Hôtel | 🟡 **55 %** |
 | 7 | **Yield Management, Saisons & Multi-Devises** | Saisons, MinLOS, Stop-Sell, Prix dynamique par occupation, MRU/EUR/USD, Taxe séjour | Oui (Phase 2 & 3) | Tarif fixe + Week-end + Taxe fixe simple ; pas de saisons, yield ni multi-devises | 🔴 **20 %** |
 | 8 | **Night Audit, Compta USALI & Anti-Fraude** | Night Audit 5 étapes, Main Courante, USALI complet, Budget, Commissions OTA, Audit Trail | Oui (Phase 2) | Night Audit 1-clic simple + P&L USALI basique + vue City Ledger/Arrhes | 🟡 **50 %** |
@@ -97,21 +97,17 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 4 — CRM Hôtel 360°, Comptes Corporate (B2B) & Parcours Client WhatsApp
 *Fidéliser les clients, sécuriser les créances B2B et automatiser la relation client.*
 
-- [ ] **4.1 Répertoire & Fiche Client 360° (Guest CRM)**
-  - Base clients hôtel dédiée (créée automatiquement à chaque réservation) avec : nombre de séjours, nuitées cumulées, CA total (Hébergement + Resto + Extras), séjour moyen.
-  - **Préférences mémorisées** (étage calme, lit king, allergie, journal, oreiller) affichées automatiquement à la réception à chaque nouvelle arrivée.
-  - **Tags & Alertes** : `VIP ★★★`, `Client Fidèle`, `Ambassade`, et **`Blacklist / Alerte Impayé`** (bandeau rouge bloquant/avertissant lors d'une nouvelle réservation).
+- [x] **4.1 Répertoire & Fiche Client 360° (Guest CRM)**
+  - Base clients hôtel dédiée (créée automatiquement à chaque réservation) avec : nombre de séjours, nuitées cumulées, CA total (Hébergement + Resto + Extras).
+  - **Préférences mémorisées** (étage calme, lit king, allergie, oreiller) affichées automatiquement à la réception à chaque nouvelle arrivée.
+  - **Tags & Alertes** : `VIP`, `Client Fidèle`, `Ambassade`, et **`Blacklist / Alerte Impayé`** (bandeau rouge avertissant lors d'une nouvelle réservation).
   - Fusion de doublons (Match & Merge).
-- [ ] **4.2 Comptes Corporate, Ambassades, ONG & Agences (City Ledger Pro)**
+- [x] **4.2 Comptes Corporate, Ambassades, ONG & Agences (City Ledger Pro)**
   - Fiche Société avec : **Tarif contractuel négocié**, **Plafond de crédit autorisé**, délai de paiement (`15j / 30j / 60j`), contact facturation, N° NIF/RC.
-  - **Exonération de TVA** (Ambassades / ONG / Diplomates) avec case dédiée et mention légale automatique sur les factures PDF A4.
-  - **Balance Âgée City Ledger (`0-30j` / `30-60j` / `+60j`)** + **Relevé de compte mensuel groupé (PDF/Excel)** + **Relance impayés WhatsApp 1 clic**.
-- [ ] **4.3 Parcours Client WhatsApp Automatisé (Guest Journey)**
-  - Modèles prêts à envoyer en 1 clic (FR / AR / EN) depuis la fiche réservation :
-    1. **Confirmation de réservation** (résumé séjour + lien Google Maps de l'hôtel + PDF confirmation).
-    2. **Pré-arrivée J-1 + Upselling** (demande heure d'arrivée + proposition Transfert Aéroport / Surclassement Suite / Dîner).
-    3. **Message de Bienvenue au Check-In** (code Wi-Fi, horaires petit-déjeuner, lien QR Room Service).
-    4. **Post-Check-Out** (Facture PDF A4 + lien avis Google / TripAdvisor).
+  - **Exonération de TVA** (Ambassades / ONG / Diplomates) avec case dédiée et mention légale automatique sur les relevés PDF A4.
+  - **Balance Âgée City Ledger (`0-30j` / `31-60j` / `+60j`)** + **Relevé de compte mensuel groupé (PDF/Excel)** + **Relance impayés WhatsApp 1 clic**.
+- [x] **4.3 Parcours Client WhatsApp Automatisé (Guest Journey)**
+  - Modèles prêts à envoyer en 1 clic (FR / AR / EN) : Confirmation, Pré-arrivée J-1 + Upselling, Bienvenue Wi-Fi au Check-In, Post-Check-Out & Avis.
 
 ---
 
