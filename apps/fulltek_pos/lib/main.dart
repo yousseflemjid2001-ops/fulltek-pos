@@ -4,6 +4,7 @@ import 'screens/hotel_shell_screen.dart';
 import 'screens/pin_login_screen.dart';
 import 'screens/pos_shell_screen.dart';
 import 'state/pos_store.dart';
+import 'widgets/hotel_dialog_shell.dart';
 import 'widgets/touch_keyboard.dart';
 
 void main() {
@@ -87,12 +88,17 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
       animation: _store,
       builder: (context, _) {
         final i18n = _store.i18n;
+        final isHotelMode = Uri.base.host.toLowerCase().contains('hotel.') ||
+            _store.tenantModule == 'hotel';
+        final baseTheme = _store.themeSpec.toThemeData();
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          title: Uri.base.host.toLowerCase().contains('hotel.')
+          title: isHotelMode
               ? 'Full·Tek Hotel — PMS Cloud, Chambres & ERP'
               : i18n.t('app_title'),
-          theme: _store.themeSpec.toThemeData(),
+          theme: isHotelMode
+              ? HotelDialogShell.hotelThemeFrom(baseTheme)
+              : baseTheme,
           builder: (context, child) {
             final g = _store.themeSpec.bgGradient;
             Widget content = child ?? const SizedBox.shrink();

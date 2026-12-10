@@ -8,6 +8,7 @@ import '../services/hotel_store.dart';
 import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/hotel_dialog_shell.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 
 /// Full·Tek Hotel — PMS Complet (Phase 1) :
@@ -206,144 +207,197 @@ class _HotelPmsViewState extends State<HotelPmsView> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Row(
+        builder: (ctx, setD) => HotelDialogShell(
+          icon: Icons.hotel_rounded,
+          title: 'Nouvelle Réservation Hôtel',
+          subtitle: 'Individuelle, Corporate B2B ou Day-Use · Attribution & Folio instantanés',
+          maxWidth: 680,
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: const Text('Enregistrer Réservation'),
+              onPressed: () {
+                if (nameCtrl.text.trim().isEmpty) {
+                  setD(() => err = 'Veuillez saisir le nom du client.');
+                  return;
+                }
+                if (!_hotel.isRoomAvailable(
+                  roomId,
+                  checkIn,
+                  checkOut,
+                  isDayUse: isDayUse,
+                )) {
+                  setD(() => err =
+                      'La chambre ${_hotel.roomNumberFor(roomId)} est déjà occupée ou hors-service sur ces dates.');
+                  return;
+                }
+                final nightly = double.tryParse(rateCtrl.text.trim()) ?? 15000;
+                final deposit = double.tryParse(depositCtrl.text.trim()) ?? 0;
+                final created = _hotel.createReservation(
+                  guestName: nameCtrl.text.trim(),
+                  guestPhone: phoneCtrl.text.trim(),
+                  idNumber: idCtrl.text.trim(),
+                  nationality: natCtrl.text.trim(),
+                  companyName: compCtrl.text.trim(),
+                  roomId: roomId,
+                  ratePlanCode: ratePlan,
+                  checkInDate: checkIn,
+                  checkOutDate: isDayUse ? checkIn : checkOut,
+                  adults: adults,
+                  children: children,
+                  nightlyRateMru: nightly,
+                  status: status == 'IN_HOUSE' ? 'CONFIRMED' : status,
+                  noPost: noPost,
+                  autoRouteExtrasToFolioB: autoRouteB,
+                  depositMru: deposit,
+                  depositPayMethod: depositMethod,
+                  notes: notesCtrl.text.trim(),
+                  isDayUse: isDayUse,
+                  dayUseSlot: dayUseSlot,
+                );
+                if (deposit > 0) {
+                  widget.store.recordDirectServiceSale(
+                    serviceTag: 'HOTEL',
+                    ticketId: '${created.code}-DEP',
+                    itemLabel:
+                        'Arrhes Hôtel Ch. ${_hotel.roomNumberFor(roomId)} (${created.guestName})',
+                    amountMru: deposit,
+                    paymentMethodLabel: depositMethod,
+                  );
+                }
+                if (status == 'IN_HOUSE') {
+                  _hotel.checkIn(created.id);
+                }
+                _selectedFolioResId = created.id;
+                Navigator.of(ctx).pop();
+                _toast('Réservation ${created.code} enregistrée.');
+              },
+            ),
+          ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(Icons.hotel_rounded, color: Color(0xFF0D9488)),
-              SizedBox(width: 8),
-              Text('Nouvelle Réservation Hôtel',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-            ],
-          ),
-          content: SizedBox(
-            width: 560,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              if (err != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.redAccent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.redAccent),
+                  ),
+                  child: Text(err!,
+                      style: const TextStyle(
+                          color: Colors.redAccent, fontWeight: FontWeight.w700)),
+                ),
+              const HotelFormSectionLabel('1. Identité du Client'),
+              Row(
                 children: [
-                  if (err != null)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: nameCtrl,
+                      onChanged: (_) => setD(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Nom complet du client *',
+                        hintText: 'Ex: M. Ahmed Ould Salem',
                       ),
-                      child: Text(err!,
-                          style: const TextStyle(
-                              color: Colors.red, fontWeight: FontWeight.w700)),
                     ),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: nameCtrl,
-                          onChanged: (_) => setD(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Nom complet du client *',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: phoneCtrl,
-                          onChanged: (_) => setD(() {}),
-                          keyboardType: TextInputType.phone,
-                          decoration: const InputDecoration(
-                            labelText: 'Téléphone / WhatsApp',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
-                  Builder(builder: (_) {
-                    final matched = _hotel.findGuestProfile(
-                      name: nameCtrl.text,
-                      phone: phoneCtrl.text,
-                    );
-                    if (matched == null) return const SizedBox.shrink();
-                    if (matched.isBlacklist) {
-                      return Container(
-                        margin: const EdgeInsets.only(top: 8),
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.redAccent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.redAccent),
-                        ),
-                        child: Text(
-                          'ALERTE BLACKLIST : ${matched.fullName} — ${matched.blacklistReason.isEmpty ? "Client signalé à la direction" : matched.blacklistReason}',
-                          style: const TextStyle(
-                              color: Colors.redAccent,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w900),
-                        ),
-                      );
-                    }
-                    if (matched.isVip || matched.preferences.isNotEmpty) {
-                      return Container(
-                        margin: const EdgeInsets.only(top: 8),
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD4AF37).withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFD4AF37)),
-                        ),
-                        child: Text(
-                          'CLIENT CONNU (${matched.vipTier}) · Préférences : ${matched.preferences.isEmpty ? "Aucune" : matched.preferences}',
-                          style: const TextStyle(
-                              fontSize: 11.5, fontWeight: FontWeight.w800),
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  }),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: idCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Passeport / CNI / NNIE',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: phoneCtrl,
+                      onChanged: (_) => setD(() {}),
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Téléphone / WhatsApp',
+                        hintText: 'Ex: 36 12 34 56',
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: natCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nationalité',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: compCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Société / ONG (B2B)',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 10),
+                ],
+              ),
+              Builder(builder: (_) {
+                final matched = _hotel.findGuestProfile(
+                  name: nameCtrl.text,
+                  phone: phoneCtrl.text,
+                );
+                if (matched == null) return const SizedBox.shrink();
+                if (matched.isBlacklist) {
+                  return Container(
+                    margin: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.redAccent),
+                    ),
+                    child: Text(
+                      'ALERTE BLACKLIST : ${matched.fullName} — ${matched.blacklistReason.isEmpty ? "Client signalé à la direction" : matched.blacklistReason}',
+                      style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900),
+                    ),
+                  );
+                }
+                if (matched.isVip || matched.preferences.isNotEmpty) {
+                  return Container(
+                    margin: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD4AF37).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFD4AF37)),
+                    ),
+                    child: Text(
+                      'CLIENT CONNU (${matched.vipTier}) · Préférences : ${matched.preferences.isEmpty ? "Aucune" : matched.preferences}',
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                  );
+                }
+                return const SizedBox.shrink();
+              }),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: idCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Passeport / CNI / NNI',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: natCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nationalité',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: compCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Société / Ambassade / ONG (Facturation B2B)',
+                  hintText: 'Laisser vide pour un client individuel',
+                ),
+              ),
+              const SizedBox(height: 16),
+              const HotelFormSectionLabel('2. Chambre, Formule & Séjour'),
                   Row(
                     children: [
                       Expanded(
@@ -530,41 +584,42 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 16),
+                  const HotelFormSectionLabel('3. Tarification, Acompte & Options'),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: rateCtrl,
                           keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Tarif / Nuit (MRU)',
-                            isDense: true,
-                            border: OutlineInputBorder(),
+                          decoration: InputDecoration(
+                            labelText: isDayUse
+                                ? 'Tarif Journée (MRU)'
+                                : 'Tarif / Nuit (MRU)',
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: TextField(
                           controller: depositCtrl,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
                             labelText: 'Arrhes / Acompte (MRU)',
-                            isDense: true,
-                            border: OutlineInputBorder(),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: depositMethod,
                           isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: 'Mode Acompte',
-                            isDense: true,
-                            border: OutlineInputBorder(),
+                            labelText: 'Mode d\'encaissement Acompte',
                           ),
                           items: [
                             'Espèces',
@@ -572,138 +627,73 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                             'Virement Bancaire',
                           ]
                               .toSet()
-                              .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                              .map((m) =>
+                                  DropdownMenuItem(value: m, child: Text(m)))
                               .toList(),
                           onChanged: (v) {
                             if (v != null) setD(() => depositMethod = v);
                           },
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      for (final st in const [
-                        ('CONFIRMED', 'Confirmée'),
-                        ('OPTION', 'Option'),
-                        ('IN_HOUSE', 'Check-In immédiat'),
-                      ])
-                        ChoiceChip(
-                          selected: status == st.$1,
-                          label: Text(st.$2, style: const TextStyle(fontSize: 11.5)),
-                          onSelected: (_) => setD(() => status = st.$1),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final st in const [
+                              ('CONFIRMED', 'Confirmée'),
+                              ('OPTION', 'Option'),
+                              ('IN_HOUSE', 'Check-In'),
+                            ])
+                              ChoiceChip(
+                                selected: status == st.$1,
+                                label: Text(st.$2),
+                                onSelected: (_) => setD(() => status = st.$1),
+                              ),
+                          ],
                         ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
-                        child: CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
+                        child: HotelOptionCard(
+                          icon: Icons.alt_route_rounded,
+                          title: 'Routage Extras → Folio B',
+                          subtitle: 'Resto, Minibar & Parking séparés',
                           value: autoRouteB,
-                          title: const Text('Router Extras (Resto/Minibar) → Folio B',
-                              style: TextStyle(fontSize: 12)),
-                          onChanged: (v) => setD(() => autoRouteB = v ?? false),
+                          onChanged: (v) => setD(() => autoRouteB = v),
                         ),
                       ),
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
+                        child: HotelOptionCard(
+                          icon: Icons.block_rounded,
+                          title: 'Blocage "No Post"',
+                          subtitle: 'Interdit le report Resto sur chambre',
                           value: noPost,
-                          title: const Text('Bloquer "No Post" (Resto)',
-                              style: TextStyle(fontSize: 12)),
-                          onChanged: (v) => setD(() => noPost = v ?? false),
+                          onChanged: (v) => setD(() => noPost = v),
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: notesCtrl,
+                    maxLines: 2,
                     decoration: const InputDecoration(
-                      labelText: 'Notes / Préférences client (optionnel)',
-                      isDense: true,
-                      border: OutlineInputBorder(),
+                      labelText: 'Notes & Préférences client (optionnel)',
+                      hintText: 'Ex: Arrivée tardive, lit bébé, étage calme...',
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Annuler')),
-            FilledButton.icon(
-              icon: const Icon(Icons.check_rounded, size: 17),
-              label: const Text('Enregistrer Réservation'),
-              onPressed: () {
-                if (nameCtrl.text.trim().isEmpty) {
-                  setD(() => err = 'Veuillez saisir le nom du client.');
-                  return;
-                }
-                if (!_hotel.isRoomAvailable(
-                  roomId,
-                  checkIn,
-                  checkOut,
-                  isDayUse: isDayUse,
-                )) {
-                  setD(() => err =
-                      'La chambre ${_hotel.roomNumberFor(roomId)} est déjà occupée ou hors-service sur ces dates.');
-                  return;
-                }
-                final nightly = double.tryParse(rateCtrl.text.trim()) ?? 15000;
-                final deposit = double.tryParse(depositCtrl.text.trim()) ?? 0;
-                final created = _hotel.createReservation(
-                  guestName: nameCtrl.text.trim(),
-                  guestPhone: phoneCtrl.text.trim(),
-                  idNumber: idCtrl.text.trim(),
-                  nationality: natCtrl.text.trim(),
-                  companyName: compCtrl.text.trim(),
-                  roomId: roomId,
-                  ratePlanCode: ratePlan,
-                  checkInDate: checkIn,
-                  checkOutDate: isDayUse ? checkIn : checkOut,
-                  adults: adults,
-                  children: children,
-                  nightlyRateMru: nightly,
-                  status: status == 'IN_HOUSE' ? 'CONFIRMED' : status,
-                  noPost: noPost,
-                  autoRouteExtrasToFolioB: autoRouteB,
-                  depositMru: deposit,
-                  depositPayMethod: depositMethod,
-                  notes: notesCtrl.text.trim(),
-                  isDayUse: isDayUse,
-                  dayUseSlot: dayUseSlot,
-                );
-                if (deposit > 0) {
-                  widget.store.recordDirectServiceSale(
-                    serviceTag: 'HOTEL',
-                    ticketId: '${created.code}-DEP',
-                    itemLabel:
-                        'Arrhes Hôtel Ch. ${_hotel.roomNumberFor(roomId)} (${created.guestName})',
-                    amountMru: deposit,
-                    paymentMethodLabel: depositMethod,
-                  );
-                }
-                if (status == 'IN_HOUSE') {
-                  _hotel.checkIn(created.id);
-                }
-                _selectedFolioResId = created.id;
-                Navigator.of(ctx).pop();
-                _toast('Réservation ${created.code} enregistrée.');
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+        );
     nameCtrl.dispose();
     phoneCtrl.dispose();
     idCtrl.dispose();
@@ -1698,8 +1688,9 @@ class _HotelPmsViewState extends State<HotelPmsView> {
               ],
             ),
             content: SizedBox(
-              width: 600,
+              width: 720,
               child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2919,8 +2910,9 @@ class _HotelPmsViewState extends State<HotelPmsView> {
               ],
             ),
             content: SizedBox(
-              width: 680,
+              width: 760,
               child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

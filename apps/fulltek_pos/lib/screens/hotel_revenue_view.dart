@@ -110,8 +110,9 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
             style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
           ),
           content: SizedBox(
-            width: 500,
+            width: 580,
             child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,

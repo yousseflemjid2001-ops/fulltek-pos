@@ -288,8 +288,9 @@ class _HotelHousekeepingProViewState extends State<HotelHousekeepingProView> {
               ],
             ),
             content: SizedBox(
-              width: 500,
+              width: 580,
               child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -507,8 +508,10 @@ class _HotelHousekeepingProViewState extends State<HotelHousekeepingProView> {
               ],
             ),
             content: SizedBox(
-              width: 470,
-              child: Column(
+              width: 540,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -580,6 +583,7 @@ class _HotelHousekeepingProViewState extends State<HotelHousekeepingProView> {
                     ),
                   ],
                 ],
+                ),
               ),
             ),
             actions: [

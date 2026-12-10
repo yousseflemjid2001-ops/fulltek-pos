@@ -156,8 +156,9 @@ class _HotelCrmViewState extends State<HotelCrmView> {
             ],
           ),
           content: SizedBox(
-            width: 560,
+            width: 660,
             child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -470,8 +471,9 @@ class _HotelCrmViewState extends State<HotelCrmView> {
             ],
           ),
           content: SizedBox(
-            width: 560,
+            width: 660,
             child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
