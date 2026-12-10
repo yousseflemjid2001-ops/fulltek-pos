@@ -1406,5 +1406,59 @@ void main() {
       hotel.updateGuestRequestStatus(req.id, 'DONE', handledBy: 'Gouvernante');
       expect(hotel.pendingGuestRequestsCount, 0);
     });
+
+    test(
+        'Full-Tek Hotel Sprint 3: Housekeeping Task Sheets, DND, Minibar chambre, Maintenance OOO/OOS & Lost & Found',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_housekeeping_sprint3');
+
+      // 1. Auto-assign dirty rooms to housekeepers + DND toggle
+      hotel.updateHousekeeping('RM-101', 'SALE');
+      hotel.updateHousekeeping('RM-102', 'SALE');
+      final assigned = hotel.bulkAutoAssignHousekeeping(['Fatima', 'Mariem']);
+      expect(assigned, greaterThanOrEqualTo(2));
+      expect(hotel.roomById('RM-101')!.assignedHousekeeper, isNotEmpty);
+
+      hotel.assignHousekeeper('RM-102', doNotDisturb: true);
+      expect(hotel.roomById('RM-102')!.doNotDisturb, isTrue);
+
+      // 2. Minibar posted from Housekeeping directly onto occupied room Folio
+      final res = hotel.createReservation(
+        guestName: 'M. Client Minibar',
+        roomId: 'RM-101',
+        checkInDate: hotel.businessDate,
+        checkOutDate: '2026-12-22',
+        nightlyRateMru: 15000,
+      );
+      hotel.checkIn(res.id);
+      final mbErr = hotel.postRoomMinibarFromHousekeeping(
+        roomId: 'RM-101',
+        itemLabel: 'Eau minérale 50cl',
+        amountMru: 200,
+      );
+      expect(mbErr, isNull);
+
+      // 3. Maintenance OOO ticket blocks room, Resolving flips it back to SALE
+      final t = hotel.createMaintenanceTicket(
+        roomId: 'RM-103',
+        category: 'CLIMATISATION',
+        priority: 'CRITIQUE',
+        description: 'Clim en panne',
+        blockMode: 'OOO',
+      );
+      expect(hotel.roomById('RM-103')!.isOutOfOrder, isTrue);
+      hotel.updateMaintenanceTicketStatus(t.id, 'RESOLVED');
+      expect(hotel.roomById('RM-103')!.housekeepingStatus, 'SALE');
+
+      // 4. Lost & Found auto-links last guest of room 101
+      final lf = hotel.addLostFoundItem(
+        roomNumber: '101',
+        description: 'Montre bracelet cuir',
+        foundBy: 'Fatima',
+      );
+      expect(lf.guestName, 'M. Client Minibar');
+      hotel.updateLostFoundStatus(lf.id, 'RESTITUE');
+      expect(hotel.lostFoundItems.first.status, 'RESTITUE');
+    });
   });
 }

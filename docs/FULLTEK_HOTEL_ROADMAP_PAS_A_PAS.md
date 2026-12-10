@@ -11,7 +11,7 @@
 | 1 | **Rack / Tape Chart & Réservations** | Drag & Drop, Groupes/Blocs, Day-Use, Upgrades, No-Show | Oui (Phase 1 & 3) | **FAIT** : Rack Drag & Drop + Filtres + Dispo/%Occ + Groupes/Blocs/Master Folio + Day-Use + Upgrades + No-Show | 🟢 **95 %** |
 | 2 | **Front-Office, Police & Cautions** | Scan Passeport OCR, Fiche de Police export, Cautions séparées, Signature tablette | Oui (Phase 2) | **FAIT** : Scan Passeport + Décodeur OCR MRZ ICAO 9303, Fiche & Registre Police PDF/Excel/WhatsApp, Signature Tactile, Cautions séparées & Reçu PDF, Walk-In Express | 🟢 **95 %** |
 | 3 | **Folio, Split Folio & Room Charge POS** | Multi-Folios (A/B/C), Master Folio Groupe, Routage auto, Transferts, Avoirs | Oui (Phase 1 & 2) | **FAIT** : Multi-Folios A/B/C + Payeurs, Routage Auto par catégorie, Fractionnement ligne (50/50 / MRU), Transfert inter-chambres, Avoirs officiels & No-Post/Plafond | 🟢 **98 %** |
-| 4 | **Housekeeping, Maintenance & Objets Trouvés** | App mobile étages, Départ vs Recouche, DND, Tickets OOO/OOS avec photo, Lost & Found | Oui (Phase 2) | Tableau statuts (Propre/Sale/En cours/Inspecter/OOO) sans tâches, maintenance ni Lost & Found | 🔴 **25 %** |
+| 4 | **Housekeeping, Maintenance & Objets Trouvés** | App mobile étages, Départ vs Recouche, DND, Tickets OOO/OOS avec photo, Lost & Found | Oui (Phase 2) | **FAIT** : Feuilles de tâches + Répartition Auto + PDF, Départ vs Recouche, DND, Minibar chambre → Folio, Maintenance GMAO photo + OOO/OOS auto, Registre Lost & Found WhatsApp | 🟢 **95 %** |
 | 5 | **CRM Client 360° & Corporate B2B** | Historique séjours, VIP/Blacklist, Préférences, Contrats Entreprises, Balance âgée | Oui (Phase 2 & 4) | **FAIT** : Fiche Client 360°, VIP/Blacklist (alerte résa), Match & Merge, Corporate/Ambassades Exonéré TVA, Balance Âgée + Relance WhatsApp PDF, Parcours WhatsApp FR/AR/EN | 🟢 **95 %** |
 | 6 | **Services Hôteliers (Room Service, MICE, Valet, Spa)** | Room Service, Minibar déstocké, MICE + BEO, Valet, Spa/Piscine, Conciergerie | Oui (Phase 2 & 3) | Room Service/Extras, MICE basique + PDF/WhatsApp, Parking/Valet Hôtel | 🟡 **55 %** |
 | 7 | **Yield Management, Saisons & Multi-Devises** | Saisons, MinLOS, Stop-Sell, Prix dynamique par occupation, MRU/EUR/USD, Taxe séjour | Oui (Phase 2 & 3) | **FAIT** : Simulateur & Yield RMS par occupation, Saisons & Restrictions (MinLOS/CTA/CTD/Stop-Sell), Codes Promo, Multi-Devises (MRU/EUR/USD/MAD/XOF) & Déclaration Taxe Séjour/TPT/TVA PDF | 🟢 **95 %** |
@@ -76,19 +76,13 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 3 — Gouvernance (Housekeeping Pro), Maintenance (GMAO) & Objets Trouvés
 *Zéro friction entre la Réception, les Étages et l'Équipe Technique.*
 
-- [ ] **3.1 Module Gouvernance (Housekeeping) Orienté Terrain**
-  - **Feuilles de Travail (Task Sheets)** : assigner des chambres par femme de chambre / étage avec charge en points/minutes.
-  - Distinction automatique **Départ (Checkout — nettoyage complet)** vs **Recouche (Stayover — rafraîchissement)** vs **Chambre VIP / Arrivée imminente** (tri par priorité automatique).
-  - Statut **DND (Ne Pas Déranger)** et **Refus de ménage** horodaté.
-  - **Saisie Minibar depuis la chambre** : la gouvernante coche les boissons consommées → **déstockage auto** du stock hôtel + **facturation instantanée sur le Folio** !
-  - Vue dédiée **Mobile / Tablette** simplifiée pour les femmes de chambre (gros boutons tactiles FR/AR).
-- [ ] **3.2 Module Maintenance & Engineering (Tickets OOO / OOS)**
-  - Création de ticket panne avec **photo**, catégorie (Clim, Plomberie, Électricité, TV/Wi-Fi, Serrure), priorité (`Critique` / `Haute` / `Normale`), technicien assigné.
-  - Choix **OOO (Out of Order — retirée de la vente & exclue du calcul RevPAR)** ou **OOS (Out of Service — blocage temporaire court)** avec dates de début/fin.
-  - Historique technique complet par chambre + alerte à la réception dès que le technicien clôture le ticket.
-- [ ] **3.3 Registre Objets Trouvés (Lost & Found)**
-  - Enregistrement rapide : photo de l'objet, N° chambre, date, employé découvreur, liaison automatique au dernier client ayant occupé la chambre.
-  - Workflow : `Trouvé` → `Client contacté (WhatsApp 1 clic)` → `Restitué (signature)` / `Archivé`.
+- [x] **3.1 Module Gouvernance (Housekeeping) Orienté Terrain**
+  - **Feuilles de Travail (Task Sheets)** + répartition automatique par femme de chambre + export PDF A4.
+  - Distinction automatique **Départ (Checkout)** vs **Recouche (Stayover)** vs **Arrivée prévue**, statut **DND (Ne Pas Déranger)** et **Saisie Minibar depuis la chambre** (facturation instantanée sur le Folio).
+- [x] **3.2 Module Maintenance & Engineering (Tickets OOO / OOS)**
+  - Tickets panne avec **photo**, catégorie, priorité, technicien et blocage **OOO (bascule auto hors RevPAR et retour auto SALE à la résolution)** ou **OOS**.
+- [x] **3.3 Registre Objets Trouvés (Lost & Found)**
+  - Enregistrement avec photo, liaison automatique au dernier client de la chambre, lieu de stockage, **WhatsApp client 1 clic** et suivi `Trouvé → Contacté → Restitué`.
 - [ ] **3.4 Suivi Linge & Produits d'Accueil**
   - Liaison avec le stock Back-Office : comptage draps/serviettes envoyés en blanchisserie et consommation automatique des kits d'accueil (savons, bouteilles d'eau, chaussons) par nettoyage.
 

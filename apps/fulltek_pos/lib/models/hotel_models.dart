@@ -48,6 +48,8 @@ class HotelRoom {
   /// PROPRE | SALE | EN_COURS | A_INSPECTER | OOO
   final String housekeepingStatus;
   final String note;
+  final String assignedHousekeeper;
+  final bool doNotDisturb;
 
   const HotelRoom({
     required this.id,
@@ -56,6 +58,8 @@ class HotelRoom {
     required this.roomTypeId,
     this.housekeepingStatus = 'PROPRE',
     this.note = '',
+    this.assignedHousekeeper = '',
+    this.doNotDisturb = false,
   });
 
   bool get isOutOfOrder => housekeepingStatus == 'OOO';
@@ -66,6 +70,8 @@ class HotelRoom {
     String? roomTypeId,
     String? housekeepingStatus,
     String? note,
+    String? assignedHousekeeper,
+    bool? doNotDisturb,
   }) =>
       HotelRoom(
         id: id,
@@ -74,6 +80,8 @@ class HotelRoom {
         roomTypeId: roomTypeId ?? this.roomTypeId,
         housekeepingStatus: housekeepingStatus ?? this.housekeepingStatus,
         note: note ?? this.note,
+        assignedHousekeeper: assignedHousekeeper ?? this.assignedHousekeeper,
+        doNotDisturb: doNotDisturb ?? this.doNotDisturb,
       );
 
   Map<String, dynamic> toJson() => {
@@ -83,6 +91,8 @@ class HotelRoom {
         'roomTypeId': roomTypeId,
         'housekeepingStatus': housekeepingStatus,
         'note': note,
+        'assignedHousekeeper': assignedHousekeeper,
+        'doNotDisturb': doNotDisturb,
       };
 
   factory HotelRoom.fromJson(Map<String, dynamic> j) => HotelRoom(
@@ -92,6 +102,8 @@ class HotelRoom {
         roomTypeId: '${j['roomTypeId'] ?? 'RT-STD'}',
         housekeepingStatus: '${j['housekeepingStatus'] ?? 'PROPRE'}',
         note: '${j['note'] ?? ''}',
+        assignedHousekeeper: '${j['assignedHousekeeper'] ?? ''}',
+        doNotDisturb: j['doNotDisturb'] == true,
       );
 }
 
@@ -1489,5 +1501,179 @@ class HotelGuestPortalRequest {
         amountMru: (j['amountMru'] as num?)?.toDouble() ?? 0,
         status: '${j['status'] ?? 'NEW'}',
         handledBy: '${j['handledBy'] ?? ''}',
+      );
+}
+
+// ==================== SPRINT 3 : MAINTENANCE GMAO (OOO/OOS) & OBJETS TROUVÉS (LOST & FOUND) ====================
+
+class HotelMaintenanceTicket {
+  final String id;
+  final String code; // MNT-001
+  final String roomId;
+  final String roomNumber;
+  /// CLIMATISATION | PLOMBERIE | ELECTRICITE | TV_WIFI | SERRURE | MOBILIER
+  final String category;
+  /// CRITIQUE | HAUTE | NORMALE
+  final String priority;
+  final String description;
+  final String photoDataUrl;
+  final String assignedTech;
+  /// NONE | OOS | OOO
+  final String blockMode;
+  /// OPEN | IN_PROGRESS | RESOLVED
+  final String status;
+  final String createdAt;
+  final String resolvedAt;
+
+  const HotelMaintenanceTicket({
+    required this.id,
+    required this.code,
+    required this.roomId,
+    required this.roomNumber,
+    required this.category,
+    this.priority = 'NORMALE',
+    required this.description,
+    this.photoDataUrl = '',
+    this.assignedTech = '',
+    this.blockMode = 'NONE',
+    this.status = 'OPEN',
+    this.createdAt = '',
+    this.resolvedAt = '',
+  });
+
+  HotelMaintenanceTicket copyWith({
+    String? status,
+    String? assignedTech,
+    String? resolvedAt,
+  }) =>
+      HotelMaintenanceTicket(
+        id: id,
+        code: code,
+        roomId: roomId,
+        roomNumber: roomNumber,
+        category: category,
+        priority: priority,
+        description: description,
+        photoDataUrl: photoDataUrl,
+        assignedTech: assignedTech ?? this.assignedTech,
+        blockMode: blockMode,
+        status: status ?? this.status,
+        createdAt: createdAt,
+        resolvedAt: resolvedAt ?? this.resolvedAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'roomId': roomId,
+        'roomNumber': roomNumber,
+        'category': category,
+        'priority': priority,
+        'description': description,
+        'photoDataUrl': photoDataUrl,
+        'assignedTech': assignedTech,
+        'blockMode': blockMode,
+        'status': status,
+        'createdAt': createdAt,
+        'resolvedAt': resolvedAt,
+      };
+
+  factory HotelMaintenanceTicket.fromJson(Map<String, dynamic> j) =>
+      HotelMaintenanceTicket(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'MNT-001'}',
+        roomId: '${j['roomId'] ?? ''}',
+        roomNumber: '${j['roomNumber'] ?? ''}',
+        category: '${j['category'] ?? 'CLIMATISATION'}',
+        priority: '${j['priority'] ?? 'NORMALE'}',
+        description: '${j['description'] ?? ''}',
+        photoDataUrl: '${j['photoDataUrl'] ?? ''}',
+        assignedTech: '${j['assignedTech'] ?? ''}',
+        blockMode: '${j['blockMode'] ?? 'NONE'}',
+        status: '${j['status'] ?? 'OPEN'}',
+        createdAt: '${j['createdAt'] ?? ''}',
+        resolvedAt: '${j['resolvedAt'] ?? ''}',
+      );
+}
+
+class HotelLostFoundItem {
+  final String id;
+  final String code; // LF-001
+  final String date;
+  final String roomNumber;
+  final String description;
+  final String foundBy;
+  final String guestName;
+  final String guestPhone;
+  final String photoDataUrl;
+  final String storageLocation;
+  /// TROUVE | CONTACTE | RESTITUE | ARCHIVE
+  final String status;
+  final String notes;
+
+  const HotelLostFoundItem({
+    required this.id,
+    required this.code,
+    required this.date,
+    required this.roomNumber,
+    required this.description,
+    this.foundBy = '',
+    this.guestName = '',
+    this.guestPhone = '',
+    this.photoDataUrl = '',
+    this.storageLocation = 'Coffre Réception',
+    this.status = 'TROUVE',
+    this.notes = '',
+  });
+
+  HotelLostFoundItem copyWith({
+    String? status,
+    String? notes,
+    String? storageLocation,
+  }) =>
+      HotelLostFoundItem(
+        id: id,
+        code: code,
+        date: date,
+        roomNumber: roomNumber,
+        description: description,
+        foundBy: foundBy,
+        guestName: guestName,
+        guestPhone: guestPhone,
+        photoDataUrl: photoDataUrl,
+        storageLocation: storageLocation ?? this.storageLocation,
+        status: status ?? this.status,
+        notes: notes ?? this.notes,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'date': date,
+        'roomNumber': roomNumber,
+        'description': description,
+        'foundBy': foundBy,
+        'guestName': guestName,
+        'guestPhone': guestPhone,
+        'photoDataUrl': photoDataUrl,
+        'storageLocation': storageLocation,
+        'status': status,
+        'notes': notes,
+      };
+
+  factory HotelLostFoundItem.fromJson(Map<String, dynamic> j) =>
+      HotelLostFoundItem(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'LF-001'}',
+        date: '${j['date'] ?? ''}',
+        roomNumber: '${j['roomNumber'] ?? ''}',
+        description: '${j['description'] ?? ''}',
+        foundBy: '${j['foundBy'] ?? ''}',
+        guestName: '${j['guestName'] ?? ''}',
+        guestPhone: '${j['guestPhone'] ?? ''}',
+        photoDataUrl: '${j['photoDataUrl'] ?? ''}',
+        storageLocation: '${j['storageLocation'] ?? 'Coffre Réception'}',
+        status: '${j['status'] ?? 'TROUVE'}',
+        notes: '${j['notes'] ?? ''}',
       );
 }

@@ -49,6 +49,8 @@ class HotelStore extends ChangeNotifier {
   List<HotelMonthlyBudget> monthlyBudgets = [];
   List<HotelOtaCommission> otaCommissions = [];
   List<HotelGuestPortalRequest> guestPortalRequests = [];
+  List<HotelMaintenanceTicket> maintenanceTickets = [];
+  List<HotelLostFoundItem> lostFoundItems = [];
   HotelDirectBookingSettings directBookingSettings =
       const HotelDirectBookingSettings();
   List<HotelNightAuditRecord> nightAudits = [];
@@ -414,6 +416,17 @@ class HotelStore extends ChangeNotifier {
         .map((e) =>
             HotelGuestPortalRequest.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final mt = (m['maintenanceTickets'] as List?) ?? const [];
+    maintenanceTickets = mt
+        .whereType<Map>()
+        .map((e) =>
+            HotelMaintenanceTicket.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final lf = (m['lostFoundItems'] as List?) ?? const [];
+    lostFoundItems = lf
+        .whereType<Map>()
+        .map((e) => HotelLostFoundItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     if (m['directBookingSettings'] is Map) {
       directBookingSettings = HotelDirectBookingSettings.fromJson(
         Map<String, dynamic>.from(m['directBookingSettings'] as Map),
@@ -457,6 +470,10 @@ class HotelStore extends ChangeNotifier {
         'otaCommissions': otaCommissions.map((e) => e.toJson()).toList(),
         'guestPortalRequests':
             guestPortalRequests.take(200).map((e) => e.toJson()).toList(),
+        'maintenanceTickets':
+            maintenanceTickets.take(200).map((e) => e.toJson()).toList(),
+        'lostFoundItems':
+            lostFoundItems.take(200).map((e) => e.toJson()).toList(),
         'directBookingSettings': directBookingSettings.toJson(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
@@ -2105,6 +2122,191 @@ class HotelStore extends ChangeNotifier {
       }
     } catch (_) {}
     return false;
+  }
+
+  // ==================== SPRINT 3 : HOUSEKEEPING PRO, MAINTENANCE GMAO (OOO/OOS) & LOST & FOUND ====================
+
+  int get openMaintenanceCount =>
+      maintenanceTickets.where((t) => t.status != 'RESOLVED').length;
+
+  void assignHousekeeper(
+    String roomId, {
+    String? housekeeper,
+    bool? doNotDisturb,
+  }) {
+    final idx = rooms.indexWhere((r) => r.id == roomId);
+    if (idx < 0) return;
+    rooms[idx] = rooms[idx].copyWith(
+      assignedHousekeeper: housekeeper ?? rooms[idx].assignedHousekeeper,
+      doNotDisturb: doNotDisturb ?? rooms[idx].doNotDisturb,
+    );
+    _persist();
+  }
+
+  /// Auto-distributes dirty / in-progress rooms evenly across housekeepers.
+  int bulkAutoAssignHousekeeping(List<String> attendants) {
+    final cleanList =
+        attendants.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (cleanList.isEmpty) return 0;
+    int assigned = 0;
+    for (int i = 0; i < rooms.length; i++) {
+      final r = rooms[i];
+      if (r.isOutOfOrder || r.doNotDisturb) continue;
+      if (r.housekeepingStatus == 'SALE' ||
+          r.housekeepingStatus == 'EN_COURS' ||
+          r.housekeepingStatus == 'A_INSPECTER') {
+        rooms[i] = r.copyWith(
+          assignedHousekeeper: cleanList[assigned % cleanList.length],
+        );
+        assigned++;
+      }
+    }
+    if (assigned > 0) _persist();
+    return assigned;
+  }
+
+  /// Posts a Minibar item consumed in a room directly from the Housekeeping screen onto the guest's Folio.
+  String? postRoomMinibarFromHousekeeping({
+    required String roomId,
+    required String itemLabel,
+    required double amountMru,
+  }) {
+    final inHouse = reservations
+        .where((r) => r.isInHouse && r.roomId == roomId)
+        .firstOrNull;
+    if (inHouse == null) {
+      return 'Aucun client en séjour dans cette chambre.';
+    }
+    return postRoomCharge(
+      reservationId: inHouse.id,
+      kind: 'MINIBAR',
+      label: 'Minibar · $itemLabel',
+      amountMru: amountMru,
+      detail: 'Déclaré par Gouvernance (Ch. ${roomNumberFor(roomId)})',
+    );
+  }
+
+  HotelMaintenanceTicket createMaintenanceTicket({
+    required String roomId,
+    required String category,
+    String priority = 'NORMALE',
+    required String description,
+    String photoDataUrl = '',
+    String assignedTech = '',
+    String blockMode = 'NONE', // NONE | OOS | OOO
+  }) {
+    final code =
+        'MNT-${(maintenanceTickets.length + 1).toString().padLeft(3, '0')}';
+    final rmNum = roomNumberFor(roomId);
+    final t = HotelMaintenanceTicket(
+      id: 'MNT-${DateTime.now().microsecondsSinceEpoch}',
+      code: code,
+      roomId: roomId,
+      roomNumber: rmNum,
+      category: category,
+      priority: priority,
+      description: description.trim(),
+      photoDataUrl: photoDataUrl,
+      assignedTech: assignedTech.trim(),
+      blockMode: blockMode,
+      status: 'OPEN',
+      createdAt: businessDate,
+    );
+    maintenanceTickets.insert(0, t);
+    if (blockMode == 'OOO') {
+      final rIdx = rooms.indexWhere((r) => r.id == roomId);
+      if (rIdx >= 0) {
+        rooms[rIdx] = rooms[rIdx].copyWith(
+          housekeepingStatus: 'OOO',
+          note: 'OOO Maintenance $code : ${description.trim()}',
+        );
+      }
+    }
+    _persist();
+    return t;
+  }
+
+  void updateMaintenanceTicketStatus(String ticketId, String status) {
+    final idx = maintenanceTickets.indexWhere((t) => t.id == ticketId);
+    if (idx < 0) return;
+    final cur = maintenanceTickets[idx];
+    maintenanceTickets[idx] = cur.copyWith(
+      status: status,
+      resolvedAt: status == 'RESOLVED' ? businessDate : cur.resolvedAt,
+    );
+    // When resolved, automatically release OOO room back to SALE for Housekeeping inspection
+    if (status == 'RESOLVED' && cur.blockMode == 'OOO') {
+      final otherOpenOoo = maintenanceTickets.any((t) =>
+          t.id != ticketId &&
+          t.roomId == cur.roomId &&
+          t.blockMode == 'OOO' &&
+          t.status != 'RESOLVED');
+      if (!otherOpenOoo) {
+        final rIdx = rooms.indexWhere((r) => r.id == cur.roomId);
+        if (rIdx >= 0 && rooms[rIdx].housekeepingStatus == 'OOO') {
+          rooms[rIdx] = rooms[rIdx].copyWith(
+            housekeepingStatus: 'SALE',
+            note: 'Maintenance résolue (${cur.code}) — à nettoyer/inspecter',
+          );
+        }
+      }
+    }
+    _persist();
+  }
+
+  HotelLostFoundItem addLostFoundItem({
+    required String roomNumber,
+    required String description,
+    String foundBy = '',
+    String guestName = '',
+    String guestPhone = '',
+    String photoDataUrl = '',
+    String storageLocation = 'Coffre Réception',
+    String notes = '',
+  }) {
+    String gName = guestName.trim();
+    String gPhone = guestPhone.trim();
+    if (gName.isEmpty) {
+      final rm = rooms
+          .where((r) => r.number.toLowerCase() == roomNumber.trim().toLowerCase())
+          .firstOrNull;
+      if (rm != null) {
+        final lastRes =
+            reservations.where((r) => r.roomId == rm.id).firstOrNull;
+        if (lastRes != null) {
+          gName = lastRes.guestName;
+          gPhone = lastRes.guestPhone;
+        }
+      }
+    }
+    final code = 'LF-${(lostFoundItems.length + 1).toString().padLeft(3, '0')}';
+    final item = HotelLostFoundItem(
+      id: 'LF-${DateTime.now().microsecondsSinceEpoch}',
+      code: code,
+      date: businessDate,
+      roomNumber: roomNumber.trim(),
+      description: description.trim(),
+      foundBy: foundBy.trim(),
+      guestName: gName,
+      guestPhone: gPhone,
+      photoDataUrl: photoDataUrl,
+      storageLocation: storageLocation.trim(),
+      status: 'TROUVE',
+      notes: notes.trim(),
+    );
+    lostFoundItems.insert(0, item);
+    _persist();
+    return item;
+  }
+
+  void updateLostFoundStatus(String id, String status, {String? notes}) {
+    final idx = lostFoundItems.indexWhere((x) => x.id == id);
+    if (idx < 0) return;
+    lostFoundItems[idx] = lostFoundItems[idx].copyWith(
+      status: status,
+      notes: notes ?? lostFoundItems[idx].notes,
+    );
+    _persist();
   }
 
   // ==================== ROOM CHARGE (POS <-> PMS) & FOLIOS ====================
