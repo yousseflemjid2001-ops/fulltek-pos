@@ -26,3 +26,4 @@ Thumbs.db
 .DS_Store
 apps/cloud-api/data/
 apps/cloud-api/.env
+VPS_CREDENTIALS_LOCAL.md
