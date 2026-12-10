@@ -6466,6 +6466,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   _quickPayChip(
                     key: const Key('quick_pay_cash_btn'),
                     label: store.lang == 'ar' ? 'نقداً' : 'Cash',
+                    sublabel: '[F4]',
                     color: const Color(0xFF059669),
                     icon: Icons.payments_rounded,
                     onTap: canPay
@@ -6549,7 +6550,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   else
                     _quickPayChip(
                       key: const Key('open_checkout_btn'),
-                      label: store.lang == 'ar' ? 'تحصيل' : 'Encaisser',
+                      label: store.lang == 'ar' ? 'تحصيل [F2]' : 'Encaisser [F2]',
                       sublabel:
                           '${(order?.netTotal ?? 0).toStringAsFixed(0)} ${i18n.t('mru')}',
                       color: const Color(0xFF0F172A),
