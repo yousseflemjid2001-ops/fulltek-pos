@@ -31,6 +31,11 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>Full·Tek Resto — Caisse Tactile POS</title>
+  <script>
+    if (window.location && window.location.hostname && window.location.hostname.toLowerCase().indexOf('hotel.') !== -1) {
+      document.title = 'Full·Tek Hotel — PMS Cloud, Chambres & ERP';
+    }
+  </script>
   <link rel="manifest" href="manifest.json">
   <style>
     html, body {

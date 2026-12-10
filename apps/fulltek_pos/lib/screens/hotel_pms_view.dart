@@ -959,13 +959,31 @@ class _HotelPmsViewState extends State<HotelPmsView> {
             ),
             const SizedBox(height: 12),
             Expanded(
-              child: switch (_tab) {
-                0 => _buildRackTab(p),
-                1 => _buildFrontDeskTab(p),
-                2 => _buildFolioTab(p),
-                3 => _buildHousekeepingTab(p),
-                _ => _buildNightAuditTab(p),
-              },
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.025),
+                      end: Offset.zero,
+                    ).animate(anim),
+                    child: child,
+                  ),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey('hotel_tab_body_$_tab'),
+                  child: switch (_tab) {
+                    0 => _buildRackTab(p),
+                    1 => _buildFrontDeskTab(p),
+                    2 => _buildFolioTab(p),
+                    3 => _buildHousekeepingTab(p),
+                    _ => _buildNightAuditTab(p),
+                  },
+                ),
+              ),
             ),
           ],
         ),

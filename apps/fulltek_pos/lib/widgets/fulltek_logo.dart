@@ -73,6 +73,7 @@ class _FullTekLogoState extends State<FullTekLogo>
 
   (Color, IconData) _resolveVariant(String raw) {
     return switch (raw.trim().toLowerCase()) {
+      'hotel' => (const Color(0xFFD4AF37), Icons.hotel_class_rounded),
       'resto' => (FullTekBrand.restoOrange, Icons.restaurant_rounded),
       'market' => (FullTekBrand.marketGreen, Icons.storefront_rounded),
       'pharma' => (FullTekBrand.pharmaBlue, Icons.local_pharmacy_rounded),
@@ -86,7 +87,12 @@ class _FullTekLogoState extends State<FullTekLogo>
     final isDark = widget.forceDarkBackground ||
         Theme.of(context).brightness == Brightness.dark;
     final inkColor = isDark ? Colors.white : FullTekBrand.petrol;
-    final (accentColor, variantIcon) = _resolveVariant(widget.variant);
+    final isHotelHost = Uri.base.host.toLowerCase().contains('hotel.');
+    final effectiveVariant =
+        (isHotelHost && widget.variant.trim().toLowerCase() == 'resto')
+            ? 'Hotel'
+            : widget.variant;
+    final (accentColor, variantIcon) = _resolveVariant(effectiveVariant);
 
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -141,7 +147,7 @@ class _FullTekLogoState extends State<FullTekLogo>
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        widget.variant.toUpperCase(),
+                        effectiveVariant.toUpperCase(),
                         style: TextStyle(
                           fontSize: widget.size * 0.25,
                           fontWeight: FontWeight.w800,
