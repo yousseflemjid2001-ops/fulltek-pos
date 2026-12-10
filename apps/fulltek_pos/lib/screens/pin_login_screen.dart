@@ -746,7 +746,9 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            i18n.t('subtitle_demo'),
+            Uri.base.host.toLowerCase().contains('hotel.')
+                ? 'Espace Hôtelier · Full·Tek Hotel PMS'
+                : i18n.t('subtitle_demo'),
             style: TextStyle(fontSize: 12.5, color: p.textMuted),
           ),
           Wrap(
@@ -786,26 +788,27 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                   style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
                 ),
               ),
-              FilledButton.tonalIcon(
-                key: const Key('login_kiosk_direct_btn'),
-                style: FilledButton.styleFrom(
-                  backgroundColor:
-                      const Color(0xFF0EA5E9).withValues(alpha: 0.16),
-                  foregroundColor: const Color(0xFF0EA5E9),
-                  minimumSize: const Size(160, 52),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 20, vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+              if (!Uri.base.host.toLowerCase().contains('hotel.'))
+                FilledButton.tonalIcon(
+                  key: const Key('login_kiosk_direct_btn'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor:
+                        const Color(0xFF0EA5E9).withValues(alpha: 0.16),
+                    foregroundColor: const Color(0xFF0EA5E9),
+                    minimumSize: const Size(160, 52),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: _openKioskDirect,
+                  icon: const Icon(Icons.tablet_mac_rounded, size: 22),
+                  label: const Text(
+                    'Borne Kiosk',
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
                   ),
                 ),
-                onPressed: _openKioskDirect,
-                icon: const Icon(Icons.tablet_mac_rounded, size: 22),
-                label: const Text(
-                  'Borne Kiosk',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -978,7 +981,9 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
           ),
           const SizedBox(height: 14),
           Text(
-            i18n.t('pin_title'),
+            Uri.base.host.toLowerCase().contains('hotel.')
+                ? 'Déverrouillage Réception / Hôtel (PIN)'
+                : i18n.t('pin_title'),
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,

@@ -2687,19 +2687,22 @@ class PosStore extends ChangeNotifier {
   /// Enters instant interactive Full·Tek Hotel demo workspace (no password/PIN needed)
   /// so hotel owners can preview Rack, Folios, Room Charge POS, Housekeeping & Night Audit.
   void enterHotelDemoWorkspace() {
+    if (staff.isEmpty) {
+      _seedMauritanianRestaurantData();
+    }
     accountLoggedIn = true;
     accountOffline = true;
     cloudConnected = false;
     tenantName = 'Hôtel Full·Tek Palace (Démo)';
     tenantCode = 'HOTEL_DEMO';
-    if (staff.isEmpty) {
-      _seedMauritanianRestaurantData();
-    }
     final owner = staff.firstWhere(
       (s) => s.role == PosRole.owner,
       orElse: () => staff.first,
     );
-    loginWithPin(owner.pinCode);
+    _currentStaff = owner;
+    if (_activeOrderId == null) {
+      startCounterOrder();
+    }
     notifyListeners();
   }
 
