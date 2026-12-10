@@ -15,7 +15,16 @@ import '../widgets/whatsapp_share_chooser.dart';
 /// 5. Night Audit (Clôture Journalière USALI : TO %, ADR, RevPAR, TRevPAR)
 class HotelPmsView extends StatefulWidget {
   final PosStore store;
-  const HotelPmsView({super.key, required this.store});
+  final int? externalTab;
+  final bool hideTopNav;
+  final ValueChanged<int>? onRequestTab;
+  const HotelPmsView({
+    super.key,
+    required this.store,
+    this.externalTab,
+    this.hideTopNav = false,
+    this.onRequestTab,
+  });
 
   @override
   State<HotelPmsView> createState() => _HotelPmsViewState();
@@ -33,6 +42,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
   @override
   void initState() {
     super.initState();
+    if (widget.externalTab != null) _tab = widget.externalTab!;
     _hotel = HotelStore.forStore(widget.store);
     _hotel.addListener(_onHotelChanged);
     _hotel.syncFromCloudIfNeeded();
@@ -42,6 +52,14 @@ class _HotelPmsViewState extends State<HotelPmsView> {
       _selectedFolioResId = _hotel.inHouseReservations.first.id;
     } else if (_hotel.reservations.isNotEmpty) {
       _selectedFolioResId = _hotel.reservations.first.id;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant HotelPmsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.externalTab != null && widget.externalTab != _tab) {
+      setState(() => _tab = widget.externalTab!);
     }
   }
 
@@ -893,71 +911,96 @@ class _HotelPmsViewState extends State<HotelPmsView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Top bar: Navigation + KPIs + Quick Actions
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final t in [
-                      (0, '📅 Rack / Planning'),
-                      (1, '🛎️ Front-Desk (${inHouse.length})'),
-                      (2, '🧾 Folio & Check-Out'),
-                      (3, '🧹 Gouvernance'),
-                      (4, '🌙 Night Audit & KPIs'),
-                    ])
-                      ChoiceChip(
-                        key: Key('hotel_subtab_${t.$1}'),
-                        selected: _tab == t.$1,
-                        label: Text(t.$2,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w800, fontSize: 12)),
-                        onSelected: (_) => setState(() => _tab = t.$1),
+            if (!widget.hideTopNav) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final t in [
+                        (0, '📅 Rack / Planning'),
+                        (1, '🛎️ Front-Desk (${inHouse.length})'),
+                        (2, '🧾 Folio & Check-Out'),
+                        (3, '🧹 Gouvernance'),
+                        (4, '🌙 Night Audit & KPIs'),
+                      ])
+                        ChoiceChip(
+                          key: Key('hotel_subtab_${t.$1}'),
+                          selected: _tab == t.$1,
+                          label: Text(t.$2,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 12)),
+                          onSelected: (_) => setState(() => _tab = t.$1),
+                        ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _kpiBadge('Date Hôtel', _hotel.businessDate, p.textPrimary, p),
+                      _kpiBadge(
+                        'Occupation',
+                        '${_hotel.currentOccupancyPct.toStringAsFixed(0)} % (${inHouse.length}/${_hotel.availableRoomsCount})',
+                        const Color(0xFF0D9488),
+                        p,
                       ),
-                  ],
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _kpiBadge('Date Hôtel', _hotel.businessDate, p.textPrimary, p),
-                    _kpiBadge(
-                      'Occupation',
-                      '${_hotel.currentOccupancyPct.toStringAsFixed(0)} % (${inHouse.length}/${_hotel.availableRoomsCount})',
-                      const Color(0xFF0D9488),
-                      p,
-                    ),
-                    _kpiBadge(
-                      'Guest Ledger (4111)',
-                      '${totalGuestLedger.toStringAsFixed(0)} MRU',
-                      Colors.indigo,
-                      p,
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _openRoomsSettingsDialog,
-                      icon: const Icon(Icons.meeting_room_outlined, size: 16),
-                      label: const Text('Chambres & Tarifs'),
-                    ),
-                    FilledButton.icon(
-                      key: const Key('hotel_new_res_btn'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF0D9488),
-                        foregroundColor: Colors.white,
+                      _kpiBadge(
+                        'Guest Ledger (4111)',
+                        '${totalGuestLedger.toStringAsFixed(0)} MRU',
+                        Colors.indigo,
+                        p,
                       ),
-                      onPressed: () => _openNewReservationDialog(),
-                      icon: const Icon(Icons.add_rounded, size: 17),
-                      label: const Text('Nouvelle Réservation'),
+                      OutlinedButton.icon(
+                        onPressed: _openRoomsSettingsDialog,
+                        icon: const Icon(Icons.meeting_room_outlined, size: 16),
+                        label: const Text('Chambres & Tarifs'),
+                      ),
+                      FilledButton.icon(
+                        key: const Key('hotel_new_res_btn'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0D9488),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () => _openNewReservationDialog(),
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Nouvelle Réservation'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ] else ...[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _openRoomsSettingsDialog,
+                    icon: const Icon(Icons.meeting_room_outlined, size: 16),
+                    label: const Text('Chambres & Tarifs'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    key: const Key('hotel_new_res_btn'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF0D9488),
+                      foregroundColor: Colors.white,
                     ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
+                    onPressed: () => _openNewReservationDialog(),
+                    icon: const Icon(Icons.add_rounded, size: 17),
+                    label: const Text('Nouvelle Réservation'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
             Expanded(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 260),

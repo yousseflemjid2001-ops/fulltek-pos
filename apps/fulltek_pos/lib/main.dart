@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/account_login_screen.dart';
+import 'screens/hotel_shell_screen.dart';
 import 'screens/pin_login_screen.dart';
 import 'screens/pos_shell_screen.dart';
 import 'state/pos_store.dart';
@@ -139,7 +140,9 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
               ? AccountLoginScreen(store: _store)
               : (_store.currentStaff == null
                   ? PinLoginScreen(store: _store)
-                  : PosShellScreen(store: _store)),
+                  : (Uri.base.host.toLowerCase().contains('hotel.')
+                      ? HotelShellScreen(store: _store)
+                      : PosShellScreen(store: _store))),
         );
       },
     );
