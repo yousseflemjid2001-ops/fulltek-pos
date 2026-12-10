@@ -1908,8 +1908,8 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
               cart[pid] = { qty, note: u.note || (cart[pid]?.note || '') };
             }
           }
-          renderMenu();
-          updateCartBar();
+          renderGrid();
+          renderCartBar();
         }
         if (data.serviceMode && ['dine_in', 'takeaway', 'delivery'].includes(data.serviceMode)) {
           setMode(data.serviceMode);
