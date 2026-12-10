@@ -143,7 +143,7 @@ async function callGemini({ apiKey, systemPrompt, history, message }) {
 }
 
 async function callGroq({ apiKey, systemPrompt, history, message }) {
-  const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  const model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
   const messages = [{ role: 'system', content: systemPrompt }];
   for (const h of (history || []).slice(-8)) {
     messages.push({
