@@ -17,6 +17,7 @@ import '../widgets/whatsapp_share_chooser.dart';
 import 'accounting_capital_panel.dart';
 import 'accounting_suite_panel.dart';
 import 'closing_z_view.dart';
+import 'market_catalog_view.dart';
 import 'menu_stock_view.dart';
 import 'multi_depot_panel.dart';
 import 'owner_dashboard_view.dart';
@@ -279,6 +280,17 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             ),
           ),
           // 3. CATALOGUE, STOCK & ACHATS
+          (
+            id: 'market_mdm',
+            categoryKey: 'stock',
+            label: tr('Market · Rayons & Articles Pro', 'السوبرماركت · الأقسام والمنتجات', 'Market · Aisles & Products Pro'),
+            icon: Icons.storefront_rounded,
+            permission: PosPermission.boMenuStock,
+            view: Padding(
+              padding: const EdgeInsets.all(16),
+              child: MarketCatalogView(store: store),
+            ),
+          ),
           (
             id: 'menu_stock',
             categoryKey: 'stock',

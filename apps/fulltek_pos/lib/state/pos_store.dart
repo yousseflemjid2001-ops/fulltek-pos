@@ -10,6 +10,7 @@ import '../services/customer_display_bridge.dart';
 import '../services/http_bridge.dart';
 import '../services/local_storage.dart';
 import '../services/receipt_formatter.dart';
+import 'market_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/qr_code_widget.dart';
 
@@ -22,6 +23,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
+  final MarketStore market = MarketStore();
 
   FullTekThemeId _themeId = FullTekThemeId.emeraldNight;
   String _lang = 'fr';

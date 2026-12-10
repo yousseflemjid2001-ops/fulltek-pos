@@ -1,0 +1,976 @@
+import 'dart:math';
+
+/// Valid EAN-13 check digit (Modulo 10) for internal store barcodes (prefix 29...).
+String generateInternalEan13(int seed) {
+  final base12 = '29${(seed.abs() % 10000000000).toString().padLeft(10, '0')}';
+  int sum = 0;
+  for (int i = 0; i < 12; i++) {
+    final d = int.parse(base12[i]);
+    sum += (i % 2 == 0) ? d : d * 3;
+  }
+  final check = (10 - (sum % 10)) % 10;
+  return '$base12$check';
+}
+
+/// 3-level Supermarket Taxonomy Node:
+/// level 1 = Rayon (Département)
+/// level 2 = Famille
+/// level 3 = Sous-Famille
+class MarketTaxonomyNode {
+  final String id;
+  final String code; // ex: RAY-01, FAM-0101, SF-010101
+  final String nameFr;
+  final String nameAr;
+  final int level; // 1, 2, or 3
+  final String? parentId;
+  final String colorHex;
+  final double defaultVatPercent; // 0.0 (Exonéré RIM) or 16.0 (Normal RIM)
+  final double targetMarginPercent; // ex: 15.0%
+
+  const MarketTaxonomyNode({
+    required this.id,
+    required this.code,
+    required this.nameFr,
+    this.nameAr = '',
+    required this.level,
+    this.parentId,
+    this.colorHex = '#0EA5E9',
+    this.defaultVatPercent = 0.0,
+    this.targetMarginPercent = 15.0,
+  });
+
+  MarketTaxonomyNode copyWith({
+    String? code,
+    String? nameFr,
+    String? nameAr,
+    int? level,
+    String? parentId,
+    bool clearParent = false,
+    String? colorHex,
+    double? defaultVatPercent,
+    double? targetMarginPercent,
+  }) {
+    return MarketTaxonomyNode(
+      id: id,
+      code: code ?? this.code,
+      nameFr: nameFr ?? this.nameFr,
+      nameAr: nameAr ?? this.nameAr,
+      level: level ?? this.level,
+      parentId: clearParent ? null : (parentId ?? this.parentId),
+      colorHex: colorHex ?? this.colorHex,
+      defaultVatPercent: defaultVatPercent ?? this.defaultVatPercent,
+      targetMarginPercent: targetMarginPercent ?? this.targetMarginPercent,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'nameFr': nameFr,
+        'nameAr': nameAr,
+        'level': level,
+        'parentId': parentId,
+        'colorHex': colorHex,
+        'defaultVatPercent': defaultVatPercent,
+        'targetMarginPercent': targetMarginPercent,
+      };
+
+  factory MarketTaxonomyNode.fromJson(Map<String, dynamic> j) =>
+      MarketTaxonomyNode(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? ''}',
+        nameFr: '${j['nameFr'] ?? ''}',
+        nameAr: '${j['nameAr'] ?? ''}',
+        level: ((j['level'] ?? 1) as num).toInt().clamp(1, 3),
+        parentId: j['parentId'] == null || '${j['parentId']}'.isEmpty
+            ? null
+            : '${j['parentId']}',
+        colorHex: '${j['colorHex'] ?? '#0EA5E9'}',
+        defaultVatPercent: ((j['defaultVatPercent'] ?? 0) as num).toDouble(),
+        targetMarginPercent:
+            ((j['targetMarginPercent'] ?? 15) as num).toDouble(),
+      );
+}
+
+/// Brand (Marque) entity for supermarket catalog filtering & brand-wide promos.
+class MarketBrand {
+  final String id;
+  final String name;
+  final String origin; // ex: Mauritanie, Maroc, Europe, Asie
+  final String notes;
+
+  const MarketBrand({
+    required this.id,
+    required this.name,
+    this.origin = '',
+    this.notes = '',
+  });
+
+  MarketBrand copyWith({
+    String? name,
+    String? origin,
+    String? notes,
+  }) =>
+      MarketBrand(
+        id: id,
+        name: name ?? this.name,
+        origin: origin ?? this.origin,
+        notes: notes ?? this.notes,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'origin': origin,
+        'notes': notes,
+      };
+
+  factory MarketBrand.fromJson(Map<String, dynamic> j) => MarketBrand(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        origin: '${j['origin'] ?? ''}',
+        notes: '${j['notes'] ?? ''}',
+      );
+}
+
+/// Multi-UoM Packaging row (ex: Pack de 6, Carton de 24) with dedicated barcode & price.
+class MarketPackagingUnit {
+  final String id;
+  final String label; // ex: 'Pack de 6', 'Carton de 24'
+  final double conversionFactor; // ex: 6.0, 24.0 (in base units)
+  final String barcode; // dedicated EAN-13 / ITF-14
+  final double sellingPriceMru;
+  final double purchasePriceMru;
+
+  const MarketPackagingUnit({
+    required this.id,
+    required this.label,
+    required this.conversionFactor,
+    this.barcode = '',
+    required this.sellingPriceMru,
+    this.purchasePriceMru = 0.0,
+  });
+
+  MarketPackagingUnit copyWith({
+    String? label,
+    double? conversionFactor,
+    String? barcode,
+    double? sellingPriceMru,
+    double? purchasePriceMru,
+  }) =>
+      MarketPackagingUnit(
+        id: id,
+        label: label ?? this.label,
+        conversionFactor: conversionFactor ?? this.conversionFactor,
+        barcode: barcode ?? this.barcode,
+        sellingPriceMru: sellingPriceMru ?? this.sellingPriceMru,
+        purchasePriceMru: purchasePriceMru ?? this.purchasePriceMru,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'conversionFactor': conversionFactor,
+        'barcode': barcode,
+        'sellingPriceMru': sellingPriceMru,
+        'purchasePriceMru': purchasePriceMru,
+      };
+
+  factory MarketPackagingUnit.fromJson(Map<String, dynamic> j) =>
+      MarketPackagingUnit(
+        id: '${j['id'] ?? ''}',
+        label: '${j['label'] ?? ''}',
+        conversionFactor:
+            max(0.001, ((j['conversionFactor'] ?? 1) as num).toDouble()),
+        barcode: '${j['barcode'] ?? ''}',
+        sellingPriceMru: ((j['sellingPriceMru'] ?? 0) as num).toDouble(),
+        purchasePriceMru: ((j['purchasePriceMru'] ?? 0) as num).toDouble(),
+      );
+}
+
+/// Supplier mapping for a Supermarket Article (Primary / Secondary vendor 401).
+class MarketSupplierLink {
+  final String supplierId;
+  final String supplierName;
+  final String supplierSku;
+  final String purchaseUomLabel; // ex: 'Carton 24'
+  final double lastPurchasePriceMru;
+  final int leadTimeDays;
+  final bool isPrimary;
+
+  const MarketSupplierLink({
+    required this.supplierId,
+    required this.supplierName,
+    this.supplierSku = '',
+    this.purchaseUomLabel = 'Unité',
+    this.lastPurchasePriceMru = 0.0,
+    this.leadTimeDays = 2,
+    this.isPrimary = false,
+  });
+
+  MarketSupplierLink copyWith({
+    String? supplierName,
+    String? supplierSku,
+    String? purchaseUomLabel,
+    double? lastPurchasePriceMru,
+    int? leadTimeDays,
+    bool? isPrimary,
+  }) =>
+      MarketSupplierLink(
+        supplierId: supplierId,
+        supplierName: supplierName ?? this.supplierName,
+        supplierSku: supplierSku ?? this.supplierSku,
+        purchaseUomLabel: purchaseUomLabel ?? this.purchaseUomLabel,
+        lastPurchasePriceMru: lastPurchasePriceMru ?? this.lastPurchasePriceMru,
+        leadTimeDays: leadTimeDays ?? this.leadTimeDays,
+        isPrimary: isPrimary ?? this.isPrimary,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'supplierId': supplierId,
+        'supplierName': supplierName,
+        'supplierSku': supplierSku,
+        'purchaseUomLabel': purchaseUomLabel,
+        'lastPurchasePriceMru': lastPurchasePriceMru,
+        'leadTimeDays': leadTimeDays,
+        'isPrimary': isPrimary,
+      };
+
+  factory MarketSupplierLink.fromJson(Map<String, dynamic> j) =>
+      MarketSupplierLink(
+        supplierId: '${j['supplierId'] ?? ''}',
+        supplierName: '${j['supplierName'] ?? ''}',
+        supplierSku: '${j['supplierSku'] ?? ''}',
+        purchaseUomLabel: '${j['purchaseUomLabel'] ?? 'Unité'}',
+        lastPurchasePriceMru:
+            ((j['lastPurchasePriceMru'] ?? 0) as num).toDouble(),
+        leadTimeDays: ((j['leadTimeDays'] ?? 2) as num).toInt(),
+        isPrimary: j['isPrimary'] == true,
+      );
+}
+
+/// Complete Supermarket Product Master Data (Fiche Article Supermarché Pro — 5 Tabs).
+class MarketArticle {
+  // Tab 1 — Identification & Classification
+  final String id;
+  final String sku;
+  final String nameFr;
+  final String nameAr;
+  final String shortTicketLabel; // <= 24 chars for 80mm receipt
+  final String? rayonId;
+  final String? familleId;
+  final String? sousFamilleId;
+  final String? brandId;
+  final String articleType; // 'STANDARD' | 'WEIGHED' | 'SERVICE'
+  final String photoUrl;
+  final String status; // 'ACTIVE' | 'DORMANT' | 'BLOCKED'
+
+  // Tab 2 — Barcodes, Balance PLU & Multi-UoM
+  final String primaryBarcode;
+  final List<String> aliasBarcodes;
+  final String pluCode; // 4-5 digits for Dibal/Rongta/Aclas scales
+  final String baseUnit; // 'pcs' | 'kg' | 'g' | 'L' | 'Pack' | 'Carton' | 'Sac' | 'Boîte'
+  final List<MarketPackagingUnit> packagings;
+
+  // Tab 3 — Pricing, Margins, VAT & Wholesale Tiers
+  final double purchasePriceHtMru;
+  final double pmpCostMru;
+  final double vatPercent; // 0.0 or 16.0 or custom
+  final double retailPriceMru;
+  final double semiWholesalePriceMru;
+  final double semiWholesaleMinQty;
+  final double wholesalePriceMru;
+  final double wholesaleMinQty;
+  final bool allowOpenPrice;
+  final bool allowDiscount;
+
+  // Tab 4 — Stock, Lots / DLC (Expiry) & Shelf Location
+  final bool trackStock;
+  final double currentStockBaseUnit;
+  final double minStockAlert;
+  final double maxStockTarget;
+  final String aisleLocation; // ex: 'Allée 2 · Étagère B'
+  final String storageZone; // 'AMBIENT' | 'CHILLED' | 'FROZEN'
+  final bool isPerishable;
+  final int expiryAlertDays;
+
+  // Tab 5 — Suppliers
+  final List<MarketSupplierLink> suppliers;
+
+  const MarketArticle({
+    required this.id,
+    required this.sku,
+    required this.nameFr,
+    this.nameAr = '',
+    this.shortTicketLabel = '',
+    this.rayonId,
+    this.familleId,
+    this.sousFamilleId,
+    this.brandId,
+    this.articleType = 'STANDARD',
+    this.photoUrl = '',
+    this.status = 'ACTIVE',
+    this.primaryBarcode = '',
+    this.aliasBarcodes = const [],
+    this.pluCode = '',
+    this.baseUnit = 'pcs',
+    this.packagings = const [],
+    this.purchasePriceHtMru = 0.0,
+    this.pmpCostMru = 0.0,
+    this.vatPercent = 0.0,
+    required this.retailPriceMru,
+    this.semiWholesalePriceMru = 0.0,
+    this.semiWholesaleMinQty = 6.0,
+    this.wholesalePriceMru = 0.0,
+    this.wholesaleMinQty = 24.0,
+    this.allowOpenPrice = false,
+    this.allowDiscount = true,
+    this.trackStock = true,
+    this.currentStockBaseUnit = 0.0,
+    this.minStockAlert = 5.0,
+    this.maxStockTarget = 50.0,
+    this.aisleLocation = '',
+    this.storageZone = 'AMBIENT',
+    this.isPerishable = false,
+    this.expiryAlertDays = 15,
+    this.suppliers = const [],
+  });
+
+  double get effectiveCostMru =>
+      pmpCostMru > 0 ? pmpCostMru : purchasePriceHtMru;
+
+  double get retailPriceHtMru =>
+      vatPercent > 0 ? retailPriceMru / (1 + vatPercent / 100.0) : retailPriceMru;
+
+  double get grossMarginMru => retailPriceHtMru - effectiveCostMru;
+
+  double get grossMarginPercent =>
+      retailPriceHtMru > 0 ? (grossMarginMru / retailPriceHtMru) * 100.0 : 0.0;
+
+  bool get isSellingAtLoss =>
+      effectiveCostMru > 0 && retailPriceHtMru < effectiveCostMru - 0.001;
+
+  bool get isLowStock =>
+      trackStock && currentStockBaseUnit <= minStockAlert;
+
+  bool get isWeighed => articleType == 'WEIGHED';
+
+  /// Returns the effective unit selling price for a given quantity (Détail / Demi-Gros / Gros).
+  double unitPriceForQty(double qty) {
+    if (wholesalePriceMru > 0 &&
+        wholesaleMinQty > 0 &&
+        qty >= wholesaleMinQty) {
+      return wholesalePriceMru;
+    }
+    if (semiWholesalePriceMru > 0 &&
+        semiWholesaleMinQty > 0 &&
+        qty >= semiWholesaleMinQty) {
+      return semiWholesalePriceMru;
+    }
+    return retailPriceMru;
+  }
+
+  MarketArticle copyWith({
+    String? sku,
+    String? nameFr,
+    String? nameAr,
+    String? shortTicketLabel,
+    String? rayonId,
+    bool clearRayon = false,
+    String? familleId,
+    bool clearFamille = false,
+    String? sousFamilleId,
+    bool clearSousFamille = false,
+    String? brandId,
+    bool clearBrand = false,
+    String? articleType,
+    String? photoUrl,
+    String? status,
+    String? primaryBarcode,
+    List<String>? aliasBarcodes,
+    String? pluCode,
+    String? baseUnit,
+    List<MarketPackagingUnit>? packagings,
+    double? purchasePriceHtMru,
+    double? pmpCostMru,
+    double? vatPercent,
+    double? retailPriceMru,
+    double? semiWholesalePriceMru,
+    double? semiWholesaleMinQty,
+    double? wholesalePriceMru,
+    double? wholesaleMinQty,
+    bool? allowOpenPrice,
+    bool? allowDiscount,
+    bool? trackStock,
+    double? currentStockBaseUnit,
+    double? minStockAlert,
+    double? maxStockTarget,
+    String? aisleLocation,
+    String? storageZone,
+    bool? isPerishable,
+    int? expiryAlertDays,
+    List<MarketSupplierLink>? suppliers,
+  }) {
+    return MarketArticle(
+      id: id,
+      sku: sku ?? this.sku,
+      nameFr: nameFr ?? this.nameFr,
+      nameAr: nameAr ?? this.nameAr,
+      shortTicketLabel: shortTicketLabel ?? this.shortTicketLabel,
+      rayonId: clearRayon ? null : (rayonId ?? this.rayonId),
+      familleId: clearFamille ? null : (familleId ?? this.familleId),
+      sousFamilleId:
+          clearSousFamille ? null : (sousFamilleId ?? this.sousFamilleId),
+      brandId: clearBrand ? null : (brandId ?? this.brandId),
+      articleType: articleType ?? this.articleType,
+      photoUrl: photoUrl ?? this.photoUrl,
+      status: status ?? this.status,
+      primaryBarcode: primaryBarcode ?? this.primaryBarcode,
+      aliasBarcodes: aliasBarcodes ?? this.aliasBarcodes,
+      pluCode: pluCode ?? this.pluCode,
+      baseUnit: baseUnit ?? this.baseUnit,
+      packagings: packagings ?? this.packagings,
+      purchasePriceHtMru: purchasePriceHtMru ?? this.purchasePriceHtMru,
+      pmpCostMru: pmpCostMru ?? this.pmpCostMru,
+      vatPercent: vatPercent ?? this.vatPercent,
+      retailPriceMru: retailPriceMru ?? this.retailPriceMru,
+      semiWholesalePriceMru:
+          semiWholesalePriceMru ?? this.semiWholesalePriceMru,
+      semiWholesaleMinQty: semiWholesaleMinQty ?? this.semiWholesaleMinQty,
+      wholesalePriceMru: wholesalePriceMru ?? this.wholesalePriceMru,
+      wholesaleMinQty: wholesaleMinQty ?? this.wholesaleMinQty,
+      allowOpenPrice: allowOpenPrice ?? this.allowOpenPrice,
+      allowDiscount: allowDiscount ?? this.allowDiscount,
+      trackStock: trackStock ?? this.trackStock,
+      currentStockBaseUnit: currentStockBaseUnit ?? this.currentStockBaseUnit,
+      minStockAlert: minStockAlert ?? this.minStockAlert,
+      maxStockTarget: maxStockTarget ?? this.maxStockTarget,
+      aisleLocation: aisleLocation ?? this.aisleLocation,
+      storageZone: storageZone ?? this.storageZone,
+      isPerishable: isPerishable ?? this.isPerishable,
+      expiryAlertDays: expiryAlertDays ?? this.expiryAlertDays,
+      suppliers: suppliers ?? this.suppliers,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sku': sku,
+        'nameFr': nameFr,
+        'nameAr': nameAr,
+        'shortTicketLabel': shortTicketLabel,
+        'rayonId': rayonId,
+        'familleId': familleId,
+        'sousFamilleId': sousFamilleId,
+        'brandId': brandId,
+        'articleType': articleType,
+        'photoUrl': photoUrl,
+        'status': status,
+        'primaryBarcode': primaryBarcode,
+        'aliasBarcodes': aliasBarcodes,
+        'pluCode': pluCode,
+        'baseUnit': baseUnit,
+        'packagings': packagings.map((p) => p.toJson()).toList(),
+        'purchasePriceHtMru': purchasePriceHtMru,
+        'pmpCostMru': pmpCostMru,
+        'vatPercent': vatPercent,
+        'retailPriceMru': retailPriceMru,
+        'semiWholesalePriceMru': semiWholesalePriceMru,
+        'semiWholesaleMinQty': semiWholesaleMinQty,
+        'wholesalePriceMru': wholesalePriceMru,
+        'wholesaleMinQty': wholesaleMinQty,
+        'allowOpenPrice': allowOpenPrice,
+        'allowDiscount': allowDiscount,
+        'trackStock': trackStock,
+        'currentStockBaseUnit': currentStockBaseUnit,
+        'minStockAlert': minStockAlert,
+        'maxStockTarget': maxStockTarget,
+        'aisleLocation': aisleLocation,
+        'storageZone': storageZone,
+        'isPerishable': isPerishable,
+        'expiryAlertDays': expiryAlertDays,
+        'suppliers': suppliers.map((s) => s.toJson()).toList(),
+      };
+
+  factory MarketArticle.fromJson(Map<String, dynamic> j) => MarketArticle(
+        id: '${j['id'] ?? ''}',
+        sku: '${j['sku'] ?? ''}',
+        nameFr: '${j['nameFr'] ?? ''}',
+        nameAr: '${j['nameAr'] ?? ''}',
+        shortTicketLabel: '${j['shortTicketLabel'] ?? ''}',
+        rayonId: j['rayonId'] == null || '${j['rayonId']}'.isEmpty
+            ? null
+            : '${j['rayonId']}',
+        familleId: j['familleId'] == null || '${j['familleId']}'.isEmpty
+            ? null
+            : '${j['familleId']}',
+        sousFamilleId:
+            j['sousFamilleId'] == null || '${j['sousFamilleId']}'.isEmpty
+                ? null
+                : '${j['sousFamilleId']}',
+        brandId: j['brandId'] == null || '${j['brandId']}'.isEmpty
+            ? null
+            : '${j['brandId']}',
+        articleType: '${j['articleType'] ?? 'STANDARD'}',
+        photoUrl: '${j['photoUrl'] ?? ''}',
+        status: '${j['status'] ?? 'ACTIVE'}',
+        primaryBarcode: '${j['primaryBarcode'] ?? ''}',
+        aliasBarcodes: ((j['aliasBarcodes'] as List?) ?? const [])
+            .map((e) => '$e')
+            .where((e) => e.trim().isNotEmpty)
+            .toList(),
+        pluCode: '${j['pluCode'] ?? ''}',
+        baseUnit: '${j['baseUnit'] ?? 'pcs'}',
+        packagings: ((j['packagings'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) =>
+                MarketPackagingUnit.fromJson(Map<String, dynamic>.from(m)))
+            .toList(),
+        purchasePriceHtMru:
+            ((j['purchasePriceHtMru'] ?? 0) as num).toDouble(),
+        pmpCostMru: ((j['pmpCostMru'] ?? 0) as num).toDouble(),
+        vatPercent: ((j['vatPercent'] ?? 0) as num).toDouble(),
+        retailPriceMru: ((j['retailPriceMru'] ?? 0) as num).toDouble(),
+        semiWholesalePriceMru:
+            ((j['semiWholesalePriceMru'] ?? 0) as num).toDouble(),
+        semiWholesaleMinQty:
+            ((j['semiWholesaleMinQty'] ?? 6) as num).toDouble(),
+        wholesalePriceMru:
+            ((j['wholesalePriceMru'] ?? 0) as num).toDouble(),
+        wholesaleMinQty: ((j['wholesaleMinQty'] ?? 24) as num).toDouble(),
+        allowOpenPrice: j['allowOpenPrice'] == true,
+        allowDiscount: j['allowDiscount'] != false,
+        trackStock: j['trackStock'] != false,
+        currentStockBaseUnit:
+            ((j['currentStockBaseUnit'] ?? 0) as num).toDouble(),
+        minStockAlert: ((j['minStockAlert'] ?? 5) as num).toDouble(),
+        maxStockTarget: ((j['maxStockTarget'] ?? 50) as num).toDouble(),
+        aisleLocation: '${j['aisleLocation'] ?? ''}',
+        storageZone: '${j['storageZone'] ?? 'AMBIENT'}',
+        isPerishable: j['isPerishable'] == true,
+        expiryAlertDays: ((j['expiryAlertDays'] ?? 15) as num).toInt(),
+        suppliers: ((j['suppliers'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) =>
+                MarketSupplierLink.fromJson(Map<String, dynamic>.from(m)))
+            .toList(),
+      );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DEFAULT MAURITANIAN SUPERMARKET SEED DATA (ÉTAPE 1 & ÉTAPE 2)
+// ═══════════════════════════════════════════════════════════════════════════
+
+const List<String> kMarketUnitsOfMeasure = [
+  'pcs',
+  'kg',
+  'g',
+  'L',
+  'Pack',
+  'Carton',
+  'Sac',
+  'Boîte',
+  'Bouteille',
+  'Palette',
+];
+
+List<MarketTaxonomyNode> defaultMarketTaxonomy() => const [
+      // Level 1: Rayons (Départements)
+      MarketTaxonomyNode(
+        id: 'ray-epicerie-salee',
+        code: 'RAY-01',
+        nameFr: 'Épicerie Salée',
+        nameAr: 'البقالة المالحة',
+        level: 1,
+        colorHex: '#D97706',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 12.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'ray-epicerie-sucree',
+        code: 'RAY-02',
+        nameFr: 'Épicerie Sucrée & Thé',
+        nameAr: 'البقالة الحلوة والشاي',
+        level: 1,
+        colorHex: '#EA580C',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 14.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'ray-frais',
+        code: 'RAY-03',
+        nameFr: 'Produits Frais & Laitiers',
+        nameAr: 'الألبان والمنتجات الطازجة',
+        level: 1,
+        colorHex: '#0284C7',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 18.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'ray-boissons',
+        code: 'RAY-04',
+        nameFr: 'Boissons & Eaux',
+        nameAr: 'المشروبات والمياه',
+        level: 1,
+        colorHex: '#0EA5E9',
+        defaultVatPercent: 16.0,
+        targetMarginPercent: 18.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'ray-fruits-legumes',
+        code: 'RAY-05',
+        nameFr: 'Fruits, Légumes & Boucherie (Pesés)',
+        nameAr: 'الفواكه والخضروات واللحوم',
+        level: 1,
+        colorHex: '#16A34A',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 22.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'ray-hygiene',
+        code: 'RAY-06',
+        nameFr: 'Hygiène, Entretien & Bébé',
+        nameAr: 'النظافة والعناية والأطفال',
+        level: 1,
+        colorHex: '#7C3AED',
+        defaultVatPercent: 16.0,
+        targetMarginPercent: 24.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'ray-services',
+        code: 'RAY-07',
+        nameFr: 'Boulangerie, Gaz & Recharges',
+        nameAr: 'المخبز والغاز والرصيد',
+        level: 1,
+        colorHex: '#475569',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 10.0,
+      ),
+
+      // Level 2: Familles
+      MarketTaxonomyNode(
+        id: 'fam-riz-pates',
+        code: 'FAM-0101',
+        nameFr: 'Riz & Pâtes',
+        nameAr: 'الأرز والمعكرونة',
+        level: 2,
+        parentId: 'ray-epicerie-salee',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 12.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'fam-huiles',
+        code: 'FAM-0102',
+        nameFr: 'Huiles & Condiments',
+        nameAr: 'الزيوت والتوابل',
+        level: 2,
+        parentId: 'ray-epicerie-salee',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 11.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'fam-the-sucre',
+        code: 'FAM-0201',
+        nameFr: 'Thé Vert (Atay) & Sucre',
+        nameAr: 'الشاي الأخضر والسكر',
+        level: 2,
+        parentId: 'ray-epicerie-sucree',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 14.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'fam-laits',
+        code: 'FAM-0301',
+        nameFr: 'Laits & Yaourts',
+        nameAr: 'الحليب والزبادي',
+        level: 2,
+        parentId: 'ray-frais',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 16.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'fam-eaux',
+        code: 'FAM-0401',
+        nameFr: 'Eaux Minérales',
+        nameAr: 'المياه المعدنية',
+        level: 2,
+        parentId: 'ray-boissons',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 18.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'fam-jus-sodas',
+        code: 'FAM-0402',
+        nameFr: 'Jus & Sodas',
+        nameAr: 'العصائر والمشروبات الغازية',
+        level: 2,
+        parentId: 'ray-boissons',
+        defaultVatPercent: 16.0,
+        targetMarginPercent: 20.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'fam-fruits',
+        code: 'FAM-0501',
+        nameFr: 'Fruits Frais (Balance)',
+        nameAr: 'فواكه طازجة (ميزان)',
+        level: 2,
+        parentId: 'ray-fruits-legumes',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 22.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'fam-lessives',
+        code: 'FAM-0601',
+        nameFr: 'Lessives & Savons',
+        nameAr: 'مساحيق الغسيل والصابون',
+        level: 2,
+        parentId: 'ray-hygiene',
+        defaultVatPercent: 16.0,
+        targetMarginPercent: 24.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'fam-recharges',
+        code: 'FAM-0701',
+        nameFr: 'Recharges Télécom RIM',
+        nameAr: 'بطاقات التعبئة',
+        level: 2,
+        parentId: 'ray-services',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 5.0,
+      ),
+
+      // Level 3: Sous-Familles
+      MarketTaxonomyNode(
+        id: 'sf-eau-15l',
+        code: 'SF-040101',
+        nameFr: 'Eau Bouteille 1.5L',
+        nameAr: 'ماء 1.5 لتر',
+        level: 3,
+        parentId: 'fam-eaux',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 18.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'sf-lait-uht',
+        code: 'SF-030101',
+        nameFr: 'Lait UHT Brique',
+        nameAr: 'حليب طويل الأجل',
+        level: 3,
+        parentId: 'fam-laits',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 16.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'sf-riz-basmati',
+        code: 'SF-010101',
+        nameFr: 'Riz Basmati & Parfumé',
+        nameAr: 'أرز بسمتي',
+        level: 3,
+        parentId: 'fam-riz-pates',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 12.0,
+      ),
+      MarketTaxonomyNode(
+        id: 'sf-the-4011',
+        code: 'SF-020101',
+        nameFr: 'Thé Vert 4011 / Chunmee',
+        nameAr: 'شاي أخضر 4011',
+        level: 3,
+        parentId: 'fam-the-sucre',
+        defaultVatPercent: 0.0,
+        targetMarginPercent: 15.0,
+      ),
+    ];
+
+List<MarketBrand> defaultMarketBrands() => const [
+      MarketBrand(id: 'br-tijirit', name: 'Tijirit', origin: 'Mauritanie'),
+      MarketBrand(id: 'br-toplait', name: 'Top Lait', origin: 'Mauritanie'),
+      MarketBrand(id: 'br-nido', name: 'Nido (Nestlé)', origin: 'International'),
+      MarketBrand(id: 'br-achoura', name: 'Achoura / 4011', origin: 'Asie'),
+      MarketBrand(id: 'br-omo', name: 'Omo', origin: 'International'),
+      MarketBrand(id: 'br-mauritel', name: 'Mauritel', origin: 'Mauritanie'),
+    ];
+
+List<MarketArticle> defaultMarketArticles() => [
+      MarketArticle(
+        id: 'mkt-001',
+        sku: 'ART-00001',
+        nameFr: 'Eau Minérale Tijirit 1.5L',
+        nameAr: 'ماء معدني تيجيريت 1.5 لتر',
+        shortTicketLabel: 'EAU TIJIRIT 1.5L',
+        rayonId: 'ray-boissons',
+        familleId: 'fam-eaux',
+        sousFamilleId: 'sf-eau-15l',
+        brandId: 'br-tijirit',
+        articleType: 'STANDARD',
+        primaryBarcode: '6130001000012',
+        aliasBarcodes: const ['6130001000098'],
+        baseUnit: 'pcs',
+        packagings: const [
+          MarketPackagingUnit(
+            id: 'pk-tij-6',
+            label: 'Pack de 6',
+            conversionFactor: 6,
+            barcode: '6130001000067',
+            sellingPriceMru: 140,
+            purchasePriceMru: 112,
+          ),
+          MarketPackagingUnit(
+            id: 'pk-tij-24',
+            label: 'Carton de 24',
+            conversionFactor: 24,
+            barcode: '6130001000241',
+            sellingPriceMru: 540,
+            purchasePriceMru: 440,
+          ),
+        ],
+        purchasePriceHtMru: 19,
+        pmpCostMru: 19,
+        vatPercent: 0,
+        retailPriceMru: 25,
+        semiWholesalePriceMru: 23,
+        semiWholesaleMinQty: 6,
+        wholesalePriceMru: 22,
+        wholesaleMinQty: 24,
+        currentStockBaseUnit: 120,
+        minStockAlert: 24,
+        maxStockTarget: 240,
+        aisleLocation: 'Allée 1 · Rayon Boissons',
+        storageZone: 'AMBIENT',
+      ),
+      MarketArticle(
+        id: 'mkt-002',
+        sku: 'ART-00002',
+        nameFr: 'Lait Top Lait UHT 1L',
+        nameAr: 'حليب توب ليه 1 لتر',
+        shortTicketLabel: 'LAIT TOP LAIT 1L',
+        rayonId: 'ray-frais',
+        familleId: 'fam-laits',
+        sousFamilleId: 'sf-lait-uht',
+        brandId: 'br-toplait',
+        articleType: 'STANDARD',
+        primaryBarcode: '6130002000019',
+        baseUnit: 'pcs',
+        packagings: const [
+          MarketPackagingUnit(
+            id: 'pk-lait-12',
+            label: 'Carton de 12',
+            conversionFactor: 12,
+            barcode: '6130002000125',
+            sellingPriceMru: 640,
+            purchasePriceMru: 540,
+          ),
+        ],
+        purchasePriceHtMru: 45,
+        pmpCostMru: 45,
+        vatPercent: 0,
+        retailPriceMru: 55,
+        semiWholesalePriceMru: 53,
+        semiWholesaleMinQty: 6,
+        wholesalePriceMru: 51,
+        wholesaleMinQty: 12,
+        currentStockBaseUnit: 48,
+        minStockAlert: 12,
+        maxStockTarget: 96,
+        aisleLocation: 'Allée 3 · Frigo Frais',
+        storageZone: 'CHILLED',
+        isPerishable: true,
+        expiryAlertDays: 15,
+      ),
+      MarketArticle(
+        id: 'mkt-003',
+        sku: 'ART-00003',
+        nameFr: 'Riz Basmati Royal 5kg',
+        nameAr: 'أرز بسمتي رويال 5 كغ',
+        shortTicketLabel: 'RIZ BASMATI 5KG',
+        rayonId: 'ray-epicerie-salee',
+        familleId: 'fam-riz-pates',
+        sousFamilleId: 'sf-riz-basmati',
+        articleType: 'STANDARD',
+        primaryBarcode: '8901003000051',
+        baseUnit: 'Sac',
+        purchasePriceHtMru: 260,
+        pmpCostMru: 260,
+        vatPercent: 0,
+        retailPriceMru: 310,
+        semiWholesalePriceMru: 295,
+        semiWholesaleMinQty: 5,
+        wholesalePriceMru: 285,
+        wholesaleMinQty: 10,
+        currentStockBaseUnit: 35,
+        minStockAlert: 10,
+        maxStockTarget: 60,
+        aisleLocation: 'Allée 2 · Épicerie Bas',
+        storageZone: 'AMBIENT',
+      ),
+      MarketArticle(
+        id: 'mkt-004',
+        sku: 'ART-00004',
+        nameFr: 'Pommes Rouges Import (Balance)',
+        nameAr: 'تفاح أحمر (ميزان)',
+        shortTicketLabel: 'POMMES ROUGES KG',
+        rayonId: 'ray-fruits-legumes',
+        familleId: 'fam-fruits',
+        articleType: 'WEIGHED',
+        pluCode: '0105',
+        baseUnit: 'kg',
+        purchasePriceHtMru: 110,
+        pmpCostMru: 110,
+        vatPercent: 0,
+        retailPriceMru: 145,
+        currentStockBaseUnit: 28,
+        minStockAlert: 8,
+        maxStockTarget: 40,
+        aisleLocation: 'Îlot Fruits & Légumes',
+        storageZone: 'CHILLED',
+        isPerishable: true,
+        expiryAlertDays: 5,
+      ),
+      MarketArticle(
+        id: 'mkt-005',
+        sku: 'ART-00005',
+        nameFr: 'Lessive Omo Active 1kg',
+        nameAr: 'مسحوق غسيل أومو 1 كغ',
+        shortTicketLabel: 'OMO ACTIVE 1KG',
+        rayonId: 'ray-hygiene',
+        familleId: 'fam-lessives',
+        brandId: 'br-omo',
+        articleType: 'STANDARD',
+        primaryBarcode: '6221155001050',
+        baseUnit: 'pcs',
+        purchasePriceHtMru: 95,
+        pmpCostMru: 95,
+        vatPercent: 16,
+        retailPriceMru: 145,
+        semiWholesalePriceMru: 138,
+        semiWholesaleMinQty: 6,
+        wholesalePriceMru: 130,
+        wholesaleMinQty: 12,
+        currentStockBaseUnit: 40,
+        minStockAlert: 10,
+        maxStockTarget: 80,
+        aisleLocation: 'Allée 5 · Entretien',
+        storageZone: 'AMBIENT',
+      ),
+      MarketArticle(
+        id: 'mkt-006',
+        sku: 'ART-00006',
+        nameFr: 'Recharge Mauritel 100 MRU',
+        nameAr: 'تعبئة موريتل 100 أوقية',
+        shortTicketLabel: 'RECH MAURITEL 100',
+        rayonId: 'ray-services',
+        familleId: 'fam-recharges',
+        brandId: 'br-mauritel',
+        articleType: 'SERVICE',
+        primaryBarcode: generateInternalEan13(1006),
+        baseUnit: 'pcs',
+        purchasePriceHtMru: 95,
+        pmpCostMru: 95,
+        vatPercent: 0,
+        retailPriceMru: 100,
+        allowDiscount: false,
+        trackStock: false,
+        aisleLocation: 'Comptoir Caisse',
+        storageZone: 'AMBIENT',
+      ),
+    ];

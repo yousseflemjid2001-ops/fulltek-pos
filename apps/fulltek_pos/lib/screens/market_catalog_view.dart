@@ -1,0 +1,2261 @@
+import 'package:flutter/material.dart';
+import '../models/market_models.dart';
+import '../state/market_store.dart';
+import '../state/pos_store.dart';
+import '../theme/fulltek_themes.dart';
+
+/// Full·Tek Market — Étape 1 (Rayons / Familles / Sous-Familles / Marques / TVA)
+/// & Étape 2 (Fiche Article Supermarché Pro MDM en 5 Onglets).
+class MarketCatalogView extends StatefulWidget {
+  final PosStore store;
+  const MarketCatalogView({super.key, required this.store});
+
+  @override
+  State<MarketCatalogView> createState() => _MarketCatalogViewState();
+}
+
+class _MarketCatalogViewState extends State<MarketCatalogView> {
+  int _topTab = 0; // 0 = Articles MDM Pro, 1 = Rayons/Familles/Marques/TVA
+  String _search = '';
+  String _filterRayonId = 'ALL';
+  String _filterBrandId = 'ALL';
+  String _filterType = 'ALL'; // ALL | STANDARD | WEIGHED | SERVICE
+
+  // Taxonomy Explorer selection (Tab 1)
+  String? _selectedRayonId;
+  String? _selectedFamilleId;
+
+  MarketStore get _mkt => widget.store.market;
+
+  @override
+  void initState() {
+    super.initState();
+    _mkt.bindTenant(widget.store.tenantCode);
+    _mkt.addListener(_onChanged);
+    if (_mkt.rayons.isNotEmpty) {
+      _selectedRayonId = _mkt.rayons.first.id;
+      final fams = _mkt.famillesOf(_selectedRayonId);
+      if (fams.isNotEmpty) _selectedFamilleId = fams.first.id;
+    }
+  }
+
+  @override
+  void dispose() {
+    _mkt.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = FullTekThemes.paletteOf(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header & Top Tabs
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '🛒 Full·Tek Market — Catalogue & Fiche Article Supermarché Pro',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Étape 1 : Rayons › Familles › Sous-Familles · Marques · TVA   |   Étape 2 : Fiche Article MDM 5 Onglets (EAN-13, PLU Balances, Multi-Packs, DLC)',
+                    style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                  value: 0,
+                  icon: const Icon(Icons.inventory_2_rounded, size: 16),
+                  label: Text('Articles (${_mkt.articles.length})'),
+                ),
+                ButtonSegment(
+                  value: 1,
+                  icon: const Icon(Icons.account_tree_rounded, size: 16),
+                  label: Text(
+                      'Rayons & Marques (${_mkt.rayons.length} · ${_mkt.brands.length})'),
+                ),
+              ],
+              selected: {_topTab},
+              onSelectionChanged: (s) => setState(() => _topTab = s.first),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: _topTab == 0
+              ? _buildArticlesTab(p)
+              : _buildTaxonomyBrandsTab(p),
+        ),
+      ],
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 0 — ARTICLES SUPERMARCHÉ (MDM PRO)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildArticlesTab(PosPalette p) {
+    final q = _search.trim().toLowerCase();
+    final filtered = _mkt.articles.where((a) {
+      if (_filterRayonId != 'ALL' && a.rayonId != _filterRayonId) return false;
+      if (_filterBrandId != 'ALL' && a.brandId != _filterBrandId) return false;
+      if (_filterType != 'ALL' && a.articleType != _filterType) return false;
+      if (q.isEmpty) return true;
+      return a.nameFr.toLowerCase().contains(q) ||
+          a.nameAr.toLowerCase().contains(q) ||
+          a.sku.toLowerCase().contains(q) ||
+          a.primaryBarcode.toLowerCase().contains(q) ||
+          a.pluCode.toLowerCase().contains(q) ||
+          a.packagings.any((pk) => pk.barcode.toLowerCase().contains(q));
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // KPI Strip
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            _kpiCard(p, 'Articles Actifs', '${_mkt.articles.length}',
+                Icons.qr_code_2_rounded, p.primary),
+            _kpiCard(p, 'Pesés (Balances PLU)', '${_mkt.weighedArticlesCount}',
+                Icons.scale_rounded, Colors.teal),
+            _kpiCard(p, 'Périssables (DLC)', '${_mkt.perishableArticlesCount}',
+                Icons.event_available_rounded, Colors.orange),
+            _kpiCard(
+                p,
+                'Alertes Stock Bas',
+                '${_mkt.lowStockArticlesCount}',
+                Icons.warning_amber_rounded,
+                _mkt.lowStockArticlesCount > 0 ? p.danger : p.success),
+            _kpiCard(
+                p,
+                'Vente à Perte',
+                '${_mkt.sellingAtLossCount}',
+                Icons.trending_down_rounded,
+                _mkt.sellingAtLossCount > 0 ? p.danger : p.success),
+          ],
+        ),
+        const SizedBox(height: 10),
+        // Filter & Action Toolbar
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: 260,
+              child: TextField(
+                decoration: const InputDecoration(
+                  isDense: true,
+                  prefixIcon: Icon(Icons.search_rounded, size: 18),
+                  hintText: 'Nom, SKU, EAN-13, PLU...',
+                ),
+                onChanged: (v) => setState(() => _search = v),
+              ),
+            ),
+            SizedBox(
+              width: 190,
+              child: DropdownButtonFormField<String>(
+                initialValue: _filterRayonId,
+                isDense: true,
+                decoration: const InputDecoration(
+                    labelText: 'Rayon', isDense: true),
+                items: [
+                  const DropdownMenuItem(value: 'ALL', child: Text('Tous Rayons')),
+                  ..._mkt.rayons.map((r) => DropdownMenuItem(
+                        value: r.id,
+                        child: Text(r.nameFr, overflow: TextOverflow.ellipsis),
+                      )),
+                ],
+                onChanged: (v) =>
+                    setState(() => _filterRayonId = v ?? 'ALL'),
+              ),
+            ),
+            SizedBox(
+              width: 165,
+              child: DropdownButtonFormField<String>(
+                initialValue: _filterBrandId,
+                isDense: true,
+                decoration: const InputDecoration(
+                    labelText: 'Marque', isDense: true),
+                items: [
+                  const DropdownMenuItem(
+                      value: 'ALL', child: Text('Toutes Marques')),
+                  ..._mkt.brands.map((b) => DropdownMenuItem(
+                        value: b.id,
+                        child: Text(b.name, overflow: TextOverflow.ellipsis),
+                      )),
+                ],
+                onChanged: (v) =>
+                    setState(() => _filterBrandId = v ?? 'ALL'),
+              ),
+            ),
+            SizedBox(
+              width: 155,
+              child: DropdownButtonFormField<String>(
+                initialValue: _filterType,
+                isDense: true,
+                decoration: const InputDecoration(
+                    labelText: 'Type', isDense: true),
+                items: const [
+                  DropdownMenuItem(value: 'ALL', child: Text('Tous Types')),
+                  DropdownMenuItem(value: 'STANDARD', child: Text('Standard')),
+                  DropdownMenuItem(
+                      value: 'WEIGHED', child: Text('Pesé (PLU)')),
+                  DropdownMenuItem(
+                      value: 'SERVICE', child: Text('Service / Recharge')),
+                ],
+                onChanged: (v) => setState(() => _filterType = v ?? 'ALL'),
+              ),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Nouvel Article Pro'),
+              onPressed: () => _openArticleEditorDialog(null),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        // Aligned ERP Table
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(11)),
+                    border: Border(bottom: BorderSide(color: p.border)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                          flex: 3,
+                          child: Text('Article · SKU · Emplacement',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      Expanded(
+                          flex: 2,
+                          child: Text('Rayon › Famille · Marque',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      Expanded(
+                          flex: 2,
+                          child: Text('EAN-13 / PLU / Packs',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      Expanded(
+                          flex: 2,
+                          child: Text('Prix Détail · Marge · TVA',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      Expanded(
+                          flex: 1,
+                          child: Text('Stock',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      const SizedBox(width: 82),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: filtered.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Aucun article trouvé. Cliquez sur « Nouvel Article Pro ».',
+                            style: TextStyle(color: p.textMuted),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) =>
+                              Divider(height: 1, color: p.border),
+                          itemBuilder: (_, idx) {
+                            final a = filtered[idx];
+                            final brand = _mkt.brandById(a.brandId);
+                            final targetM = _mkt.targetMarginForArticle(a);
+                            final marginColor = a.isSellingAtLoss
+                                ? p.danger
+                                : (a.grossMarginPercent < targetM
+                                    ? Colors.orange
+                                    : p.success);
+                            return Container(
+                              color: idx.isOdd
+                                  ? p.surfaceAlt.withValues(alpha: 0.35)
+                                  : Colors.transparent,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 9),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                a.nameFr,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 12.5,
+                                                    color: p.textPrimary),
+                                              ),
+                                            ),
+                                            if (a.isPerishable) ...[
+                                              const SizedBox(width: 5),
+                                              _miniBadge('DLC', Colors.orange),
+                                            ],
+                                            if (a.isWeighed) ...[
+                                              const SizedBox(width: 5),
+                                              _miniBadge('PESÉ', Colors.teal),
+                                            ],
+                                          ],
+                                        ),
+                                        Text(
+                                          '${a.sku}${a.nameAr.isNotEmpty ? ' · ${a.nameAr}' : ''}${a.aisleLocation.isNotEmpty ? ' · 📍 ${a.aisleLocation}' : ''}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: p.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _mkt.fullCategoryPath(a),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: p.textPrimary),
+                                        ),
+                                        Text(
+                                          brand != null
+                                              ? '🏷️ ${brand.name}'
+                                              : 'Sans marque',
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: p.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          a.isWeighed
+                                              ? '⚖️ PLU ${a.pluCode.isEmpty ? '—' : a.pluCode}'
+                                              : (a.primaryBarcode.isEmpty
+                                                  ? 'Sans EAN'
+                                                  : a.primaryBarcode),
+                                          style: TextStyle(
+                                              fontFamily: 'monospace',
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: p.primary),
+                                        ),
+                                        Text(
+                                          a.packagings.isEmpty
+                                              ? 'Unité : ${a.baseUnit}'
+                                              : '${a.baseUnit} + ${a.packagings.length} pack(s)',
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: p.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Text(
+                                          '${a.retailPriceMru.toStringAsFixed(0)} MRU / ${a.baseUnit}',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 12.5,
+                                              color: p.textPrimary),
+                                        ),
+                                        Text(
+                                          'Marge ${a.grossMarginPercent.toStringAsFixed(1)}% · TVA ${a.vatPercent.toStringAsFixed(0)}%',
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: marginColor),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 1,
+                                    child: Center(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: (!a.trackStock
+                                                  ? Colors.blueGrey
+                                                  : (a.isLowStock
+                                                      ? p.danger
+                                                      : p.success))
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          a.trackStock
+                                              ? a.currentStockBaseUnit
+                                                  .toStringAsFixed(
+                                                      a.currentStockBaseUnit %
+                                                                  1 ==
+                                                              0
+                                                          ? 0
+                                                          : 1)
+                                              : '∞',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: !a.trackStock
+                                                ? Colors.blueGrey
+                                                : (a.isLowStock
+                                                    ? p.danger
+                                                    : p.success),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 82,
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Modifier Fiche Pro',
+                                          icon: Icon(Icons.edit_rounded,
+                                              size: 18, color: p.primary),
+                                          onPressed: () =>
+                                              _openArticleEditorDialog(a),
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Supprimer',
+                                          icon: Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 18,
+                                              color: p.danger),
+                                          onPressed: () {
+                                            _mkt.deleteArticle(a.id);
+                                            _toast(
+                                                '🗑️ Article ${a.sku} supprimé.');
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 1 — ÉTAPE 1 : ARBORESCENCE 3 NIVEAUX, MARQUES & TVA MAURITANIE
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildTaxonomyBrandsTab(PosPalette p) {
+    final rayons = _mkt.rayons;
+    final familles = _mkt.famillesOf(_selectedRayonId);
+    final sousFamilles = _mkt.sousFamillesOf(_selectedFamilleId);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Column 1: Rayons (N1)
+        Expanded(
+          flex: 3,
+          child: _taxonomyColumn(
+            p: p,
+            title: '1. Rayons (${rayons.length})',
+            onAdd: () => _openTaxonomyDialog(level: 1, parentId: null),
+            items: rayons,
+            selectedId: _selectedRayonId,
+            onSelect: (id) {
+              setState(() {
+                _selectedRayonId = id;
+                final fams = _mkt.famillesOf(id);
+                _selectedFamilleId = fams.isNotEmpty ? fams.first.id : null;
+              });
+            },
+          ),
+        ),
+        const SizedBox(width: 10),
+        // Column 2: Familles (N2)
+        Expanded(
+          flex: 3,
+          child: _taxonomyColumn(
+            p: p,
+            title: '2. Familles (${familles.length})',
+            onAdd: _selectedRayonId == null
+                ? null
+                : () =>
+                    _openTaxonomyDialog(level: 2, parentId: _selectedRayonId),
+            items: familles,
+            selectedId: _selectedFamilleId,
+            onSelect: (id) => setState(() => _selectedFamilleId = id),
+          ),
+        ),
+        const SizedBox(width: 10),
+        // Column 3: Sous-Familles (N3)
+        Expanded(
+          flex: 3,
+          child: _taxonomyColumn(
+            p: p,
+            title: '3. Sous-Familles (${sousFamilles.length})',
+            onAdd: _selectedFamilleId == null
+                ? null
+                : () => _openTaxonomyDialog(
+                    level: 3, parentId: _selectedFamilleId),
+            items: sousFamilles,
+            selectedId: null,
+            onSelect: (_) {},
+          ),
+        ),
+        const SizedBox(width: 10),
+        // Column 4: Marques & Référentiel TVA RIM
+        Expanded(
+          flex: 3,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '🏷️ Marques (${_mkt.brands.length})',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                            color: p.textPrimary),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Nouvelle Marque',
+                      icon: Icon(Icons.add_circle_rounded,
+                          color: p.primary, size: 22),
+                      onPressed: () => _openBrandDialog(null),
+                    ),
+                  ],
+                ),
+                const Divider(height: 10),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: _mkt.brands.length,
+                    separatorBuilder: (_, __) =>
+                        Divider(height: 1, color: p.border),
+                    itemBuilder: (_, idx) {
+                      final b = _mkt.brands[idx];
+                      final cnt = _mkt.articleCountForBrand(b.id);
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(b.name,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 12.5)),
+                        subtitle: Text(
+                            '${b.origin.isEmpty ? 'Origine N/A' : b.origin} · $cnt article(s)',
+                            style:
+                                TextStyle(fontSize: 11, color: p.textMuted)),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit_rounded, size: 16),
+                              onPressed: () => _openBrandDialog(b),
+                            ),
+                            IconButton(
+                              icon: Icon(Icons.delete_outline_rounded,
+                                  size: 16, color: p.danger),
+                              onPressed: () => _mkt.deleteBrand(b.id),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const Divider(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('🇲🇷 Groupes TVA Mauritanie',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 11.5,
+                              color: p.textPrimary)),
+                      const SizedBox(height: 4),
+                      Text(
+                        '• 0 % Exonéré : Riz, Huile, Sucre, Lait, Pain\n• 16 % Normal : Sodas, Hygiène, Importés',
+                        style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _taxonomyColumn({
+    required PosPalette p,
+    required String title,
+    required VoidCallback? onAdd,
+    required List<MarketTaxonomyNode> items,
+    required String? selectedId,
+    required ValueChanged<String> onSelect,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                      color: p.textPrimary),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Ajouter',
+                icon: Icon(Icons.add_circle_rounded,
+                    color: onAdd != null ? p.primary : p.textMuted, size: 22),
+                onPressed: onAdd,
+              ),
+            ],
+          ),
+          const Divider(height: 10),
+          Expanded(
+            child: items.isEmpty
+                ? Center(
+                    child: Text('Aucun élément',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted)),
+                  )
+                : ListView.separated(
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
+                    itemBuilder: (_, idx) {
+                      final n = items[idx];
+                      final isSel = n.id == selectedId;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => onSelect(n.id),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: isSel
+                                ? p.primary.withValues(alpha: 0.14)
+                                : p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isSel ? p.primary : p.border,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      n.nameFr,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12,
+                                          color: p.textPrimary),
+                                    ),
+                                    Text(
+                                      '${n.code} · TVA ${n.defaultVatPercent.toStringAsFixed(0)}% · Marge ${n.targetMarginPercent.toStringAsFixed(0)}%',
+                                      style: TextStyle(
+                                          fontSize: 10, color: p.textMuted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                constraints: const BoxConstraints(),
+                                padding: const EdgeInsets.all(4),
+                                icon: const Icon(Icons.edit_rounded, size: 15),
+                                onPressed: () => _openTaxonomyDialog(
+                                  level: n.level,
+                                  parentId: n.parentId,
+                                  existing: n,
+                                ),
+                              ),
+                              IconButton(
+                                constraints: const BoxConstraints(),
+                                padding: const EdgeInsets.all(4),
+                                icon: Icon(Icons.delete_outline_rounded,
+                                    size: 15, color: p.danger),
+                                onPressed: () => _mkt.deleteTaxonomyNode(n.id),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // DIALOGS : TAXONOMY, BRAND & 5-TAB SUPERMARKET ARTICLE MDM EDITOR
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<void> _openTaxonomyDialog({
+    required int level,
+    required String? parentId,
+    MarketTaxonomyNode? existing,
+  }) async {
+    final p = FullTekThemes.paletteOf(context);
+    final labelLvl =
+        level == 1 ? 'Rayon' : (level == 2 ? 'Famille' : 'Sous-Famille');
+    final frCtrl = TextEditingController(text: existing?.nameFr ?? '');
+    final arCtrl = TextEditingController(text: existing?.nameAr ?? '');
+    double vat = existing?.defaultVatPercent ??
+        (_mkt.nodeById(parentId)?.defaultVatPercent ?? 0.0);
+    final marginCtrl = TextEditingController(
+      text: (existing?.targetMarginPercent ??
+              _mkt.nodeById(parentId)?.targetMarginPercent ??
+              15.0)
+          .toStringAsFixed(0),
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          title: Text(existing == null
+              ? 'Nouveau $labelLvl (Niveau $level)'
+              : 'Modifier $labelLvl · ${existing.code}'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: frCtrl,
+                  decoration: InputDecoration(
+                      labelText: 'Nom $labelLvl (FR) *', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: arCtrl,
+                  decoration: InputDecoration(
+                      labelText: 'Nom $labelLvl (AR)', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<double>(
+                        initialValue: (vat == 0 || vat == 16) ? vat : 0,
+                        isDense: true,
+                        decoration: const InputDecoration(
+                            labelText: 'TVA par défaut', isDense: true),
+                        items: const [
+                          DropdownMenuItem(
+                              value: 0.0, child: Text('0 % (Exonéré RIM)')),
+                          DropdownMenuItem(
+                              value: 16.0, child: Text('16 % (Normal RIM)')),
+                        ],
+                        onChanged: (v) => setD(() => vat = v ?? 0.0),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: marginCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Marge cible (%)',
+                          suffixText: '%',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            FilledButton(
+              onPressed: () {
+                if (frCtrl.text.trim().isEmpty) return;
+                _mkt.upsertTaxonomyNode(
+                  existingId: existing?.id,
+                  nameFr: frCtrl.text.trim(),
+                  nameAr: arCtrl.text.trim(),
+                  level: level,
+                  parentId: parentId,
+                  defaultVatPercent: vat,
+                  targetMarginPercent:
+                      double.tryParse(marginCtrl.text.trim()) ?? 15.0,
+                );
+                Navigator.of(ctx).pop();
+                _toast('✅ $labelLvl enregistré.');
+              },
+              child: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    frCtrl.dispose();
+    arCtrl.dispose();
+    marginCtrl.dispose();
+  }
+
+  Future<void> _openBrandDialog(MarketBrand? existing) async {
+    final p = FullTekThemes.paletteOf(context);
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final origCtrl =
+        TextEditingController(text: existing?.origin ?? 'Mauritanie');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Text(existing == null
+            ? '🏷️ Nouvelle Marque'
+            : 'Modifier Marque · ${existing.name}'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Nom de la marque *', isDense: true),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: origCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Origine / Pays', isDense: true),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () {
+              if (nameCtrl.text.trim().isEmpty) return;
+              _mkt.upsertBrand(
+                existingId: existing?.id,
+                name: nameCtrl.text.trim(),
+                origin: origCtrl.text.trim(),
+              );
+              Navigator.of(ctx).pop();
+              _toast('✅ Marque enregistrée.');
+            },
+            child: const Text('Enregistrer'),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    origCtrl.dispose();
+  }
+
+  /// Complete 5-Tab Supermarket Product Master Data (Fiche Article Pro) Dialog.
+  Future<void> _openArticleEditorDialog(MarketArticle? existing) async {
+    final p = FullTekThemes.paletteOf(context);
+
+    // Tab 1 controllers
+    final skuCtrl = TextEditingController(text: existing?.sku ?? _mkt.nextSku);
+    final nameFrCtrl = TextEditingController(text: existing?.nameFr ?? '');
+    final nameArCtrl = TextEditingController(text: existing?.nameAr ?? '');
+    final shortCtrl =
+        TextEditingController(text: existing?.shortTicketLabel ?? '');
+    String? rayonId = existing?.rayonId ??
+        (_mkt.rayons.isNotEmpty ? _mkt.rayons.first.id : null);
+    String? familleId = existing?.familleId;
+    String? sousFamilleId = existing?.sousFamilleId;
+    String? brandId = existing?.brandId;
+    String articleType = existing?.articleType ?? 'STANDARD';
+    String status = existing?.status ?? 'ACTIVE';
+
+    // Tab 2 controllers (Barcodes, PLU, Multi-UoM)
+    final eanCtrl =
+        TextEditingController(text: existing?.primaryBarcode ?? '');
+    final aliasCtrl =
+        TextEditingController(text: existing?.aliasBarcodes.join(', ') ?? '');
+    final pluCtrl = TextEditingController(text: existing?.pluCode ?? '');
+    String baseUnit = existing?.baseUnit ?? 'pcs';
+    final packagings = List<MarketPackagingUnit>.from(
+        existing?.packagings ?? const <MarketPackagingUnit>[]);
+
+    // Tab 3 controllers (Pricing, Margin, VAT, Wholesale)
+    final buyCtrl = TextEditingController(
+        text: existing != null && existing.purchasePriceHtMru > 0
+            ? existing.purchasePriceHtMru.toStringAsFixed(0)
+            : '0');
+    final pmpCtrl = TextEditingController(
+        text: existing != null && existing.pmpCostMru > 0
+            ? existing.pmpCostMru.toStringAsFixed(0)
+            : '0');
+    final vatCtrl = TextEditingController(
+        text: (existing?.vatPercent ??
+                _mkt.nodeById(rayonId)?.defaultVatPercent ??
+                0.0)
+            .toStringAsFixed(0));
+    final retailCtrl = TextEditingController(
+        text: existing != null ? existing.retailPriceMru.toStringAsFixed(0) : '');
+    final semiPriceCtrl = TextEditingController(
+        text: existing != null && existing.semiWholesalePriceMru > 0
+            ? existing.semiWholesalePriceMru.toStringAsFixed(0)
+            : '0');
+    final semiQtyCtrl = TextEditingController(
+        text: (existing?.semiWholesaleMinQty ?? 6).toStringAsFixed(0));
+    final wholePriceCtrl = TextEditingController(
+        text: existing != null && existing.wholesalePriceMru > 0
+            ? existing.wholesalePriceMru.toStringAsFixed(0)
+            : '0');
+    final wholeQtyCtrl = TextEditingController(
+        text: (existing?.wholesaleMinQty ?? 24).toStringAsFixed(0));
+    bool allowOpenPrice = existing?.allowOpenPrice ?? false;
+    bool allowDiscount = existing?.allowDiscount ?? true;
+
+    // Tab 4 controllers (Stock, DLC, Shelf)
+    bool trackStock = existing?.trackStock ?? true;
+    final stockCtrl = TextEditingController(
+        text: (existing?.currentStockBaseUnit ?? 0).toStringAsFixed(0));
+    final minStockCtrl = TextEditingController(
+        text: (existing?.minStockAlert ?? 5).toStringAsFixed(0));
+    final maxStockCtrl = TextEditingController(
+        text: (existing?.maxStockTarget ?? 50).toStringAsFixed(0));
+    final aisleCtrl =
+        TextEditingController(text: existing?.aisleLocation ?? '');
+    String storageZone = existing?.storageZone ?? 'AMBIENT';
+    bool isPerishable = existing?.isPerishable ?? false;
+    final expiryDaysCtrl = TextEditingController(
+        text: '${existing?.expiryAlertDays ?? 15}');
+
+    // Tab 5 (Suppliers)
+    final suppliers = List<MarketSupplierLink>.from(
+        existing?.suppliers ?? const <MarketSupplierLink>[]);
+
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final fams = _mkt.famillesOf(rayonId);
+          if (familleId != null && !fams.any((f) => f.id == familleId)) {
+            familleId = null;
+          }
+          final sFams = _mkt.sousFamillesOf(familleId);
+          if (sousFamilleId != null &&
+              !sFams.any((sf) => sf.id == sousFamilleId)) {
+            sousFamilleId = null;
+          }
+
+          final curBuy = double.tryParse(buyCtrl.text.trim()) ?? 0;
+          final curPmp = double.tryParse(pmpCtrl.text.trim()) ?? 0;
+          final effCost = curPmp > 0 ? curPmp : curBuy;
+          final curVat = double.tryParse(vatCtrl.text.trim()) ?? 0;
+          final curRetail = double.tryParse(retailCtrl.text.trim()) ?? 0;
+          final retailHt =
+              curVat > 0 ? curRetail / (1 + curVat / 100.0) : curRetail;
+          final marginMru = retailHt - effCost;
+          final marginPct =
+              retailHt > 0 ? (marginMru / retailHt) * 100.0 : 0.0;
+          final atLoss = effCost > 0 && retailHt < effCost - 0.001;
+          final targetM = _mkt.nodeById(sousFamilleId)?.targetMarginPercent ??
+              _mkt.nodeById(familleId)?.targetMarginPercent ??
+              _mkt.nodeById(rayonId)?.targetMarginPercent ??
+              12.0;
+
+          return DefaultTabController(
+            length: 5,
+            child: AlertDialog(
+              backgroundColor: p.surface,
+              title: Row(
+                children: [
+                  Icon(Icons.inventory_2_rounded, color: p.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      existing == null
+                          ? 'Nouvelle Fiche Article Supermarché Pro'
+                          : 'Fiche Article · ${existing.sku} (${existing.nameFr})',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 15.5, fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 660,
+                height: 450,
+                child: Column(
+                  children: [
+                    TabBar(
+                      isScrollable: true,
+                      labelColor: p.primary,
+                      unselectedLabelColor: p.textMuted,
+                      indicatorColor: p.primary,
+                      tabs: const [
+                        Tab(text: '1. Identification'),
+                        Tab(text: '2. Codes-Barres & Packs'),
+                        Tab(text: '3. Prix, Marges & TVA'),
+                        Tab(text: '4. Stock, DLC & Rayon'),
+                        Tab(text: '5. Fournisseurs'),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Expanded(
+                      child: TabBarView(
+                        children: [
+                          // ── TAB 1 : IDENTIFICATION ──────────────────────
+                          SingleChildScrollView(
+                            child: Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 2,
+                                      child: TextField(
+                                        controller: skuCtrl,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Code SKU *',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      flex: 3,
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: articleType,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Type Article',
+                                            isDense: true),
+                                        items: const [
+                                          DropdownMenuItem(
+                                              value: 'STANDARD',
+                                              child: Text(
+                                                  'Standard (Code-Barres)')),
+                                          DropdownMenuItem(
+                                              value: 'WEIGHED',
+                                              child: Text(
+                                                  'Pesé (Balance PLU / Kg)')),
+                                          DropdownMenuItem(
+                                              value: 'SERVICE',
+                                              child: Text(
+                                                  'Service / Recharge / Consigne')),
+                                        ],
+                                        onChanged: (v) => setD(() {
+                                          articleType = v ?? 'STANDARD';
+                                          if (articleType == 'WEIGHED') {
+                                            baseUnit = 'kg';
+                                          }
+                                        }),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      flex: 2,
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: status,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Statut', isDense: true),
+                                        items: const [
+                                          DropdownMenuItem(
+                                              value: 'ACTIVE',
+                                              child: Text('Actif')),
+                                          DropdownMenuItem(
+                                              value: 'DORMANT',
+                                              child: Text('En sommeil')),
+                                          DropdownMenuItem(
+                                              value: 'BLOCKED',
+                                              child: Text('Bloqué')),
+                                        ],
+                                        onChanged: (v) =>
+                                            setD(() => status = v ?? 'ACTIVE'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: nameFrCtrl,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Désignation FR *',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: nameArCtrl,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Désignation AR',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: shortCtrl,
+                                        maxLength: 24,
+                                        decoration: const InputDecoration(
+                                            labelText:
+                                                'Libellé court Ticket 80mm',
+                                            counterText: '',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String?>(
+                                        initialValue: brandId,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Marque', isDense: true),
+                                        items: [
+                                          const DropdownMenuItem<String?>(
+                                              value: null,
+                                              child: Text('— Sans marque —')),
+                                          ..._mkt.brands.map((b) =>
+                                              DropdownMenuItem<String?>(
+                                                  value: b.id,
+                                                  child: Text(b.name))),
+                                        ],
+                                        onChanged: (v) =>
+                                            setD(() => brandId = v),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: DropdownButtonFormField<String?>(
+                                        initialValue: rayonId,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Rayon (N1)',
+                                            isDense: true),
+                                        items: [
+                                          const DropdownMenuItem<String?>(
+                                              value: null,
+                                              child: Text('— Aucun —')),
+                                          ..._mkt.rayons.map((r) =>
+                                              DropdownMenuItem<String?>(
+                                                value: r.id,
+                                                child: Text(r.nameFr,
+                                                    overflow:
+                                                        TextOverflow.ellipsis),
+                                              )),
+                                        ],
+                                        onChanged: (v) => setD(() {
+                                          rayonId = v;
+                                          familleId = null;
+                                          sousFamilleId = null;
+                                          final node = _mkt.nodeById(v);
+                                          if (node != null) {
+                                            vatCtrl.text = node
+                                                .defaultVatPercent
+                                                .toStringAsFixed(0);
+                                          }
+                                        }),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String?>(
+                                        initialValue: familleId,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Famille (N2)',
+                                            isDense: true),
+                                        items: [
+                                          const DropdownMenuItem<String?>(
+                                              value: null,
+                                              child: Text('— Aucune —')),
+                                          ...fams.map((f) =>
+                                              DropdownMenuItem<String?>(
+                                                value: f.id,
+                                                child: Text(f.nameFr,
+                                                    overflow:
+                                                        TextOverflow.ellipsis),
+                                              )),
+                                        ],
+                                        onChanged: (v) => setD(() {
+                                          familleId = v;
+                                          sousFamilleId = null;
+                                          final node = _mkt.nodeById(v);
+                                          if (node != null) {
+                                            vatCtrl.text = node
+                                                .defaultVatPercent
+                                                .toStringAsFixed(0);
+                                          }
+                                        }),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String?>(
+                                        initialValue: sousFamilleId,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Sous-Famille (N3)',
+                                            isDense: true),
+                                        items: [
+                                          const DropdownMenuItem<String?>(
+                                              value: null,
+                                              child: Text('— Aucune —')),
+                                          ...sFams.map((sf) =>
+                                              DropdownMenuItem<String?>(
+                                                value: sf.id,
+                                                child: Text(sf.nameFr,
+                                                    overflow:
+                                                        TextOverflow.ellipsis),
+                                              )),
+                                        ],
+                                        onChanged: (v) =>
+                                            setD(() => sousFamilleId = v),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          // ── TAB 2 : BARCODES, PLU & MULTI-UOM ───────────
+                          SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 3,
+                                      child: TextField(
+                                        controller: eanCtrl,
+                                        decoration: const InputDecoration(
+                                            labelText:
+                                                'Code-barres principal (EAN-13)',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    OutlinedButton.icon(
+                                      icon: const Icon(Icons.auto_awesome,
+                                          size: 16),
+                                      label: const Text('Générer EAN-13'),
+                                      onPressed: () {
+                                        setD(() {
+                                          eanCtrl.text = generateInternalEan13(
+                                              DateTime.now()
+                                                  .millisecondsSinceEpoch);
+                                        });
+                                      },
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 2,
+                                      child: TextField(
+                                        controller: aliasCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText:
+                                              'Codes-barres Alias (séparés par virgule)',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: pluCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'PLU Balance (4-5 ch.)',
+                                          hintText: 'Ex: 0105',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: kMarketUnitsOfMeasure
+                                                .contains(baseUnit)
+                                            ? baseUnit
+                                            : 'pcs',
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Unité Base',
+                                            isDense: true),
+                                        items: kMarketUnitsOfMeasure
+                                            .map((u) => DropdownMenuItem(
+                                                value: u, child: Text(u)))
+                                            .toList(),
+                                        onChanged: (v) =>
+                                            setD(() => baseUnit = v ?? 'pcs'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '📦 Multi-Conditionnements (Packs / Cartons)',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 12.5,
+                                            color: p.textPrimary),
+                                      ),
+                                    ),
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.add_rounded,
+                                          size: 16),
+                                      label: const Text('+ Ajouter Pack/Carton'),
+                                      onPressed: () async {
+                                        final pk =
+                                            await _openAddPackagingDialog(p);
+                                        if (pk != null) {
+                                          setD(() => packagings.add(pk));
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ),
+                                if (packagings.isEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: p.surfaceAlt,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      'Aucun conditionnement supplémentaire. Ajoutez par ex. « Pack de 6 » ou « Carton de 24 » avec son propre code-barres.',
+                                      style: TextStyle(
+                                          fontSize: 11.5, color: p.textMuted),
+                                    ),
+                                  )
+                                else
+                                  ...packagings.map((pk) => Card(
+                                        color: p.surfaceAlt,
+                                        margin:
+                                            const EdgeInsets.only(bottom: 6),
+                                        child: ListTile(
+                                          dense: true,
+                                          title: Text(
+                                            '${pk.label} (×${pk.conversionFactor.toStringAsFixed(0)} $baseUnit) — ${pk.sellingPriceMru.toStringAsFixed(0)} MRU',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 12),
+                                          ),
+                                          subtitle: Text(
+                                            'EAN: ${pk.barcode.isEmpty ? 'Aucun' : pk.barcode}',
+                                            style: const TextStyle(
+                                                fontFamily: 'monospace',
+                                                fontSize: 11),
+                                          ),
+                                          trailing: IconButton(
+                                            icon: Icon(
+                                                Icons.delete_outline_rounded,
+                                                size: 17,
+                                                color: p.danger),
+                                            onPressed: () => setD(() =>
+                                                packagings.removeWhere(
+                                                    (x) => x.id == pk.id)),
+                                          ),
+                                        ),
+                                      )),
+                              ],
+                            ),
+                          ),
+
+                          // ── TAB 3 : PRIX, MARGES, TVA & GROS ────────────
+                          SingleChildScrollView(
+                            child: Column(
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: buyCtrl,
+                                        keyboardType: TextInputType.number,
+                                        onChanged: (_) => setD(() {}),
+                                        decoration: const InputDecoration(
+                                            labelText: 'Prix Achat HT (MRU)',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: pmpCtrl,
+                                        keyboardType: TextInputType.number,
+                                        onChanged: (_) => setD(() {}),
+                                        decoration: const InputDecoration(
+                                            labelText: 'PMP Coût Moyen (MRU)',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: vatCtrl,
+                                        keyboardType: TextInputType.number,
+                                        onChanged: (_) => setD(() {}),
+                                        decoration: const InputDecoration(
+                                            labelText: 'TVA (%)',
+                                            suffixText: '%',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: retailCtrl,
+                                  keyboardType: TextInputType.number,
+                                  onChanged: (_) => setD(() {}),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Prix Vente Détail TTC (MRU) *',
+                                    suffixText: 'MRU',
+                                    isDense: true,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                // Live Margin Indicator
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: (atLoss
+                                            ? p.danger
+                                            : (marginPct < targetM
+                                                ? Colors.orange
+                                                : p.success))
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: (atLoss
+                                              ? p.danger
+                                              : (marginPct < targetM
+                                                  ? Colors.orange
+                                                  : p.success))
+                                          .withValues(alpha: 0.45),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        atLoss
+                                            ? '🚨 VENTE À PERTE ! (${marginMru.toStringAsFixed(0)} MRU)'
+                                            : 'Marge Brute : ${marginMru.toStringAsFixed(1)} MRU (${marginPct.toStringAsFixed(1)}%)',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 12.5,
+                                          color: atLoss
+                                              ? p.danger
+                                              : (marginPct < targetM
+                                                  ? Colors.orange.shade800
+                                                  : p.success),
+                                        ),
+                                      ),
+                                      Text(
+                                        'Cible Rayon : ${targetM.toStringAsFixed(0)}%',
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textMuted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: semiPriceCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Prix Demi-Gros (MRU)',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: semiQtyCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Seuil Qté Demi-Gros',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: wholePriceCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Prix Gros (MRU)',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: wholeQtyCtrl,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Seuil Qté Gros',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: CheckboxListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        title: const Text('Remise autorisée',
+                                            style: TextStyle(fontSize: 12)),
+                                        value: allowDiscount,
+                                        onChanged: (v) => setD(
+                                            () => allowDiscount = v ?? true),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: CheckboxListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        title: const Text(
+                                            'Prix libre caisse (PIN)',
+                                            style: TextStyle(fontSize: 12)),
+                                        value: allowOpenPrice,
+                                        onChanged: (v) => setD(
+                                            () => allowOpenPrice = v ?? false),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          // ── TAB 4 : STOCK, DLC & RAYON ──────────────────
+                          SingleChildScrollView(
+                            child: Column(
+                              children: [
+                                SwitchListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text(
+                                      'Activer le suivi de stock (Unité de base)',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5)),
+                                  value: trackStock,
+                                  onChanged: (v) =>
+                                      setD(() => trackStock = v),
+                                ),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: stockCtrl,
+                                        enabled: trackStock,
+                                        keyboardType: TextInputType.number,
+                                        decoration: InputDecoration(
+                                            labelText:
+                                                'Stock Actuel ($baseUnit)',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: minStockCtrl,
+                                        enabled: trackStock,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Stock Min (Alerte)',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: maxStockCtrl,
+                                        enabled: trackStock,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Stock Max (Réappro)',
+                                            isDense: true),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 2,
+                                      child: TextField(
+                                        controller: aisleCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText:
+                                              'Emplacement (Allée · Étagère)',
+                                          hintText: 'Ex: Allée 2 · Étagère B',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String>(
+                                        initialValue: storageZone,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Zone Stockage',
+                                            isDense: true),
+                                        items: const [
+                                          DropdownMenuItem(
+                                              value: 'AMBIENT',
+                                              child: Text('Ambiant')),
+                                          DropdownMenuItem(
+                                              value: 'CHILLED',
+                                              child: Text('Frais (+4°C)')),
+                                          DropdownMenuItem(
+                                              value: 'FROZEN',
+                                              child: Text('Surgelé (-18°C)')),
+                                        ],
+                                        onChanged: (v) => setD(
+                                            () => storageZone = v ?? 'AMBIENT'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                CheckboxListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text(
+                                      'Article périssable (Suivi DLC / Lot obligatoire à la réception)',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5)),
+                                  value: isPerishable,
+                                  onChanged: (v) => setD(
+                                      () => isPerishable = v ?? false),
+                                ),
+                                if (isPerishable)
+                                  TextField(
+                                    controller: expiryDaysCtrl,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText:
+                                          'Alerte avant expiration (jours)',
+                                      suffixText: 'jours',
+                                      isDense: true,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+
+                          // ── TAB 5 : FOURNISSEURS (401) ──────────────────
+                          SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '🏭 Fournisseurs liés (Compte 401)',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 12.5,
+                                            color: p.textPrimary),
+                                      ),
+                                    ),
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.add_rounded,
+                                          size: 16),
+                                      label: const Text('+ Lier Fournisseur'),
+                                      onPressed: () async {
+                                        final sup =
+                                            await _openAddSupplierLinkDialog(p);
+                                        if (sup != null) {
+                                          setD(() => suppliers.add(sup));
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ),
+                                if (suppliers.isEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: p.surfaceAlt,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      'Aucun fournisseur lié. Liez votre fournisseur principal (401) pour le réapprovisionnement automatique.',
+                                      style: TextStyle(
+                                          fontSize: 11.5, color: p.textMuted),
+                                    ),
+                                  )
+                                else
+                                  ...suppliers.map((s) => Card(
+                                        color: p.surfaceAlt,
+                                        margin:
+                                            const EdgeInsets.only(bottom: 6),
+                                        child: ListTile(
+                                          dense: true,
+                                          title: Text(
+                                            '${s.isPrimary ? '⭐ ' : ''}${s.supplierName} (${s.purchaseUomLabel})',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 12),
+                                          ),
+                                          subtitle: Text(
+                                            'Réf: ${s.supplierSku.isEmpty ? '—' : s.supplierSku} · Dernier prix: ${s.lastPurchasePriceMru.toStringAsFixed(0)} MRU · Délai: ${s.leadTimeDays}j',
+                                            style:
+                                                const TextStyle(fontSize: 11),
+                                          ),
+                                          trailing: IconButton(
+                                            icon: Icon(
+                                                Icons.delete_outline_rounded,
+                                                size: 17,
+                                                color: p.danger),
+                                            onPressed: () => setD(
+                                                () => suppliers.remove(s)),
+                                          ),
+                                        ),
+                                      )),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 6),
+                      Text(err!,
+                          style: TextStyle(
+                              color: p.danger,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12)),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('Annuler')),
+                FilledButton.icon(
+                  icon: const Icon(Icons.save_rounded, size: 17),
+                  label: const Text('Enregistrer Fiche Pro'),
+                  onPressed: () {
+                    if (nameFrCtrl.text.trim().isEmpty) {
+                      setD(() => err = 'La désignation FR est requise.');
+                      return;
+                    }
+                    final retail = double.tryParse(retailCtrl.text.trim()) ?? 0;
+                    if (retail <= 0 && !allowOpenPrice) {
+                      setD(() =>
+                          err = 'Saisissez un Prix de Vente Détail TTC > 0.');
+                      return;
+                    }
+                    final aliases = aliasCtrl.text
+                        .split(',')
+                        .map((e) => e.trim())
+                        .where((e) => e.isNotEmpty)
+                        .toList();
+                    final art = MarketArticle(
+                      id: existing?.id ??
+                          'mkt-${DateTime.now().millisecondsSinceEpoch}',
+                      sku: skuCtrl.text.trim().isEmpty
+                          ? _mkt.nextSku
+                          : skuCtrl.text.trim(),
+                      nameFr: nameFrCtrl.text.trim(),
+                      nameAr: nameArCtrl.text.trim(),
+                      shortTicketLabel: shortCtrl.text.trim().isEmpty
+                          ? nameFrCtrl.text
+                              .trim()
+                              .toUpperCase()
+                              .substring(
+                                  0,
+                                  nameFrCtrl.text.trim().length > 24
+                                      ? 24
+                                      : nameFrCtrl.text.trim().length)
+                          : shortCtrl.text.trim(),
+                      rayonId: rayonId,
+                      familleId: familleId,
+                      sousFamilleId: sousFamilleId,
+                      brandId: brandId,
+                      articleType: articleType,
+                      status: status,
+                      primaryBarcode: eanCtrl.text.trim(),
+                      aliasBarcodes: aliases,
+                      pluCode: pluCtrl.text.trim(),
+                      baseUnit: baseUnit,
+                      packagings: packagings,
+                      purchasePriceHtMru:
+                          double.tryParse(buyCtrl.text.trim()) ?? 0,
+                      pmpCostMru: double.tryParse(pmpCtrl.text.trim()) ?? 0,
+                      vatPercent: double.tryParse(vatCtrl.text.trim()) ?? 0,
+                      retailPriceMru: retail,
+                      semiWholesalePriceMru:
+                          double.tryParse(semiPriceCtrl.text.trim()) ?? 0,
+                      semiWholesaleMinQty:
+                          double.tryParse(semiQtyCtrl.text.trim()) ?? 6,
+                      wholesalePriceMru:
+                          double.tryParse(wholePriceCtrl.text.trim()) ?? 0,
+                      wholesaleMinQty:
+                          double.tryParse(wholeQtyCtrl.text.trim()) ?? 24,
+                      allowOpenPrice: allowOpenPrice,
+                      allowDiscount: allowDiscount,
+                      trackStock: trackStock,
+                      currentStockBaseUnit:
+                          double.tryParse(stockCtrl.text.trim()) ?? 0,
+                      minStockAlert:
+                          double.tryParse(minStockCtrl.text.trim()) ?? 5,
+                      maxStockTarget:
+                          double.tryParse(maxStockCtrl.text.trim()) ?? 50,
+                      aisleLocation: aisleCtrl.text.trim(),
+                      storageZone: storageZone,
+                      isPerishable: isPerishable,
+                      expiryAlertDays:
+                          int.tryParse(expiryDaysCtrl.text.trim()) ?? 15,
+                      suppliers: suppliers,
+                    );
+                    _mkt.upsertArticle(art);
+                    Navigator.of(ctx).pop();
+                    _toast('✅ Fiche Article ${art.sku} enregistrée.');
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    skuCtrl.dispose();
+    nameFrCtrl.dispose();
+    nameArCtrl.dispose();
+    shortCtrl.dispose();
+    eanCtrl.dispose();
+    aliasCtrl.dispose();
+    pluCtrl.dispose();
+    buyCtrl.dispose();
+    pmpCtrl.dispose();
+    vatCtrl.dispose();
+    retailCtrl.dispose();
+    semiPriceCtrl.dispose();
+    semiQtyCtrl.dispose();
+    wholePriceCtrl.dispose();
+    wholeQtyCtrl.dispose();
+    stockCtrl.dispose();
+    minStockCtrl.dispose();
+    maxStockCtrl.dispose();
+    aisleCtrl.dispose();
+    expiryDaysCtrl.dispose();
+  }
+
+  Future<MarketPackagingUnit?> _openAddPackagingDialog(PosPalette p) async {
+    final lblCtrl = TextEditingController(text: 'Pack de 6');
+    final facCtrl = TextEditingController(text: '6');
+    final eanCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    MarketPackagingUnit? result;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: const Text('📦 Nouveau Conditionnement (Pack / Carton)'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: lblCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Libellé (ex: Pack de 6, Carton 24) *',
+                    isDense: true),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: facCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Facteur (nb unités) *', isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: priceCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Prix Vente (MRU) *', isDense: true),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: eanCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Code-barres EAN-13 dédié (optionnel)',
+                    isDense: true),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () {
+              final fac = double.tryParse(facCtrl.text.trim()) ?? 0;
+              final pr = double.tryParse(priceCtrl.text.trim()) ?? 0;
+              if (lblCtrl.text.trim().isEmpty || fac <= 0 || pr <= 0) return;
+              result = MarketPackagingUnit(
+                id: 'pk-${DateTime.now().millisecondsSinceEpoch}',
+                label: lblCtrl.text.trim(),
+                conversionFactor: fac,
+                barcode: eanCtrl.text.trim(),
+                sellingPriceMru: pr,
+              );
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Ajouter'),
+          ),
+        ],
+      ),
+    );
+    lblCtrl.dispose();
+    facCtrl.dispose();
+    eanCtrl.dispose();
+    priceCtrl.dispose();
+    return result;
+  }
+
+  Future<MarketSupplierLink?> _openAddSupplierLinkDialog(PosPalette p) async {
+    final supNameCtrl = TextEditingController(
+      text: widget.store.restoSuppliers.isNotEmpty
+          ? widget.store.restoSuppliers.first.name
+          : '',
+    );
+    final skuCtrl = TextEditingController();
+    final uomCtrl = TextEditingController(text: 'Carton 24');
+    final priceCtrl = TextEditingController(text: '0');
+    final leadCtrl = TextEditingController(text: '2');
+    bool isPrimary = true;
+    MarketSupplierLink? result;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          title: const Text('🏭 Lier un Fournisseur (401)'),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: supNameCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Nom Fournisseur *', isDense: true),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: skuCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'Réf. Fournisseur', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: uomCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'Unité Achat', isDense: true),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: priceCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'Dernier Prix (MRU)', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: leadCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'Délai (jours)', isDense: true),
+                      ),
+                    ),
+                  ],
+                ),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Fournisseur Principal'),
+                  value: isPrimary,
+                  onChanged: (v) => setD(() => isPrimary = v ?? true),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            FilledButton(
+              onPressed: () {
+                if (supNameCtrl.text.trim().isEmpty) return;
+                result = MarketSupplierLink(
+                  supplierId: 'sup-${DateTime.now().millisecondsSinceEpoch}',
+                  supplierName: supNameCtrl.text.trim(),
+                  supplierSku: skuCtrl.text.trim(),
+                  purchaseUomLabel: uomCtrl.text.trim(),
+                  lastPurchasePriceMru:
+                      double.tryParse(priceCtrl.text.trim()) ?? 0,
+                  leadTimeDays: int.tryParse(leadCtrl.text.trim()) ?? 2,
+                  isPrimary: isPrimary,
+                );
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Lier'),
+            ),
+          ],
+        ),
+      ),
+    );
+    supNameCtrl.dispose();
+    skuCtrl.dispose();
+    uomCtrl.dispose();
+    priceCtrl.dispose();
+    leadCtrl.dispose();
+    return result;
+  }
+
+  Widget _kpiCard(
+      PosPalette p, String label, String val, IconData icon, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(val,
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                      color: color)),
+              Text(label,
+                  style: TextStyle(fontSize: 10.5, color: p.textMuted)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniBadge(String txt, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Text(
+        txt,
+        style: TextStyle(
+            fontSize: 9, fontWeight: FontWeight.w900, color: color),
+      ),
+    );
+  }
+}

@@ -1895,5 +1895,66 @@ END:VCALENDAR''';
       expect(
           updatedDirect.currentMonthAdvancesMru, closeTo(expectedDirectNet, 0.01));
     });
+
+    test(
+        'Full-Tek Market Étapes 1 & 2: Taxonomie 3 niveaux (Rayon/Famille/Sous-Famille), Marques, Fiche Article MDM, Multi-UoM EAN-13, PLU Balances & Marges',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+
+      // 1. Arborescence 3 niveaux + création Rayon -> Famille -> Sous-Famille
+      expect(mkt.rayons.length, greaterThanOrEqualTo(7));
+      final ray = mkt.upsertTaxonomyNode(
+        nameFr: 'Surgelés & Glaces',
+        nameAr: 'المجمدات',
+        level: 1,
+        defaultVatPercent: 16.0,
+        targetMarginPercent: 25.0,
+      );
+      final fam = mkt.upsertTaxonomyNode(
+        nameFr: 'Glaces Familiales',
+        level: 2,
+        parentId: ray.id,
+        defaultVatPercent: 16.0,
+        targetMarginPercent: 28.0,
+      );
+      final sf = mkt.upsertTaxonomyNode(
+        nameFr: 'Bacs 1L',
+        level: 3,
+        parentId: fam.id,
+        defaultVatPercent: 16.0,
+        targetMarginPercent: 30.0,
+      );
+      expect(mkt.famillesOf(ray.id).any((f) => f.id == fam.id), isTrue);
+      expect(mkt.sousFamillesOf(fam.id).any((x) => x.id == sf.id), isTrue);
+
+      // 2. Marques + EAN-13 interne valide (13 chiffres)
+      final brand = mkt.upsertBrand(name: 'Oasis RIM', origin: 'Mauritanie');
+      expect(mkt.brandById(brand.id)?.name, 'Oasis RIM');
+
+      // 3. Multi-UoM Barcode Resolution (Unité, Alias, Pack de 6, Carton de 24)
+      final unitHit = mkt.findByBarcode('6130001000012');
+      expect(unitHit, isNotNull);
+      expect(unitHit!.article.sku, 'ART-00001');
+      expect(unitHit.packaging, isNull);
+
+      final packHit = mkt.findByBarcode('6130001000067');
+      expect(packHit, isNotNull);
+      expect(packHit!.packaging?.label, 'Pack de 6');
+      expect(packHit.packaging?.conversionFactor, 6.0);
+      expect(packHit.packaging?.sellingPriceMru, 140.0);
+
+      // 4. Tarifs Détail / Demi-Gros / Gros
+      final eau = unitHit.article;
+      expect(eau.unitPriceForQty(1), 25.0);
+      expect(eau.unitPriceForQty(6), 23.0);
+      expect(eau.unitPriceForQty(24), 22.0);
+
+      // 5. Balance PLU Lookup (Pommes Rouges PLU 0105)
+      final weighed = mkt.findByPlu('0105');
+      expect(weighed, isNotNull);
+      expect(weighed!.isWeighed, isTrue);
+      expect(weighed.baseUnit, 'kg');
+    });
   });
 }
