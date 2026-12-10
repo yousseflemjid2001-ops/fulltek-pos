@@ -478,18 +478,18 @@ async function transcribeVoiceAudio({ tenant, payload, audioBase64, mimeType, la
   const products = Array.isArray(payload?.products) ? payload.products : [];
   const menuHints = products
     .filter((p) => p.available !== false)
-    .slice(0, 28)
-    .map((p) => (p.nameAr ? `${p.nameFr} ${p.nameAr}` : p.nameFr))
+    .slice(0, 15)
+    .map((p) => (p.nameAr ? p.nameAr : p.nameFr))
     .join('، ');
 
   const hassaniyaPrompt = [
-    `مطعم ${tenant?.name || 'Full-Tek'} نواكشوط موريتانيا.`,
-    'السلام عليكم، نبغي، جيبلي، عطيني، داير، وحد، ثنين، ثلاثة، أربعة، خمسة، طاولة، توصيل، للدار، سفري، كاش، بنكيلي، مصرفي، سداد، تفرغ زينة، لكصر، تيارت، عرفات، دار النعيم، خلاص، أكد الطلب، شحال الحساب.',
+    `مطعم ${tenant?.name || 'Full-Tek'} موريتانيا.`,
+    'نبغي، جيبلي، عطيني، وحد، ثنين، ثلاثة، طاولة، توصيل، للدار، سفري، كاش، بنكيلي، مصرفي، سداد، خلاص، أكد.',
     menuHints ? `القائمة: ${menuHints}` : '',
   ]
     .filter(Boolean)
     .join(' ')
-    .slice(0, 800);
+    .slice(0, 340);
 
   const form = new FormData();
   form.append('file', new Blob([buf], { type: safeMime }), `voice.${ext}`);
