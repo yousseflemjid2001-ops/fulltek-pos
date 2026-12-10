@@ -3974,6 +3974,69 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  /// Finds the linked Privilege Card (VIP discount %) for a Payroll Employee (421)
+  /// via linked KarniCustomer (411), accountRef/cardCode, phone, or normalized full name.
+  PrivilegeCardCustomer? privilegeCardForEmployee(PayrollEmployee emp) {
+    // 1. Check any linked KarniCustomer (411) first
+    for (final c in karniCustomers) {
+      if (c.linkedEmployeeId == emp.id) {
+        final linkedCard = privilegeCardForCustomer(c);
+        if (linkedCard != null) return linkedCard;
+      }
+    }
+    // 2. Direct match in privilegeCards by accountRef, phone, or full name
+    final eRef = emp.accountRef.trim().toLowerCase();
+    final ePhone = emp.phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    final eName = emp.name.trim().toLowerCase();
+
+    if (eRef.isNotEmpty) {
+      for (final card in privilegeCards) {
+        if (card.discountPercent > 0 &&
+            card.cardCode.trim().toLowerCase() == eRef) {
+          return card;
+        }
+      }
+    }
+    if (ePhone.isNotEmpty) {
+      for (final card in privilegeCards) {
+        final p = card.phone.replaceAll(RegExp(r'[^0-9+]'), '');
+        if (card.discountPercent > 0 && p.isNotEmpty && p == ePhone) {
+          return card;
+        }
+      }
+    }
+    if (eName.isNotEmpty) {
+      for (final card in privilegeCards) {
+        if (card.discountPercent > 0 &&
+            card.name.trim().toLowerCase() == eName) {
+          return card;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Automatically applies (or clears) the linked Privilege discount on the active order
+  /// when an Employee Account (421) is selected at checkout.
+  PrivilegeCardCustomer? autoApplyPrivilegeForEmployee(PayrollEmployee? emp) {
+    final order = activeOrder;
+    if (order == null || emp == null) return null;
+    final card = privilegeCardForEmployee(emp);
+    if (card != null && card.discountPercent > 0) {
+      final curIsPrivilege = (order.privilegeCardCode ?? '').trim().isNotEmpty;
+      if (order.discountAmount <= 0 ||
+          curIsPrivilege ||
+          card.discountPercent > order.discountPercent) {
+        applyPrivilegeCardToActiveOrder(card);
+      }
+      return card;
+    }
+    if ((order.privilegeCardCode ?? '').trim().isNotEmpty) {
+      applyPrivilegeCardToActiveOrder(null);
+    }
+    return null;
+  }
+
   /// Sets or changes the waiter/server managing the active order & its table.
   void setActiveOrderServer(String serverName) {
     final clean = serverName.trim();
@@ -7954,7 +8017,10 @@ class PosStore extends ChangeNotifier {
       return (order: null, payrollTx: null, error: 'Employé introuvable.');
     }
     final emp = payrollEmployees[eIdx];
-    final amount = order.netTotal;
+    // Appliquer automatiquement la Remise Privilège (VIP) liée à l'employé avant contrôle plafond & encaissement
+    autoApplyPrivilegeForEmployee(emp);
+    final effectiveOrder = activeOrder ?? order;
+    final amount = effectiveOrder.netTotal;
     final isManager = _currentStaff?.role == PosRole.owner ||
         _currentStaff?.role == PosRole.adminSite ||
         _currentStaff?.role == PosRole.manager;
@@ -8022,11 +8088,12 @@ class PosStore extends ChangeNotifier {
     }
 
     // 2. OD de transfert interne 411 -> 421 (solde 411 ramené à 0 pour ce ticket, 0 mouvement Trésorerie)
+    final chargedAmount = closed.netTotal;
     final cIdx = karniCustomers.indexWhere((c) => c.id == client.id);
     if (cIdx != -1) {
       final curC = karniCustomers[cIdx];
       karniCustomers[cIdx] = curC.copyWith(
-        balanceDueMru: (curC.balanceDueMru - amount).clamp(0.0, 1e12),
+        balanceDueMru: (curC.balanceDueMru - chargedAmount).clamp(0.0, 1e12),
         lastActivity: DateTime.now(),
       );
       _saveKarniCustomers();
@@ -8036,10 +8103,10 @@ class PosStore extends ChangeNotifier {
     PayrollTransaction? pTx;
     if (installmentMode) {
       final months = installmentMonths.clamp(2, 24);
-      final monthlyInst = (amount / months).ceilToDouble();
+      final monthlyInst = (chargedAmount / months).ceilToDouble();
       pTx = recordEmployeeLoan(
         employeeId: emp.id,
-        amountMru: amount,
+        amountMru: chargedAmount,
         monthlyInstallmentMru: monthlyInst,
         consolidateWithExisting: false,
         deferParallelUntilPrimaryPaid: false,
@@ -8051,7 +8118,7 @@ class PosStore extends ChangeNotifier {
       if (refreshedIdx != -1) {
         final curE = payrollEmployees[refreshedIdx];
         payrollEmployees[refreshedIdx] = curE.copyWith(
-          currentMonthAdvancesMru: curE.currentMonthAdvancesMru + amount,
+          currentMonthAdvancesMru: curE.currentMonthAdvancesMru + chargedAmount,
         );
         pTx = PayrollTransaction(
           id: 'ACH-421-${now.millisecondsSinceEpoch % 100000}',
@@ -8059,7 +8126,7 @@ class PosStore extends ChangeNotifier {
           employeeRef: curE.accountRef.isNotEmpty ? curE.accountRef : '421',
           employeeName: curE.name,
           type: 'ADVANCE',
-          amountMru: amount,
+          amountMru: chargedAmount,
           treasuryAccount: 'Compensation 421/411',
           note: 'Achat interne Caisse ${closed.ticketNumber} (Retenue fin de mois)',
           staffName: _currentStaff?.name ?? 'Caisse',
@@ -8075,7 +8142,7 @@ class PosStore extends ChangeNotifier {
       action: 'ACHAT_EMPLOYE_421',
       ticketNumber: closed.ticketNumber,
       comment:
-          '[${emp.accountRef}] ${emp.name} · ${amount.toStringAsFixed(0)} MRU · ${installmentMode ? 'Échelonné ${installmentMonths.clamp(2, 24)} mois' : 'Retenue mois en cours'}',
+          '[${emp.accountRef}] ${emp.name} · ${chargedAmount.toStringAsFixed(0)} MRU · ${installmentMode ? 'Échelonné ${installmentMonths.clamp(2, 24)} mois' : 'Retenue mois en cours'}',
     );
     notifyListeners();
     return (order: closed, payrollTx: pTx, error: null);

@@ -1811,5 +1811,65 @@ END:VCALENDAR''';
         closeTo(5000 - expectedPreNet, 0.01),
       );
     });
+
+    test(
+        'Remise Privilège (VIP) appliquée automatiquement sur Compte Employé (421 ↔ 411) : Retenue mois & Échelonnement',
+        () {
+      final store = PosStore();
+      store.loginWithPin('7410');
+
+      // 1. Employé avec Carte Privilège -20% (match téléphone / nom) — Retenue mois en cours
+      final emp = store.upsertPayrollEmployee(
+        name: 'Sidi Employé VIP',
+        roleLabel: 'Serveur',
+        phone: '46119988',
+        baseSalaryMru: 15000,
+      );
+      store.savePrivilegeCard(
+        name: 'Sidi Employé VIP',
+        phone: '46119988',
+        cardCode: 'VIP-EMP-20',
+        discountPercent: 20.0,
+      );
+
+      final item = store.menuItems.first;
+      store.startCounterOrder();
+      store.addItemToActiveOrder(item);
+      store.addItemToActiveOrder(item);
+      final grossMru = store.activeOrder!.netTotal;
+      final expectedNetMru = grossMru * 0.80;
+
+      final res1 = store.checkoutOrderOnEmployeeAccount(
+        employeeId: emp.id,
+        installmentMode: false,
+      );
+      expect(res1.error, isNull);
+      expect(res1.order, isNotNull);
+      expect(res1.payrollTx, isNotNull);
+      expect(res1.order!.discountPercent, 20.0);
+      expect(res1.order!.netTotal, closeTo(expectedNetMru, 0.01));
+      expect(res1.payrollTx!.amountMru, closeTo(expectedNetMru, 0.01));
+
+      final updatedEmp1 =
+          store.payrollEmployees.firstWhere((e) => e.id == emp.id);
+      expect(updatedEmp1.currentMonthAdvancesMru, closeTo(expectedNetMru, 0.01));
+
+      // 2. Même employé en Échelonnement 2 mois — la dette prêt doit être basée sur le NET après -20%
+      store.startCounterOrder();
+      store.addItemToActiveOrder(item);
+      store.addItemToActiveOrder(item);
+      final res2 = store.checkoutOrderOnEmployeeAccount(
+        employeeId: emp.id,
+        installmentMode: true,
+        installmentMonths: 2,
+      );
+      expect(res2.error, isNull);
+      expect(res2.order, isNotNull);
+      expect(res2.order!.discountPercent, 20.0);
+      expect(res2.order!.netTotal, closeTo(expectedNetMru, 0.01));
+      final updatedEmp2 =
+          store.payrollEmployees.firstWhere((e) => e.id == emp.id);
+      expect(updatedEmp2.totalOutstandingLoansMru, closeTo(expectedNetMru, 0.01));
+    });
   });
 }

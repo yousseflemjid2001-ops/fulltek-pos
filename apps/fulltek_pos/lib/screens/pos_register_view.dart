@@ -8093,10 +8093,25 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             (e) => e.id == selectedEmpId,
             orElse: () => store.payrollEmployees.first,
           );
-          final exceedsMonth =
-              !installmentMode && order.netTotal > emp.remainingMonthlyAvailableMru + 0.01;
+          final empVip = store.privilegeCardForEmployee(emp);
+          final curIsPrivilege = (order.privilegeCardCode ?? '').trim().isNotEmpty;
+          final bool willApplyVip = empVip != null &&
+              empVip.discountPercent > 0 &&
+              (order.discountAmount <= 0.001 ||
+                  curIsPrivilege ||
+                  empVip.discountPercent > order.discountPercent);
+          final previewOrder = willApplyVip
+              ? order.copyWith(
+                  privilegeCardCode: empVip.cardCode,
+                  discountPercent: empVip.discountPercent.clamp(0.0, 50.0),
+                  discountAmountFixedMru: 0,
+                )
+              : order;
+          final previewTotal = previewOrder.netTotal;
+          final exceedsMonth = !installmentMode &&
+              previewTotal > emp.remainingMonthlyAvailableMru + 0.01;
           final monthlyEst =
-              (order.netTotal / installmentMonths).ceilToDouble();
+              (previewTotal / installmentMonths).ceilToDouble();
           return AlertDialog(
             backgroundColor: p.surface,
             title: Row(
@@ -8125,13 +8140,16 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         labelText: 'Employé (Compte 421)',
                         isDense: true,
                       ),
-                      items: store.payrollEmployees
-                          .map((e) => DropdownMenuItem(
-                                value: e.id,
-                                child: Text(
-                                    '${e.accountRef} · ${e.name} (Dispo: ${e.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU)'),
-                              ))
-                          .toList(),
+                      items: store.payrollEmployees.map((e) {
+                        final vip = store.privilegeCardForEmployee(e);
+                        return DropdownMenuItem(
+                          value: e.id,
+                          child: Text(
+                            '${e.accountRef} · ${e.name}${vip != null ? ' · ⭐ -${vip.discountPercent.toStringAsFixed(0)}%' : ''} (Dispo: ${e.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
                       onChanged: (v) {
                         if (v != null) setD(() => selectedEmpId = v);
                       },
@@ -8144,22 +8162,38 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: p.border),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            'Ticket : ${order.netTotal.toStringAsFixed(0)} MRU',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w900, fontSize: 13),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Ticket : ${previewTotal.toStringAsFixed(0)} MRU',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w900, fontSize: 13),
+                              ),
+                              Text(
+                                'Dispo salaire : ${emp.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                  color: exceedsMonth ? p.danger : p.success,
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            'Dispo salaire : ${emp.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12.5,
-                              color: exceedsMonth ? p.danger : p.success,
+                          if (willApplyVip) ...[
+                            const SizedBox(height: 5),
+                            Text(
+                              '⭐ Remise Privilège -${empVip.discountPercent.toStringAsFixed(0)}% appliquée automatiquement (${order.subtotal.toStringAsFixed(0)} → ${previewTotal.toStringAsFixed(0)} MRU)',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: p.warning,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -8187,7 +8221,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                             .map((m) => DropdownMenuItem(
                                   value: m,
                                   child: Text(
-                                      '$m mois (~${(order.netTotal / m).ceil()} MRU/mois)'),
+                                      '$m mois (~${(previewTotal / m).ceil()} MRU/mois)'),
                                 ))
                             .toList(),
                         onChanged: (v) {
