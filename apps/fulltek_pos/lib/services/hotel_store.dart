@@ -901,6 +901,146 @@ class HotelStore extends ChangeNotifier {
     return released;
   }
 
+  // ==================== FICHE DE POLICE & CAUTIONS SÉPARÉES ====================
+
+  double get totalHeldDepositsMru => reservations
+      .where((r) => r.hasHeldDeposit)
+      .fold<double>(0, (s, r) => s + r.securityDepositMru);
+
+  List<HotelReservation> get policeRegisterEntries => reservations
+      .where((r) =>
+          r.status == 'IN_HOUSE' ||
+          r.status == 'CHECKED_OUT' ||
+          (r.status == 'CONFIRMED' && r.checkInDate == businessDate))
+      .toList();
+
+  void updatePoliceFiche(
+    String reservationId, {
+    String? guestName,
+    String? guestPhone,
+    String? nationality,
+    String? idDocType,
+    String? idNumber,
+    String? idIssueDate,
+    String? idIssuePlace,
+    String? birthDate,
+    String? birthPlace,
+    String? profession,
+    String? comingFrom,
+    String? goingTo,
+    String? vehiclePlate,
+    String? idScanDataUrl,
+    String? idMrzRaw,
+    String? signatureDataUrl,
+  }) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return;
+    final r = reservations[idx];
+    final nextSig = signatureDataUrl ?? r.signatureDataUrl;
+    final signedStamp = nextSig.isNotEmpty
+        ? (r.policeSignedAt.isNotEmpty
+            ? r.policeSignedAt
+            : '${businessDate} ${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}')
+        : r.policeSignedAt;
+    reservations[idx] = r.copyWith(
+      guestName: (guestName != null && guestName.trim().isNotEmpty)
+          ? guestName.trim()
+          : r.guestName,
+      guestPhone: guestPhone != null ? guestPhone.trim() : r.guestPhone,
+      nationality: nationality != null ? nationality.trim() : r.nationality,
+      idDocType: idDocType ?? r.idDocType,
+      idNumber: idNumber != null ? idNumber.trim() : r.idNumber,
+      idIssueDate: idIssueDate != null ? idIssueDate.trim() : r.idIssueDate,
+      idIssuePlace: idIssuePlace != null ? idIssuePlace.trim() : r.idIssuePlace,
+      birthDate: birthDate != null ? birthDate.trim() : r.birthDate,
+      birthPlace: birthPlace != null ? birthPlace.trim() : r.birthPlace,
+      profession: profession != null ? profession.trim() : r.profession,
+      comingFrom: comingFrom != null ? comingFrom.trim() : r.comingFrom,
+      goingTo: goingTo != null ? goingTo.trim() : r.goingTo,
+      vehiclePlate: vehiclePlate != null ? vehiclePlate.trim() : r.vehiclePlate,
+      idScanDataUrl: idScanDataUrl ?? r.idScanDataUrl,
+      idMrzRaw: idMrzRaw ?? r.idMrzRaw,
+      signatureDataUrl: nextSig,
+      policeSignedAt: signedStamp,
+    );
+    _persist();
+  }
+
+  /// Collects a separate Security Deposit (Caution) kept outside Folio revenue until Check-Out.
+  void collectSecurityDeposit(
+    String reservationId, {
+    required double amountMru,
+    required String method,
+    String note = '',
+  }) {
+    if (amountMru <= 0) return;
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return;
+    final r = reservations[idx];
+    reservations[idx] = r.copyWith(
+      securityDepositMru: amountMru,
+      securityDepositMethod: method,
+      securityDepositStatus: 'HELD',
+      securityDepositRetainedMru: 0,
+      securityDepositNote: note.trim(),
+      securityDepositDate: businessDate,
+    );
+    _persist();
+  }
+
+  /// Settles a held Security Deposit at Check-Out: full refund, partial retention, or full retention.
+  /// Any retained amount is transparently posted on Folio B (Charge + Caution Payment) for clean accounting.
+  void settleSecurityDeposit(
+    String reservationId, {
+    required double retainedMru,
+    String note = '',
+  }) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return;
+    final r = reservations[idx];
+    if (r.securityDepositMru <= 0) return;
+    final clampedRetained = retainedMru.clamp(0.0, r.securityDepositMru).toDouble();
+    final nextStatus = clampedRetained <= 0
+        ? 'REFUNDED'
+        : (clampedRetained >= r.securityDepositMru
+            ? 'RETAINED'
+            : 'PARTIAL_RETAINED');
+
+    final lines = List<HotelFolioLine>.from(r.folioLines);
+    if (clampedRetained > 0) {
+      final ts = DateTime.now().microsecondsSinceEpoch;
+      lines.add(HotelFolioLine(
+        id: 'FL-CAUT-CHG-$ts',
+        date: businessDate,
+        folioCode: 'B',
+        kind: 'MINIBAR',
+        label:
+            'Retenue sur Caution${note.trim().isNotEmpty ? " (${note.trim()})" : ""}',
+        amountMru: clampedRetained,
+        detail: 'Imputation dégât / minibar / clé sur dépôt de garantie',
+      ));
+      lines.add(HotelFolioLine(
+        id: 'FL-CAUT-PAY-$ts',
+        date: businessDate,
+        folioCode: 'B',
+        kind: 'PAYMENT',
+        label: 'Règlement par Caution (${r.securityDepositMethod})',
+        amountMru: clampedRetained,
+        payMethod: 'Caution ${r.securityDepositMethod}',
+      ));
+    }
+
+    reservations[idx] = r.copyWith(
+      securityDepositStatus: nextStatus,
+      securityDepositRetainedMru: clampedRetained,
+      securityDepositNote:
+          note.trim().isNotEmpty ? note.trim() : r.securityDepositNote,
+      securityDepositDate: businessDate,
+      folioLines: lines,
+    );
+    _persist();
+  }
+
   // ==================== ROOM CHARGE (POS <-> PMS) & FOLIOS ====================
 
   /// Posts a POS / Restaurant / Parking / Attractions / Minibar / Spa charge

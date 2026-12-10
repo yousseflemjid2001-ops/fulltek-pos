@@ -9,7 +9,7 @@
 | # | Pilier Métier Hôtelier | Leaders Mondiaux (OPERA / Mews / Cloudbeds) | Prévu dans notre PDF Étude | État Actuel Full·Tek Hotel | Niveau |
 |---|------------------------|----------------------------------------------|----------------------------|----------------------------|--------|
 | 1 | **Rack / Tape Chart & Réservations** | Drag & Drop, Groupes/Blocs, Day-Use, Upgrades, No-Show | Oui (Phase 1 & 3) | **FAIT** : Rack Drag & Drop + Filtres + Dispo/%Occ + Groupes/Blocs/Master Folio + Day-Use + Upgrades + No-Show | 🟢 **95 %** |
-| 2 | **Front-Office, Police & Cautions** | Scan Passeport OCR, Fiche de Police export, Cautions séparées, Signature tablette | Oui (Phase 2) | Champs NNI/Passeport basiques, pas de Fiche de Police PDF/Excel, pas de module Cautions | 🔴 **20 %** |
+| 2 | **Front-Office, Police & Cautions** | Scan Passeport OCR, Fiche de Police export, Cautions séparées, Signature tablette | Oui (Phase 2) | **FAIT** : Scan Passeport + Décodeur OCR MRZ ICAO 9303, Fiche & Registre Police PDF/Excel/WhatsApp, Signature Tactile, Cautions séparées & Reçu PDF, Walk-In Express | 🟢 **95 %** |
 | 3 | **Folio, Split Folio & Room Charge POS** | Multi-Folios (A/B/C), Master Folio Groupe, Routage auto, Transferts, Avoirs | Oui (Phase 1 & 2) | Folio A/B + Room Charge POS + No-Post + Plafond crédit | 🟢 **70 %** |
 | 4 | **Housekeeping, Maintenance & Objets Trouvés** | App mobile étages, Départ vs Recouche, DND, Tickets OOO/OOS avec photo, Lost & Found | Oui (Phase 2) | Tableau statuts (Propre/Sale/En cours/Inspecter/OOO) sans tâches, maintenance ni Lost & Found | 🔴 **25 %** |
 | 5 | **CRM Client 360° & Corporate B2B** | Historique séjours, VIP/Blacklist, Préférences, Contrats Entreprises, Balance âgée | Oui (Phase 2 & 4) | Aucun répertoire Clients Hôtel 360° ni fiches Corporate/Ambassades dédiées | 🔴 **10 %** |
@@ -34,13 +34,13 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 1 — Front-Office Pro, Fiche de Police Réglementaire & Cautions *(Priorité #1)*
 *Indispensable dès le Jour 1 pour exploiter un vrai hôtel en Mauritanie, au Maroc ou en Afrique de l'Ouest.*
 
-- [ ] **1.1 Fiche de Police & Registre Officiel (Sûreté / Gendarmerie)**
+- [x] **1.1 Fiche de Police & Registre Officiel (Sûreté / Gendarmerie)**
   - Champs réglementaires complets au Check-In : Date & lieu de naissance, Profession, Pays de provenance, Destination, Type de pièce (Passeport / CNI / NNI), Numéro, Date & lieu de délivrance, Véhicule (immatriculation).
-  - Capture photo / upload de la pièce d'identité + **signature digitale tactile** du client sur tablette/écran.
-  - Génération de la **Fiche de Police Individuelle PDF A4** + **Registre Journalier de Police (PDF A4 & Excel)** prêt à transmettre aux autorités.
-- [ ] **1.2 Gestion dédiée des Cautions (Dépôts de Garantie)**
+  - Capture photo / upload de la pièce d'identité + **décodeur OCR MRZ ICAO 9303** + **signature digitale tactile** du client sur tablette/écran.
+  - Génération de la **Fiche de Police Individuelle PDF A4** + **Registre Journalier de Police (PDF A4, Excel CSV & WhatsApp PDF)** prêt à transmettre aux autorités.
+- [x] **1.2 Gestion dédiée des Cautions (Dépôts de Garantie)**
   - Encaissement de caution séparé du Folio (`Espèces`, `Bankily`, `Masrvi`, `Pré-autorisation Carte`).
-  - Statut de caution (`Bloquée` → `Restituée au Check-Out` ou `Retenue partiellement/totalement` pour dégât/minibar) avec **Reçu de Caution 80mm / A4**.
+  - Statut de caution (`Bloquée` → `Restituée au Check-Out` ou `Retenue partiellement/totalement` pour dégât/minibar) avec **Reçu de Caution PDF A4**.
 - [ ] **1.3 Cycle Front-Office Complet (< 30 secondes)**
   - **Walk-In Express (1 clic)** : client sans réservation → chambre propre proposée automatiquement → Check-In immédiat.
   - **Day-Use (Usage Journée)** : arrivée et départ le même jour (tarif journée sans bloquer la nuitée).

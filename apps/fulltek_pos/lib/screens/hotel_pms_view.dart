@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/hotel_models.dart';
 import '../services/export_helper.dart';
+import '../services/hotel_police_service.dart';
 import '../services/hotel_store.dart';
+import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/whatsapp_share_chooser.dart';
@@ -2774,7 +2777,899 @@ class _HotelPmsViewState extends State<HotelPmsView> {
     );
   }
 
-  // ==================== TAB 1 : FRONT-DESK (ARRIVÉES / IN-HOUSE / DÉPARTS) ====================
+  // ==================== PILIER 2 DIALOGS : FICHE POLICE + OCR MRZ + SIGNATURE + CAUTIONS ====================
+
+  Future<void> _openPoliceFicheDialog(HotelReservation initialRes) async {
+    HotelReservation current() => _hotel.reservations
+        .firstWhere((r) => r.id == initialRes.id, orElse: () => initialRes);
+    final r0 = current();
+
+    final mrzCtrl = TextEditingController(text: r0.idMrzRaw);
+    final nameCtrl = TextEditingController(text: r0.guestName);
+    final phoneCtrl = TextEditingController(text: r0.guestPhone);
+    final natCtrl = TextEditingController(text: r0.nationality);
+    final idNumCtrl = TextEditingController(text: r0.idNumber);
+    final idIssueDateCtrl = TextEditingController(text: r0.idIssueDate);
+    final idIssuePlaceCtrl = TextEditingController(text: r0.idIssuePlace);
+    final birthDateCtrl = TextEditingController(text: r0.birthDate);
+    final birthPlaceCtrl = TextEditingController(text: r0.birthPlace);
+    final profCtrl = TextEditingController(text: r0.profession);
+    final fromCtrl = TextEditingController(text: r0.comingFrom);
+    final toCtrl = TextEditingController(text: r0.goingTo);
+    final plateCtrl = TextEditingController(text: r0.vehiclePlate);
+
+    String docType = const [
+      'PASSEPORT',
+      'CNI',
+      'NNI',
+      'TITRE_SEJOUR',
+      'PERMIS'
+    ].contains(r0.idDocType)
+        ? r0.idDocType
+        : 'PASSEPORT';
+    String scanDataUrl = r0.idScanDataUrl;
+    String sigDataUrl = r0.signatureDataUrl;
+    final sigCtrl = HotelSignaturePadController();
+    String? mrzFeedback;
+
+    Future<HotelReservation> saveFiche() async {
+      if (!sigCtrl.isEmpty) {
+        final exported = await sigCtrl.exportPngDataUrl();
+        if (exported != null && exported.isNotEmpty) {
+          sigDataUrl = exported;
+        }
+      }
+      _hotel.updatePoliceFiche(
+        r0.id,
+        guestName: nameCtrl.text.trim(),
+        guestPhone: phoneCtrl.text.trim(),
+        nationality: natCtrl.text.trim(),
+        idDocType: docType,
+        idNumber: idNumCtrl.text.trim(),
+        idIssueDate: idIssueDateCtrl.text.trim(),
+        idIssuePlace: idIssuePlaceCtrl.text.trim(),
+        birthDate: birthDateCtrl.text.trim(),
+        birthPlace: birthPlaceCtrl.text.trim(),
+        profession: profCtrl.text.trim(),
+        comingFrom: fromCtrl.text.trim(),
+        goingTo: toCtrl.text.trim(),
+        vehiclePlate: plateCtrl.text.trim(),
+        idScanDataUrl: scanDataUrl,
+        idMrzRaw: mrzCtrl.text.trim(),
+        signatureDataUrl: sigDataUrl,
+      );
+      return current();
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          Uint8List? scanBytes;
+          if (scanDataUrl.contains('base64,')) {
+            try {
+              scanBytes = base64Decode(scanDataUrl.split('base64,').last);
+            } catch (_) {}
+          }
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.badge_rounded, color: Color(0xFFD4AF37)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Fiche de Police & Scan Passeport · Ch. ${_hotel.roomNumberFor(r0.roomId)}',
+                        style: const TextStyle(
+                            fontSize: 15.5, fontWeight: FontWeight.w900),
+                      ),
+                      Text(
+                        '${r0.code} · Sûreté / Gendarmerie · Signature digitale tablette',
+                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 680,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Section 1: Scan Photo Passeport / CNI + OCR MRZ Decoder
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: const Color(0xFF0D9488).withValues(alpha: 0.35)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.document_scanner_rounded,
+                                  size: 18, color: Color(0xFF0D9488)),
+                              const SizedBox(width: 6),
+                              const Expanded(
+                                child: Text(
+                                  'Scan Passeport / CNI & Décodeur OCR MRZ (ICAO 9303)',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w900, fontSize: 12.5),
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.camera_alt_outlined,
+                                    size: 15),
+                                label: Text(
+                                  scanBytes != null
+                                      ? 'Changer Photo ID'
+                                      : 'Importer Photo Passeport/CNI',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                onPressed: () async {
+                                  final picked = await pickLogoImageDataUrl(
+                                      maxBytes: 900000);
+                                  if (picked != null && picked.isNotEmpty) {
+                                    setD(() => scanDataUrl = picked);
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                          if (scanBytes != null) ...[
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.memory(
+                                scanBytes,
+                                height: 110,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: mrzCtrl,
+                            maxLines: 2,
+                            style: const TextStyle(
+                                fontFamily: 'monospace', fontSize: 11.5),
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Zones MRZ (2 lignes en bas du passeport) — Collez ou scannez',
+                              hintText:
+                                  'P<MRTOULD<SALEM<<AHMED<<<<<<<<<<<<<<<<<<<<<<\nA123456789MRT8804123M3005012<<<<<<<<<<<<<<<4',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              FilledButton.tonalIcon(
+                                icon: const Icon(Icons.auto_fix_high_rounded,
+                                    size: 15),
+                                label: const Text('Décoder OCR MRZ → Remplir Fiche',
+                                    style: TextStyle(fontSize: 11.5)),
+                                onPressed: () {
+                                  final parsed =
+                                      HotelPoliceService.parseMrz(mrzCtrl.text);
+                                  if (parsed == null) {
+                                    setD(() => mrzFeedback =
+                                        'Format MRZ non reconnu (2 lignes de 20+ caractères requises).');
+                                    return;
+                                  }
+                                  setD(() {
+                                    if (parsed.guestName.isNotEmpty) {
+                                      nameCtrl.text = parsed.guestName;
+                                    }
+                                    if (parsed.idNumber.isNotEmpty) {
+                                      idNumCtrl.text = parsed.idNumber;
+                                    }
+                                    if (parsed.nationality.isNotEmpty) {
+                                      natCtrl.text = parsed.nationality;
+                                    }
+                                    if (parsed.birthDate.isNotEmpty) {
+                                      birthDateCtrl.text = parsed.birthDate;
+                                    }
+                                    docType = parsed.idDocType;
+                                    mrzFeedback =
+                                        '✅ MRZ décodé : ${parsed.guestName} · ${parsed.idNumber} (${parsed.nationality})';
+                                  });
+                                },
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  setD(() {
+                                    mrzCtrl.text =
+                                        'P<MRTOULD<SALEM<<AHMED<<<<<<<<<<<<<<<<<<<<<<\nB458912034MRT8804123M3205012<<<<<<<<<<<<<<<4';
+                                  });
+                                },
+                                child: const Text('Tester exemple MRZ',
+                                    style: TextStyle(fontSize: 11)),
+                              ),
+                              if (mrzFeedback != null)
+                                Text(
+                                  mrzFeedback!,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: mrzFeedback!.startsWith('✅')
+                                        ? const Color(0xFF059669)
+                                        : Colors.redAccent,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // Section 2: Identity & Legal Police fields
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: nameCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Nom & Prénom(s) *',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: natCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Nationalité',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: phoneCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Téléphone / WhatsApp',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: docType,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Type Pièce',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'PASSEPORT', child: Text('Passeport')),
+                              DropdownMenuItem(value: 'CNI', child: Text('CNI')),
+                              DropdownMenuItem(value: 'NNI', child: Text('NNI')),
+                              DropdownMenuItem(
+                                  value: 'TITRE_SEJOUR',
+                                  child: Text('Titre Séjour')),
+                              DropdownMenuItem(
+                                  value: 'PERMIS', child: Text('Permis')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setD(() => docType = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: idNumCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Numéro de Pièce (Passeport/CNI/NNI) *',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: idIssueDateCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Délivré le',
+                              hintText: 'YYYY-MM-DD',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: idIssuePlaceCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Lieu délivrance',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: birthDateCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Date de naissance',
+                              hintText: 'YYYY-MM-DD',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: birthPlaceCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Lieu de naissance',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: profCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Profession',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: fromCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Venant de (Provenance)',
+                              hintText: 'ex: Dakar / Paris / Nouadhibou',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: toCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Allant à (Destination)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: plateCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Immatriculation Véhicule',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    // Section 3: Interactive Tablet Signature Pad
+                    const Text(
+                      'Signature Digitale du Voyageur (Tablette / Tactile / Souris) :',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                    ),
+                    const SizedBox(height: 6),
+                    HotelSignaturePad(
+                      controller: sigCtrl,
+                      height: 130,
+                      existingDataUrl: sigDataUrl,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Fermer')),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                label: const Text('PDF A4'),
+                onPressed: () async {
+                  final saved = await saveFiche();
+                  final html = HotelPoliceService.buildPoliceFicheHtml(
+                    hotelName: widget.store.tenantName,
+                    hotelAddress: widget.store.storeAddress,
+                    hotelPhone: widget.store.storePhone,
+                    roomNumber: _hotel.roomNumberFor(saved.roomId),
+                    res: saved,
+                  );
+                  printReportA4Html('Fiche Police ${saved.code}', html);
+                },
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.share_rounded, size: 16),
+                label: const Text('WhatsApp PDF'),
+                onPressed: () async {
+                  final saved = await saveFiche();
+                  final html = HotelPoliceService.buildPoliceFicheHtml(
+                    hotelName: widget.store.tenantName,
+                    hotelAddress: widget.store.storeAddress,
+                    hotelPhone: widget.store.storePhone,
+                    roomNumber: _hotel.roomNumberFor(saved.roomId),
+                    res: saved,
+                  );
+                  final msg =
+                      'Fiche de Police - ${widget.store.tenantName}\nClient : ${saved.guestName}\nChambre : ${_hotel.roomNumberFor(saved.roomId)}\nPièce : ${saved.idDocType} ${saved.idNumber}\nSéjour : ${saved.checkInDate} -> ${saved.checkOutDate}';
+                  final digits = saved.guestPhone.replaceAll(RegExp(r'\D'), '');
+                  if (!ctx.mounted) return;
+                  await showWhatsAppShareChooser(
+                    context: ctx,
+                    title: 'Fiche de Police ${saved.code}',
+                    messageText: msg,
+                    phone: digits,
+                    tenantCode: widget.store.tenantCode,
+                    buildPdfHtml: () => html,
+                    onExportPdf: () =>
+                        printReportA4Html('Fiche Police ${saved.code}', html),
+                    onOpenWhatsApp: () => openExternalUrl(
+                      'https://wa.me/$digits?text=${Uri.encodeComponent(msg)}',
+                    ),
+                  );
+                },
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.check_rounded, size: 16),
+                label: const Text('Enregistrer Fiche Police'),
+                onPressed: () async {
+                  await saveFiche();
+                  if (!ctx.mounted) return;
+                  Navigator.of(ctx).pop();
+                  _toast('✅ Fiche de Police enregistrée (Ch. ${_hotel.roomNumberFor(r0.roomId)}).');
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    mrzCtrl.dispose();
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    natCtrl.dispose();
+    idNumCtrl.dispose();
+    idIssueDateCtrl.dispose();
+    idIssuePlaceCtrl.dispose();
+    birthDateCtrl.dispose();
+    birthPlaceCtrl.dispose();
+    profCtrl.dispose();
+    fromCtrl.dispose();
+    toCtrl.dispose();
+    plateCtrl.dispose();
+    sigCtrl.dispose();
+  }
+
+  Future<void> _openPoliceRegisterDialog() async {
+    final rows = _hotel.policeRegisterEntries;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.local_police_rounded, color: Color(0xFFD4AF37)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Registre Officiel de Police (${rows.length} voyageurs)',
+                style:
+                    const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 720,
+          height: 380,
+          child: rows.isEmpty
+              ? const Center(
+                  child: Text('Aucun voyageur enregistré sur la journée.',
+                      style: TextStyle(color: Colors.grey)))
+              : ListView.separated(
+                  itemCount: rows.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, idx) {
+                    final r = rows[idx];
+                    return ListTile(
+                      dense: true,
+                      leading: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: r.isPoliceComplete
+                            ? const Color(0xFF059669).withValues(alpha: 0.16)
+                            : Colors.amber.withValues(alpha: 0.18),
+                        child: Text(
+                          _hotel.roomNumberFor(r.roomId),
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w900,
+                            color: r.isPoliceComplete
+                                ? const Color(0xFF059669)
+                                : Colors.amber.shade800,
+                          ),
+                        ),
+                      ),
+                      title: Text(
+                        '${r.guestName} · ${r.nationality}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 12.5),
+                      ),
+                      subtitle: Text(
+                        '${r.idDocType} ${r.idNumber.isEmpty ? "MANQUANT" : r.idNumber} · Né(e): ${r.birthDate.isEmpty ? "—" : r.birthDate} · ${r.checkInDate} → ${r.checkOutDate}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: TextButton(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _openPoliceFicheDialog(r);
+                        },
+                        child: Text(r.isPoliceComplete ? 'Modifier' : 'Compléter'),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Fermer')),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.table_view_rounded, size: 16),
+            label: const Text('Export Excel (.csv)'),
+            onPressed: () {
+              final csv = HotelPoliceService.generatePoliceRegisterCsv(
+                rows: rows,
+                roomNumberOf: _hotel.roomNumberFor,
+              );
+              downloadTextFile(
+                'Registre_Police_${_hotel.businessDate}.csv',
+                csv,
+              );
+              _toast('📊 Registre de Police Excel téléchargé.');
+            },
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.share_rounded, size: 16),
+            label: const Text('WhatsApp PDF / Excel'),
+            onPressed: () async {
+              final html = HotelPoliceService.buildPoliceRegisterHtml(
+                hotelName: widget.store.tenantName,
+                businessDate: _hotel.businessDate,
+                rows: rows,
+                roomNumberOf: _hotel.roomNumberFor,
+              );
+              final csv = HotelPoliceService.generatePoliceRegisterCsv(
+                rows: rows,
+                roomNumberOf: _hotel.roomNumberFor,
+              );
+              final msg =
+                  'Registre Officiel de Police - ${widget.store.tenantName}\nDate : ${_hotel.businessDate}\nVoyageurs : ${rows.length}';
+              await showWhatsAppShareChooser(
+                context: ctx,
+                title: 'Registre Police ${_hotel.businessDate}',
+                messageText: msg,
+                tenantCode: widget.store.tenantCode,
+                buildPdfHtml: () => html,
+                buildCsvData: () => (
+                  filename: 'Registre_Police_${_hotel.businessDate}.csv',
+                  content: csv,
+                ),
+                onExportPdf: () => printReportA4Html(
+                    'Registre Police ${_hotel.businessDate}', html),
+                onExportCsv: () => downloadTextFile(
+                    'Registre_Police_${_hotel.businessDate}.csv', csv),
+                onOpenWhatsApp: () => openExternalUrl(
+                  'https://wa.me/?text=${Uri.encodeComponent(msg)}',
+                ),
+              );
+            },
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+            label: const Text('Imprimer Registre PDF A4'),
+            onPressed: () {
+              final html = HotelPoliceService.buildPoliceRegisterHtml(
+                hotelName: widget.store.tenantName,
+                businessDate: _hotel.businessDate,
+                rows: rows,
+                roomNumberOf: _hotel.roomNumberFor,
+              );
+              printReportA4Html('Registre Police ${_hotel.businessDate}', html);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openSecurityDepositDialog(HotelReservation initialRes) async {
+    HotelReservation current() => _hotel.reservations
+        .firstWhere((r) => r.id == initialRes.id, orElse: () => initialRes);
+    final r0 = current();
+
+    final amountCtrl = TextEditingController(
+        text: r0.securityDepositMru > 0
+            ? r0.securityDepositMru.toStringAsFixed(0)
+            : '10000');
+    final retainedCtrl = TextEditingController(text: '0');
+    final noteCtrl = TextEditingController(text: r0.securityDepositNote);
+    final methods = [
+      'Espèces',
+      ...widget.store.activeWallets,
+      'Pré-autorisation Carte',
+    ].toSet().toList();
+    String method = methods.contains(r0.securityDepositMethod)
+        ? r0.securityDepositMethod
+        : methods.first;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final r = current();
+          final isHeld = r.hasHeldDeposit;
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.lock_rounded, color: Color(0xFF0D9488)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Caution / Dépôt de Garantie · Ch. ${_hotel.roomNumberFor(r.roomId)}',
+                    style: const TextStyle(
+                        fontSize: 15.5, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 470,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${r.code} · ${r.guestName} · Séparée du chiffre d\'affaires Folio',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 12),
+                  if (!isHeld) ...[
+                    if (r.securityDepositStatus != 'NONE')
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF059669).withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Dernière caution (${r.securityDepositMru.toStringAsFixed(0)} MRU · ${r.securityDepositMethod}) : ${r.securityDepositStatus} · Retenu: ${r.securityDepositRetainedMru.toStringAsFixed(0)} MRU · Restitué: ${r.securityDepositRefundedMru.toStringAsFixed(0)} MRU',
+                          style: const TextStyle(
+                              fontSize: 11.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: amountCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Montant Caution (MRU)',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: method,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Mode de garantie',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: methods
+                                .map((m) =>
+                                    DropdownMenuItem(value: m, child: Text(m)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => method = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Référence / Note (ex: N° pré-autorisation, reçu)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ] else ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: const Color(0xFF0D9488).withValues(alpha: 0.4)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '🔒 CAUTION BLOQUÉE : ${r.securityDepositMru.toStringAsFixed(0)} MRU',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 14,
+                                color: Color(0xFF0D9488)),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Mode : ${r.securityDepositMethod} · Date : ${r.securityDepositDate}',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: retainedCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText:
+                            'Montant à RETENIR (0 = Restitution 100 % au client)',
+                        helperText:
+                            'Net restitué au client : ${(r.securityDepositMru - (double.tryParse(retainedCtrl.text) ?? 0).clamp(0, r.securityDepositMru)).toStringAsFixed(0)} MRU',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setD(() {}),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Motif de retenue (ex: Clé perdue, Minibar, Dégât)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Fermer')),
+              if (r.securityDepositMru > 0)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                  label: const Text('Reçu PDF A4'),
+                  onPressed: () {
+                    final html = HotelPoliceService.buildCautionReceiptHtml(
+                      hotelName: widget.store.tenantName,
+                      hotelAddress: widget.store.storeAddress,
+                      hotelPhone: widget.store.storePhone,
+                      roomNumber: _hotel.roomNumberFor(r.roomId),
+                      res: r,
+                    );
+                    printReportA4Html('Reçu Caution ${r.code}', html);
+                  },
+                ),
+              if (!isHeld)
+                FilledButton.icon(
+                  icon: const Icon(Icons.lock_rounded, size: 16),
+                  label: const Text('Encaisser Caution'),
+                  onPressed: () {
+                    final amt = double.tryParse(amountCtrl.text.trim()) ?? 0;
+                    if (amt <= 0) return;
+                    _hotel.collectSecurityDeposit(
+                      r.id,
+                      amountMru: amt,
+                      method: method,
+                      note: noteCtrl.text.trim(),
+                    );
+                    setD(() {});
+                    _toast(
+                        '🔒 Caution de ${amt.toStringAsFixed(0)} MRU enregistrée ($method).');
+                  },
+                )
+              else
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF059669)),
+                  icon: const Icon(Icons.lock_open_rounded, size: 16),
+                  label: Text(
+                    (double.tryParse(retainedCtrl.text.trim()) ?? 0) > 0
+                        ? 'Retenir & Restituer Solde'
+                        : 'Restituer 100 % Caution',
+                  ),
+                  onPressed: () {
+                    final ret = double.tryParse(retainedCtrl.text.trim()) ?? 0;
+                    _hotel.settleSecurityDeposit(
+                      r.id,
+                      retainedMru: ret,
+                      note: noteCtrl.text.trim(),
+                    );
+                    Navigator.of(ctx).pop();
+                    _toast(ret > 0
+                        ? '✅ Caution réglée : ${ret.toStringAsFixed(0)} MRU retenu(s) sur Folio B.'
+                        : '✅ Caution restituée intégralement au client.');
+                  },
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    amountCtrl.dispose();
+    retainedCtrl.dispose();
+    noteCtrl.dispose();
+  }
+
+  // ==================== TAB 1 : FRONT-DESK (ARRIVÉES / IN-HOUSE / DÉPARTS / POLICE / CAUTIONS) ====================
 
   Widget _buildFrontDeskTab(PosPalette p) {
     final q = _frontSearch.trim().toLowerCase();
@@ -2791,12 +3686,15 @@ class _HotelPmsViewState extends State<HotelPmsView> {
       }
       if (q.isNotEmpty) {
         final hay =
-            '${r.code} ${r.guestName} ${r.guestPhone} ${r.companyName} ${_hotel.roomNumberFor(r.roomId)}'
+            '${r.code} ${r.guestName} ${r.guestPhone} ${r.companyName} ${r.idNumber} ${r.groupName} ${_hotel.roomNumberFor(r.roomId)}'
                 .toLowerCase();
         if (!hay.contains(q)) return false;
       }
       return true;
     }).toList();
+
+    final policeEntries = _hotel.policeRegisterEntries;
+    final policeDone = policeEntries.where((r) => r.isPoliceComplete).length;
 
     return Container(
       decoration: BoxDecoration(
@@ -2811,31 +3709,105 @@ class _HotelPmsViewState extends State<HotelPmsView> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final f in [
-                ('IN_HOUSE', '🟢 Séjournants (${_hotel.inHouseReservations.length})'),
-                ('ARRIVALS', '📥 Arrivées jour (${_hotel.arrivalsToday.length})'),
-                ('DEPARTURES', '📤 Départs jour (${_hotel.departuresToday.length})'),
-                ('ALL', '📋 Toutes (${_hotel.reservations.length})'),
-              ])
-                ChoiceChip(
-                  selected: _frontFilter == f.$1,
-                  label: Text(f.$2, style: const TextStyle(fontSize: 12)),
-                  onSelected: (_) => setState(() => _frontFilter = f.$1),
-                ),
-              SizedBox(
-                width: 220,
-                height: 36,
-                child: TextField(
-                  onChanged: (v) => setState(() => _frontSearch = v),
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search, size: 17),
-                    hintText: 'Client, chambre, société...',
-                    isDense: true,
-                    border: OutlineInputBorder(),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final f in [
+                    ('IN_HOUSE', '🟢 Séjournants (${_hotel.inHouseReservations.length})'),
+                    ('ARRIVALS', '📥 Arrivées jour (${_hotel.arrivalsToday.length})'),
+                    ('DEPARTURES', '📤 Départs jour (${_hotel.departuresToday.length})'),
+                    ('ALL', '📋 Toutes (${_hotel.reservations.length})'),
+                  ])
+                    ChoiceChip(
+                      selected: _frontFilter == f.$1,
+                      label: Text(f.$2, style: const TextStyle(fontSize: 12)),
+                      onSelected: (_) => setState(() => _frontFilter = f.$1),
+                    ),
+                  SizedBox(
+                    width: 210,
+                    height: 36,
+                    child: TextField(
+                      onChanged: (v) => setState(() => _frontSearch = v),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search, size: 17),
+                        hintText: 'Client, ch., passeport...',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
                   ),
-                ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '🔒 Cautions bloquées : ${_hotel.totalHeldDepositsMru.toStringAsFixed(0)} MRU',
+                      style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0D9488)),
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.local_police_rounded, size: 16),
+                    label: Text(
+                      'Registre Police ($policeDone/${policeEntries.length})',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: _openPoliceRegisterDialog,
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFD4AF37),
+                      foregroundColor: const Color(0xFF0A1426),
+                    ),
+                    icon: const Icon(Icons.flash_on_rounded, size: 16),
+                    label: const Text('Walk-In Express',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w900)),
+                    onPressed: () {
+                      final nextDay = _hotel.fmtYmd(
+                        (DateTime.tryParse(_hotel.businessDate) ??
+                                DateTime.now())
+                            .add(const Duration(days: 1)),
+                      );
+                      final cleanFree = _hotel.rooms.where((rm) =>
+                          rm.housekeepingStatus == 'PROPRE' &&
+                          _hotel.isRoomAvailable(
+                              rm.id, _hotel.businessDate, nextDay));
+                      final anyFree = _hotel.rooms.where((rm) =>
+                          !rm.isOutOfOrder &&
+                          _hotel.isRoomAvailable(
+                              rm.id, _hotel.businessDate, nextDay));
+                      final chosen = cleanFree.isNotEmpty
+                          ? cleanFree.first
+                          : (anyFree.isNotEmpty ? anyFree.first : null);
+                      if (chosen == null) {
+                        _toast('Aucune chambre libre aujourd\'hui.');
+                        return;
+                      }
+                      _openNewReservationDialog(
+                        prefillRoomId: chosen.id,
+                        prefillCheckIn: _hotel.businessDate,
+                      );
+                    },
+                  ),
+                ],
               ),
             ],
           ),
@@ -2871,6 +3843,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                               children: [
                                 Wrap(
                                   spacing: 6,
+                                  runSpacing: 4,
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Container(
@@ -2896,6 +3869,64 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                       Text('(${r.companyName})',
                                           style: TextStyle(
                                               fontSize: 12, color: p.textMuted)),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: (r.isPoliceComplete
+                                                ? const Color(0xFF059669)
+                                                : const Color(0xFFD97706))
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Text(
+                                        r.isPoliceComplete
+                                            ? '🛂 Police OK${r.signatureDataUrl.isNotEmpty ? " ✍️" : ""}'
+                                            : '⚠️ Police incomplète',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: r.isPoliceComplete
+                                              ? const Color(0xFF059669)
+                                              : const Color(0xFFD97706),
+                                        ),
+                                      ),
+                                    ),
+                                    if (r.hasHeldDeposit)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF0D9488)
+                                              .withValues(alpha: 0.15),
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          '🔒 Caution ${r.securityDepositMru.toStringAsFixed(0)} MRU',
+                                          style: const TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF0D9488),
+                                          ),
+                                        ),
+                                      ),
+                                    if (r.isDayUse)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF7C3AED)
+                                              .withValues(alpha: 0.15),
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                        ),
+                                        child: const Text('☀️ DAY-USE',
+                                            style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: Color(0xFF7C3AED))),
+                                      ),
                                   ],
                                 ),
                                 const SizedBox(height: 4),
@@ -2927,13 +3958,22 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                     label: const Text('Check-In'),
                                   ),
                                 OutlinedButton.icon(
-                                  onPressed: () => printReportA4Html(
-                                    'Fiche Police ${r.code}',
-                                    _buildPoliceFormHtml(r),
-                                  ),
+                                  onPressed: () => _openPoliceFicheDialog(r),
                                   icon: const Icon(Icons.badge_outlined,
                                       size: 16),
-                                  label: const Text('Fiche Police'),
+                                  label: const Text('Police & Scan'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () => _openSecurityDepositDialog(r),
+                                  icon: Icon(
+                                    r.hasHeldDeposit
+                                        ? Icons.lock_rounded
+                                        : Icons.lock_open_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(r.hasHeldDeposit
+                                      ? 'Caution (${r.securityDepositMru.toStringAsFixed(0)})'
+                                      : 'Caution'),
                                 ),
                                 FilledButton.tonalIcon(
                                   onPressed: () => setState(() {

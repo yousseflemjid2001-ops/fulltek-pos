@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fulltek_pos/main.dart';
+import 'package:fulltek_pos/services/hotel_police_service.dart';
 import 'package:fulltek_pos/services/hotel_store.dart';
 import 'package:fulltek_pos/models/backoffice_models.dart';
 import 'package:fulltek_pos/models/pos_models.dart';
@@ -1043,6 +1044,92 @@ void main() {
           .groupReservations(grp.id)
           .firstWhere((r) => r.isGroupMaster);
       expect(master.totalChargesFor('A'), greaterThanOrEqualTo(45000));
+    });
+
+    test(
+        'Full-Tek Hotel Front-Office: OCR MRZ Passeport, Fiche Police PDF/CSV, Signature & Cautions séparées',
+        () async {
+      final hotel = HotelStore.forTenant('test_hotel_police_caution');
+      final res = hotel.createReservation(
+        guestName: 'Voyageur Test',
+        roomId: 'RM-101',
+        checkInDate: hotel.businessDate,
+        checkOutDate: '2026-12-18',
+        nightlyRateMru: 15000,
+      );
+
+      // 1. Real ICAO 9303 Passport MRZ OCR decoding
+      final mrz = HotelPoliceService.parseMrz(
+        'P<MRTOULD<SALEM<<AHMED<<<<<<<<<<<<<<<<<<<<<<\nB458912034MRT8804123M3205012<<<<<<<<<<<<<<<4',
+      );
+      expect(mrz, isNotNull);
+      expect(mrz!.guestName, 'Ahmed OULD SALEM');
+      expect(mrz.idNumber, 'B45891203');
+      expect(mrz.nationality, 'Mauritanie');
+      expect(mrz.birthDate, '1988-04-12');
+
+      // 2. Save Police Fiche with MRZ + Signature
+      hotel.updatePoliceFiche(
+        res.id,
+        guestName: mrz.guestName,
+        idDocType: mrz.idDocType,
+        idNumber: mrz.idNumber,
+        nationality: mrz.nationality,
+        birthDate: mrz.birthDate,
+        birthPlace: 'Nouakchott',
+        comingFrom: 'Dakar',
+        goingTo: 'Nouadhibou',
+        signatureDataUrl:
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      );
+      final updated = hotel.reservations.firstWhere((r) => r.id == res.id);
+      expect(updated.isPoliceComplete, isTrue);
+
+      // 3. Generate Police Fiche A4 HTML, Register HTML & CSV
+      final ficheHtml = HotelPoliceService.buildPoliceFicheHtml(
+        hotelName: 'Hôtel Palace',
+        hotelAddress: 'Tevragh Zeina',
+        hotelPhone: '+222 45 25 11 00',
+        roomNumber: '101',
+        res: updated,
+      );
+      expect(ficheHtml, contains('FICHE INDIVIDUELLE DE POLICE'));
+      expect(ficheHtml, contains('Ahmed OULD SALEM'));
+      final regHtml = HotelPoliceService.buildPoliceRegisterHtml(
+        hotelName: 'Hôtel Palace',
+        businessDate: hotel.businessDate,
+        rows: [updated],
+        roomNumberOf: hotel.roomNumberFor,
+      );
+      expect(regHtml, contains('REGISTRE OFFICIEL DE POLICE'));
+      final csv = HotelPoliceService.generatePoliceRegisterCsv(
+        rows: [updated],
+        roomNumberOf: hotel.roomNumberFor,
+      );
+      expect(csv, contains('Ahmed OULD SALEM'));
+      expect(csv, contains('B45891203'));
+
+      // 4. Separate Security Deposit (Caution): Collect -> Partial Retain -> Refund
+      hotel.collectSecurityDeposit(
+        res.id,
+        amountMru: 10000,
+        method: 'Bankily',
+        note: 'Caution clé & minibar',
+      );
+      expect(hotel.totalHeldDepositsMru, 10000);
+      hotel.settleSecurityDeposit(
+        res.id,
+        retainedMru: 2500,
+        note: 'Minibar consommé',
+      );
+      final settled = hotel.reservations.firstWhere((r) => r.id == res.id);
+      expect(settled.securityDepositStatus, 'PARTIAL_RETAINED');
+      expect(settled.securityDepositRetainedMru, 2500);
+      expect(settled.securityDepositRefundedMru, 7500);
+      expect(hotel.totalHeldDepositsMru, 0);
+      // Balanced Folio B trace (charge 2500 + caution payment 2500 = 0 due)
+      expect(settled.totalChargesFor('B'), 2500);
+      expect(settled.totalCreditsFor('B'), 2500);
     });
   });
 }

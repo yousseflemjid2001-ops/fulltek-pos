@@ -217,6 +217,27 @@ class HotelReservation {
   final double upgradeSupplementMru;
   final double noShowPenaltyMru;
   final String cancelReason;
+  // --- Pilier 2: Fiche de Police Officielle, Scan Passeport OCR/MRZ, Signature & Cautions ---
+  final String idDocType; // PASSEPORT | CNI | NNI | TITRE_SEJOUR | PERMIS
+  final String idIssueDate;
+  final String idIssuePlace;
+  final String birthDate;
+  final String birthPlace;
+  final String profession;
+  final String comingFrom;
+  final String goingTo;
+  final String vehiclePlate;
+  final String idScanDataUrl;
+  final String idMrzRaw;
+  final String signatureDataUrl;
+  final String policeSignedAt;
+  final double securityDepositMru;
+  final String securityDepositMethod;
+  /// NONE | HELD | REFUNDED | RETAINED | PARTIAL_RETAINED
+  final String securityDepositStatus;
+  final double securityDepositRetainedMru;
+  final String securityDepositNote;
+  final String securityDepositDate;
 
   const HotelReservation({
     required this.id,
@@ -250,10 +271,44 @@ class HotelReservation {
     this.upgradeSupplementMru = 0,
     this.noShowPenaltyMru = 0,
     this.cancelReason = '',
+    this.idDocType = 'PASSEPORT',
+    this.idIssueDate = '',
+    this.idIssuePlace = '',
+    this.birthDate = '',
+    this.birthPlace = '',
+    this.profession = '',
+    this.comingFrom = '',
+    this.goingTo = '',
+    this.vehiclePlate = '',
+    this.idScanDataUrl = '',
+    this.idMrzRaw = '',
+    this.signatureDataUrl = '',
+    this.policeSignedAt = '',
+    this.securityDepositMru = 0,
+    this.securityDepositMethod = 'Espèces',
+    this.securityDepositStatus = 'NONE',
+    this.securityDepositRetainedMru = 0,
+    this.securityDepositNote = '',
+    this.securityDepositDate = '',
   });
 
   bool get isGroupBooking => groupId.isNotEmpty;
   bool get isUpgraded => upgradedFromRoomTypeId.isNotEmpty;
+  bool get isPoliceComplete =>
+      idNumber.trim().isNotEmpty &&
+      (birthDate.trim().isNotEmpty ||
+          signatureDataUrl.isNotEmpty ||
+          policeSignedAt.isNotEmpty);
+  bool get hasHeldDeposit =>
+      securityDepositStatus == 'HELD' && securityDepositMru > 0;
+  double get securityDepositRefundedMru {
+    if (securityDepositStatus == 'REFUNDED') return securityDepositMru;
+    if (securityDepositStatus == 'PARTIAL_RETAINED') {
+      final rem = securityDepositMru - securityDepositRetainedMru;
+      return rem > 0 ? rem : 0;
+    }
+    return 0;
+  }
 
   int get nightsCount {
     if (isDayUse) return 1;
@@ -313,6 +368,25 @@ class HotelReservation {
     double? upgradeSupplementMru,
     double? noShowPenaltyMru,
     String? cancelReason,
+    String? idDocType,
+    String? idIssueDate,
+    String? idIssuePlace,
+    String? birthDate,
+    String? birthPlace,
+    String? profession,
+    String? comingFrom,
+    String? goingTo,
+    String? vehiclePlate,
+    String? idScanDataUrl,
+    String? idMrzRaw,
+    String? signatureDataUrl,
+    String? policeSignedAt,
+    double? securityDepositMru,
+    String? securityDepositMethod,
+    String? securityDepositStatus,
+    double? securityDepositRetainedMru,
+    String? securityDepositNote,
+    String? securityDepositDate,
   }) =>
       HotelReservation(
         id: id,
@@ -348,6 +422,28 @@ class HotelReservation {
         upgradeSupplementMru: upgradeSupplementMru ?? this.upgradeSupplementMru,
         noShowPenaltyMru: noShowPenaltyMru ?? this.noShowPenaltyMru,
         cancelReason: cancelReason ?? this.cancelReason,
+        idDocType: idDocType ?? this.idDocType,
+        idIssueDate: idIssueDate ?? this.idIssueDate,
+        idIssuePlace: idIssuePlace ?? this.idIssuePlace,
+        birthDate: birthDate ?? this.birthDate,
+        birthPlace: birthPlace ?? this.birthPlace,
+        profession: profession ?? this.profession,
+        comingFrom: comingFrom ?? this.comingFrom,
+        goingTo: goingTo ?? this.goingTo,
+        vehiclePlate: vehiclePlate ?? this.vehiclePlate,
+        idScanDataUrl: idScanDataUrl ?? this.idScanDataUrl,
+        idMrzRaw: idMrzRaw ?? this.idMrzRaw,
+        signatureDataUrl: signatureDataUrl ?? this.signatureDataUrl,
+        policeSignedAt: policeSignedAt ?? this.policeSignedAt,
+        securityDepositMru: securityDepositMru ?? this.securityDepositMru,
+        securityDepositMethod:
+            securityDepositMethod ?? this.securityDepositMethod,
+        securityDepositStatus:
+            securityDepositStatus ?? this.securityDepositStatus,
+        securityDepositRetainedMru:
+            securityDepositRetainedMru ?? this.securityDepositRetainedMru,
+        securityDepositNote: securityDepositNote ?? this.securityDepositNote,
+        securityDepositDate: securityDepositDate ?? this.securityDepositDate,
       );
 
   Map<String, dynamic> toJson() => {
@@ -382,6 +478,25 @@ class HotelReservation {
         'upgradeSupplementMru': upgradeSupplementMru,
         'noShowPenaltyMru': noShowPenaltyMru,
         'cancelReason': cancelReason,
+        'idDocType': idDocType,
+        'idIssueDate': idIssueDate,
+        'idIssuePlace': idIssuePlace,
+        'birthDate': birthDate,
+        'birthPlace': birthPlace,
+        'profession': profession,
+        'comingFrom': comingFrom,
+        'goingTo': goingTo,
+        'vehiclePlate': vehiclePlate,
+        'idScanDataUrl': idScanDataUrl,
+        'idMrzRaw': idMrzRaw,
+        'signatureDataUrl': signatureDataUrl,
+        'policeSignedAt': policeSignedAt,
+        'securityDepositMru': securityDepositMru,
+        'securityDepositMethod': securityDepositMethod,
+        'securityDepositStatus': securityDepositStatus,
+        'securityDepositRetainedMru': securityDepositRetainedMru,
+        'securityDepositNote': securityDepositNote,
+        'securityDepositDate': securityDepositDate,
       };
 
   factory HotelReservation.fromJson(Map<String, dynamic> j) => HotelReservation(
@@ -420,6 +535,26 @@ class HotelReservation {
             (j['upgradeSupplementMru'] as num?)?.toDouble() ?? 0,
         noShowPenaltyMru: (j['noShowPenaltyMru'] as num?)?.toDouble() ?? 0,
         cancelReason: '${j['cancelReason'] ?? ''}',
+        idDocType: '${j['idDocType'] ?? 'PASSEPORT'}',
+        idIssueDate: '${j['idIssueDate'] ?? ''}',
+        idIssuePlace: '${j['idIssuePlace'] ?? ''}',
+        birthDate: '${j['birthDate'] ?? ''}',
+        birthPlace: '${j['birthPlace'] ?? ''}',
+        profession: '${j['profession'] ?? ''}',
+        comingFrom: '${j['comingFrom'] ?? ''}',
+        goingTo: '${j['goingTo'] ?? ''}',
+        vehiclePlate: '${j['vehiclePlate'] ?? ''}',
+        idScanDataUrl: '${j['idScanDataUrl'] ?? ''}',
+        idMrzRaw: '${j['idMrzRaw'] ?? ''}',
+        signatureDataUrl: '${j['signatureDataUrl'] ?? ''}',
+        policeSignedAt: '${j['policeSignedAt'] ?? ''}',
+        securityDepositMru: (j['securityDepositMru'] as num?)?.toDouble() ?? 0,
+        securityDepositMethod: '${j['securityDepositMethod'] ?? 'Espèces'}',
+        securityDepositStatus: '${j['securityDepositStatus'] ?? 'NONE'}',
+        securityDepositRetainedMru:
+            (j['securityDepositRetainedMru'] as num?)?.toDouble() ?? 0,
+        securityDepositNote: '${j['securityDepositNote'] ?? ''}',
+        securityDepositDate: '${j['securityDepositDate'] ?? ''}',
       );
 }
 
