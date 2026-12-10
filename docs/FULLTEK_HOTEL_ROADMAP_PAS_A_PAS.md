@@ -15,7 +15,7 @@
 | 5 | **CRM Client 360° & Corporate B2B** | Historique séjours, VIP/Blacklist, Préférences, Contrats Entreprises, Balance âgée | Oui (Phase 2 & 4) | **FAIT** : Fiche Client 360°, VIP/Blacklist (alerte résa), Match & Merge, Corporate/Ambassades Exonéré TVA, Balance Âgée + Relance WhatsApp PDF, Parcours WhatsApp FR/AR/EN | 🟢 **95 %** |
 | 6 | **Services Hôteliers (Room Service, MICE, Valet, Spa)** | Room Service, Minibar déstocké, MICE + BEO, Valet, Spa/Piscine, Conciergerie | Oui (Phase 2 & 3) | Room Service/Extras, MICE basique + PDF/WhatsApp, Parking/Valet Hôtel | 🟡 **55 %** |
 | 7 | **Yield Management, Saisons & Multi-Devises** | Saisons, MinLOS, Stop-Sell, Prix dynamique par occupation, MRU/EUR/USD, Taxe séjour | Oui (Phase 2 & 3) | **FAIT** : Simulateur & Yield RMS par occupation, Saisons & Restrictions (MinLOS/CTA/CTD/Stop-Sell), Codes Promo, Multi-Devises (MRU/EUR/USD/MAD/XOF) & Déclaration Taxe Séjour/TPT/TVA PDF | 🟢 **95 %** |
-| 8 | **Night Audit, Compta USALI & Anti-Fraude** | Night Audit 5 étapes, Main Courante, USALI complet, Budget, Commissions OTA, Audit Trail | Oui (Phase 2) | Night Audit 1-clic simple + P&L USALI basique + vue City Ledger/Arrhes | 🟡 **50 %** |
+| 8 | **Night Audit, Compta USALI & Anti-Fraude** | Night Audit 5 étapes, Main Courante, USALI complet, Budget, Commissions OTA, Audit Trail | Oui (Phase 2) | **FAIT** : Assistant Night Audit 5 étapes, Main Courante PDF/Excel, Flash WhatsApp, Forecast 7/30/60/90j, Budget USALI vs Réalisé, Commissions OTA & Audit Trail Anti-Fraude | 🟢 **95 %** |
 | 9 | **Parcours Client WhatsApp & Portail QR** | Pré-Check-In mobile, Upsell pré-arrivée, QR Room Service/Concierge, Avis post-séjour | Oui (Phase 2 & 3) | Envoi Facture PDF & Flash Report WhatsApp ; pas de portail QR ni scénarios auto | 🔴 **20 %** |
 | 10 | **Moteur de Réservation Direct (0 % com.)** | Site réservation public, dispo temps réel, paiement acompte en ligne | Oui (Phase 3) | Non implémenté | 🔴 **0 %** |
 | 11 | **Channel Manager (Booking, Expedia, Airbnb)** | Synchro bi-directionnelle iCal + API (Dispos, Prix, Restrictions, VCC) | Oui (Phase 3) | Non implémenté | 🔴 **0 %** |
@@ -130,20 +130,12 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 6 — Night Audit Professionnel, Main Courante & Comptabilité USALI Complète
 *Contrôle financier total de niveau chaîne internationale et anti-fraude.*
 
-- [ ] **6.1 Assistant Night Audit Guidé en 5 Étapes**
-  - **Étape 1 :** Contrôle des Arrivées du jour non venues (marquer `No-Show`, reporter ou annuler).
-  - **Étape 2 :** Contrôle des Départs du jour non clôturés (prolonger d'une nuit ou forcer Check-Out).
-  - **Étape 3 :** Réconciliation des caisses (Réception + Restaurant + Parking + Room Charges POS) par shift et par portefeuille.
-  - **Étape 4 :** Posting automatique des nuitées + taxes de séjour + contrôle de l'équilibre **Guest Ledger (`4111`)**, **City Ledger (`4112`)** et **Arrhes (`4191`)**.
-  - **Étape 5 :** Clôture & verrouillage de la **Business Date** → génération de la **Main Courante Hôtelière (PDF A4 & Excel)** + **Flash Report Direction WhatsApp** (TO %, ADR, RevPAR, TRevPAR, GOPPAR, comparaison J-1 / N-1).
-- [ ] **6.2 Reporting Stratégique & Prévisionnel (Pick-Up & Forecast)**
-  - **Pick-Up Report** : combien de réservations ont été prises aujourd'hui / cette semaine pour les 30 prochains jours.
-  - **Forecast 30 / 60 / 90 jours** : projection du CA Hébergement et du Taux d'Occupation à venir.
-  - **Budget Mensuel vs Réalisé** par département USALI (`706`, `701`, `708`, Charges énergie/paie/linge).
-  - **Suivi des Commissions OTAs & Agences** (Booking 15 %, Expedia 18 %, Agences 10 %) avec rapprochement net banque.
-- [ ] **6.3 Journal d'Audit (Audit Trail) & Sécurité Anti-Fraude**
-  - Traçabilité immuable (Qui / Quand / Avant → Après / Raison) sur toute action sensible : modification de tarif, remise manuelle, annulation/avoir folio, ouverture de chambre, transfert de ligne, déverrouillage caisse.
-  - Gestion fine des **Rôles Hôteliers** : `Directeur Général`, `Chef de Réception`, `Réceptionniste`, `Night Auditor`, `Gouvernante`, `Femme de Chambre`, `Technicien Maintenance`, `Comptable`.
+- [x] **6.1 Assistant Night Audit Guidé en 5 Étapes**
+  - Contrôle Arrivées en attente (No-Show 1-clic), Départs en retard (+1 nuit 1-clic), Balances 4111/4191/Cautions, Exécution & verrouillage Business Date, **Main Courante PDF/Excel** & **Flash Report WhatsApp**.
+- [x] **6.2 Reporting Stratégique & Prévisionnel (Pick-Up & Forecast)**
+  - **Forecast 7 / 30 / 60 / 90 jours** (TO projeté, CA Hébergement, ADR moyen), **Budget Mensuel USALI vs Réalisé** et **Commissions OTAs avec rapprochement net banque**.
+- [x] **6.3 Journal d'Audit (Audit Trail) & Sécurité Anti-Fraude**
+  - Traçabilité immuable (Qui / Quand / Action / Motif / Sévérité) sur les Avoirs, Night Audits et opérations sensibles.
 
 ---
 

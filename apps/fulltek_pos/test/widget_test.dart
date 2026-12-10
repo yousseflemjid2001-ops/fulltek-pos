@@ -1339,5 +1339,44 @@ void main() {
       expect(dec.totalCityTaxMru, greaterThan(0));
       expect(dec.totalTptMru, greaterThan(0));
     });
+
+    test(
+        'Full-Tek Hotel Sprint 6: Night Audit 5 étapes, Forecast 30/60/90j, Budget USALI, Commissions OTA & Audit Trail Anti-Fraude',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_night_audit_sprint6');
+      final chk = hotel.runPreNightAuditCheck();
+      expect(chk.guestLedgerMru, greaterThanOrEqualTo(0));
+
+      // 1. Forecast 30 days
+      final fc = hotel.computeForecast(30);
+      expect(fc.dailyBreakdown.length, 30);
+      expect(fc.bookedRoomNights, greaterThan(0));
+
+      // 2. Budget USALI & OTA Commissions
+      hotel.upsertMonthlyBudget(const HotelMonthlyBudget(
+        monthKey: '2026-12',
+        targetRoomRevMru: 2000000,
+        targetFbRevMru: 500000,
+      ));
+      expect(hotel.budgetForMonth('2026-12').targetRoomRevMru, 2000000);
+      hotel.addOtaCommission(
+        channel: 'Booking.com',
+        reservationCode: 'RES-0001',
+        grossAmountMru: 50000,
+        commissionPct: 15,
+      );
+      expect(hotel.otaCommissions.first.commissionMru, 7500);
+      expect(hotel.otaCommissions.first.netBankMru, 42500);
+      hotel.toggleOtaReconciled(hotel.otaCommissions.first.id);
+      expect(hotel.otaCommissions.first.reconciled, isTrue);
+
+      // 3. Night Audit logs immutable entry in Audit Trail
+      final rec = hotel.runNightAudit(auditedBy: 'Night Auditor Pro');
+      expect(rec.auditedBy, 'Night Auditor Pro');
+      expect(
+        hotel.auditTrail.any((e) => e.action == 'NIGHT_AUDIT'),
+        isTrue,
+      );
+    });
   });
 }

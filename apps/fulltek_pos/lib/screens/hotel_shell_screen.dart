@@ -5,6 +5,7 @@ import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
 import 'hotel_crm_view.dart';
 import 'hotel_finance_view.dart';
+import 'hotel_night_audit_pro_view.dart';
 import 'hotel_pms_view.dart';
 import 'hotel_revenue_view.dart';
 import 'hotel_services_view.dart';
@@ -467,8 +468,8 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                         'housekeeping' => HotelPmsView(
                             store: store, externalTab: 3, hideTopNav: true),
                         'crm_clients' => HotelCrmView(store: store),
-                        'night_audit' => HotelPmsView(
-                            store: store, externalTab: 4, hideTopNav: true),
+                        'night_audit' =>
+                            HotelNightAuditProView(store: store, initialTab: 0),
                         'room_service' => HotelServicesView(
                             store: store,
                             initialTab: 0,

@@ -1206,3 +1206,146 @@ class HotelCurrencyRate {
         updatedAt: '${j['updatedAt'] ?? ''}',
       );
 }
+
+// ==================== SPRINT 6 : AUDIT TRAIL ANTI-FRAUDE, BUDGET USALI & COMMISSIONS OTA ====================
+
+class HotelAuditLogEntry {
+  final String id;
+  final String timestamp;
+  final String actor;
+  /// RATE_CHANGE | CREDIT_NOTE | NO_SHOW | UPGRADE | TRANSFER | NIGHT_AUDIT | CAUTION | ROOM_MOVE
+  final String action;
+  final String roomNumber;
+  final String reservationCode;
+  final String summary;
+  final String reason;
+  /// INFO | WARN | ALERT
+  final String severity;
+
+  const HotelAuditLogEntry({
+    required this.id,
+    required this.timestamp,
+    required this.actor,
+    required this.action,
+    this.roomNumber = '',
+    this.reservationCode = '',
+    required this.summary,
+    this.reason = '',
+    this.severity = 'INFO',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'timestamp': timestamp,
+        'actor': actor,
+        'action': action,
+        'roomNumber': roomNumber,
+        'reservationCode': reservationCode,
+        'summary': summary,
+        'reason': reason,
+        'severity': severity,
+      };
+
+  factory HotelAuditLogEntry.fromJson(Map<String, dynamic> j) =>
+      HotelAuditLogEntry(
+        id: '${j['id'] ?? ''}',
+        timestamp: '${j['timestamp'] ?? ''}',
+        actor: '${j['actor'] ?? 'Réception'}',
+        action: '${j['action'] ?? 'INFO'}',
+        roomNumber: '${j['roomNumber'] ?? ''}',
+        reservationCode: '${j['reservationCode'] ?? ''}',
+        summary: '${j['summary'] ?? ''}',
+        reason: '${j['reason'] ?? ''}',
+        severity: '${j['severity'] ?? 'INFO'}',
+      );
+}
+
+class HotelMonthlyBudget {
+  final String monthKey; // YYYY-MM
+  final double targetRoomRevMru;
+  final double targetFbRevMru;
+  final double targetOtherRevMru;
+  final double targetOccupancyPct;
+
+  const HotelMonthlyBudget({
+    required this.monthKey,
+    this.targetRoomRevMru = 1500000,
+    this.targetFbRevMru = 450000,
+    this.targetOtherRevMru = 200000,
+    this.targetOccupancyPct = 75,
+  });
+
+  double get targetTotalMru =>
+      targetRoomRevMru + targetFbRevMru + targetOtherRevMru;
+
+  Map<String, dynamic> toJson() => {
+        'monthKey': monthKey,
+        'targetRoomRevMru': targetRoomRevMru,
+        'targetFbRevMru': targetFbRevMru,
+        'targetOtherRevMru': targetOtherRevMru,
+        'targetOccupancyPct': targetOccupancyPct,
+      };
+
+  factory HotelMonthlyBudget.fromJson(Map<String, dynamic> j) =>
+      HotelMonthlyBudget(
+        monthKey: '${j['monthKey'] ?? ''}',
+        targetRoomRevMru: (j['targetRoomRevMru'] as num?)?.toDouble() ?? 1500000,
+        targetFbRevMru: (j['targetFbRevMru'] as num?)?.toDouble() ?? 450000,
+        targetOtherRevMru: (j['targetOtherRevMru'] as num?)?.toDouble() ?? 200000,
+        targetOccupancyPct: (j['targetOccupancyPct'] as num?)?.toDouble() ?? 75,
+      );
+}
+
+class HotelOtaCommission {
+  final String id;
+  final String date;
+  final String channel; // Booking.com | Expedia | Airbnb | Agoda | Agence
+  final String reservationCode;
+  final double grossAmountMru;
+  final double commissionPct;
+  final bool reconciled;
+
+  const HotelOtaCommission({
+    required this.id,
+    required this.date,
+    required this.channel,
+    required this.reservationCode,
+    required this.grossAmountMru,
+    required this.commissionPct,
+    this.reconciled = false,
+  });
+
+  double get commissionMru => grossAmountMru * (commissionPct / 100.0);
+  double get netBankMru => grossAmountMru - commissionMru;
+
+  HotelOtaCommission copyWith({bool? reconciled}) => HotelOtaCommission(
+        id: id,
+        date: date,
+        channel: channel,
+        reservationCode: reservationCode,
+        grossAmountMru: grossAmountMru,
+        commissionPct: commissionPct,
+        reconciled: reconciled ?? this.reconciled,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'date': date,
+        'channel': channel,
+        'reservationCode': reservationCode,
+        'grossAmountMru': grossAmountMru,
+        'commissionPct': commissionPct,
+        'reconciled': reconciled,
+      };
+
+  factory HotelOtaCommission.fromJson(Map<String, dynamic> j) =>
+      HotelOtaCommission(
+        id: '${j['id'] ?? ''}',
+        date: '${j['date'] ?? ''}',
+        channel: '${j['channel'] ?? 'Booking.com'}',
+        reservationCode: '${j['reservationCode'] ?? ''}',
+        grossAmountMru: (j['grossAmountMru'] as num?)?.toDouble() ?? 0,
+        commissionPct: (j['commissionPct'] as num?)?.toDouble() ?? 15,
+        reconciled: j['reconciled'] == true,
+      );
+}

@@ -45,6 +45,9 @@ class HotelStore extends ChangeNotifier {
   List<HotelYieldRule> yieldRules = [];
   List<HotelPromoCode> promoCodes = [];
   List<HotelCurrencyRate> currencyRates = [];
+  List<HotelAuditLogEntry> auditTrail = [];
+  List<HotelMonthlyBudget> monthlyBudgets = [];
+  List<HotelOtaCommission> otaCommissions = [];
   List<HotelNightAuditRecord> nightAudits = [];
   double cityTaxPerNightMru = 0;
   double tptPerNightMru = 0;
@@ -387,6 +390,21 @@ class HotelStore extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => HotelCurrencyRate.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final at = (m['auditTrail'] as List?) ?? const [];
+    auditTrail = at
+        .whereType<Map>()
+        .map((e) => HotelAuditLogEntry.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final mb = (m['monthlyBudgets'] as List?) ?? const [];
+    monthlyBudgets = mb
+        .whereType<Map>()
+        .map((e) => HotelMonthlyBudget.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final oc = (m['otaCommissions'] as List?) ?? const [];
+    otaCommissions = oc
+        .whereType<Map>()
+        .map((e) => HotelOtaCommission.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     final na = (m['nightAudits'] as List?) ?? const [];
     nightAudits = na
         .whereType<Map>()
@@ -420,6 +438,9 @@ class HotelStore extends ChangeNotifier {
         'yieldRules': yieldRules.map((e) => e.toJson()).toList(),
         'promoCodes': promoCodes.map((e) => e.toJson()).toList(),
         'currencyRates': currencyRates.map((e) => e.toJson()).toList(),
+        'auditTrail': auditTrail.take(300).map((e) => e.toJson()).toList(),
+        'monthlyBudgets': monthlyBudgets.map((e) => e.toJson()).toList(),
+        'otaCommissions': otaCommissions.map((e) => e.toJson()).toList(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
         'tptPerNightMru': tptPerNightMru,
@@ -1809,6 +1830,182 @@ class HotelStore extends ChangeNotifier {
     );
   }
 
+  // ==================== SPRINT 6 : AUDIT TRAIL, PRE-AUDIT 5 ÉTAPES, FORECAST & BUDGET USALI ====================
+
+  void logAudit({
+    required String actor,
+    required String action,
+    String roomNumber = '',
+    String reservationCode = '',
+    required String summary,
+    String reason = '',
+    String severity = 'INFO',
+    bool persistNow = true,
+  }) {
+    final now = DateTime.now();
+    final ts =
+        '${businessDate} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    auditTrail.insert(
+      0,
+      HotelAuditLogEntry(
+        id: 'AUD-${now.microsecondsSinceEpoch}-${auditTrail.length}',
+        timestamp: ts,
+        actor: actor.trim().isEmpty ? 'Réception' : actor.trim(),
+        action: action,
+        roomNumber: roomNumber,
+        reservationCode: reservationCode,
+        summary: summary,
+        reason: reason,
+        severity: severity,
+      ),
+    );
+    if (auditTrail.length > 300) {
+      auditTrail = auditTrail.take(300).toList();
+    }
+    if (persistNow) _persist();
+  }
+
+  /// Pre-Night Audit 5-step Health Check summary.
+  ({
+    int pendingArrivalsCount,
+    int overdueDeparturesCount,
+    int unpostedNightsCount,
+    double guestLedgerMru,
+    double deposits4191Mru,
+    double heldCautionsMru,
+    bool isCleanToClose,
+  }) runPreNightAuditCheck() {
+    final pendArr = arrivalsToday.length;
+    final overDep = departuresToday.length;
+    int unposted = 0;
+    double guestLedg = 0;
+    double dep4191 = 0;
+
+    for (final r in reservations) {
+      if (r.isInHouse) {
+        final posted = r.folioLines
+            .any((l) => l.kind == 'NIGHT' && l.date == businessDate);
+        if (!posted) unposted++;
+        if (r.balanceDueMru > 0) guestLedg += r.balanceDueMru;
+      } else if ((r.status == 'CONFIRMED' || r.status == 'OPTION') &&
+          r.depositMru > 0) {
+        dep4191 += r.depositMru;
+      }
+    }
+
+    return (
+      pendingArrivalsCount: pendArr,
+      overdueDeparturesCount: overDep,
+      unpostedNightsCount: unposted,
+      guestLedgerMru: guestLedg,
+      deposits4191Mru: dep4191,
+      heldCautionsMru: totalHeldDepositsMru,
+      isCleanToClose: pendArr == 0 && overDep == 0,
+    );
+  }
+
+  /// Computes Forward Forecast & Pick-Up over the next [horizonDays] (7 / 30 / 60 / 90 days).
+  ({
+    int horizonDays,
+    int totalCapacityRoomNights,
+    int bookedRoomNights,
+    double projectedOccupancyPct,
+    double projectedRoomRevenueMru,
+    double projectedAdrMru,
+    List<({String date, int occupied, int free, double occPct, double revenueMru})>
+        dailyBreakdown,
+  }) computeForecast(int horizonDays) {
+    final start = DateTime.tryParse(businessDate) ?? DateTime.now();
+    final avail = availableRoomsCount > 0 ? availableRoomsCount : 1;
+    final totalCap = avail * horizonDays;
+    int booked = 0;
+    double rev = 0;
+    final daily =
+        <({String date, int occupied, int free, double occPct, double revenueMru})>[];
+
+    for (int i = 0; i < horizonDays; i++) {
+      final ymd = _todayYmd(start.add(Duration(days: i)));
+      int occ = 0;
+      double dayRev = 0;
+      for (final r in reservations) {
+        if (!r.isActiveOnRack) continue;
+        final covers = r.isDayUse
+            ? (ymd == r.checkInDate)
+            : (ymd.compareTo(r.checkInDate) >= 0 &&
+                ymd.compareTo(r.checkOutDate) < 0);
+        if (covers) {
+          occ++;
+          dayRev += r.nightlyRateMru;
+        }
+      }
+      booked += occ;
+      rev += dayRev;
+      final free = (avail - occ).clamp(0, avail);
+      daily.add((
+        date: ymd,
+        occupied: occ,
+        free: free,
+        occPct: (occ / avail) * 100.0,
+        revenueMru: dayRev,
+      ));
+    }
+
+    return (
+      horizonDays: horizonDays,
+      totalCapacityRoomNights: totalCap,
+      bookedRoomNights: booked,
+      projectedOccupancyPct: totalCap > 0 ? (booked / totalCap) * 100.0 : 0,
+      projectedRoomRevenueMru: rev,
+      projectedAdrMru: booked > 0 ? (rev / booked) : 0,
+      dailyBreakdown: daily,
+    );
+  }
+
+  HotelMonthlyBudget budgetForMonth(String monthKey) {
+    for (final b in monthlyBudgets) {
+      if (b.monthKey == monthKey) return b;
+    }
+    return HotelMonthlyBudget(monthKey: monthKey);
+  }
+
+  void upsertMonthlyBudget(HotelMonthlyBudget budget) {
+    final idx = monthlyBudgets.indexWhere((b) => b.monthKey == budget.monthKey);
+    if (idx >= 0) {
+      monthlyBudgets[idx] = budget;
+    } else {
+      monthlyBudgets.insert(0, budget);
+    }
+    _persist();
+  }
+
+  void addOtaCommission({
+    required String channel,
+    required String reservationCode,
+    required double grossAmountMru,
+    required double commissionPct,
+  }) {
+    otaCommissions.insert(
+      0,
+      HotelOtaCommission(
+        id: 'OTA-${DateTime.now().microsecondsSinceEpoch}',
+        date: businessDate,
+        channel: channel,
+        reservationCode: reservationCode.trim(),
+        grossAmountMru: grossAmountMru,
+        commissionPct: commissionPct,
+      ),
+    );
+    _persist();
+  }
+
+  void toggleOtaReconciled(String id) {
+    final idx = otaCommissions.indexWhere((o) => o.id == id);
+    if (idx < 0) return;
+    otaCommissions[idx] =
+        otaCommissions[idx].copyWith(reconciled: !otaCommissions[idx].reconciled);
+    _persist();
+  }
+
   // ==================== ROOM CHARGE (POS <-> PMS) & FOLIOS ====================
 
   /// Posts a POS / Restaurant / Parking / Attractions / Minibar / Spa charge
@@ -2015,6 +2212,17 @@ class HotelStore extends ChangeNotifier {
       payMethod: 'AVOIR',
     );
     reservations[idx] = r.copyWith(folioLines: [...r.folioLines, line]);
+    logAudit(
+      actor: 'Réception',
+      action: 'CREDIT_NOTE',
+      roomNumber: roomNumberFor(r.roomId),
+      reservationCode: r.code,
+      summary:
+          'Avoir -${amountMru.toStringAsFixed(0)} MRU sur Folio $folioCode (${r.guestName})',
+      reason: reason.trim(),
+      severity: amountMru >= 10000 ? 'ALERT' : 'WARN',
+      persistNow: false,
+    );
     _persist();
     return null;
   }
@@ -2127,6 +2335,14 @@ class HotelStore extends ChangeNotifier {
       nightsPostedCount: postedNights,
     );
     nightAudits.insert(0, rec);
+    logAudit(
+      actor: auditedBy,
+      action: 'NIGHT_AUDIT',
+      summary:
+          'Clôture Night Audit $currentDay · TO ${occPct.toStringAsFixed(0)}% · RevPAR ${revPar.toStringAsFixed(0)} MRU · $postedNights nuitée(s) postée(s)',
+      severity: 'INFO',
+      persistNow: false,
+    );
 
     // 3. Roll businessDate to next calendar day
     final curDt = DateTime.tryParse(currentDay) ?? DateTime.now();
