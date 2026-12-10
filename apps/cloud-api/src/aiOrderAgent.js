@@ -1,9 +1,10 @@
 /**
  * Full-Tek Resto — AI Ordering Agent (Chat & Voice)
  * Supports:
- *   1. Google Gemini API (GEMINI_API_KEY — recommended, fast, FR/AR/EN)
- *   2. OpenAI API (OPENAI_API_KEY — gpt-4o-mini fallback)
- *   3. Built-in Smart Local NLU Engine (works 100% out-of-the-box with zero API key)
+ *   1. Groq Cloud API (GROQ_API_KEY — FREE tier, ultra-fast Llama 3.3 70B, FR/AR/EN)
+ *   2. Google Gemini API (GEMINI_API_KEY — fast, FR/AR/EN)
+ *   3. OpenAI API (OPENAI_API_KEY — gpt-4o-mini fallback)
+ *   4. Built-in Smart Local NLU Engine (works 100% out-of-the-box with zero API key)
  */
 
 function normalizeText(s) {
@@ -109,6 +110,38 @@ async function callGemini({ apiKey, systemPrompt, history, message }) {
   }
   const data = await resp.json();
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  return parseJsonFromLlm(text);
+}
+
+async function callGroq({ apiKey, systemPrompt, history, message }) {
+  const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  const messages = [{ role: 'system', content: systemPrompt }];
+  for (const h of (history || []).slice(-8)) {
+    messages.push({
+      role: h.role === 'assistant' ? 'assistant' : 'user',
+      content: String(h.text || ''),
+    });
+  }
+  messages.push({ role: 'user', content: String(message || '') });
+
+  const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      messages,
+    }),
+  });
+  if (!resp.ok) {
+    throw new Error(`Groq HTTP ${resp.status}`);
+  }
+  const data = await resp.json();
+  const text = data?.choices?.[0]?.message?.content || '';
   return parseJsonFromLlm(text);
 }
 
@@ -331,9 +364,20 @@ async function handleAiOrderTurn({ tenant, payload, body }) {
     lang,
   });
 
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
   const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
 
+  if (groqKey) {
+    try {
+      const llm = await callGroq({ apiKey: groqKey, systemPrompt, history, message });
+      if (llm && typeof llm.reply === 'string') {
+        return { ...llm, engine: 'groq' };
+      }
+    } catch (err) {
+      console.error('[AI Order Agent] Groq fallback:', err.message);
+    }
+  }
   if (geminiKey) {
     try {
       const llm = await callGemini({ apiKey: geminiKey, systemPrompt, history, message });
@@ -343,7 +387,8 @@ async function handleAiOrderTurn({ tenant, payload, body }) {
     } catch (err) {
       console.error('[AI Order Agent] Gemini fallback:', err.message);
     }
-  } else if (openaiKey) {
+  }
+  if (openaiKey) {
     try {
       const llm = await callOpenAi({ apiKey: openaiKey, systemPrompt, history, message });
       if (llm && typeof llm.reply === 'string') {
