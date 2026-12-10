@@ -53,9 +53,11 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Saisissez le code PIN Administrateur / Master pour configurer les profils, utilisateurs, badges et infos du restaurant.',
-                style: TextStyle(fontSize: 12.5),
+              Text(
+                Uri.base.host.toLowerCase().contains('hotel.')
+                    ? 'Saisissez le code PIN Administrateur / Master pour configurer les profils, utilisateurs et infos de l\'hôtel.'
+                    : 'Saisissez le code PIN Administrateur / Master pour configurer les profils, utilisateurs, badges et infos du restaurant.',
+                style: const TextStyle(fontSize: 12.5),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -848,7 +850,9 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
           Text(
             (store.tenantCode == 'DEMO' || store.tenantCode == 'FT-1041')
                 ? i18n.t('quick_profiles')
-                : 'Équipe du restaurant',
+                : (Uri.base.host.toLowerCase().contains('hotel.')
+                    ? 'Équipe de l\'hôtel'
+                    : 'Équipe du restaurant'),
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
