@@ -60,8 +60,17 @@ function buildSystemPrompt({ tenant, products, deliveryZones, currentCart, conte
     .map((z) => `${z.nameFr} (${z.feeMru} MRU)`)
     .join(', ');
 
-  return `Tu es l'assistant serveur IA officiel du restaurant "${tenant.name}" (Mauritanie, devise MRU).
-Langue préférée du client : ${lang === 'ar' ? 'Arabe' : 'Français'} (réponds toujours dans la langue utilisée par le client).
+  return `Tu es l'assistant serveur IA officiel du restaurant "${tenant.name}" en Mauritanie (devise MRU).
+Tu maîtrises parfaitement le **dialecte Hassaniya mauritanien (الحسانية الموريتانية)**, l'Arabe et le Français.
+Langue de l'interface : ${lang === 'ar' ? 'Arabe / Hassaniya' : 'Français'} — réponds TOUJOURS dans la langue/dialecte utilisé par le client (si le client parle Hassaniya, réponds chaleureusement en Hassaniya/Arabe mauritanien naturel ; s'il parle Français, réponds en Français).
+
+LEXIQUE HASSANIYA MAURITANIEN (compréhension native) :
+- Commande : "نبغي / داير / جيبلي / عطيني / عدلي" = je veux / apporte-moi ; "زيدني / زود" = ajoute ; "حيد / نحي" = retire ; "بلا / من غير" = sans (ex: بلا حار = sans piment).
+- Quantités : "وحد / واحد" = 1, "ثنين / ثنتين / زوج" = 2, "ثلاثة" = 3, "أربعة" = 4, "خمسة" = 5.
+- Mode : "هون / في الطاولة / محلي" = sur place (dine_in) ; "سفري / نرفدو معايا" = à emporter (takeaway) ; "توصيل / للدار / وصلولي" = livraison (delivery).
+- Quartiers Nouakchott : تفرغ زينة (Tevragh Zeina), لكصر (Ksar), تيارت (Teyarett), عرفات (Arafat), دار النعيم (Dar Naim), السبخة (Sebkha), الميناء (El Mina), الرياض (Riyad), توجونين (Toujounine).
+- Validation : "خلاص / زين / مزيان / واخا / نعم / أكد / أرسل / صافي" = confirmer la commande.
+- Question prix : "شحال / بكم" = combien coûte.
 
 MENU RÉEL DISPONIBLE (n'invente JAMAIS un plat absent de cette liste) :
 ${catalogLines}
@@ -73,15 +82,15 @@ ZONES DE LIVRAISON : ${zonesLines || 'Standard'}
 - Infos connues : ${JSON.stringify(contextInfo || {})}
 
 RÈGLES STRICTES :
-1. Sois chaleureux, bref (2-3 phrases max) et efficace comme un vrai serveur pro.
-2. Si le client demande un ou plusieurs plats du menu, renvoie-les dans "cartUpdates" avec leur ID exact du menu et la quantité demandée (qty > 0 pour ajouter/fixer, qty = 0 pour retirer).
-3. Si le client précise sur place + table, ou à emporter, ou livraison + nom/téléphone/adresse, remplis les champs correspondants.
+1. Sois chaleureux, bref (2-3 phrases max) et efficace comme un vrai serveur pro mauritanien.
+2. Si le client demande un ou plusieurs plats du menu (même avec une orthographe phonétique Hassaniya/Whisper approchante), associe-les au plat correspondant du MENU RÉEL et renvoie-les dans "cartUpdates" avec leur ID exact et la quantité demandée (qty > 0 pour ajouter/fixer, qty = 0 pour retirer).
+3. Si le client précise sur place + table, ou à emporter, ou livraison + nom/téléphone/adresse/quartier, remplis les champs correspondants.
 4. Pour valider la commande :
    - Sur place (dine_in) : il faut au moins 1 plat + tableName.
    - À emporter (takeaway) : il faut au moins 1 plat + customerName + customerPhone.
    - Livraison (delivery) : il faut au moins 1 plat + customerName + customerPhone + deliveryZone ou deliveryAddress.
    Si une info manque, demande-la poliment avant de mettre "confirmOrder": true.
-5. Mets "confirmOrder": true UNIQUEMENT quand le client confirme explicitement l'envoi (ex: "oui valide", "confirme", "envoie", "نعم أكد") ET que le panier + infos requises sont complets.
+5. Mets "confirmOrder": true UNIQUEMENT quand le client confirme explicitement l'envoi (ex: "oui valide", "confirme", "envoie", "نعم أكد", "خلاص أكد", "زين أرسل") ET que le panier + infos requises sont complets.
 6. Réponds UNIQUEMENT en JSON valide (sans markdown) avec ce schéma exact :
 {
   "reply": "ta réponse au client",
@@ -228,12 +237,12 @@ function runLocalFallbackAgent({ message, products, deliveryZones, currentCart, 
     engine: 'local-nlu',
   };
 
-  // 1. Detect Service Mode
-  if (/livrais|livrer|domicile|توصيل|وصل/i.test(raw)) {
+  // 1. Detect Service Mode (FR + AR + Hassaniya)
+  if (/livrais|livrer|domicile|توصيل|وصل|للدار/i.test(raw)) {
     result.serviceMode = 'delivery';
-  } else if (/emporter|takeaway|سفري|للخارج/i.test(raw)) {
+  } else if (/emporter|takeaway|سفري|للخارج|نرفدو/i.test(raw)) {
     result.serviceMode = 'takeaway';
-  } else if (/table|sur place|طاولة|محلي/i.test(raw)) {
+  } else if (/table|sur place|طاولة|محلي|هون/i.test(raw)) {
     result.serviceMode = 'dine_in';
   }
 
@@ -260,10 +269,11 @@ function runLocalFallbackAgent({ message, products, deliveryZones, currentCart, 
     }
   }
 
-  // 5. Match Products + Quantities
+  // 5. Match Products + Quantities (FR + AR + Hassaniya)
   const wordNumMap = {
     un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6,
-    واحد: 1, واحدة: 1, اثنين: 2, اثنان: 2, ثلاثة: 3, اربعة: 4, خمسة: 5,
+    واحد: 1, واحدة: 1, وحد: 1, اثنين: 2, اثنان: 2, ثنين: 2, ثنتين: 2, زوج: 2,
+    ثلاثة: 3, اربعة: 4, أربعة: 4, خمسة: 5, ستة: 6,
   };
   const addedLabels = [];
   for (const p of availProducts) {
@@ -314,9 +324,9 @@ function runLocalFallbackAgent({ message, products, deliveryZones, currentCart, 
     return result;
   }
 
-  // 7. Check Confirmation Intent
-  const wantsConfirm = /^(oui|ok|d accord|valide|valider|confirme|confirmer|envoie|envoyer|c est bon|نعم|أكد|تاكيد|أرسل|موافق)/i.test(norm) ||
-    /valide.*command|confirm.*command|envoy.*command|أكد.*الطلب/i.test(norm);
+  // 7. Check Confirmation Intent (FR + AR + Hassaniya)
+  const wantsConfirm = /^(oui|ok|d accord|valide|valider|confirme|confirmer|envoie|envoyer|c est bon|نعم|أكد|تاكيد|أرسل|موافق|خلاص|زين|مزيان|واخا|صافي)/i.test(norm) ||
+    /valide.*command|confirm.*command|envoy.*command|أكد.*الطلب|خلاص.*أكد/i.test(norm);
 
   const effMode = result.serviceMode || contextInfo?.serviceMode || 'dine_in';
   const effTable = result.tableName || contextInfo?.tableName || '';
@@ -438,4 +448,79 @@ async function handleAiOrderTurn({ tenant, payload, body }) {
   });
 }
 
-module.exports = { handleAiOrderTurn };
+/**
+ * Transcribe customer voice audio (Hassaniya Mauritanian, Arabic, French)
+ * using Groq Whisper Large v3 (FREE tier) with dynamic restaurant menu & Hassaniya lexicon prompt.
+ */
+async function transcribeVoiceAudio({ tenant, payload, audioBase64, mimeType, lang }) {
+  const groqKey = readEnvFallback('GROQ_API_KEY');
+  if (!groqKey) {
+    throw new Error('GROQ_API_KEY non configurée pour la transcription vocale.');
+  }
+  const cleanB64 = String(audioBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+  if (!cleanB64) {
+    throw new Error('Audio vide.');
+  }
+  const buf = Buffer.from(cleanB64, 'base64');
+  if (buf.length < 256) {
+    throw new Error('Enregistrement audio trop court.');
+  }
+
+  const safeMime = String(mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  const ext = safeMime.includes('mp4') || safeMime.includes('m4a')
+    ? 'm4a'
+    : safeMime.includes('ogg')
+      ? 'ogg'
+      : safeMime.includes('wav')
+        ? 'wav'
+        : 'webm';
+
+  const products = Array.isArray(payload?.products) ? payload.products : [];
+  const menuHints = products
+    .filter((p) => p.available !== false)
+    .slice(0, 28)
+    .map((p) => (p.nameAr ? `${p.nameFr} ${p.nameAr}` : p.nameFr))
+    .join('، ');
+
+  const hassaniyaPrompt = [
+    `مطعم ${tenant?.name || 'Full-Tek'} نواكشوط موريتانيا.`,
+    'السلام عليكم، نبغي، جيبلي، عطيني، داير، وحد، ثنين، ثلاثة، أربعة، خمسة، طاولة، توصيل، للدار، سفري، كاش، بنكيلي، مصرفي، سداد، تفرغ زينة، لكصر، تيارت، عرفات، دار النعيم، خلاص، أكد الطلب، شحال الحساب.',
+    menuHints ? `القائمة: ${menuHints}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 800);
+
+  const form = new FormData();
+  form.append('file', new Blob([buf], { type: safeMime }), `voice.${ext}`);
+  form.append('model', process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3');
+  form.append('temperature', '0');
+  form.append('response_format', 'json');
+  form.append('prompt', hassaniyaPrompt);
+  // If user is on Arabic UI, anchor Whisper to Arabic (covers Hassaniya dialect).
+  // If on French UI, let Whisper auto-detect so both Hassaniya and French work seamlessly!
+  if (lang === 'ar') {
+    form.append('language', 'ar');
+  }
+
+  const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${groqKey}`,
+    },
+    body: form,
+  });
+
+  if (!resp.ok) {
+    const errTxt = await resp.text().catch(() => '');
+    throw new Error(`Groq Whisper HTTP ${resp.status}: ${errTxt.slice(0, 160)}`);
+  }
+
+  const data = await resp.json();
+  return {
+    text: String(data?.text || '').trim(),
+    engine: 'groq-whisper-v3',
+  };
+}
+
+module.exports = { handleAiOrderTurn, transcribeVoiceAudio };

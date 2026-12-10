@@ -17,7 +17,7 @@
  *  - POST /api/pos/qr/alerts/:id/ack           -> Acquitter un appel serveur / addition
  */
 
-const { handleAiOrderTurn } = require('./aiOrderAgent');
+const { handleAiOrderTurn, transcribeVoiceAudio } = require('./aiOrderAgent');
 
 function parseJsonSafe(raw, fallback = []) {
   try {
@@ -882,7 +882,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
         <div>
           <h3 id="aiModalTitle" style="margin:0;font-size:17px;font-weight:900;">Assistant Commande IA</h3>
-          <div id="aiModalSub" style="font-size:11.5px;color:var(--muted);">Parlez ou écrivez votre commande — envoi direct en caisse</div>
+          <div id="aiModalSub" style="font-size:11.5px;color:var(--muted);">🎙 Parlez en Hassaniya, العربية ou Français — envoi direct en caisse</div>
         </div>
         <button class="action-chip" onclick="closeAiModal()">✕</button>
       </div>
@@ -1818,17 +1818,121 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       sendAiMessage();
     }
 
-    function toggleAiVoice() {
+    let aiMediaRecorder = null;
+    let aiAudioChunks = [];
+    let aiRecTimer = null;
+
+    function resetAiMicBtn() {
+      aiListening = false;
+      if (aiRecTimer) { clearTimeout(aiRecTimer); aiRecTimer = null; }
+      const micBtn = document.getElementById('aiMicBtn');
+      if (micBtn) {
+        micBtn.textContent = '🎙';
+        micBtn.style.background = 'rgba(212,175,55,.16)';
+        micBtn.style.color = '#d4af37';
+      }
+    }
+
+    async function toggleAiVoice() {
+      const micBtn = document.getElementById('aiMicBtn');
+      // If currently recording via MediaRecorder -> stop & transcribe via Groq Whisper v3 (Hassaniya/AR/FR)
+      if (aiListening && aiMediaRecorder && aiMediaRecorder.state === 'recording') {
+        aiMediaRecorder.stop();
+        return;
+      }
+      if (aiListening && aiRecognition) {
+        aiRecognition.stop();
+        return;
+      }
+
+      // Preferred path: MediaRecorder -> Groq Whisper Large v3 (works on iPhone, Android, Desktop + Hassaniya!)
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== 'undefined') {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+          let chosenMime = '';
+          for (const c of mimeCandidates) {
+            if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c)) {
+              chosenMime = c;
+              break;
+            }
+          }
+          aiAudioChunks = [];
+          aiMediaRecorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+          aiListening = true;
+          if (micBtn) {
+            micBtn.textContent = '⏹';
+            micBtn.style.background = '#dc2626';
+            micBtn.style.color = '#fff';
+          }
+          showToast(lang === 'ar'
+            ? '🎙 تكلم بالحسانية أو العربية… اضغط ⏹ للإرسال'
+            : '🎙 Parlez (Hassaniya / Français / Arabe)… appuyez sur ⏹ pour envoyer');
+
+          aiMediaRecorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) aiAudioChunks.push(ev.data);
+          };
+
+          aiMediaRecorder.onstop = async () => {
+            stream.getTracks().forEach((t) => t.stop());
+            const recMime = aiMediaRecorder?.mimeType || chosenMime || 'audio/webm';
+            const blob = new Blob(aiAudioChunks, { type: recMime });
+            aiAudioChunks = [];
+            resetAiMicBtn();
+            if (blob.size < 400) return;
+
+            if (micBtn) { micBtn.textContent = '⏳'; micBtn.disabled = true; }
+            try {
+              const b64 = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(String(reader.result || ''));
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+              });
+              const r = await fetch('/public/ai-order/' + encodeURIComponent(TENANT_CODE) + '/transcribe', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ audioBase64: b64, mimeType: recMime, lang }),
+              });
+              const d = await r.json().catch(() => ({}));
+              if (!r.ok || !d.text) {
+                throw new Error(d.error || 'Transcription vide');
+              }
+              const inp = document.getElementById('aiMsgInput');
+              if (inp) inp.value = d.text;
+              sendAiMessage();
+            } catch (err) {
+              showToast(lang === 'ar'
+                ? 'تعذر فهم الصوت، حاول مرة أخرى'
+                : 'Impossible de transcrire la voix : ' + (err?.message || 'réessayez'));
+            } finally {
+              if (micBtn) { micBtn.textContent = '🎙'; micBtn.disabled = false; }
+            }
+          };
+
+          aiMediaRecorder.start();
+          aiRecTimer = setTimeout(() => {
+            if (aiMediaRecorder && aiMediaRecorder.state === 'recording') {
+              aiMediaRecorder.stop();
+            }
+          }, 20000);
+          return;
+        } catch (err) {
+          resetAiMicBtn();
+          // Fall through to Web Speech API only if getUserMedia wasn't explicitly denied
+          if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+            showToast(lang === 'ar' ? 'يرجى السماح باستخدام الميكروفون' : 'Autorisez le micro dans votre navigateur.');
+            return;
+          }
+        }
+      }
+
+      // Fallback: Browser Web Speech API
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) {
         showToast(lang === 'ar'
           ? 'الميكروفون غير مدعوم في هذا المتصفح'
-          : 'Reconnaissance vocale non supportée sur ce navigateur (utilisez Chrome / Safari).');
-        return;
-      }
-      const micBtn = document.getElementById('aiMicBtn');
-      if (aiListening && aiRecognition) {
-        aiRecognition.stop();
+          : 'Reconnaissance vocale non supportée sur ce navigateur.');
         return;
       }
       aiRecognition = new SR();
@@ -1836,7 +1940,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       aiRecognition.interimResults = false;
       aiRecognition.maxAlternatives = 1;
       aiListening = true;
-      if (micBtn) { micBtn.style.background = '#dc2626'; micBtn.style.color = '#fff'; }
+      if (micBtn) { micBtn.textContent = '⏹'; micBtn.style.background = '#dc2626'; micBtn.style.color = '#fff'; }
       aiRecognition.onresult = (ev) => {
         const transcript = ev.results?.[0]?.[0]?.transcript || '';
         if (transcript) {
@@ -1847,10 +1951,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       aiRecognition.onerror = () => {
         showToast(lang === 'ar' ? 'تعذر التقاط الصوت' : 'Micro indisponible ou autorisation refusée.');
       };
-      aiRecognition.onend = () => {
-        aiListening = false;
-        if (micBtn) { micBtn.style.background = 'rgba(212,175,55,.16)'; micBtn.style.color = '#d4af37'; }
-      };
+      aiRecognition.onend = () => resetAiMicBtn();
       aiRecognition.start();
     }
 
@@ -2006,7 +2107,36 @@ async function handlePublicQrRoute({
     return true;
   }
 
-  // 2b. POST /public/ai-order/:tenantCode — Conversational & Voice AI Ordering Agent
+  // 2b. POST /public/ai-order/:tenantCode/transcribe — Hassaniya / Arabic / French Voice ASR (Groq Whisper Large v3)
+  if (req.method === 'POST' && (m = pathname.match(/^\/public\/ai-order\/([^/]+)\/transcribe$/))) {
+    const code = decodeURIComponent(m[1]);
+    const tenant = findTenantByCode(database, code);
+    if (!tenant) {
+      sendJson(res, 404, { error: 'Restaurant introuvable' });
+      return true;
+    }
+    const payload = buildPublicMenuPayload(database, tenant, DEFAULT_DELIVERY_ZONES);
+    if (!payload.settings.enabled) {
+      sendJson(res, 403, { error: 'Commande en ligne temporairement désactivée.' });
+      return true;
+    }
+    try {
+      const body = (await readJsonBody(req, 4 * 1024 * 1024)) || {};
+      const out = await transcribeVoiceAudio({
+        tenant,
+        payload,
+        audioBase64: body.audioBase64,
+        mimeType: body.mimeType,
+        lang: body.lang === 'ar' ? 'ar' : 'fr',
+      });
+      sendJson(res, 200, out);
+    } catch (err) {
+      sendJson(res, 400, { error: err?.message || 'Erreur transcription audio' });
+    }
+    return true;
+  }
+
+  // 2c. POST /public/ai-order/:tenantCode — Conversational & Voice AI Ordering Agent
   if (req.method === 'POST' && (m = pathname.match(/^\/public\/ai-order\/([^/]+)$/))) {
     const code = decodeURIComponent(m[1]);
     const tenant = findTenantByCode(database, code);
