@@ -230,7 +230,7 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
                                   child: const Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(Icons.auto_awesome_rounded,
+                                      Icon(Icons.hotel_class_rounded,
                                           size: 13, color: gold),
                                       SizedBox(width: 6),
                                       Text(

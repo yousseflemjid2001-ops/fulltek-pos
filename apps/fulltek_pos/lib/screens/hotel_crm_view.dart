@@ -6,7 +6,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 
-/// 👑 Full·Tek Hotel — Sprint 4 : CRM Hôtel 360°, Comptes Corporate (B2B / Ambassades / ONG)
+/// Full·Tek Hotel — Sprint 4 : CRM Hôtel 360°, Comptes Corporate (B2B / Ambassades / ONG)
 /// & Parcours Client WhatsApp Automatisé (FR / AR / EN).
 class HotelCrmView extends StatefulWidget {
   final PosStore store;
@@ -101,13 +101,13 @@ class _HotelCrmViewState extends State<HotelCrmView> {
   String _tierLabel(String tier) {
     switch (tier) {
       case 'VIP':
-        return '⭐ VIP';
+        return 'VIP';
       case 'AMBASSADE':
-        return '🏛️ Ambassade';
+        return 'Ambassade';
       case 'FIDELE':
-        return '💎 Fidèle';
+        return 'Fidèle';
       case 'BLACKLIST':
-        return '🚫 BLACKLIST';
+        return 'BLACKLIST';
       default:
         return 'Standard';
     }
@@ -356,7 +356,7 @@ class _HotelCrmViewState extends State<HotelCrmView> {
                 );
                 _hotel.upsertGuestProfile(prof);
                 Navigator.of(ctx).pop();
-                _toast('✅ Fiche client ${prof.fullName} enregistrée.');
+                _toast('Fiche client ${prof.fullName} enregistrée.');
               },
             ),
           ],
@@ -426,7 +426,7 @@ class _HotelCrmViewState extends State<HotelCrmView> {
               onPressed: () {
                 _hotel.mergeGuestProfiles(keep.id, dupId);
                 Navigator.of(ctx).pop();
-                _toast('✅ Profils fusionnés avec succès.');
+                _toast('Profils fusionnés avec succès.');
               },
               child: const Text('Fusionner'),
             ),
@@ -700,7 +700,7 @@ class _HotelCrmViewState extends State<HotelCrmView> {
                 );
                 _hotel.upsertCorporateAccount(acc);
                 Navigator.of(ctx).pop();
-                _toast('✅ Compte Corporate ${acc.name} enregistré.');
+                _toast('Compte Corporate ${acc.name} enregistré.');
               },
             ),
           ],
@@ -908,10 +908,10 @@ class _HotelCrmViewState extends State<HotelCrmView> {
               ),
               for (final f in const [
                 ('ALL', 'Tous'),
-                ('VIP', '⭐ VIP'),
-                ('FIDELE', '💎 Fidèles'),
-                ('AMBASSADE', '🏛️ Ambassades'),
-                ('BLACKLIST', '🚫 Blacklist'),
+                ('VIP', 'VIP'),
+                ('FIDELE', 'Fidèles'),
+                ('AMBASSADE', 'Ambassades'),
+                ('BLACKLIST', 'Blacklist'),
               ])
                 ChoiceChip(
                   selected: _tierFilter == f.$1,
@@ -986,7 +986,7 @@ class _HotelCrmViewState extends State<HotelCrmView> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '📞 ${g.phone.isEmpty ? "—" : g.phone} · 🌍 ${g.nationality} · 🏨 ${st.staysCount} séjour(s) (${st.totalNights} nuitées) · CA Cumulé : ${st.totalRevenueMru.toStringAsFixed(0)} MRU (Ch: ${st.roomRevenueMru.toStringAsFixed(0)} · Resto: ${st.fbRevenueMru.toStringAsFixed(0)})',
+                                  '${g.phone.isEmpty ? "—" : g.phone} · ${g.nationality} · ${st.staysCount} séjour(s) (${st.totalNights} nuitées) · CA Cumulé : ${st.totalRevenueMru.toStringAsFixed(0)} MRU (Ch: ${st.roomRevenueMru.toStringAsFixed(0)} · Resto: ${st.fbRevenueMru.toStringAsFixed(0)})',
                                   style: TextStyle(
                                       fontSize: 11.5, color: p.textMuted),
                                 ),
@@ -994,7 +994,7 @@ class _HotelCrmViewState extends State<HotelCrmView> {
                                   Padding(
                                     padding: const EdgeInsets.only(top: 3),
                                     child: Text(
-                                      '✨ Préférences : ${g.preferences}',
+                                      'Préférences : ${g.preferences}',
                                       style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w700,
@@ -1006,7 +1006,7 @@ class _HotelCrmViewState extends State<HotelCrmView> {
                                   Padding(
                                     padding: const EdgeInsets.only(top: 3),
                                     child: Text(
-                                      '⚠️ ALERTE BLACKLIST : ${g.blacklistReason}',
+                                      'ALERTE BLACKLIST : ${g.blacklistReason}',
                                       style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w900,
@@ -1247,7 +1247,7 @@ class _HotelCrmViewState extends State<HotelCrmView> {
                                       'CityLedger_${c.code}.csv',
                                       _buildCorporateStatementCsv(c),
                                     );
-                                    _toast('📊 Relevé Excel téléchargé.');
+                                    _toast('Relevé Excel téléchargé.');
                                   },
                                 ),
                                 FilledButton.icon(
@@ -1308,7 +1308,7 @@ class _HotelCrmViewState extends State<HotelCrmView> {
 
     const stages = [
       ('CONFIRMATION', '1. Confirmation Résa', Icons.check_circle_outline_rounded),
-      ('PRE_ARRIVAL_UPSELL', '2. Pré-Arrivée J-1 & Upsell', Icons.auto_awesome_rounded),
+      ('PRE_ARRIVAL_UPSELL', '2. Pré-Arrivée J-1 & Upsell', Icons.card_giftcard_rounded),
       ('WELCOME_INHOUSE', '3. Bienvenue & Code Wi-Fi', Icons.wifi_rounded),
       ('POST_STAY_REVIEW', '4. Post-Séjour & Avis', Icons.star_rate_rounded),
     ];

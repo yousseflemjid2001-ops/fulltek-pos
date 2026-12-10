@@ -6,7 +6,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 
-/// 🌙 Full·Tek Hotel — Sprint 6 : Assistant Night Audit Guidé en 5 Étapes,
+/// Full·Tek Hotel — Sprint 6 : Assistant Night Audit Guidé en 5 Étapes,
 /// Main Courante Hôtelière (PDF/Excel), Forecast 30/60/90j,
 /// Budget Mensuel USALI vs Réalisé, Commissions OTAs & Journal d'Audit Anti-Fraude.
 class HotelNightAuditProView extends StatefulWidget {
@@ -195,7 +195,7 @@ class _HotelNightAuditProViewState extends State<HotelNightAuditProView> {
                 targetOccupancyPct: double.tryParse(occCtrl.text.trim()) ?? 75,
               ));
               Navigator.of(ctx).pop();
-              _toast('✅ Budget mensuel $monthKey enregistré.');
+              _toast('Budget mensuel $monthKey enregistré.');
             },
             child: const Text('Enregistrer'),
           ),
@@ -312,7 +312,7 @@ class _HotelNightAuditProViewState extends State<HotelNightAuditProView> {
                   commissionPct: pct,
                 );
                 Navigator.of(ctx).pop();
-                _toast('✅ Commission $channel enregistrée.');
+                _toast('Commission $channel enregistrée.');
               },
               child: const Text('Ajouter'),
             ),
@@ -532,7 +532,7 @@ class _HotelNightAuditProViewState extends State<HotelNightAuditProView> {
                       onPressed: () {
                         final rec = _hotel.runNightAudit(auditedBy: staffName);
                         _toast(
-                            '🌙 Night Audit ${rec.businessDate} validé ! TO: ${rec.occupancyPct.toStringAsFixed(0)}% · RevPAR: ${rec.revParMru.toStringAsFixed(0)} MRU.');
+                            'Night Audit ${rec.businessDate} validé ! TO: ${rec.occupancyPct.toStringAsFixed(0)}% · RevPAR: ${rec.revParMru.toStringAsFixed(0)} MRU.');
                       },
                     ),
                   ),
@@ -564,7 +564,7 @@ class _HotelNightAuditProViewState extends State<HotelNightAuditProView> {
                               'Main_Courante_${_hotel.businessDate}.csv',
                               _buildMainCouranteCsv(),
                             );
-                            _toast('📊 Main Courante Excel téléchargée.');
+                            _toast('Main Courante Excel téléchargée.');
                           },
                         ),
                         FilledButton.icon(
@@ -648,7 +648,7 @@ class _HotelNightAuditProViewState extends State<HotelNightAuditProView> {
                                     mainAxisAlignment:
                                         MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text('📅 ${a.businessDate}',
+                                      Text('${a.businessDate}',
                                           style: const TextStyle(
                                               fontWeight: FontWeight.w900,
                                               fontSize: 12.5)),
@@ -940,7 +940,7 @@ class _HotelNightAuditProViewState extends State<HotelNightAuditProView> {
                               trailing: FilterChip(
                                 selected: o.reconciled,
                                 label: Text(
-                                    o.reconciled ? 'Rapproché ✓' : 'À rapprocher',
+                                    o.reconciled ? 'Rapproché ' : 'À rapprocher',
                                     style: const TextStyle(fontSize: 11)),
                                 onSelected: (_) =>
                                     _hotel.toggleOtaReconciled(o.id),
@@ -982,9 +982,9 @@ class _HotelNightAuditProViewState extends State<HotelNightAuditProView> {
             children: [
               for (final f in const [
                 ('ALL', 'Tout le journal'),
-                ('ALERT', '🚨 Alertes & Avoirs'),
-                ('CREDIT_NOTE', '🧾 Avoirs'),
-                ('NIGHT_AUDIT', '🌙 Night Audits'),
+                ('ALERT', 'Alertes & Avoirs'),
+                ('CREDIT_NOTE', 'Avoirs'),
+                ('NIGHT_AUDIT', 'Night Audits'),
               ])
                 ChoiceChip(
                   selected: _auditFilter == f.$1,

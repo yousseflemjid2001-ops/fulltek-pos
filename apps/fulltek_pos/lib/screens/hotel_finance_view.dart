@@ -8,7 +8,7 @@ import '../widgets/whatsapp_share_chooser.dart';
 import 'back_office_view.dart';
 import 'stock_state_panel.dart';
 
-/// 💼 Finance Hôtel, City Ledger (4112), Arrhes (4191) & Comptabilité USALI.
+/// Finance Hôtel, City Ledger (4112), Arrhes (4191) & Comptabilité USALI.
 /// Remplace l'ouverture brute du Back-Office Restaurant (évite la double barre latérale
 /// et présente une vraie comptabilité analytique hôtelière).
 class HotelFinanceView extends StatefulWidget {
@@ -76,9 +76,9 @@ class _HotelFinanceViewState extends State<HotelFinanceView> {
                 runSpacing: 6,
                 children: [
                   for (final t in const [
-                    (0, '📊 Résultat Analytique (USALI)'),
-                    (1, '🏢 City Ledger (4112) & Arrhes (4191)'),
-                    (2, '📦 Stock & Fournitures Hôtel'),
+                    (0, 'Résultat Analytique (USALI)'),
+                    (1, 'City Ledger (4112) & Arrhes (4191)'),
+                    (2, 'Stock & Fournitures Hôtel'),
                   ])
                     ChoiceChip(
                       selected: _tab == t.$1,
@@ -199,7 +199,7 @@ class _HotelFinanceViewState extends State<HotelFinanceView> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Text('📊 Compte de Résultat Analytique par Département (USALI)',
+              const Text('Compte de Résultat Analytique par Département (USALI)',
                   style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
               Wrap(
                 spacing: 8,
@@ -252,7 +252,7 @@ class _HotelFinanceViewState extends State<HotelFinanceView> {
             ],
           ),
           const SizedBox(height: 16),
-          const Text('💳 Soldes Trésorerie Hôtel (Caisse & Wallets Actifs)',
+          const Text('Soldes Trésorerie Hôtel (Caisse & Wallets Actifs)',
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5)),
           const SizedBox(height: 8),
           Builder(builder: (_) {
@@ -319,7 +319,7 @@ class _HotelFinanceViewState extends State<HotelFinanceView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '🏢 City Ledger (4112) & Soldes Clients (${corpRes.length})',
+                  'City Ledger (4112) & Soldes Clients (${corpRes.length})',
                   style: const TextStyle(
                       fontWeight: FontWeight.w900, fontSize: 14),
                 ),
@@ -376,7 +376,7 @@ class _HotelFinanceViewState extends State<HotelFinanceView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '💰 Arrhes & Acomptes Réservations (4191) (${deposits.length})',
+                  'Arrhes & Acomptes Réservations (4191) (${deposits.length})',
                   style: const TextStyle(
                       fontWeight: FontWeight.w900, fontSize: 14),
                 ),

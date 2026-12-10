@@ -7,7 +7,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 
-/// 🛎️ Services Hôteliers 100 % dédiés Hôtellerie :
+/// Services Hôteliers 100 % dédiés Hôtellerie :
 /// - Tab 0 : Room Service, Minibar, Blanchisserie, Spa & Transferts (Post direct sur Folio Chambre)
 /// - Tab 1 : Salles de Conférence & Banquets (MICE) + Devis / Facture PDF A4 & WhatsApp
 /// - Tab 2 : Parking Hôtel & Valet (Résident inclus / Report sur Chambre / Visiteur payant)
@@ -171,7 +171,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
     void postCartToRoom() {
       if (_cart.isEmpty) return;
       if (_selectedResId == null) {
-        _toast('⚠️ Aucune chambre occupée sélectionnée.');
+        _toast('Aucune chambre occupée sélectionnée.');
         return;
       }
       final res = occupied.firstWhere((r) => r.id == _selectedResId);
@@ -195,12 +195,12 @@ class _HotelServicesViewState extends State<HotelServicesView> {
         detail: detail,
       );
       if (err != null) {
-        _toast('⚠️ $err');
+        _toast('$err');
         return;
       }
       setState(() => _cart.clear());
       _toast(
-          '✅ ${cartTotal.toStringAsFixed(0)} MRU postés directement sur le Folio de la Chambre $rmNum (${res.guestName}) !');
+          '${cartTotal.toStringAsFixed(0)} MRU postés directement sur le Folio de la Chambre $rmNum (${res.guestName}) !');
     }
 
     Future<void> directPayCart() async {
@@ -259,7 +259,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
         paymentMethodLabel: method,
       );
       setState(() => _cart.clear());
-      _toast('✅ Encaissement ${cartTotal.toStringAsFixed(0)} MRU enregistré ($method).');
+      _toast('Encaissement ${cartTotal.toStringAsFixed(0)} MRU enregistré ($method).');
     }
 
     return Row(
@@ -289,11 +289,11 @@ class _HotelServicesViewState extends State<HotelServicesView> {
                       runSpacing: 6,
                       children: [
                         for (final c in const [
-                          ('ROOM_SERVICE', '🍽️ Room Service'),
-                          ('MINIBAR', '🥤 Minibar'),
-                          ('LAUNDRY', '👔 Blanchisserie'),
-                          ('SPA', '🧖 Spa & Piscine'),
-                          ('TRANSFER', '🚐 Transfert & VIP'),
+                          ('ROOM_SERVICE', 'Room Service'),
+                          ('MINIBAR', 'Minibar'),
+                          ('LAUNDRY', 'Blanchisserie'),
+                          ('SPA', 'Spa & Piscine'),
+                          ('TRANSFER', 'Transfert & VIP'),
                         ])
                           ChoiceChip(
                             selected: _serviceCategory == c.$1,
@@ -425,7 +425,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('🏨 Facturation sur Chambre (Folio)',
+                const Text('Facturation sur Chambre (Folio)',
                     style:
                         TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5)),
                 const SizedBox(height: 10),
@@ -562,7 +562,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('🏛️ Nouvelle Réservation Salle / Banquet (MICE)'),
+          title: const Text('Nouvelle Réservation Salle / Banquet (MICE)'),
           content: SizedBox(
             width: 480,
             child: SingleChildScrollView(
@@ -666,7 +666,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
           });
         });
         _saveMice();
-        _toast('✅ Réservation Salle / Banquet enregistrée.');
+        _toast('Réservation Salle / Banquet enregistrée.');
       }
       clientCtrl.dispose();
       phoneCtrl.dispose();
@@ -707,7 +707,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                '🏛️ Salles de Conférence, Séminaires & Banquets (MICE)',
+                'Salles de Conférence, Séminaires & Banquets (MICE)',
                 style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
               ),
               FilledButton.icon(
@@ -774,13 +774,13 @@ class _HotelServicesViewState extends State<HotelServicesView> {
                                     amountMru: tot,
                                     paymentMethodLabel: 'Virement Bancaire',
                                   );
-                                  _toast('✅ Forfait Salle encaissé en Trésorerie.');
+                                  _toast('Forfait Salle encaissé en Trésorerie.');
                                 },
                                 child: const Text('Encaisser'),
                               )
                             else
                               const Chip(
-                                label: Text('✅ Réglé',
+                                label: Text('Réglé',
                                     style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800)),
@@ -849,7 +849,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('🅿️ Enregistrement Véhicule · Valet Hôtel',
+                  const Text('Enregistrement Véhicule · Valet Hôtel',
                       style:
                           TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5)),
                   const SizedBox(height: 10),
@@ -879,20 +879,20 @@ class _HotelServicesViewState extends State<HotelServicesView> {
                     children: [
                       ChoiceChip(
                         selected: mode == 'RESIDENT',
-                        label: const Text('🏨 Résident (Inclus)',
+                        label: const Text('Résident (Inclus)',
                             style: TextStyle(fontSize: 11.5)),
                         onSelected: (_) => setV(() => mode = 'RESIDENT'),
                       ),
                       if (occupied.isNotEmpty)
                         ChoiceChip(
                           selected: mode == 'ROOM_CHARGE',
-                          label: const Text('🧾 Facturer sur Chambre',
+                          label: const Text('Facturer sur Chambre',
                               style: TextStyle(fontSize: 11.5)),
                           onSelected: (_) => setV(() => mode = 'ROOM_CHARGE'),
                         ),
                       ChoiceChip(
                         selected: mode == 'VISITOR',
-                        label: const Text('💵 Visiteur Payant',
+                        label: const Text('Visiteur Payant',
                             style: TextStyle(fontSize: 11.5)),
                         onSelected: (_) => setV(() => mode = 'VISITOR'),
                       ),
@@ -958,7 +958,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
                             amountMru: fee,
                           );
                           if (err != null) {
-                            _toast('⚠️ $err');
+                            _toast('$err');
                             return;
                           }
                         }
@@ -985,7 +985,7 @@ class _HotelServicesViewState extends State<HotelServicesView> {
                       });
                       _saveValet();
                       plateCtrl.clear();
-                      _toast('✅ Véhicule $plate enregistré au Parking Hôtel.');
+                      _toast('Véhicule $plate enregistré au Parking Hôtel.');
                     },
                     icon: const Icon(Icons.directions_car_rounded, size: 17),
                     label: const Text('Enregistrer Entrée Valet'),

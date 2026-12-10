@@ -10,7 +10,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 
-/// 🏨 Full·Tek Hotel — PMS Complet (Phase 1) :
+/// Full·Tek Hotel — PMS Complet (Phase 1) :
 /// 1. Rack / Planning visuel interactif (7 / 14 / 30 jours)
 /// 2. Front-Desk : Arrivées, Séjournants (In-House), Départs & Fiche Police
 /// 3. Folio Chambre, Division Folio A / B (Split) & Check-Out + Facture A4 / WhatsApp
@@ -280,7 +280,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                           border: Border.all(color: Colors.redAccent),
                         ),
                         child: Text(
-                          '🚫 ALERTE BLACKLIST : ${matched.fullName} — ${matched.blacklistReason.isEmpty ? "Client signalé à la direction" : matched.blacklistReason}',
+                          'ALERTE BLACKLIST : ${matched.fullName} — ${matched.blacklistReason.isEmpty ? "Client signalé à la direction" : matched.blacklistReason}',
                           style: const TextStyle(
                               color: Colors.redAccent,
                               fontSize: 11.5,
@@ -298,7 +298,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                           border: Border.all(color: const Color(0xFFD4AF37)),
                         ),
                         child: Text(
-                          '⭐ CLIENT CONNU (${matched.vipTier}) · Préférences : ${matched.preferences.isEmpty ? "Aucune" : matched.preferences}',
+                          'CLIENT CONNU (${matched.vipTier}) · Préférences : ${matched.preferences.isEmpty ? "Aucune" : matched.preferences}',
                           style: const TextStyle(
                               fontSize: 11.5, fontWeight: FontWeight.w800),
                         ),
@@ -697,7 +697,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                 }
                 _selectedFolioResId = created.id;
                 Navigator.of(ctx).pop();
-                _toast('✅ Réservation ${created.code} enregistrée.');
+                _toast('Réservation ${created.code} enregistrée.');
               },
             ),
           ],
@@ -1060,11 +1060,11 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     runSpacing: 6,
                     children: [
                       for (final t in [
-                        (0, '📅 Rack / Planning'),
-                        (1, '🛎️ Front-Desk (${inHouse.length})'),
-                        (2, '🧾 Folio & Check-Out'),
-                        (3, '🧹 Gouvernance'),
-                        (4, '🌙 Night Audit & KPIs'),
+                        (0, 'Rack / Planning'),
+                        (1, 'Front-Desk (${inHouse.length})'),
+                        (2, 'Folio & Check-Out'),
+                        (3, 'Gouvernance'),
+                        (4, 'Night Audit & KPIs'),
                       ])
                         ChoiceChip(
                           key: Key('hotel_subtab_${t.$1}'),
@@ -1260,7 +1260,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   if (res.isDayUse)
                     const Chip(
                       backgroundColor: Color(0xFFEDE9FE),
-                      label: Text('☀️ DAY-USE',
+                      label: Text('DAY-USE',
                           style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -1270,7 +1270,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     Chip(
                       backgroundColor: const Color(0xFFE0E7FF),
                       label: Text(
-                          '👥 ${res.groupName}${res.isGroupMaster ? " (MASTER)" : ""}',
+                          '${res.groupName}${res.isGroupMaster ? " (MASTER)" : ""}',
                           style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -1281,8 +1281,8 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       backgroundColor: const Color(0xFFFEF3C7),
                       label: Text(
                           res.upgradeComplimentary
-                              ? '⬆️ UPGRADE VIP OFFERT'
-                              : '⬆️ UPGRADE +${res.upgradeSupplementMru.toStringAsFixed(0)} MRU',
+                              ? 'UPGRADE VIP OFFERT'
+                              : 'UPGRADE +${res.upgradeSupplementMru.toStringAsFixed(0)} MRU',
                           style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -1313,7 +1313,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       onPressed: () {
                         _hotel.checkIn(res.id);
                         Navigator.of(ctx).pop();
-                        _toast('✅ Check-In effectué — Ch. ${_hotel.roomNumberFor(res.roomId)}');
+                        _toast('Check-In effectué — Ch. ${_hotel.roomNumberFor(res.roomId)}');
                       },
                     ),
                   if (res.status == 'IN_HOUSE')
@@ -1323,7 +1323,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       onPressed: () {
                         _hotel.checkOut(res.id);
                         Navigator.of(ctx).pop();
-                        _toast('✅ Check-Out terminé — Ch. ${_hotel.roomNumberFor(res.roomId)} passée SALE.');
+                        _toast('Check-Out terminé — Ch. ${_hotel.roomNumberFor(res.roomId)} passée SALE.');
                       },
                     ),
                   if (!res.isDayUse && res.isActiveOnRack) ...[
@@ -1333,7 +1333,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       onPressed: () {
                         final err = _hotel.resizeReservationOnRack(res.id, 1);
                         Navigator.of(ctx).pop();
-                        _toast(err ?? '✅ Séjour prolongé de +1 nuit.');
+                        _toast(err ?? 'Séjour prolongé de +1 nuit.');
                       },
                     ),
                     OutlinedButton.icon(
@@ -1342,7 +1342,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       onPressed: () {
                         final err = _hotel.resizeReservationOnRack(res.id, -1);
                         Navigator.of(ctx).pop();
-                        _toast(err ?? '✅ Séjour raccourci de -1 nuit.');
+                        _toast(err ?? 'Séjour raccourci de -1 nuit.');
                       },
                     ),
                   ],
@@ -1383,7 +1383,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
               ),
               const SizedBox(height: 10),
               const Text(
-                '💡 Astuce : vous pouvez aussi glisser-déposer (Drag & Drop) cette barre directement sur une autre chambre ou date du Rack.',
+                'Astuce : vous pouvez aussi glisser-déposer (Drag & Drop) cette barre directement sur une autre chambre ou date du Rack.',
                 style: TextStyle(fontSize: 11, color: Colors.grey),
               ),
             ],
@@ -1540,7 +1540,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                 );
                 Navigator.of(ctx).pop();
                 _toast(err ??
-                    '⬆️ Surclassement validé → Ch. ${_hotel.roomNumberFor(targetRoomId)}');
+                    'Surclassement validé → Ch. ${_hotel.roomNumberFor(targetRoomId)}');
               },
             ),
           ],
@@ -1648,7 +1648,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                 );
                 Navigator.of(ctx).pop();
                 _toast(
-                    '⚠️ ${res.code} marqué NO-SHOW${pen > 0 ? " (pénalité ${pen.toStringAsFixed(0)} MRU postée)" : ""}.');
+                    '${res.code} marqué NO-SHOW${pen > 0 ? " (pénalité ${pen.toStringAsFixed(0)} MRU postée)" : ""}.');
               },
             ),
           ],
@@ -1992,7 +1992,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   );
                   Navigator.of(ctx).pop();
                   _toast(
-                      '👥 Bloc ${grp.code} (${selectedRooms.length} chambres) créé sur le Rack !');
+                      'Bloc ${grp.code} (${selectedRooms.length} chambres) créé sur le Rack !');
                 },
               ),
             ],
@@ -2136,7 +2136,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                             final n = _hotel.checkInGroup(g.id);
                                             setD(() {});
                                             _toast(
-                                                '✅ $n chambre(s) du groupe ${g.code} passées en séjour !');
+                                                '$n chambre(s) du groupe ${g.code} passées en séjour !');
                                           },
                                         ),
                                       OutlinedButton.icon(
@@ -2150,7 +2150,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                               .consolidateGroupToMasterFolio(g.id);
                                           setD(() {});
                                           _toast(n > 0
-                                              ? '✅ $n ligne(s) consolidées sur le Master Folio !'
+                                              ? '$n ligne(s) consolidées sur le Master Folio !'
                                               : 'Toutes les lignes Folio A sont déjà consolidées.');
                                         },
                                       ),
@@ -2161,7 +2161,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                                 _hotel.releaseGroupOptions(g.id);
                                             setD(() {});
                                             _toast(
-                                                '🔓 $n option(s) relâchée(s) sur le Rack.');
+                                                '$n option(s) relâchée(s) sur le Rack.');
                                           },
                                           child: const Text('Relâcher Options',
                                               style: TextStyle(
@@ -2426,9 +2426,9 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       style: TextStyle(fontSize: 11.5, color: p.textPrimary),
                       items: const [
                         DropdownMenuItem(value: 'ALL', child: Text('Tout état')),
-                        DropdownMenuItem(value: 'PROPRE', child: Text('🟢 Propres')),
-                        DropdownMenuItem(value: 'SALE', child: Text('🔴 Sales')),
-                        DropdownMenuItem(value: 'OOO', child: Text('⚫ Hors-Service')),
+                        DropdownMenuItem(value: 'PROPRE', child: Text('Propres')),
+                        DropdownMenuItem(value: 'SALE', child: Text('Sales')),
+                        DropdownMenuItem(value: 'OOO', child: Text('Hors-Service')),
                       ],
                       onChanged: (v) =>
                           setState(() => _rackHkFilter = v ?? 'ALL'),
@@ -2437,7 +2437,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                 ),
               ),
               Text(
-                '🖱️ Glissez-déposez une barre pour déplacer chambre/dates · Cliquez pour actions rapides',
+                'Glissez-déposez une barre pour déplacer chambre/dates · Cliquez pour actions rapides',
                 style: TextStyle(fontSize: 11, color: p.textMuted),
               ),
             ],
@@ -2658,7 +2658,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                       newCheckInDate: ymd,
                                     );
                                     _toast(err ??
-                                        '✅ ${dragged.guestName} déplacé → Ch. ${rm.number} ($ymd)');
+                                        '${dragged.guestName} déplacé → Ch. ${rm.number} ($ymd)');
                                   },
                                   builder: (ctx, candidateData, rejectedData) {
                                     final isHovering = candidateData.isNotEmpty;
@@ -2682,10 +2682,10 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                       final r = res!;
                                       final bg = barColorFor(r);
                                       final prefix = r.isDayUse
-                                          ? '☀️ '
+                                          ? ''
                                           : (r.isGroupBooking
-                                              ? '👥 '
-                                              : (r.isUpgraded ? '⬆️ ' : ''));
+                                              ? ''
+                                              : (r.isUpgraded ? '' : ''));
                                       final bar = Container(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 5),
@@ -3001,7 +3001,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               FilledButton.tonalIcon(
-                                icon: const Icon(Icons.auto_fix_high_rounded,
+                                icon: const Icon(Icons.document_scanner_rounded,
                                     size: 15),
                                 label: const Text('Décoder OCR MRZ → Remplir Fiche',
                                     style: TextStyle(fontSize: 11.5)),
@@ -3028,7 +3028,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                     }
                                     docType = parsed.idDocType;
                                     mrzFeedback =
-                                        '✅ MRZ décodé : ${parsed.guestName} · ${parsed.idNumber} (${parsed.nationality})';
+                                        'MRZ décodé : ${parsed.guestName} · ${parsed.idNumber} (${parsed.nationality})';
                                   });
                                 },
                               ),
@@ -3048,7 +3048,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: mrzFeedback!.startsWith('✅')
+                                    color: mrzFeedback!.startsWith('MRZ décodé')
                                         ? const Color(0xFF059669)
                                         : Colors.redAccent,
                                   ),
@@ -3314,7 +3314,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   await saveFiche();
                   if (!ctx.mounted) return;
                   Navigator.of(ctx).pop();
-                  _toast('✅ Fiche de Police enregistrée (Ch. ${_hotel.roomNumberFor(r0.roomId)}).');
+                  _toast('Fiche de Police enregistrée (Ch. ${_hotel.roomNumberFor(r0.roomId)}).');
                 },
               ),
             ],
@@ -3422,7 +3422,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                 'Registre_Police_${_hotel.businessDate}.csv',
                 csv,
               );
-              _toast('📊 Registre de Police Excel téléchargé.');
+              _toast('Registre de Police Excel téléchargé.');
             },
           ),
           OutlinedButton.icon(
@@ -3601,7 +3601,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '🔒 CAUTION BLOQUÉE : ${r.securityDepositMru.toStringAsFixed(0)} MRU',
+                            'CAUTION BLOQUÉE : ${r.securityDepositMru.toStringAsFixed(0)} MRU',
                             style: const TextStyle(
                                 fontWeight: FontWeight.w900,
                                 fontSize: 14,
@@ -3677,7 +3677,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     );
                     setD(() {});
                     _toast(
-                        '🔒 Caution de ${amt.toStringAsFixed(0)} MRU enregistrée ($method).');
+                        'Caution de ${amt.toStringAsFixed(0)} MRU enregistrée ($method).');
                   },
                 )
               else
@@ -3699,8 +3699,8 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     );
                     Navigator.of(ctx).pop();
                     _toast(ret > 0
-                        ? '✅ Caution réglée : ${ret.toStringAsFixed(0)} MRU retenu(s) sur Folio B.'
-                        : '✅ Caution restituée intégralement au client.');
+                        ? 'Caution réglée : ${ret.toStringAsFixed(0)} MRU retenu(s) sur Folio B.'
+                        : 'Caution restituée intégralement au client.');
                   },
                 ),
             ],
@@ -3762,10 +3762,10 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   for (final f in [
-                    ('IN_HOUSE', '🟢 Séjournants (${_hotel.inHouseReservations.length})'),
-                    ('ARRIVALS', '📥 Arrivées jour (${_hotel.arrivalsToday.length})'),
-                    ('DEPARTURES', '📤 Départs jour (${_hotel.departuresToday.length})'),
-                    ('ALL', '📋 Toutes (${_hotel.reservations.length})'),
+                    ('IN_HOUSE', 'Séjournants (${_hotel.inHouseReservations.length})'),
+                    ('ARRIVALS', 'Arrivées jour (${_hotel.arrivalsToday.length})'),
+                    ('DEPARTURES', 'Départs jour (${_hotel.departuresToday.length})'),
+                    ('ALL', 'Toutes (${_hotel.reservations.length})'),
                   ])
                     ChoiceChip(
                       selected: _frontFilter == f.$1,
@@ -3800,7 +3800,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '🔒 Cautions bloquées : ${_hotel.totalHeldDepositsMru.toStringAsFixed(0)} MRU',
+                      'Cautions bloquées : ${_hotel.totalHeldDepositsMru.toStringAsFixed(0)} MRU',
                       style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w800,
@@ -3925,8 +3925,8 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                       ),
                                       child: Text(
                                         r.isPoliceComplete
-                                            ? '🛂 Police OK${r.signatureDataUrl.isNotEmpty ? " ✍️" : ""}'
-                                            : '⚠️ Police incomplète',
+                                            ? 'Police OK${r.signatureDataUrl.isNotEmpty ? " " : ""}'
+                                            : 'Police incomplète',
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.w800,
@@ -3947,7 +3947,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                               BorderRadius.circular(5),
                                         ),
                                         child: Text(
-                                          '🔒 Caution ${r.securityDepositMru.toStringAsFixed(0)} MRU',
+                                          'Caution ${r.securityDepositMru.toStringAsFixed(0)} MRU',
                                           style: const TextStyle(
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.w800,
@@ -3965,7 +3965,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                           borderRadius:
                                               BorderRadius.circular(5),
                                         ),
-                                        child: const Text('☀️ DAY-USE',
+                                        child: const Text('DAY-USE',
                                             style: TextStyle(
                                                 fontSize: 10.5,
                                                 fontWeight: FontWeight.w800,
@@ -3995,7 +3995,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                     onPressed: () {
                                       _hotel.checkIn(r.id);
                                       _toast(
-                                          '✅ Check-In effectué pour ${r.guestName} (Ch. $rmNum).');
+                                          'Check-In effectué pour ${r.guestName} (Ch. $rmNum).');
                                     },
                                     icon: const Icon(Icons.login_rounded,
                                         size: 16),
@@ -4176,9 +4176,9 @@ class _HotelPmsViewState extends State<HotelPmsView> {
             forceFolioCode: folio,
           );
           if (err != null) {
-            _toast('⚠️ $err');
+            _toast('$err');
           } else {
-            _toast('✅ Prestation ajoutée sur Folio $folio.');
+            _toast('Prestation ajoutée sur Folio $folio.');
           }
         }
       }
@@ -4261,7 +4261,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
               paymentMethodLabel: method,
             );
           }
-          _toast('✅ Règlement ${amt.toStringAsFixed(0)} MRU enregistré ($method).');
+          _toast('Règlement ${amt.toStringAsFixed(0)} MRU enregistré ($method).');
         }
       }
       amtCtrl.dispose();
@@ -4348,7 +4348,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   );
                   Navigator.of(ctx).pop();
                   _toast(err ??
-                      '✅ Ligne fractionnée (${amt.toStringAsFixed(0)} MRU → Folio $targetFolio).');
+                      'Ligne fractionnée (${amt.toStringAsFixed(0)} MRU → Folio $targetFolio).');
                 },
                 child: const Text('Fractionner'),
               ),
@@ -4440,7 +4440,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     targetFolioCode: targetFolio,
                   );
                   Navigator.of(ctx).pop();
-                  _toast(err ?? '✅ Ligne transférée vers l\'autre chambre.');
+                  _toast(err ?? 'Ligne transférée vers l\'autre chambre.');
                 },
               ),
             ],
@@ -4543,7 +4543,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   }
                   Navigator.of(ctx).pop();
                   _toast(
-                      '🧾 Avoir de ${amt.toStringAsFixed(0)} MRU émis sur Folio $folio.');
+                      'Avoir de ${amt.toStringAsFixed(0)} MRU émis sur Folio $folio.');
                 },
               ),
             ],
@@ -4717,7 +4717,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     creditLimitMru: double.tryParse(limitCtrl.text.trim()) ?? 0,
                   );
                   Navigator.of(ctx).pop();
-                  _toast('✅ Règles de routage & sécurité Folio enregistrées.');
+                  _toast('Règles de routage & sécurité Folio enregistrées.');
                 },
               ),
             ],
@@ -4829,24 +4829,24 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                     if (dst != code)
                                       PopupMenuItem(
                                         value: 'MOVE_$dst',
-                                        child: Text('↔️ Déplacer → Folio $dst',
+                                        child: Text('Déplacer → Folio $dst',
                                             style: const TextStyle(fontSize: 12)),
                                       ),
                                   if (!l.isCredit)
                                     const PopupMenuItem(
                                       value: 'SPLIT',
-                                      child: Text('✂️ Fractionner (50/50 / MRU)',
+                                      child: Text('Fractionner (50/50 / MRU)',
                                           style: TextStyle(fontSize: 12)),
                                     ),
                                   const PopupMenuItem(
                                     value: 'TRANSFER',
-                                    child: Text('🏨 Transférer vers autre chambre',
+                                    child: Text('Transférer vers autre chambre',
                                         style: TextStyle(fontSize: 12)),
                                   ),
                                   if (!l.isCredit)
                                     const PopupMenuItem(
                                       value: 'AVOIR',
-                                      child: Text('🧾 Émettre Avoir / Crédit',
+                                      child: Text('Émettre Avoir / Crédit',
                                           style: TextStyle(
                                               fontSize: 12,
                                               color: Colors.redAccent)),
@@ -4961,7 +4961,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                     icon: const Icon(Icons.alt_route_rounded, size: 15),
                     label: Text(
                       currentRes.noPost
-                          ? 'Routage · 🚫 No-Post'
+                          ? 'Routage · No-Post'
                           : 'Routage & Payeurs',
                     ),
                   ),
@@ -4979,7 +4979,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                         final n = _hotel
                             .consolidateGroupToMasterFolio(currentRes.groupId);
                         _toast(n > 0
-                            ? '✅ $n ligne(s) consolidées sur le Master Folio !'
+                            ? '$n ligne(s) consolidées sur le Master Folio !'
                             : 'Master Folio déjà à jour.');
                       },
                     ),
@@ -5023,7 +5023,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                       onPressed: () {
                         _hotel.checkOut(currentRes.id);
                         _toast(
-                            '✅ Check-Out validé pour Ch. $rmNum (marquée SALE pour Gouvernance).');
+                            'Check-Out validé pour Ch. $rmNum (marquée SALE pour Gouvernance).');
                       },
                       icon: const Icon(Icons.logout_rounded, size: 16),
                       label: const Text('Check-Out'),
@@ -5086,7 +5086,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text('🏢 $fl (${flRooms.length} chambres)',
+                child: Text('$fl (${flRooms.length} chambres)',
                     style: const TextStyle(
                         fontWeight: FontWeight.w900, fontSize: 14)),
               ),
@@ -5133,7 +5133,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '${rt?.name ?? ''}${occ.isNotEmpty ? ' · 🟢 ${occ.first.guestName}' : ' · Libre'}',
+                          '${rt?.name ?? ''}${occ.isNotEmpty ? ' · ${occ.first.guestName}' : ' · Libre'}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 11.5, color: p.textMuted),
@@ -5224,7 +5224,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '🌙 Clôture Journalière Hôtel (Night Audit) · ${_hotel.businessDate}',
+                      'Clôture Journalière Hôtel (Night Audit) · ${_hotel.businessDate}',
                       style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,
@@ -5251,7 +5251,7 @@ Solde Restant : *${currentRes.balanceDueMru.toStringAsFixed(0)} MRU*''';
                       auditedBy: widget.store.currentStaff?.name ?? 'Réception',
                     );
                     _toast(
-                        '🌙 Night Audit ${rec.businessDate} validé (${rec.nightsPostedCount} nuitée(s) postée(s) · CA ${rec.totalRevenueMru.toStringAsFixed(0)} MRU).');
+                        'Night Audit ${rec.businessDate} validé (${rec.nightsPostedCount} nuitée(s) postée(s) · CA ${rec.totalRevenueMru.toStringAsFixed(0)} MRU).');
                   },
                   icon: const Icon(Icons.nightlight_round, size: 18),
                   label: const Text('Lancer Night Audit 1-Clic',

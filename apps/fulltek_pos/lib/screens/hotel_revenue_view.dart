@@ -6,7 +6,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 
-/// 📈 Full·Tek Hotel — Sprint 5 : Tarification Dynamique (Yield / RMS),
+/// Full·Tek Hotel — Sprint 5 : Tarification Dynamique (Yield / RMS),
 /// Calendrier Saisons & Restrictions (MinLOS / Stop-Sell), Codes Promo,
 /// Moteur Multi-Devises (MRU / EUR / USD / MAD / XOF) & Déclaration Taxe de Séjour.
 class HotelRevenueView extends StatefulWidget {
@@ -283,7 +283,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                 );
                 _hotel.upsertSeasonRule(rule);
                 Navigator.of(ctx).pop();
-                _toast('✅ Saison "${rule.name}" enregistrée.');
+                _toast('Saison "${rule.name}" enregistrée.');
               },
               child: const Text('Enregistrer'),
             ),
@@ -399,7 +399,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                 );
                 _hotel.upsertYieldRule(rule);
                 Navigator.of(ctx).pop();
-                _toast('✅ Règle Yield enregistrée.');
+                _toast('Règle Yield enregistrée.');
               },
               child: const Text('Enregistrer'),
             ),
@@ -492,7 +492,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                 freeNightsThreshold: int.tryParse(freeCtrl.text.trim()) ?? 0,
               ));
               Navigator.of(ctx).pop();
-              _toast('✅ Code Promo $c créé.');
+              _toast('Code Promo $c créé.');
             },
             child: const Text('Créer'),
           ),
@@ -614,7 +614,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.auto_graph_rounded, color: _gold),
+                      Icon(Icons.show_chart_rounded, color: _gold),
                       SizedBox(width: 8),
                       Text('Simulateur Tarifaire Dynamique (RMS)',
                           style: TextStyle(
@@ -784,7 +784,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: Colors.redAccent),
                       ),
-                      child: Text('🚫 ${q.restrictionBlock!}',
+                      child: Text('${q.restrictionBlock!}',
                           style: const TextStyle(
                               color: Colors.redAccent,
                               fontWeight: FontWeight.w900,
@@ -1005,7 +1005,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                                         fontSize: 13),
                                   ),
                                   Text(
-                                    '${s.startDate} → ${s.endDate} · MinLOS: ${s.minLos}n${s.stopSell ? " · 🚫 STOP-SELL" : ""}${s.cta ? " · CTA" : ""}${s.ctd ? " · CTD" : ""}',
+                                    '${s.startDate} → ${s.endDate} · MinLOS: ${s.minLos}n${s.stopSell ? " · STOP-SELL" : ""}${s.cta ? " · CTA" : ""}${s.ctd ? " · CTD" : ""}',
                                     style: TextStyle(
                                         fontSize: 11.5, color: p.textMuted),
                                   ),
@@ -1182,7 +1182,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                                         double.tryParse(ctrl.text.trim()) ?? 0;
                                     if (v > 0) {
                                       _hotel.updateCurrencyRate(c.code, v);
-                                      _toast('✅ Taux ${c.code} mis à jour.');
+                                      _toast('Taux ${c.code} mis à jour.');
                                     }
                                   }
                                   ctrl.dispose();
@@ -1384,7 +1384,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                       perAdult: _hotel.cityTaxPerAdult,
                       exemptChildren: _hotel.cityTaxExemptChildren,
                     );
-                    _toast('✅ Paramètres fiscaux hôtel enregistrés.');
+                    _toast('Paramètres fiscaux hôtel enregistrés.');
                   },
                 ),
               ],

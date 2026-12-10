@@ -138,7 +138,7 @@ class HotelSignaturePad extends StatelessWidget {
                 const IgnorePointer(
                   child: Center(
                     child: Text(
-                      '✍️ Signez ici avec le doigt, le stylet ou la souris',
+                      'Signez ici avec le doigt, le stylet ou la souris',
                       style: TextStyle(
                         color: Color(0xFF94A3B8),
                         fontSize: 12,

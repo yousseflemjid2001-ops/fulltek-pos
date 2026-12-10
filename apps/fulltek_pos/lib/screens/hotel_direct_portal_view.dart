@@ -6,7 +6,7 @@ import '../services/hotel_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
-/// 🌐 Full·Tek Hotel — Sprint 7 : Moteur de Réservation Direct (0 % Commission),
+/// Full·Tek Hotel — Sprint 7 : Moteur de Réservation Direct (0 % Commission),
 /// Chevalets QR Codes Chambres (Portail Client Sans App) & Boîte de Réception Demandes QR.
 class HotelDirectPortalView extends StatefulWidget {
   final PosStore store;
@@ -93,8 +93,8 @@ class _HotelDirectPortalViewState extends State<HotelDirectPortalView> {
     <b>Room Service · Serviettes · Ménage · Maintenance · Check-Out Express</b>
   </div>
   <div style="margin-top:16px;padding:12px;background:rgba(255,255,255,0.08);border-radius:12px;font-size:13px;">
-    📶 Wi-Fi : <b>${s.wifiSsid}</b> &nbsp;|&nbsp; 🔑 Code : <b>${s.wifiPassword}</b><br/>
-    ☕ Petit-Déjeuner : <b>${s.breakfastHours}</b>
+    Wi-Fi : <b>${s.wifiSsid}</b> &nbsp;|&nbsp; Code : <b>${s.wifiPassword}</b><br/>
+    Petit-Déjeuner : <b>${s.breakfastHours}</b>
   </div>
   <div style="margin-top:10px;font-size:10px;color:#94a3b8;">$url</div>
 </div>
@@ -173,7 +173,7 @@ class _HotelDirectPortalViewState extends State<HotelDirectPortalView> {
                         if (!mounted) return;
                         setState(() => _syncing = false);
                         _toast(ok
-                            ? '✅ Réservations Web & Demandes QR synchronisées !'
+                            ? 'Réservations Web & Demandes QR synchronisées !'
                             : 'Mode local / hors-ligne actif.');
                       },
               ),
@@ -263,7 +263,7 @@ class _HotelDirectPortalViewState extends State<HotelDirectPortalView> {
                             color: _gold, size: 18),
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: url));
-                          _toast('🔗 Lien Booking Direct copié !');
+                          _toast('Lien Booking Direct copié !');
                         },
                       ),
                     ],
@@ -412,7 +412,7 @@ class _HotelDirectPortalViewState extends State<HotelDirectPortalView> {
                               double.tryParse(_depositCtrl.text.trim()) ?? 30,
                         ),
                       );
-                      _toast('✅ Paramètres Booking Direct & QR Portail enregistrés.');
+                      _toast('Paramètres Booking Direct & QR Portail enregistrés.');
                     },
                   ),
                 ],
@@ -536,7 +536,7 @@ class _HotelDirectPortalViewState extends State<HotelDirectPortalView> {
                     title: 'Serviettes supplémentaires & 2 bouteilles d\'eau',
                     details: 'Envoyé depuis le QR Code Chambre $rm',
                   );
-                  _toast('🔔 Nouvelle demande QR ajoutée (Ch. $rm).');
+                  _toast('Nouvelle demande QR ajoutée (Ch. $rm).');
                 },
               ),
             ],
@@ -617,10 +617,10 @@ class _HotelDirectPortalViewState extends State<HotelDirectPortalView> {
                                 onPressed: () => _hotel.updateGuestRequestStatus(
                                     r.id, 'DONE',
                                     handledBy: staffName),
-                                child: const Text('Terminé ✓'),
+                                child: const Text('Terminé '),
                               ),
                             ] else
-                              const Chip(label: Text('Terminé ✓')),
+                              const Chip(label: Text('Terminé ')),
                           ],
                         ),
                       );

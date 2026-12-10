@@ -12,7 +12,7 @@ import 'hotel_revenue_view.dart';
 import 'hotel_services_view.dart';
 import 'pos_register_view.dart';
 
-/// 🏨 Dedicated 5-Star SaaS Hotel PMS Workspace Shell for `hotel.full-tek.com`.
+/// Dedicated 5-Star SaaS Hotel PMS Workspace Shell for `hotel.full-tek.com`.
 /// Organized like Mews / Cloudbeds: calm dark-navy vertical sidebar, executive
 /// Hotel Dashboard as default landing screen, direct 1-click access to Rack,
 /// Front-Desk, Folios, Housekeeping, Night Audit, Room-Service POS, Parking & ERP.
@@ -107,7 +107,7 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
       case 'pos_resto_full':
         return (
           'Caisse Restaurant Complet (POS)',
-          'Mode restaurant complet relié aux chambres via « 🏨 Note de Chambre »'
+          'Mode restaurant complet relié aux chambres via « Note de Chambre »'
         );
       case 'revenue_rms':
         return (
@@ -204,7 +204,7 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                                   Border.all(color: _gold.withValues(alpha: 0.4)),
                             ),
                             child: Text(
-                              '📅 ${_hotel.businessDate}',
+                              '${_hotel.businessDate}',
                               style: const TextStyle(
                                 color: _gold,
                                 fontSize: 10.5,
@@ -720,7 +720,7 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '✨ Accès Rapide Opérations Hôtel',
+                      'Accès Rapide Opérations Hôtel',
                       style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
@@ -789,7 +789,7 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '🟢 Clients actuellement en séjour (${inHouse.length})',
+                      'Clients actuellement en séjour (${inHouse.length})',
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
                         fontSize: 14.5,
