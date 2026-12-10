@@ -7,6 +7,35 @@
  *   4. Built-in Smart Local NLU Engine (works 100% out-of-the-box with zero API key)
  */
 
+const fs = require('fs');
+const path = require('path');
+
+function readEnvFallback(keyName) {
+  const fromProc = (process.env[keyName] || '').trim();
+  if (fromProc) return fromProc;
+  const candidates = [
+    path.resolve(__dirname, '..', '.env'),
+    path.resolve(process.cwd(), '.env'),
+  ];
+  for (const file of candidates) {
+    try {
+      if (!fs.existsSync(file)) continue;
+      const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) continue;
+        const eq = line.indexOf('=');
+        if (eq === -1) continue;
+        const k = line.slice(0, eq).trim();
+        if (k === keyName) {
+          return line.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+        }
+      }
+    } catch (_) {}
+  }
+  return '';
+}
+
 function normalizeText(s) {
   return String(s || '')
     .toLowerCase()
@@ -364,9 +393,9 @@ async function handleAiOrderTurn({ tenant, payload, body }) {
     lang,
   });
 
-  const groqKey = (process.env.GROQ_API_KEY || '').trim();
-  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
+  const groqKey = readEnvFallback('GROQ_API_KEY');
+  const geminiKey = readEnvFallback('GEMINI_API_KEY');
+  const openaiKey = readEnvFallback('OPENAI_API_KEY');
 
   if (groqKey) {
     try {
