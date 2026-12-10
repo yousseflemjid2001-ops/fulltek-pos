@@ -3,9 +3,9 @@ import '../services/hotel_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
-import 'back_office_view.dart';
+import 'hotel_finance_view.dart';
 import 'hotel_pms_view.dart';
-import 'parking_kids_view.dart';
+import 'hotel_services_view.dart';
 import 'pos_register_view.dart';
 
 /// 🏨 Dedicated 5-Star SaaS Hotel PMS Workspace Shell for `hotel.full-tek.com`.
@@ -75,20 +75,35 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
           'Night Audit & KPIs Direction (USALI)',
           'Clôture journalière 1-clic · Taux d\'Occupation, ADR, RevPAR, TRevPAR & Flash Report WhatsApp'
         );
-      case 'pos_resto':
+      case 'room_service':
         return (
-          'Restaurant, Bar & Room Service (POS)',
-          'Encaissez sur place ou cliquez sur « 🏨 Note de Chambre » pour reporter sur un Folio'
+          'Room Service, Minibar, Pressing & Spa',
+          'Sélectionnez une chambre occupée et postez directement sur son Folio (ou encaissez un visiteur)'
         );
-      case 'parking':
+      case 'mice':
         return (
-          'Parking & Espace Loisirs',
-          'Tarifs personnalisables, paiement à l\'entrée et tickets 80mm'
+          'Salles de Conférence, Séminaires & Banquets (MICE)',
+          'Réservation de salles, forfaits pauses-café / audiovisuel, Devis PDF A4 & WhatsApp'
         );
-      case 'backoffice':
+      case 'valet_parking':
         return (
-          'Back-Office, Stock & Comptabilité ERP',
-          'Achats fournisseurs, Stock PMP, Facturation B2B, Trésorerie & Bilan'
+          'Parking Hôtel & Service Valet',
+          'Résidents hôtel (inclus), report sur Folio Chambre, ou visiteurs externes'
+        );
+      case 'pos_resto_full':
+        return (
+          'Caisse Restaurant Complet (POS)',
+          'Mode restaurant complet relié aux chambres via « 🏨 Note de Chambre »'
+        );
+      case 'hotel_finance':
+        return (
+          'Finance Hôtel & Comptabilité Analytique (USALI)',
+          'CA par département (706 Hébergement · 701 F&B · 708 Services), GOP, Trésorerie & PDF WhatsApp'
+        );
+      case 'city_ledger':
+        return (
+          'City Ledger (4112), Entreprises & Arrhes (4191)',
+          'Créances sociétés / ONG, acomptes reçus avant séjour et suivi de trésorerie'
         );
       default:
         return (
@@ -234,23 +249,33 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                         label: 'Night Audit USALI',
                       ),
                       const SizedBox(height: 12),
-                      _navGroupLabel('SERVICES & POINTS DE VENTE'),
+                      _navGroupLabel('SERVICES HÔTELIERS'),
                       _navItem(
-                        id: 'pos_resto',
-                        icon: Icons.restaurant_rounded,
-                        label: 'Resto & Room Service',
+                        id: 'room_service',
+                        icon: Icons.room_service_rounded,
+                        label: 'Room Service & Extras',
                       ),
                       _navItem(
-                        id: 'parking',
+                        id: 'mice',
+                        icon: Icons.groups_rounded,
+                        label: 'Salles & Banquets (MICE)',
+                      ),
+                      _navItem(
+                        id: 'valet_parking',
                         icon: Icons.local_parking_rounded,
-                        label: 'Parking & Loisirs',
+                        label: 'Parking & Valet Hôtel',
                       ),
                       const SizedBox(height: 12),
-                      _navGroupLabel('GESTION & COMPTABILITÉ'),
+                      _navGroupLabel('FINANCE & COMPTA USALI'),
                       _navItem(
-                        id: 'backoffice',
+                        id: 'hotel_finance',
+                        icon: Icons.analytics_rounded,
+                        label: 'Finance Hôtel & USALI',
+                      ),
+                      _navItem(
+                        id: 'city_ledger',
                         icon: Icons.account_balance_rounded,
-                        label: 'Back-Office & Compta',
+                        label: 'City Ledger & Arrhes',
                       ),
                     ],
                   ),
@@ -420,13 +445,29 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                             store: store, externalTab: 3, hideTopNav: true),
                         'night_audit' => HotelPmsView(
                             store: store, externalTab: 4, hideTopNav: true),
-                        'pos_resto' => PosRegisterView(
+                        'room_service' => HotelServicesView(
+                            store: store,
+                            initialTab: 0,
+                            onOpenFullRestaurantPos: () =>
+                                setState(() => _section = 'pos_resto_full'),
+                          ),
+                        'mice' => HotelServicesView(
+                            store: store,
+                            initialTab: 1,
+                          ),
+                        'valet_parking' => HotelServicesView(
+                            store: store,
+                            initialTab: 2,
+                          ),
+                        'pos_resto_full' => PosRegisterView(
                             store: store,
                             onOpenFloorPlan: () =>
                                 setState(() => _section = 'rack'),
                           ),
-                        'parking' => ParkingKidsView(store: store),
-                        'backoffice' => BackOfficeScreen(store: store),
+                        'hotel_finance' =>
+                            HotelFinanceView(store: store, initialTab: 0),
+                        'city_ledger' =>
+                            HotelFinanceView(store: store, initialTab: 1),
                         _ => _buildExecutiveDashboard(
                             p,
                             inHouseCount: inHouse.length,
@@ -668,9 +709,9 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                         backgroundColor: _gold,
                         foregroundColor: const Color(0xFF091326),
                       ),
-                      onPressed: () => setState(() => _section = 'pos_resto'),
+                      onPressed: () => setState(() => _section = 'room_service'),
                       icon: const Icon(Icons.room_service_rounded, size: 16),
-                      label: const Text('Room Service / Resto'),
+                      label: const Text('Room Service & Extras'),
                     ),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
