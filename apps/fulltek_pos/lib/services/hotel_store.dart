@@ -60,6 +60,11 @@ class HotelStore extends ChangeNotifier {
   List<HotelSpaAppointment> spaAppointments = [];
   List<HotelConciergeTransfer> conciergeTransfers = [];
   List<HotelMiceEvent> miceEvents = [];
+  HotelAiConciergeConfig aiConciergeConfig = const HotelAiConciergeConfig();
+  List<HotelSmartPricingRec> smartPricingRecs = [];
+  List<HotelFraudAlert> fraudAlerts = [];
+  List<HotelGroupProperty> groupProperties = [];
+  List<HotelRfidKeyCard> rfidKeyCards = [];
   double cityTaxPerNightMru = 0;
   double tptPerNightMru = 0;
   double vatRatePct = 16.0;
@@ -533,6 +538,30 @@ class HotelStore extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => HotelMiceEvent.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    if (m['aiConciergeConfig'] is Map) {
+      aiConciergeConfig = HotelAiConciergeConfig.fromJson(
+          Map<String, dynamic>.from(m['aiConciergeConfig'] as Map));
+    }
+    final spr = (m['smartPricingRecs'] as List?) ?? const [];
+    smartPricingRecs = spr
+        .whereType<Map>()
+        .map((e) => HotelSmartPricingRec.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final fa = (m['fraudAlerts'] as List?) ?? const [];
+    fraudAlerts = fa
+        .whereType<Map>()
+        .map((e) => HotelFraudAlert.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final gpList = (m['groupProperties'] as List?) ?? const [];
+    groupProperties = gpList
+        .whereType<Map>()
+        .map((e) => HotelGroupProperty.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final rkc = (m['rfidKeyCards'] as List?) ?? const [];
+    rfidKeyCards = rkc
+        .whereType<Map>()
+        .map((e) => HotelRfidKeyCard.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     if (m['directBookingSettings'] is Map) {
       directBookingSettings = HotelDirectBookingSettings.fromJson(
         Map<String, dynamic>.from(m['directBookingSettings'] as Map),
@@ -589,6 +618,12 @@ class HotelStore extends ChangeNotifier {
         'conciergeTransfers':
             conciergeTransfers.take(250).map((e) => e.toJson()).toList(),
         'miceEvents': miceEvents.take(150).map((e) => e.toJson()).toList(),
+        'aiConciergeConfig': aiConciergeConfig.toJson(),
+        'smartPricingRecs':
+            smartPricingRecs.take(100).map((e) => e.toJson()).toList(),
+        'fraudAlerts': fraudAlerts.take(150).map((e) => e.toJson()).toList(),
+        'groupProperties': groupProperties.map((e) => e.toJson()).toList(),
+        'rfidKeyCards': rfidKeyCards.take(200).map((e) => e.toJson()).toList(),
         'directBookingSettings': directBookingSettings.toJson(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
@@ -936,6 +971,13 @@ class HotelStore extends ChangeNotifier {
     final rmIdx = rooms.indexWhere((rm) => rm.id == r.roomId);
     if (rmIdx >= 0 && !rooms[rmIdx].isOutOfOrder) {
       rooms[rmIdx] = rooms[rmIdx].copyWith(housekeepingStatus: 'SALE');
+    }
+    // Auto-deactivate any active RFID / Mobile Keys for this reservation
+    for (var i = 0; i < rfidKeyCards.length; i++) {
+      if (rfidKeyCards[i].reservationId == reservationId &&
+          rfidKeyCards[i].status == 'ACTIVE') {
+        rfidKeyCards[i] = rfidKeyCards[i].copyWith(status: 'EXPIRED');
+      }
     }
     _persist();
   }
@@ -3586,5 +3628,487 @@ class HotelStore extends ChangeNotifier {
       depositMru: depositMru,
     );
     _persist();
+  }
+
+  // ==================== SPRINT 10 : INTELLIGENCE (CONCIERGE, YIELD, ANTI-FRAUDE), MULTI-HÔTELS & RFID ====================
+
+  void updateAiConciergeConfig(HotelAiConciergeConfig cfg) {
+    aiConciergeConfig = cfg;
+    _persist();
+  }
+
+  /// Concierge WhatsApp 24/7 (FR/AR/EN): queries real PMS availability, dynamic rates,
+  /// Wi-Fi / check-in info, and can auto-create a Housekeeping / Guest request.
+  ({String reply, bool ticketCreated}) simulateConciergeReply(
+    String incomingMessage, {
+    String lang = 'FR',
+    String roomNumber = '',
+    String guestName = 'Client WhatsApp',
+  }) {
+    final msg = incomingMessage.toLowerCase();
+    final freeNow = rooms.where((r) {
+      if (r.isOutOfOrder) return false;
+      final next = _todayYmd(
+          (DateTime.tryParse(businessDate) ?? DateTime.now())
+              .add(const Duration(days: 1)));
+      return isRoomAvailable(r.id, businessDate, next);
+    }).length;
+    final minRate = roomTypes.isEmpty
+        ? 15000.0
+        : roomTypes
+            .map((e) => e.baseRateMru)
+            .reduce((a, b) => a < b ? a : b);
+
+    // 1. Housekeeping / Room request detection
+    final asksHk = msg.contains('serviette') ||
+        msg.contains('ménage') ||
+        msg.contains('menage') ||
+        msg.contains('towel') ||
+        msg.contains('clean') ||
+        msg.contains('مناشف') ||
+        msg.contains('تنظيف');
+    if (asksHk) {
+      bool created = false;
+      if (aiConciergeConfig.autoCreateHousekeepingTicket) {
+        guestPortalRequests.insert(
+          0,
+          HotelGuestPortalRequest(
+            id: 'GQR-AI-${DateTime.now().microsecondsSinceEpoch}',
+            createdAt: DateTime.now()
+                .toIso8601String()
+                .substring(0, 16)
+                .replaceAll('T', ' '),
+            roomNumber: roomNumber.isEmpty ? 'Réception' : roomNumber,
+            guestName: guestName,
+            category: 'HOUSEKEEPING',
+            title: 'Demande WhatsApp Concierge',
+            details: incomingMessage.trim(),
+            status: 'NEW',
+          ),
+        );
+        created = true;
+        _persist();
+      }
+      if (lang == 'AR') {
+        return (
+          reply:
+              'تم تسجيل طلبكم بنجاح وإرساله فوراً إلى فريق التدبير المنزلي${roomNumber.isNotEmpty ? " للغرفة $roomNumber" : ""}. سنكون عندكم خلال دقائق.',
+          ticketCreated: created,
+        );
+      }
+      if (lang == 'EN') {
+        return (
+          reply:
+              'Your request has been logged and sent directly to our Housekeeping team${roomNumber.isNotEmpty ? " for Room $roomNumber" : ""}. We will assist you shortly.',
+          ticketCreated: created,
+        );
+      }
+      return (
+        reply:
+            'Votre demande a bien été transmise en temps réel à notre équipe Gouvernance${roomNumber.isNotEmpty ? " pour la chambre $roomNumber" : ""}. Un membre de l\'équipe intervient rapidement.',
+        ticketCreated: created,
+      );
+    }
+
+    // 2. Availability / Price / Booking inquiry
+    final asksAvail = msg.contains('dispo') ||
+        msg.contains('prix') ||
+        msg.contains('tarif') ||
+        msg.contains('chambre') ||
+        msg.contains('réserv') ||
+        msg.contains('price') ||
+        msg.contains('room') ||
+        msg.contains('book') ||
+        msg.contains('غرفة') ||
+        msg.contains('سعر') ||
+        msg.contains('حجز');
+    if (asksAvail) {
+      final url =
+          '${kSharedDocApiBase.replaceAll(RegExp(r'/+$'), '')}/book/${Uri.encodeComponent(tenantCode)}';
+      if (lang == 'AR') {
+        return (
+          reply:
+              'مرحباً بكم. لدينا حالياً $freeNow غرفة متاحة لليوم ابتداءً من ${minRate.toStringAsFixed(0)} أوقية/ليلة. يمكنكم الحجز المباشر بدون عمولة عبر الرابط: $url',
+          ticketCreated: false,
+        );
+      }
+      if (lang == 'EN') {
+        return (
+          reply:
+              'Welcome. We currently have $freeNow room(s) available for tonight starting from ${minRate.toStringAsFixed(0)} MRU/night. Book direct (0% commission) here: $url',
+          ticketCreated: false,
+        );
+      }
+      return (
+        reply:
+            'Bonjour. Nous disposons actuellement de $freeNow chambre(s) libre(s) pour ce soir à partir de ${minRate.toStringAsFixed(0)} MRU/nuit. Réservez en direct (0 % commission) : $url',
+        ticketCreated: false,
+      );
+    }
+
+    // 3. Wi-Fi / Check-in / Check-out info
+    if (lang == 'AR') {
+      return (
+        reply:
+            'مرحباً بكم في فندقنا. تسجيل الدخول من الساعة ${aiConciergeConfig.checkInTime} والمغادرة حتى ${aiConciergeConfig.checkOutTime}. شبكة الواي فاي: ${aiConciergeConfig.wifiDetails}. كيف يمكننا مساعدتكم؟',
+        ticketCreated: false,
+      );
+    }
+    if (lang == 'EN') {
+      return (
+        reply:
+            'Welcome. Check-in is from ${aiConciergeConfig.checkInTime} and Check-out until ${aiConciergeConfig.checkOutTime}. Wi-Fi network: ${aiConciergeConfig.wifiDetails}. How may we assist you?',
+        ticketCreated: false,
+      );
+    }
+    return (
+      reply:
+          'Bonjour. Le Check-In est ouvert à partir de ${aiConciergeConfig.checkInTime} et le Check-Out jusqu\'à ${aiConciergeConfig.checkOutTime}. Réseau Wi-Fi : ${aiConciergeConfig.wifiDetails}. Comment pouvons-nous vous aider ?',
+      ticketCreated: false,
+    );
+  }
+
+  /// Smart Pricing (Yield Analysis): evaluates 7-day occupancy & pickup per room type
+  /// and proposes actionable rate adjustments.
+  List<HotelSmartPricingRec> generateSmartPricingRecommendations({int days = 7}) {
+    final startDt = DateTime.tryParse(businessDate) ?? DateTime.now();
+    final recs = <HotelSmartPricingRec>[];
+    for (var i = 0; i < days; i++) {
+      final d = startDt.add(Duration(days: i));
+      final ymd = _todayYmd(d);
+      final nextYmd = _todayYmd(d.add(const Duration(days: 1)));
+      for (final rt in roomTypes) {
+        final rtRooms = rooms.where((r) => r.roomTypeId == rt.id && !r.isOutOfOrder).toList();
+        if (rtRooms.isEmpty) continue;
+        int occupied = 0;
+        for (final rm in rtRooms) {
+          if (!isRoomAvailable(rm.id, ymd, nextYmd)) occupied++;
+        }
+        final occPct = (occupied / rtRooms.length) * 100.0;
+        final q = quoteDynamicRate(
+          roomTypeId: rt.id,
+          ratePlanCode: 'RO',
+          checkInDate: ymd,
+          checkOutDate: nextYmd,
+        );
+        final curRate = q.finalNightlyMru;
+
+        double delta = 0;
+        String reason = '';
+        if (occPct >= 75) {
+          delta = occPct >= 90 ? 25 : 15;
+          reason =
+              'Forte tension (${occPct.toStringAsFixed(0)}% occupé) — hausse tarifaire recommandée pour maximiser l\'ADR.';
+        } else if (i <= 1 && occPct < 35) {
+          delta = -12;
+          reason =
+              'Sous-occupation J+$i (${occPct.toStringAsFixed(0)}%) — offre flash Last-Minute pour capter le remplissage.';
+        } else if (d.weekday == DateTime.friday || d.weekday == DateTime.saturday) {
+          delta = 10;
+          reason = 'Demande Week-End — ajustement préventif +10% sur le tarif de base.';
+        }
+        if (delta != 0) {
+          final recRate = (curRate * (1 + delta / 100.0)).roundToDouble();
+          recs.add(HotelSmartPricingRec(
+            id: 'SPR-$ymd-${rt.id}',
+            date: ymd,
+            roomTypeId: rt.id,
+            roomTypeName: rt.name,
+            currentRateMru: curRate,
+            recommendedRateMru: recRate,
+            deltaPct: delta,
+            projectedOccupancyPct: occPct,
+            reason: reason,
+          ));
+        }
+      }
+    }
+    smartPricingRecs = recs;
+    _persist();
+    return recs;
+  }
+
+  /// Applies a Smart Pricing recommendation by creating a targeted 1-day Season Rule.
+  bool applySmartPricingRecommendation(String recId) {
+    final idx = smartPricingRecs.indexWhere((r) => r.id == recId);
+    if (idx < 0) return false;
+    final rec = smartPricingRecs[idx];
+    if (rec.applied) return true;
+    seasonRules.insert(
+      0,
+      HotelSeasonRule(
+        id: 'SEA-AI-${DateTime.now().microsecondsSinceEpoch}',
+        name: 'Smart Pricing ${rec.roomTypeName} (${rec.date})',
+        startDate: rec.date,
+        endDate: rec.date,
+        priceMultiplierPct: rec.deltaPct,
+        minLos: 1,
+        active: true,
+      ),
+    );
+    smartPricingRecs[idx] = rec.copyWith(applied: true);
+    logAudit(
+      actor: 'Smart Pricing',
+      action: 'YIELD_APPLIED',
+      summary:
+          'Tarif ${rec.roomTypeName} le ${rec.date} ajusté de ${rec.deltaPct > 0 ? "+" : ""}${rec.deltaPct.toStringAsFixed(0)}% (${rec.currentRateMru.toStringAsFixed(0)} -> ${rec.recommendedRateMru.toStringAsFixed(0)} MRU)',
+      severity: 'INFO',
+      persistNow: false,
+    );
+    _persist();
+    return true;
+  }
+
+  /// Anti-Fraud Audit Scan: detects occupied rooms without night charge, high credit notes,
+  /// excessive unpaid balances, and active blacklisted guests.
+  List<HotelFraudAlert> runAntiFraudScan() {
+    final now = DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ');
+    final found = <HotelFraudAlert>[];
+    int seq = 1;
+
+    for (final r in reservations) {
+      final rmNum = roomNumberFor(r.roomId);
+      // 1. Occupied room with no NIGHT line posted for businessDate
+      if (r.isInHouse) {
+        final hasNight = r.folioLines
+            .any((l) => l.kind == 'NIGHT' && l.date == businessDate);
+        if (!hasNight) {
+          found.add(HotelFraudAlert(
+            id: 'FRD-NONIGHT-${r.id}',
+            code: 'FRD-${(seq++).toString().padLeft(3, '0')}',
+            detectedAt: now,
+            category: 'OCCUPIED_NO_NIGHT',
+            severity: 'CRITIQUE',
+            roomNumber: rmNum,
+            reservationCode: r.code,
+            summary:
+                'Ch. $rmNum occupée (${r.guestName}) sans nuitée postée au $businessDate — risque d\'oubli de facturation.',
+          ));
+        }
+      }
+
+      // 2. High credit notes / avoirs (>= 10 000 MRU)
+      for (final l in r.folioLines.where((x) => x.kind == 'CREDIT_NOTE')) {
+        if (l.amountMru >= 10000) {
+          found.add(HotelFraudAlert(
+            id: 'FRD-AV-${l.id}',
+            code: 'FRD-${(seq++).toString().padLeft(3, '0')}',
+            detectedAt: now,
+            category: 'HIGH_CREDIT_NOTE',
+            severity: 'HAUTE',
+            roomNumber: rmNum,
+            reservationCode: r.code,
+            summary:
+                'Avoir élevé -${l.amountMru.toStringAsFixed(0)} MRU sur ${r.code} (Ch. $rmNum) · ${l.detail}',
+          ));
+        }
+      }
+
+      // 3. Excessive unpaid balance (exceeds creditLimit or > 150 000 MRU)
+      if ((r.isInHouse || r.status == 'CHECKED_OUT') &&
+          ((r.creditLimitMru > 0 && r.balanceDueMru > r.creditLimitMru) ||
+              r.balanceDueMru > 150000)) {
+        found.add(HotelFraudAlert(
+          id: 'FRD-BAL-${r.id}',
+          code: 'FRD-${(seq++).toString().padLeft(3, '0')}',
+          detectedAt: now,
+          category: 'HIGH_UNPAID_BALANCE',
+          severity: 'HAUTE',
+          roomNumber: rmNum,
+          reservationCode: r.code,
+          summary:
+              'Solde impayé élevé (${r.balanceDueMru.toStringAsFixed(0)} MRU) sur ${r.code} (${r.guestName}, Ch. $rmNum).',
+        ));
+      }
+
+      // 4. Active reservation for a Blacklisted guest
+      if (r.isInHouse || r.status == 'CONFIRMED') {
+        final matchBl = guestProfiles.any((g) =>
+            g.vipTier == 'BLACKLIST' &&
+            (g.fullName.toLowerCase() == r.guestName.toLowerCase() ||
+                (g.phone.isNotEmpty && g.phone == r.guestPhone)));
+        if (matchBl) {
+          found.add(HotelFraudAlert(
+            id: 'FRD-BL-${r.id}',
+            code: 'FRD-${(seq++).toString().padLeft(3, '0')}',
+            detectedAt: now,
+            category: 'BLACKLIST_ACTIVE',
+            severity: 'CRITIQUE',
+            roomNumber: rmNum,
+            reservationCode: r.code,
+            summary:
+                'Alerte Sécurité : client sur liste noire (${r.guestName}) actif sur ${r.code} (Ch. $rmNum).',
+          ));
+        }
+      }
+    }
+
+    // Preserve previously resolved states
+    final resolvedIds =
+        fraudAlerts.where((a) => a.resolved).map((a) => a.id).toSet();
+    fraudAlerts = found
+        .map((a) => resolvedIds.contains(a.id) ? a.copyWith(resolved: true) : a)
+        .toList();
+    _persist();
+    return fraudAlerts;
+  }
+
+  void resolveFraudAlert(String alertId) {
+    final idx = fraudAlerts.indexWhere((a) => a.id == alertId);
+    if (idx < 0) return;
+    fraudAlerts[idx] = fraudAlerts[idx].copyWith(resolved: true);
+    _persist();
+  }
+
+  // --- Multi-Hôtels (Chaînes & Groupes) ---
+
+  HotelGroupProperty currentPropertySnapshot(String hotelName) {
+    final avail = availableRoomsCount;
+    final occ = inHouseReservations.length;
+    final todayRev = inHouseReservations.fold(
+        0.0, (s, r) => s + r.nightlyRateMru);
+    final adr = occ > 0 ? todayRev / occ : 0.0;
+    final monthRev = nightAudits.take(30).fold(
+            0.0, (s, a) => s + a.roomRevenueMru + a.fbRevenueMru + a.otherRevenueMru) +
+        todayRev;
+    return HotelGroupProperty(
+      id: 'PROP-CURRENT',
+      code: tenantCode.toUpperCase(),
+      name: hotelName.isEmpty ? 'Établissement Principal' : hotelName,
+      city: 'Nouakchott',
+      totalRooms: avail,
+      occupiedRooms: occ,
+      adrMru: adr,
+      todayRevenueMru: todayRev,
+      monthlyRevenueMru: monthRev,
+      shareVipBlacklist: true,
+      shareCorporateAccounts: true,
+    );
+  }
+
+  void upsertGroupProperty(HotelGroupProperty prop) {
+    final idx = groupProperties.indexWhere((p) => p.id == prop.id);
+    if (idx >= 0) {
+      groupProperties[idx] = prop;
+    } else {
+      groupProperties.add(prop);
+    }
+    _persist();
+  }
+
+  void deleteGroupProperty(String id) {
+    groupProperties.removeWhere((p) => p.id == id);
+    _persist();
+  }
+
+  ({
+    int propertiesCount,
+    int totalRooms,
+    int occupiedRooms,
+    double consolidatedOccupancyPct,
+    double consolidatedAdrMru,
+    double consolidatedRevParMru,
+    double consolidatedTodayRevMru,
+    double consolidatedMonthRevMru,
+  }) consolidatedGroupKpis(String currentHotelName) {
+    final all = [currentPropertySnapshot(currentHotelName), ...groupProperties];
+    final totR = all.fold(0, (s, p) => s + p.totalRooms);
+    final occR = all.fold(0, (s, p) => s + p.occupiedRooms);
+    final revDay = all.fold(0.0, (s, p) => s + p.todayRevenueMru);
+    final revMonth = all.fold(0.0, (s, p) => s + p.monthlyRevenueMru);
+    final occPct = totR <= 0 ? 0.0 : (occR / totR) * 100.0;
+    final adr = occR <= 0 ? 0.0 : revDay / occR;
+    final revPar = totR <= 0 ? 0.0 : revDay / totR;
+    return (
+      propertiesCount: all.length,
+      totalRooms: totR,
+      occupiedRooms: occR,
+      consolidatedOccupancyPct: occPct,
+      consolidatedAdrMru: adr,
+      consolidatedRevParMru: revPar,
+      consolidatedTodayRevMru: revDay,
+      consolidatedMonthRevMru: revMonth,
+    );
+  }
+
+  // --- Hardware Serrures Connectées RFID / Mobile Key ---
+
+  ({HotelRfidKeyCard? card, String? error}) encodeRfidKeyCard({
+    required String reservationId,
+    String provider = 'TTLOCK',
+    bool generateMobilePin = true,
+    String encodedBy = 'Réception',
+  }) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return (card: null, error: 'Réservation introuvable.');
+    final r = reservations[idx];
+    final rmNum = roomNumberFor(r.roomId);
+    final ms = DateTime.now().microsecondsSinceEpoch;
+    final uidHex = ms.toRadixString(16).toUpperCase().padLeft(8, '0');
+    final uid =
+        '${uidHex.substring(uidHex.length - 8, uidHex.length - 6)}:${uidHex.substring(uidHex.length - 6, uidHex.length - 4)}:${uidHex.substring(uidHex.length - 4, uidHex.length - 2)}:${uidHex.substring(uidHex.length - 2)}';
+    final pin = generateMobilePin
+        ? '${(100000 + (ms % 899999))}'
+        : '';
+    final now =
+        DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ');
+    final card = HotelRfidKeyCard(
+      id: 'KEY-$ms',
+      cardUid: uid,
+      provider: provider,
+      roomId: r.roomId,
+      roomNumber: rmNum,
+      reservationId: r.id,
+      guestName: r.guestName,
+      validFrom: '${r.checkInDate} ${aiConciergeConfig.checkInTime}',
+      validUntil: '${r.checkOutDate} ${aiConciergeConfig.checkOutTime}',
+      mobileKeyPin: pin,
+      status: 'ACTIVE',
+      encodedAt: now,
+      encodedBy: encodedBy,
+    );
+    rfidKeyCards.insert(0, card);
+    logAudit(
+      actor: encodedBy,
+      action: 'RFID_KEY_ENCODED',
+      roomNumber: rmNum,
+      reservationCode: r.code,
+      summary:
+          'Carte RFID $provider encodée ($uid) pour Ch. $rmNum (${r.guestName}) · Valide jusqu\'au ${r.checkOutDate}',
+      severity: 'INFO',
+      persistNow: false,
+    );
+    _persist();
+    return (card: card, error: null);
+  }
+
+  void revokeRfidKeyCard(String cardId, {String actor = 'Réception'}) {
+    final idx = rfidKeyCards.indexWhere((c) => c.id == cardId);
+    if (idx < 0) return;
+    final c = rfidKeyCards[idx];
+    rfidKeyCards[idx] = c.copyWith(status: 'REVOKED');
+    logAudit(
+      actor: actor,
+      action: 'RFID_KEY_REVOKED',
+      roomNumber: c.roomNumber,
+      summary:
+          'Carte RFID ${c.cardUid} (Ch. ${c.roomNumber} · ${c.guestName}) désactivée.',
+      severity: 'WARN',
+      persistNow: false,
+    );
+    _persist();
+  }
+
+  int revokeAllKeysForReservation(String reservationId) {
+    int count = 0;
+    for (var i = 0; i < rfidKeyCards.length; i++) {
+      if (rfidKeyCards[i].reservationId == reservationId &&
+          rfidKeyCards[i].status == 'ACTIVE') {
+        rfidKeyCards[i] = rfidKeyCards[i].copyWith(status: 'EXPIRED');
+        count++;
+      }
+    }
+    if (count > 0) _persist();
+    return count;
   }
 }

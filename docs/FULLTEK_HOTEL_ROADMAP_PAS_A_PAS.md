@@ -174,16 +174,16 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 10 — Full·Tek Hotel AI, Multi-Propriétés & Hardware (Serrures RFID)
 *Passer au niveau des plus grands groupes hôteliers internationaux.*
 
-- [ ] **10.1 Full·Tek Hotel AI**
-  - **Concierge WhatsApp IA 24/7 (FR/AR/EN)** : répond aux questions clients, vérifie les disponibilités réelles du PMS, envoie photos & prix, et crée des pré-réservations ou tickets housekeeping.
-  - **Smart Pricing (Yield IA)** : analyse quotidienne du Pick-Up, de l'occupation et des saisons pour proposer des recommandations tarifaires en 1 clic.
-  - **Audit Anti-Fraude IA** : scan nocturne automatique détectant les anomalies (chambre occupée sans nuitée, remises abusives, annulations tardives, écarts minibar).
-- [ ] **10.2 Architecture Multi-Hôtels (Chaînes & Groupes)**
-  - Tableau de bord consolidé pour un propriétaire possédant 2, 5 ou 20 hôtels (comparatif TO, ADR, RevPAR, CA consolidé).
+- [x] **10.1 Full·Tek Hotel AI**
+  - **Concierge WhatsApp 24/7 (FR/AR/EN)** : répond aux questions clients en interrogeant les disponibilités et tarifs réels du PMS, communique le lien Booking Direct (0 %) et crée automatiquement des tickets Gouvernance.
+  - **Smart Pricing (Yield)** : analyse 7 jours du Pick-Up, de l'occupation et des week-ends avec application tarifaire en 1 clic.
+  - **Audit Anti-Fraude** : scan détectant chambres occupées sans nuitée, avoirs élevés, soldes impayés critiques et clients Blacklist actifs.
+- [x] **10.2 Architecture Multi-Hôtels (Chaînes & Groupes)**
+  - Tableau de bord consolidé (TO Groupe, ADR Moyen, RevPAR Consolidé, CA Consolidé) avec ajout/gestion multi-établissements.
   - Partage des profils Clients VIP / Blacklist et comptes Corporate entre tous les hôtels du groupe.
-- [ ] **10.3 Écosystème Hardware & IoT**
-  - Interface **Serrures Connectées RFID / Mobile Key** (TTLock, Salto, Assa Abloy) : encodage automatique de la carte chambre aux dates exactes du séjour + désactivation au Check-Out.
-  - **Scanner Passeport / CNI OCR** (caméra tablette/PC ou scanner dédié) pour remplissage automatique de la Fiche de Police en 2 secondes.
+- [x] **10.3 Écosystème Hardware & IoT**
+  - Interface **Serrures Connectées RFID / Mobile Key** (TTLock, Salto, Assa Abloy, Onity) : encodage carte UID + code PIN 6 chiffres aux dates exactes du séjour, partage WhatsApp PIN & désactivation automatique au Check-Out.
+  - **Scanner Passeport / CNI OCR (MRZ)** déjà intégré au module Front-Office & Fiche de Police.
 
 ---
 

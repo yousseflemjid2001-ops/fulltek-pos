@@ -8,6 +8,7 @@ import 'hotel_crm_view.dart';
 import 'hotel_direct_portal_view.dart';
 import 'hotel_finance_view.dart';
 import 'hotel_housekeeping_pro_view.dart';
+import 'hotel_intelligence_hub_view.dart';
 import 'hotel_lifestyle_mice_view.dart';
 import 'hotel_night_audit_pro_view.dart';
 import 'hotel_pms_view.dart';
@@ -131,6 +132,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
         return (
           'Tarification Dynamique (Yield / RMS), Devises & Taxes',
           'Saisons, Restrictions (MinLOS / Stop-Sell), Codes Promo, Taux MRU/EUR/USD & Déclaration Taxe de Séjour'
+        );
+      case 'intelligence_hub':
+        return (
+          'Pilotage Intelligent, Multi-Hôtels & Serrures RFID',
+          'Smart Pricing Yield, Audit Anti-Fraude, Concierge WhatsApp 24/7 (FR/AR/EN), Chaînes Multi-Hôtels & Serrures Connectées'
         );
       case 'hotel_finance':
         return (
@@ -342,6 +348,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                         label: 'Tarifs, Yield & Devises',
                       ),
                       _navItem(
+                        id: 'intelligence_hub',
+                        icon: Icons.shield_outlined,
+                        label: 'Pilotage, Groupe & RFID',
+                      ),
+                      _navItem(
                         id: 'hotel_finance',
                         icon: Icons.analytics_rounded,
                         label: 'Finance Hôtel & USALI',
@@ -547,6 +558,8 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                           ),
                         'revenue_rms' =>
                             HotelRevenueView(store: store, initialTab: 0),
+                        'intelligence_hub' =>
+                            HotelIntelligenceHubView(store: store, initialTab: 0),
                         'hotel_finance' =>
                             HotelFinanceView(store: store, initialTab: 0),
                         'city_ledger' =>

@@ -1647,5 +1647,86 @@ END:VCALENDAR''';
       );
       expect(evClash.error, isNotNull);
     });
+
+    test(
+        'Full-Tek Hotel Sprint 10: Concierge WhatsApp FR/AR/EN, Smart Pricing Yield, Anti-Fraude, Multi-Hôtels & Serrures RFID',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_intelligence_sprint10');
+
+      // 1. WhatsApp Concierge 24/7 (FR/AR/EN) + auto Housekeeping ticket
+      final availReply = hotel.simulateConciergeReply(
+        'Avez-vous une chambre disponible et quel est le prix ?',
+        lang: 'FR',
+      );
+      expect(availReply.reply, contains('MRU'));
+      expect(availReply.ticketCreated, isFalse);
+
+      final hkReply = hotel.simulateConciergeReply(
+        'Bonjour, besoin de serviettes propres svp',
+        lang: 'FR',
+        roomNumber: '101',
+      );
+      expect(hkReply.ticketCreated, isTrue);
+      expect(hotel.guestPortalRequests.first.category, 'HOUSEKEEPING');
+
+      final arReply = hotel.simulateConciergeReply('أحتاج مناشف', lang: 'AR');
+      expect(arReply.reply, contains('التدبير المنزلي'));
+
+      // 2. Smart Pricing Yield recommendations + 1-click apply
+      final recs = hotel.generateSmartPricingRecommendations(days: 7);
+      expect(recs, isNotEmpty);
+      final beforeSeasons = hotel.seasonRules.length;
+      expect(hotel.applySmartPricingRecommendation(recs.first.id), isTrue);
+      expect(hotel.seasonRules.length, beforeSeasons + 1);
+
+      // 3. Anti-Fraud Audit Scan detects high credit note & resolves it
+      final res = hotel.createReservation(
+        guestName: 'Client Audit Fraude',
+        roomId: 'RM-102',
+        checkInDate: hotel.businessDate,
+        checkOutDate: '2026-12-26',
+        nightlyRateMru: 15000,
+      );
+      hotel.checkIn(res.id);
+      hotel.postCreditNote(
+        res.id,
+        folioCode: 'A',
+        amountMru: 12000,
+        reason: 'Test avoir élevé',
+      );
+      final alerts = hotel.runAntiFraudScan();
+      expect(alerts.any((a) => a.category == 'HIGH_CREDIT_NOTE'), isTrue);
+      hotel.resolveFraudAlert(alerts.first.id);
+      expect(hotel.fraudAlerts.first.resolved, isTrue);
+
+      // 4. Multi-Property Group consolidation
+      hotel.upsertGroupProperty(const HotelGroupProperty(
+        id: 'PROP-NDB',
+        code: 'HTL-NDB',
+        name: 'Hôtel Atlantic Nouadhibou',
+        city: 'Nouadhibou',
+        totalRooms: 20,
+        occupiedRooms: 15,
+        adrMru: 20000,
+        todayRevenueMru: 300000,
+        monthlyRevenueMru: 6000000,
+      ));
+      final grp = hotel.consolidatedGroupKpis('Hôtel Palace Nouakchott');
+      expect(grp.propertiesCount, 2);
+      expect(grp.totalRooms, greaterThanOrEqualTo(20));
+
+      // 5. RFID / Mobile Key encoding & automatic deactivation on Check-Out
+      final keyRes = hotel.encodeRfidKeyCard(
+        reservationId: res.id,
+        provider: 'TTLOCK',
+        generateMobilePin: true,
+      );
+      expect(keyRes.error, isNull);
+      expect(keyRes.card!.status, 'ACTIVE');
+      expect(keyRes.card!.mobileKeyPin.length, 6);
+
+      hotel.checkOut(res.id);
+      expect(hotel.rfidKeyCards.first.status, 'EXPIRED');
+    });
   });
 }

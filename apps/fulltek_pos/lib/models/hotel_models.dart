@@ -2249,3 +2249,353 @@ class HotelMiceEvent {
         status: '${j['status'] ?? 'CONFIRME'}',
       );
 }
+
+// ==================== SPRINT 10 : INTELLIGENCE (YIELD / ANTI-FRAUDE / CONCIERGE), MULTI-HÔTELS & RFID ====================
+
+class HotelAiConciergeConfig {
+  final bool enabled;
+  final String whatsappBusinessNumber;
+  final bool langFr;
+  final bool langAr;
+  final bool langEn;
+  final bool autoCreateHousekeepingTicket;
+  final String checkInTime;
+  final String checkOutTime;
+  final String wifiDetails;
+
+  const HotelAiConciergeConfig({
+    this.enabled = true,
+    this.whatsappBusinessNumber = '',
+    this.langFr = true,
+    this.langAr = true,
+    this.langEn = true,
+    this.autoCreateHousekeepingTicket = true,
+    this.checkInTime = '14:00',
+    this.checkOutTime = '12:00',
+    this.wifiDetails = 'FullTek-Hotel-VIP',
+  });
+
+  HotelAiConciergeConfig copyWith({
+    bool? enabled,
+    String? whatsappBusinessNumber,
+    bool? langFr,
+    bool? langAr,
+    bool? langEn,
+    bool? autoCreateHousekeepingTicket,
+    String? checkInTime,
+    String? checkOutTime,
+    String? wifiDetails,
+  }) =>
+      HotelAiConciergeConfig(
+        enabled: enabled ?? this.enabled,
+        whatsappBusinessNumber:
+            whatsappBusinessNumber ?? this.whatsappBusinessNumber,
+        langFr: langFr ?? this.langFr,
+        langAr: langAr ?? this.langAr,
+        langEn: langEn ?? this.langEn,
+        autoCreateHousekeepingTicket:
+            autoCreateHousekeepingTicket ?? this.autoCreateHousekeepingTicket,
+        checkInTime: checkInTime ?? this.checkInTime,
+        checkOutTime: checkOutTime ?? this.checkOutTime,
+        wifiDetails: wifiDetails ?? this.wifiDetails,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'whatsappBusinessNumber': whatsappBusinessNumber,
+        'langFr': langFr,
+        'langAr': langAr,
+        'langEn': langEn,
+        'autoCreateHousekeepingTicket': autoCreateHousekeepingTicket,
+        'checkInTime': checkInTime,
+        'checkOutTime': checkOutTime,
+        'wifiDetails': wifiDetails,
+      };
+
+  factory HotelAiConciergeConfig.fromJson(Map<String, dynamic> j) =>
+      HotelAiConciergeConfig(
+        enabled: j['enabled'] != false,
+        whatsappBusinessNumber: '${j['whatsappBusinessNumber'] ?? ''}',
+        langFr: j['langFr'] != false,
+        langAr: j['langAr'] != false,
+        langEn: j['langEn'] != false,
+        autoCreateHousekeepingTicket:
+            j['autoCreateHousekeepingTicket'] != false,
+        checkInTime: '${j['checkInTime'] ?? '14:00'}',
+        checkOutTime: '${j['checkOutTime'] ?? '12:00'}',
+        wifiDetails: '${j['wifiDetails'] ?? 'FullTek-Hotel-VIP'}',
+      );
+}
+
+class HotelSmartPricingRec {
+  final String id;
+  final String date;
+  final String roomTypeId;
+  final String roomTypeName;
+  final double currentRateMru;
+  final double recommendedRateMru;
+  final double deltaPct;
+  final double projectedOccupancyPct;
+  final String reason;
+  final bool applied;
+
+  const HotelSmartPricingRec({
+    required this.id,
+    required this.date,
+    required this.roomTypeId,
+    required this.roomTypeName,
+    required this.currentRateMru,
+    required this.recommendedRateMru,
+    required this.deltaPct,
+    required this.projectedOccupancyPct,
+    required this.reason,
+    this.applied = false,
+  });
+
+  HotelSmartPricingRec copyWith({bool? applied}) => HotelSmartPricingRec(
+        id: id,
+        date: date,
+        roomTypeId: roomTypeId,
+        roomTypeName: roomTypeName,
+        currentRateMru: currentRateMru,
+        recommendedRateMru: recommendedRateMru,
+        deltaPct: deltaPct,
+        projectedOccupancyPct: projectedOccupancyPct,
+        reason: reason,
+        applied: applied ?? this.applied,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'date': date,
+        'roomTypeId': roomTypeId,
+        'roomTypeName': roomTypeName,
+        'currentRateMru': currentRateMru,
+        'recommendedRateMru': recommendedRateMru,
+        'deltaPct': deltaPct,
+        'projectedOccupancyPct': projectedOccupancyPct,
+        'reason': reason,
+        'applied': applied,
+      };
+
+  factory HotelSmartPricingRec.fromJson(Map<String, dynamic> j) =>
+      HotelSmartPricingRec(
+        id: '${j['id'] ?? ''}',
+        date: '${j['date'] ?? ''}',
+        roomTypeId: '${j['roomTypeId'] ?? ''}',
+        roomTypeName: '${j['roomTypeName'] ?? ''}',
+        currentRateMru: (j['currentRateMru'] as num?)?.toDouble() ?? 0,
+        recommendedRateMru: (j['recommendedRateMru'] as num?)?.toDouble() ?? 0,
+        deltaPct: (j['deltaPct'] as num?)?.toDouble() ?? 0,
+        projectedOccupancyPct:
+            (j['projectedOccupancyPct'] as num?)?.toDouble() ?? 0,
+        reason: '${j['reason'] ?? ''}',
+        applied: j['applied'] == true,
+      );
+}
+
+class HotelFraudAlert {
+  final String id;
+  final String code; // FRD-001
+  final String detectedAt;
+  /// OCCUPIED_NO_NIGHT | HIGH_CREDIT_NOTE | HIGH_UNPAID_BALANCE | BLACKLIST_ACTIVE
+  final String category;
+  /// CRITIQUE | HAUTE | MOYENNE
+  final String severity;
+  final String roomNumber;
+  final String reservationCode;
+  final String summary;
+  final bool resolved;
+
+  const HotelFraudAlert({
+    required this.id,
+    required this.code,
+    required this.detectedAt,
+    required this.category,
+    this.severity = 'HAUTE',
+    this.roomNumber = '',
+    this.reservationCode = '',
+    required this.summary,
+    this.resolved = false,
+  });
+
+  HotelFraudAlert copyWith({bool? resolved}) => HotelFraudAlert(
+        id: id,
+        code: code,
+        detectedAt: detectedAt,
+        category: category,
+        severity: severity,
+        roomNumber: roomNumber,
+        reservationCode: reservationCode,
+        summary: summary,
+        resolved: resolved ?? this.resolved,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'detectedAt': detectedAt,
+        'category': category,
+        'severity': severity,
+        'roomNumber': roomNumber,
+        'reservationCode': reservationCode,
+        'summary': summary,
+        'resolved': resolved,
+      };
+
+  factory HotelFraudAlert.fromJson(Map<String, dynamic> j) => HotelFraudAlert(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'FRD-001'}',
+        detectedAt: '${j['detectedAt'] ?? ''}',
+        category: '${j['category'] ?? 'OCCUPIED_NO_NIGHT'}',
+        severity: '${j['severity'] ?? 'HAUTE'}',
+        roomNumber: '${j['roomNumber'] ?? ''}',
+        reservationCode: '${j['reservationCode'] ?? ''}',
+        summary: '${j['summary'] ?? ''}',
+        resolved: j['resolved'] == true,
+      );
+}
+
+class HotelGroupProperty {
+  final String id;
+  final String code;
+  final String name;
+  final String city;
+  final int totalRooms;
+  final int occupiedRooms;
+  final double adrMru;
+  final double todayRevenueMru;
+  final double monthlyRevenueMru;
+  final bool shareVipBlacklist;
+  final bool shareCorporateAccounts;
+
+  const HotelGroupProperty({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.city,
+    required this.totalRooms,
+    this.occupiedRooms = 0,
+    this.adrMru = 0,
+    this.todayRevenueMru = 0,
+    this.monthlyRevenueMru = 0,
+    this.shareVipBlacklist = true,
+    this.shareCorporateAccounts = true,
+  });
+
+  double get occupancyPct =>
+      totalRooms <= 0 ? 0 : (occupiedRooms / totalRooms) * 100.0;
+  double get revParMru =>
+      totalRooms <= 0 ? 0 : (occupiedRooms * adrMru) / totalRooms;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'name': name,
+        'city': city,
+        'totalRooms': totalRooms,
+        'occupiedRooms': occupiedRooms,
+        'adrMru': adrMru,
+        'todayRevenueMru': todayRevenueMru,
+        'monthlyRevenueMru': monthlyRevenueMru,
+        'shareVipBlacklist': shareVipBlacklist,
+        'shareCorporateAccounts': shareCorporateAccounts,
+      };
+
+  factory HotelGroupProperty.fromJson(Map<String, dynamic> j) =>
+      HotelGroupProperty(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        city: '${j['city'] ?? 'Nouakchott'}',
+        totalRooms: (j['totalRooms'] as num?)?.toInt() ?? 20,
+        occupiedRooms: (j['occupiedRooms'] as num?)?.toInt() ?? 0,
+        adrMru: (j['adrMru'] as num?)?.toDouble() ?? 0,
+        todayRevenueMru: (j['todayRevenueMru'] as num?)?.toDouble() ?? 0,
+        monthlyRevenueMru: (j['monthlyRevenueMru'] as num?)?.toDouble() ?? 0,
+        shareVipBlacklist: j['shareVipBlacklist'] != false,
+        shareCorporateAccounts: j['shareCorporateAccounts'] != false,
+      );
+}
+
+class HotelRfidKeyCard {
+  final String id;
+  final String cardUid;
+  /// TTLOCK | SALTO | ASSA_ABLOY | ONITY
+  final String provider;
+  final String roomId;
+  final String roomNumber;
+  final String reservationId;
+  final String guestName;
+  final String validFrom;
+  final String validUntil;
+  final String mobileKeyPin;
+  /// ACTIVE | REVOKED | EXPIRED
+  final String status;
+  final String encodedAt;
+  final String encodedBy;
+
+  const HotelRfidKeyCard({
+    required this.id,
+    required this.cardUid,
+    this.provider = 'TTLOCK',
+    required this.roomId,
+    required this.roomNumber,
+    required this.reservationId,
+    required this.guestName,
+    required this.validFrom,
+    required this.validUntil,
+    this.mobileKeyPin = '',
+    this.status = 'ACTIVE',
+    this.encodedAt = '',
+    this.encodedBy = 'Réception',
+  });
+
+  HotelRfidKeyCard copyWith({String? status}) => HotelRfidKeyCard(
+        id: id,
+        cardUid: cardUid,
+        provider: provider,
+        roomId: roomId,
+        roomNumber: roomNumber,
+        reservationId: reservationId,
+        guestName: guestName,
+        validFrom: validFrom,
+        validUntil: validUntil,
+        mobileKeyPin: mobileKeyPin,
+        status: status ?? this.status,
+        encodedAt: encodedAt,
+        encodedBy: encodedBy,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'cardUid': cardUid,
+        'provider': provider,
+        'roomId': roomId,
+        'roomNumber': roomNumber,
+        'reservationId': reservationId,
+        'guestName': guestName,
+        'validFrom': validFrom,
+        'validUntil': validUntil,
+        'mobileKeyPin': mobileKeyPin,
+        'status': status,
+        'encodedAt': encodedAt,
+        'encodedBy': encodedBy,
+      };
+
+  factory HotelRfidKeyCard.fromJson(Map<String, dynamic> j) => HotelRfidKeyCard(
+        id: '${j['id'] ?? ''}',
+        cardUid: '${j['cardUid'] ?? ''}',
+        provider: '${j['provider'] ?? 'TTLOCK'}',
+        roomId: '${j['roomId'] ?? ''}',
+        roomNumber: '${j['roomNumber'] ?? ''}',
+        reservationId: '${j['reservationId'] ?? ''}',
+        guestName: '${j['guestName'] ?? ''}',
+        validFrom: '${j['validFrom'] ?? ''}',
+        validUntil: '${j['validUntil'] ?? ''}',
+        mobileKeyPin: '${j['mobileKeyPin'] ?? ''}',
+        status: '${j['status'] ?? 'ACTIVE'}',
+        encodedAt: '${j['encodedAt'] ?? ''}',
+        encodedBy: '${j['encodedBy'] ?? 'Réception'}',
+      );
+}
