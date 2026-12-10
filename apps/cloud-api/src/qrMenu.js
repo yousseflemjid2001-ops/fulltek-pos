@@ -17,6 +17,8 @@
  *  - POST /api/pos/qr/alerts/:id/ack           -> Acquitter un appel serveur / addition
  */
 
+const { handleAiOrderTurn } = require('./aiOrderAgent');
+
 function parseJsonSafe(raw, fallback = []) {
   try {
     const v = JSON.parse(raw);
@@ -866,6 +868,36 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
     <main id="menuGrid" class="grid"></main>
 
     <div class="footer-brand">Propulsé par <b>Full·Tek Resto</b> · Menu QR & Commande Directe</div>
+  </div>
+
+  <button id="aiFabBtn" onclick="openAiModal()" style="position:fixed;right:16px;bottom:84px;z-index:55;display:flex;align-items:center;gap:8px;padding:11px 16px;border-radius:999px;border:1.5px solid rgba(212,175,55,.65);background:linear-gradient(135deg,#091326,#102a4c);color:#f8fafc;font-weight:800;font-size:13px;box-shadow:0 12px 28px rgba(0,0,0,.38);cursor:pointer;">
+    <span style="width:24px;height:24px;border-radius:50%;background:rgba(212,175,55,.22);color:#d4af37;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:12px;">AI</span>
+    <span id="aiFabLabel">Commander par IA</span>
+  </button>
+
+  <!-- AI Ordering Assistant Modal (Chat + Voice) -->
+  <div id="aiModal" class="modal-bg hidden" onclick="if(event.target===this) closeAiModal()">
+    <div class="sheet" style="max-height:86vh;display:flex;flex-direction:column;">
+      <div class="sheet-handle"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div>
+          <h3 id="aiModalTitle" style="margin:0;font-size:17px;font-weight:900;">Assistant Commande IA</h3>
+          <div id="aiModalSub" style="font-size:11.5px;color:var(--muted);">Parlez ou écrivez votre commande — envoi direct en caisse</div>
+        </div>
+        <button class="action-chip" onclick="closeAiModal()">✕</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="action-chip" style="font-size:11.5px;" onclick="sendAiQuick(lang==='ar'?'اقترح لي أفضل الأطباق':'Quels sont vos plats populaires ?')">Menu populaire</button>
+        <button class="action-chip" style="font-size:11.5px;" onclick="sendAiQuick(lang==='ar'?'أريد الطلب للتوصيل':'Je veux commander en livraison')">Livraison</button>
+        <button class="action-chip" style="font-size:11.5px;" onclick="sendAiQuick(lang==='ar'?'نعم أكد الطلب وأرسله':'Oui, valide et envoie ma commande')">Valider commande</button>
+      </div>
+      <div id="aiChatList" style="flex:1;min-height:220px;max-height:46vh;overflow-y:auto;padding:10px;border-radius:12px;background:rgba(15,23,42,.45);border:1px solid var(--border);display:flex;flex-direction:column;gap:8px;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button id="aiMicBtn" type="button" onclick="toggleAiVoice()" title="Parler (Micro)" style="width:42px;height:42px;border-radius:12px;border:1px solid var(--border);background:rgba(212,175,55,.16);color:#d4af37;font-weight:900;font-size:16px;cursor:pointer;flex-shrink:0;">🎙</button>
+        <input id="aiMsgInput" type="text" placeholder="Ex: 2 chawarma et 1 jus table 4..." onkeydown="if(event.key==='Enter') sendAiMessage()" style="flex:1;padding:11px 12px;border-radius:12px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:13.5px;" />
+        <button id="aiSendBtn" type="button" onclick="sendAiMessage()" style="padding:0 16px;height:42px;border-radius:12px;border:none;background:var(--primary);color:#fff;font-weight:900;font-size:13px;cursor:pointer;">Envoyer</button>
+      </div>
+    </div>
   </div>
 
   <button id="cartBar" class="cart-bar hidden" onclick="openCart()">
@@ -1734,6 +1766,191 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       } catch {}
     }
 
+    // ==================== AI ORDERING AGENT (CHAT + VOICE) ====================
+    const aiHistory = [];
+    let aiRecognition = null;
+    let aiListening = false;
+
+    function openAiModal() {
+      const modal = document.getElementById('aiModal');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      document.getElementById('aiModalTitle').textContent =
+        lang === 'ar' ? 'مساعد الطلب الذكي (AI)' : 'Assistant Commande IA';
+      document.getElementById('aiModalSub').textContent =
+        lang === 'ar'
+          ? 'تحدث أو اكتب طلبك وسأرسله مباشرة إلى صندوق المطعم'
+          : 'Parlez ou écrivez votre commande — envoi direct en caisse';
+      if (aiHistory.length === 0) {
+        const greet = lang === 'ar'
+          ? 'مرحباً بك! أخبرني بما تود طلبه بالصوت أو الكتابة (مثال: "أريد 2 شاورما و 1 عصير للطاولة 4").'
+          : 'Bonjour ! Dites-moi ce que vous souhaitez commander par écrit ou au micro (ex : « 2 chawarma et 1 jus pour la table 4 »).';
+        aiHistory.push({ role: 'assistant', text: greet });
+        renderAiChat();
+      }
+      setTimeout(() => document.getElementById('aiMsgInput')?.focus(), 120);
+    }
+
+    function closeAiModal() {
+      if (aiRecognition && aiListening) {
+        try { aiRecognition.stop(); } catch {}
+      }
+      document.getElementById('aiModal')?.classList.add('hidden');
+    }
+
+    function renderAiChat() {
+      const box = document.getElementById('aiChatList');
+      if (!box) return;
+      box.innerHTML = aiHistory.map((m) => {
+        const isUser = m.role === 'user';
+        return '<div style="align-self:' + (isUser ? 'flex-end' : 'flex-start') + ';max-width:86%;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.4;' +
+          (isUser
+            ? 'background:var(--primary);color:#fff;font-weight:700;'
+            : 'background:var(--card);color:var(--text);border:1px solid rgba(212,175,55,.35);') +
+          '">' + escapeAttr(m.text) + '</div>';
+      }).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function sendAiQuick(text) {
+      const inp = document.getElementById('aiMsgInput');
+      if (inp) inp.value = text;
+      sendAiMessage();
+    }
+
+    function toggleAiVoice() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showToast(lang === 'ar'
+          ? 'الميكروفون غير مدعوم في هذا المتصفح'
+          : 'Reconnaissance vocale non supportée sur ce navigateur (utilisez Chrome / Safari).');
+        return;
+      }
+      const micBtn = document.getElementById('aiMicBtn');
+      if (aiListening && aiRecognition) {
+        aiRecognition.stop();
+        return;
+      }
+      aiRecognition = new SR();
+      aiRecognition.lang = lang === 'ar' ? 'ar-SA' : 'fr-FR';
+      aiRecognition.interimResults = false;
+      aiRecognition.maxAlternatives = 1;
+      aiListening = true;
+      if (micBtn) { micBtn.style.background = '#dc2626'; micBtn.style.color = '#fff'; }
+      aiRecognition.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || '';
+        if (transcript) {
+          document.getElementById('aiMsgInput').value = transcript;
+          sendAiMessage();
+        }
+      };
+      aiRecognition.onerror = () => {
+        showToast(lang === 'ar' ? 'تعذر التقاط الصوت' : 'Micro indisponible ou autorisation refusée.');
+      };
+      aiRecognition.onend = () => {
+        aiListening = false;
+        if (micBtn) { micBtn.style.background = 'rgba(212,175,55,.16)'; micBtn.style.color = '#d4af37'; }
+      };
+      aiRecognition.start();
+    }
+
+    async function sendAiMessage() {
+      const inp = document.getElementById('aiMsgInput');
+      const sendBtn = document.getElementById('aiSendBtn');
+      const msg = (inp?.value || '').trim();
+      if (!msg) return;
+      inp.value = '';
+      aiHistory.push({ role: 'user', text: msg });
+      renderAiChat();
+      if (sendBtn) sendBtn.disabled = true;
+
+      try {
+        const currentCartArr = Object.entries(cart).map(([pid, entry]) => {
+          const pr = menuData?.products?.find(p => String(p.id) === String(pid));
+          return {
+            productId: Number(pid),
+            name: pr ? labelOf(pr) : ('#' + pid),
+            qty: entry.qty,
+            priceMru: pr ? pr.priceMru : 0,
+            note: entry.note || '',
+          };
+        });
+        const res = await fetch('/public/ai-order/' + encodeURIComponent(TENANT_CODE), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: msg,
+            lang,
+            history: aiHistory.slice(-10),
+            cart: currentCartArr,
+            context: {
+              serviceMode,
+              tableName: (document.getElementById('tableInput')?.value || '').trim(),
+              customerName: (document.getElementById('custName')?.value || '').trim(),
+              customerPhone: (document.getElementById('custPhone')?.value || '').trim(),
+              deliveryZone: document.getElementById('zoneSelect')?.value || '',
+              deliveryAddress: (document.getElementById('custAddr')?.value || '').trim(),
+            },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Erreur assistant IA');
+
+        // Apply cart updates from AI agent
+        if (Array.isArray(data.cartUpdates) && data.cartUpdates.length > 0) {
+          for (const u of data.cartUpdates) {
+            const pid = Number(u.productId);
+            const qty = Number(u.qty || 0);
+            if (!pid) continue;
+            if (qty <= 0) {
+              delete cart[pid];
+            } else {
+              cart[pid] = { qty, note: u.note || (cart[pid]?.note || '') };
+            }
+          }
+          renderMenu();
+          updateCartBar();
+        }
+        if (data.serviceMode && ['dine_in', 'takeaway', 'delivery'].includes(data.serviceMode)) {
+          setMode(data.serviceMode);
+        }
+        if (data.tableName && document.getElementById('tableInput')) {
+          document.getElementById('tableInput').value = data.tableName;
+        }
+        if (data.customerName && document.getElementById('custName')) {
+          document.getElementById('custName').value = data.customerName;
+        }
+        if (data.customerPhone && document.getElementById('custPhone')) {
+          document.getElementById('custPhone').value = data.customerPhone;
+        }
+        if (data.deliveryZone && document.getElementById('zoneSelect')) {
+          document.getElementById('zoneSelect').value = data.deliveryZone;
+        }
+        if (data.deliveryAddress && document.getElementById('custAddr')) {
+          document.getElementById('custAddr').value = data.deliveryAddress;
+        }
+
+        aiHistory.push({ role: 'assistant', text: data.reply || 'OK' });
+        renderAiChat();
+
+        // If AI confirms order & cart is ready, submit directly to POS Register!
+        if (data.confirmOrder && Object.keys(cart).length > 0) {
+          setTimeout(async () => {
+            closeAiModal();
+            await submitOrder();
+          }, 600);
+        }
+      } catch (e) {
+        aiHistory.push({
+          role: 'assistant',
+          text: lang === 'ar' ? 'حدث خطأ مؤقت، حاول مجدداً.' : ('Erreur temporaire : ' + (e.message || e)),
+        });
+        renderAiChat();
+      } finally {
+        if (sendBtn) sendBtn.disabled = false;
+      }
+    }
+
     loadMenu();
   </script>
 </body>
@@ -1786,6 +2003,25 @@ async function handlePublicQrRoute({
       return true;
     }
     sendJson(res, 200, payload);
+    return true;
+  }
+
+  // 2b. POST /public/ai-order/:tenantCode — Conversational & Voice AI Ordering Agent
+  if (req.method === 'POST' && (m = pathname.match(/^\/public\/ai-order\/([^/]+)$/))) {
+    const code = decodeURIComponent(m[1]);
+    const tenant = findTenantByCode(database, code);
+    if (!tenant) {
+      sendJson(res, 404, { error: 'Restaurant introuvable' });
+      return true;
+    }
+    const payload = buildPublicMenuPayload(database, tenant, DEFAULT_DELIVERY_ZONES);
+    if (!payload.settings.enabled) {
+      sendJson(res, 403, { error: 'Commande en ligne temporairement désactivée.' });
+      return true;
+    }
+    const body = await readJsonBody(req, standardLimit);
+    const out = await handleAiOrderTurn({ tenant, payload, body });
+    sendJson(res, 200, out);
     return true;
   }
 
