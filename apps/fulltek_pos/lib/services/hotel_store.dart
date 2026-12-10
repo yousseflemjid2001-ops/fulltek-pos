@@ -41,8 +41,16 @@ class HotelStore extends ChangeNotifier {
   List<HotelGroupBlock> groupBlocks = [];
   List<HotelGuestProfile> guestProfiles = [];
   List<HotelCorporateAccount> corporateAccounts = [];
+  List<HotelSeasonRule> seasonRules = [];
+  List<HotelYieldRule> yieldRules = [];
+  List<HotelPromoCode> promoCodes = [];
+  List<HotelCurrencyRate> currencyRates = [];
   List<HotelNightAuditRecord> nightAudits = [];
   double cityTaxPerNightMru = 0;
+  double tptPerNightMru = 0;
+  double vatRatePct = 16.0;
+  bool cityTaxPerAdult = true;
+  bool cityTaxExemptChildren = true;
   String businessDate = _todayYmd();
   int _resCounter = 1;
   int _groupCounter = 1;
@@ -228,8 +236,83 @@ class HotelStore extends ChangeNotifier {
         createdAt: today,
       ),
     ];
+    _ensureDefaultRevenueSetup(today);
     businessDate = today;
     _saveLocal();
+  }
+
+  void _ensureDefaultRevenueSetup(String today) {
+    if (yieldRules.isEmpty) {
+      yieldRules = [
+        const HotelYieldRule(
+          id: 'YLD-1',
+          name: 'Forte Demande (Occupation 70% - 84%)',
+          minOccupancyPct: 70,
+          maxOccupancyPct: 84.99,
+          adjustmentPct: 10,
+        ),
+        const HotelYieldRule(
+          id: 'YLD-2',
+          name: 'Dernières Chambres (Occupation ≥ 85%)',
+          minOccupancyPct: 85,
+          maxOccupancyPct: 100,
+          adjustmentPct: 20,
+        ),
+        const HotelYieldRule(
+          id: 'YLD-3',
+          name: 'Last-Minute J-0 (Occupation < 40%)',
+          minOccupancyPct: 0,
+          maxOccupancyPct: 39.99,
+          lastMinuteOnly: true,
+          adjustmentPct: -15,
+        ),
+      ];
+    }
+    if (seasonRules.isEmpty) {
+      seasonRules = [
+        const HotelSeasonRule(
+          id: 'SEA-1',
+          name: 'Haute Saison Hiver (Nov - Fév)',
+          startDate: '2026-11-01',
+          endDate: '2027-02-28',
+          priceMultiplierPct: 15,
+          minLos: 1,
+        ),
+        const HotelSeasonRule(
+          id: 'SEA-2',
+          name: 'Congrès / Sommet Nouakchott',
+          startDate: '2026-12-20',
+          endDate: '2026-12-26',
+          priceMultiplierPct: 25,
+          minLos: 2,
+        ),
+      ];
+    }
+    if (promoCodes.isEmpty) {
+      promoCodes = [
+        const HotelPromoCode(
+          id: 'PRM-1',
+          code: 'VIP15',
+          label: 'Remise VIP Directe (-15%)',
+          discountPct: 15,
+        ),
+        const HotelPromoCode(
+          id: 'PRM-2',
+          code: 'STAY4PAY3',
+          label: 'Long Séjour : 3 nuits payées = 4e offerte',
+          freeNightsThreshold: 4,
+        ),
+      ];
+    }
+    if (currencyRates.isEmpty) {
+      currencyRates = [
+        HotelCurrencyRate(code: 'MRU', symbol: 'MRU', rateToMru: 1.0, updatedAt: today),
+        HotelCurrencyRate(code: 'EUR', symbol: '€', rateToMru: 43.5, updatedAt: today),
+        HotelCurrencyRate(code: 'USD', symbol: '\$', rateToMru: 40.0, updatedAt: today),
+        HotelCurrencyRate(code: 'MAD', symbol: 'DH', rateToMru: 4.0, updatedAt: today),
+        HotelCurrencyRate(code: 'XOF', symbol: 'FCFA', rateToMru: 0.066, updatedAt: today),
+      ];
+    }
   }
 
   void _loadLocal() {
@@ -284,15 +367,40 @@ class HotelStore extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => HotelCorporateAccount.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final sr = (m['seasonRules'] as List?) ?? const [];
+    seasonRules = sr
+        .whereType<Map>()
+        .map((e) => HotelSeasonRule.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final yr = (m['yieldRules'] as List?) ?? const [];
+    yieldRules = yr
+        .whereType<Map>()
+        .map((e) => HotelYieldRule.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final pc = (m['promoCodes'] as List?) ?? const [];
+    promoCodes = pc
+        .whereType<Map>()
+        .map((e) => HotelPromoCode.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final cr = (m['currencyRates'] as List?) ?? const [];
+    currencyRates = cr
+        .whereType<Map>()
+        .map((e) => HotelCurrencyRate.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     final na = (m['nightAudits'] as List?) ?? const [];
     nightAudits = na
         .whereType<Map>()
         .map((e) => HotelNightAuditRecord.fromJson(Map<String, dynamic>.from(e)))
         .toList();
     cityTaxPerNightMru = (m['cityTaxPerNightMru'] as num?)?.toDouble() ?? 0;
+    tptPerNightMru = (m['tptPerNightMru'] as num?)?.toDouble() ?? 0;
+    vatRatePct = (m['vatRatePct'] as num?)?.toDouble() ?? 16.0;
+    cityTaxPerAdult = m['cityTaxPerAdult'] != false;
+    cityTaxExemptChildren = m['cityTaxExemptChildren'] != false;
     if (m['businessDate'] is String && (m['businessDate'] as String).isNotEmpty) {
       businessDate = m['businessDate'] as String;
     }
+    _ensureDefaultRevenueSetup(businessDate);
     _resCounter = (m['resCounter'] as num?)?.toInt() ?? (reservations.length + 1);
     _groupCounter =
         (m['groupCounter'] as num?)?.toInt() ?? (groupBlocks.length + 1);
@@ -308,8 +416,16 @@ class HotelStore extends ChangeNotifier {
         'groupBlocks': groupBlocks.map((e) => e.toJson()).toList(),
         'guestProfiles': guestProfiles.map((e) => e.toJson()).toList(),
         'corporateAccounts': corporateAccounts.map((e) => e.toJson()).toList(),
+        'seasonRules': seasonRules.map((e) => e.toJson()).toList(),
+        'yieldRules': yieldRules.map((e) => e.toJson()).toList(),
+        'promoCodes': promoCodes.map((e) => e.toJson()).toList(),
+        'currencyRates': currencyRates.map((e) => e.toJson()).toList(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
+        'tptPerNightMru': tptPerNightMru,
+        'vatRatePct': vatRatePct,
+        'cityTaxPerAdult': cityTaxPerAdult,
+        'cityTaxExemptChildren': cityTaxExemptChildren,
         'businessDate': businessDate,
         'resCounter': _resCounter,
         'groupCounter': _groupCounter,
@@ -1411,6 +1527,286 @@ class HotelStore extends ChangeNotifier {
       default:
         return 'Merci pour votre séjour à *$hotelName*, ${res.guestName} !\nNous espérons que votre expérience (${res.code}) a été parfaite.\nN\'hésitez pas à nous laisser un avis — bon retour et à très bientôt !';
     }
+  }
+
+  // ==================== SPRINT 5 : YIELD MANAGEMENT, SAISONS, PROMOS, DEVISES & TAXES ====================
+
+  void upsertSeasonRule(HotelSeasonRule rule) {
+    final idx = seasonRules.indexWhere((r) => r.id == rule.id);
+    if (idx >= 0) {
+      seasonRules[idx] = rule;
+    } else {
+      seasonRules.insert(0, rule);
+    }
+    _persist();
+  }
+
+  void deleteSeasonRule(String id) {
+    seasonRules.removeWhere((r) => r.id == id);
+    _persist();
+  }
+
+  void upsertYieldRule(HotelYieldRule rule) {
+    final idx = yieldRules.indexWhere((r) => r.id == rule.id);
+    if (idx >= 0) {
+      yieldRules[idx] = rule;
+    } else {
+      yieldRules.insert(0, rule);
+    }
+    _persist();
+  }
+
+  void deleteYieldRule(String id) {
+    yieldRules.removeWhere((r) => r.id == id);
+    _persist();
+  }
+
+  void upsertPromoCode(HotelPromoCode promo) {
+    final idx = promoCodes.indexWhere((p) => p.id == promo.id);
+    if (idx >= 0) {
+      promoCodes[idx] = promo;
+    } else {
+      promoCodes.insert(0, promo);
+    }
+    _persist();
+  }
+
+  void deletePromoCode(String id) {
+    promoCodes.removeWhere((p) => p.id == id);
+    _persist();
+  }
+
+  void updateCurrencyRate(String code, double rateToMru) {
+    if (rateToMru <= 0) return;
+    final idx = currencyRates.indexWhere((c) => c.code == code);
+    if (idx < 0) return;
+    currencyRates[idx] = currencyRates[idx].copyWith(
+      rateToMru: rateToMru,
+      updatedAt: businessDate,
+    );
+    _persist();
+  }
+
+  HotelCurrencyRate currencyByCode(String code) {
+    for (final c in currencyRates) {
+      if (c.code == code) return c;
+    }
+    return const HotelCurrencyRate(code: 'MRU', symbol: 'MRU', rateToMru: 1.0);
+  }
+
+  double convertFromMru(double mru, String currencyCode) {
+    final c = currencyByCode(currencyCode);
+    return c.rateToMru > 0 ? (mru / c.rateToMru) : mru;
+  }
+
+  double convertToMru(double foreignAmount, String currencyCode) {
+    final c = currencyByCode(currencyCode);
+    return foreignAmount * c.rateToMru;
+  }
+
+  void updateFiscalSettings({
+    required double cityTaxMru,
+    required double tptMru,
+    required double vatPct,
+    required bool perAdult,
+    required bool exemptChildren,
+  }) {
+    cityTaxPerNightMru = cityTaxMru < 0 ? 0 : cityTaxMru;
+    tptPerNightMru = tptMru < 0 ? 0 : tptMru;
+    vatRatePct = vatPct < 0 ? 0 : vatPct;
+    cityTaxPerAdult = perAdult;
+    cityTaxExemptChildren = exemptChildren;
+    _persist();
+  }
+
+  /// Dynamic Revenue Management (Yield / RMS) Quote Engine.
+  /// Applies Season multipliers, Restrictions (Stop-Sell, CTA, CTD, MinLOS, MaxLOS),
+  /// Occupancy Yield rules, Rate Plan supplement, Promo Code, City Tax & Foreign Currency conversion.
+  ({
+    double baseNightlyMru,
+    double seasonAdjMru,
+    double yieldAdjMru,
+    double planSupplementMru,
+    double finalNightlyMru,
+    double staySubtotalMru,
+    double promoDiscountMru,
+    double cityTaxTotalMru,
+    double tptTotalMru,
+    double grandTotalMru,
+    double grandTotalForeign,
+    String currencySymbol,
+    double occupancyPctUsed,
+    String appliedSeasonName,
+    String appliedYieldName,
+    String? restrictionBlock,
+  }) quoteDynamicRate({
+    required String roomTypeId,
+    required String ratePlanCode,
+    required String checkInDate,
+    required String checkOutDate,
+    int adults = 1,
+    String promoCode = '',
+    String currencyCode = 'MRU',
+    double? overrideOccupancyPct,
+  }) {
+    final rt = roomTypeById(roomTypeId);
+    final base = rt?.baseRateMru ?? 15000;
+    final inDt = DateTime.tryParse(checkInDate) ?? DateTime.now();
+    final outDt = DateTime.tryParse(checkOutDate) ??
+        inDt.add(const Duration(days: 1));
+    final nights = outDt.difference(inDt).inDays < 1
+        ? 1
+        : outDt.difference(inDt).inDays;
+
+    // 1. Season & Restrictions check (evaluates all matching active seasons;
+    //    strictest restriction wins & shorter/more-specific event period overrides broad season)
+    double seasonAdj = 0;
+    String seasonName = 'Tarif Standard';
+    String? block;
+    int bestSpanDays = 999999;
+    for (final s in seasonRules) {
+      if (!s.active) continue;
+      if (s.roomTypeId != 'ALL' && s.roomTypeId != roomTypeId) continue;
+      if (checkInDate.compareTo(s.startDate) >= 0 &&
+          checkInDate.compareTo(s.endDate) <= 0) {
+        if (s.stopSell) {
+          block = 'STOP-SELL actif sur "${s.name}" (${s.startDate} → ${s.endDate}).';
+        } else if (s.cta && block == null) {
+          block = 'CTA (Fermé à l\'arrivée) sur "${s.name}".';
+        } else if (s.minLos > 1 && nights < s.minLos && block == null) {
+          block = 'MinLOS : séjour minimum de ${s.minLos} nuit(s) requis sur "${s.name}".';
+        } else if (s.maxLos > 0 && nights > s.maxLos && block == null) {
+          block = 'MaxLOS : séjour maximum de ${s.maxLos} nuit(s) sur "${s.name}".';
+        }
+        final sStart = DateTime.tryParse(s.startDate);
+        final sEnd = DateTime.tryParse(s.endDate);
+        final span = (sStart != null && sEnd != null)
+            ? sEnd.difference(sStart).inDays.abs()
+            : 365;
+        if (span <= bestSpanDays) {
+          bestSpanDays = span;
+          seasonName = s.name;
+          if (s.fixedOverrideMru > 0) {
+            seasonAdj = s.fixedOverrideMru - base;
+          } else {
+            seasonAdj = base * (s.priceMultiplierPct / 100.0);
+          }
+        }
+      }
+    }
+
+    // 2. Occupancy Yield Rule
+    final occ = overrideOccupancyPct ?? occupancyPctForDate(checkInDate);
+    final isLastMin = checkInDate == businessDate;
+    double yieldAdj = 0;
+    String yieldName = 'Aucune règle Yield';
+    for (final y in yieldRules) {
+      if (!y.active) continue;
+      if (y.lastMinuteOnly && !isLastMin) continue;
+      if (occ >= y.minOccupancyPct && occ <= y.maxOccupancyPct) {
+        yieldAdj = (base + seasonAdj) * (y.adjustmentPct / 100.0);
+        yieldName = '${y.name} (${y.adjustmentPct >= 0 ? "+" : ""}${y.adjustmentPct.toStringAsFixed(0)}%)';
+        break;
+      }
+    }
+
+    // 3. Rate Plan supplement
+    final planSup = ratePlans
+            .where((p) => p.code == ratePlanCode)
+            .map((p) => p.supplementPerNightMru)
+            .firstOrNull ??
+        0.0;
+
+    final nightly = (base + seasonAdj + yieldAdj + planSup).clamp(0.0, double.infinity);
+    final subtotal = nightly * nights;
+
+    // 4. Promo Code / Package
+    double promoDisc = 0;
+    final cleanCode = promoCode.trim().toUpperCase();
+    if (cleanCode.isNotEmpty) {
+      final pr = promoCodes
+          .where((p) => p.active && p.code.toUpperCase() == cleanCode)
+          .firstOrNull;
+      if (pr != null) {
+        if (pr.discountPct > 0) {
+          promoDisc += subtotal * (pr.discountPct / 100.0);
+        }
+        if (pr.freeNightsThreshold > 0 && nights >= pr.freeNightsThreshold) {
+          final freeNights = nights ~/ pr.freeNightsThreshold;
+          promoDisc += freeNights * nightly;
+        }
+      }
+    }
+
+    // 5. City Tax & TPT
+    final taxMultiplier = cityTaxPerAdult ? (adults < 1 ? 1 : adults) : 1;
+    final cityTaxTotal = cityTaxPerNightMru * nights * taxMultiplier;
+    final tptTotal = tptPerNightMru * nights * taxMultiplier;
+    final grandMru =
+        (subtotal - promoDisc).clamp(0.0, double.infinity) + cityTaxTotal + tptTotal;
+    final cur = currencyByCode(currencyCode);
+    final grandForeign = convertFromMru(grandMru, currencyCode);
+
+    return (
+      baseNightlyMru: base,
+      seasonAdjMru: seasonAdj,
+      yieldAdjMru: yieldAdj,
+      planSupplementMru: planSup,
+      finalNightlyMru: nightly,
+      staySubtotalMru: subtotal,
+      promoDiscountMru: promoDisc,
+      cityTaxTotalMru: cityTaxTotal,
+      tptTotalMru: tptTotal,
+      grandTotalMru: grandMru,
+      grandTotalForeign: grandForeign,
+      currencySymbol: cur.symbol,
+      occupancyPctUsed: occ,
+      appliedSeasonName: seasonName,
+      appliedYieldName: yieldName,
+      restrictionBlock: block,
+    );
+  }
+
+  /// Computes municipal City Tax & TPT declaration summary across active/past stays.
+  ({
+    int totalNights,
+    int totalTaxableAdultNights,
+    double totalCityTaxMru,
+    double totalTptMru,
+    double totalTaxableRoomRevMru,
+    double estimatedVatMru,
+  }) computeCityTaxDeclaration({String? monthPrefix}) {
+    int nights = 0;
+    int adultNights = 0;
+    double cityTax = 0;
+    double tpt = 0;
+    double roomRev = 0;
+
+    for (final r in reservations) {
+      if (r.status == 'CANCELLED' || r.status == 'NO_SHOW') continue;
+      if (monthPrefix != null &&
+          monthPrefix.isNotEmpty &&
+          !r.checkInDate.startsWith(monthPrefix)) {
+        continue;
+      }
+      final n = r.nightsCount;
+      final a = r.adults < 1 ? 1 : r.adults;
+      nights += n;
+      adultNights += n * a;
+      final mult = cityTaxPerAdult ? a : 1;
+      cityTax += cityTaxPerNightMru * n * mult;
+      tpt += tptPerNightMru * n * mult;
+      roomRev += r.nightlyRateMru * n;
+    }
+    final vat = roomRev * (vatRatePct / (100.0 + vatRatePct));
+    return (
+      totalNights: nights,
+      totalTaxableAdultNights: adultNights,
+      totalCityTaxMru: cityTax,
+      totalTptMru: tpt,
+      totalTaxableRoomRevMru: roomRev,
+      estimatedVatMru: vat,
+    );
   }
 
   // ==================== ROOM CHARGE (POS <-> PMS) & FOLIOS ====================

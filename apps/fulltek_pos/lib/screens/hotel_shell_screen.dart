@@ -6,6 +6,7 @@ import '../widgets/fulltek_logo.dart';
 import 'hotel_crm_view.dart';
 import 'hotel_finance_view.dart';
 import 'hotel_pms_view.dart';
+import 'hotel_revenue_view.dart';
 import 'hotel_services_view.dart';
 import 'pos_register_view.dart';
 
@@ -100,6 +101,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
         return (
           'Caisse Restaurant Complet (POS)',
           'Mode restaurant complet relié aux chambres via « 🏨 Note de Chambre »'
+        );
+      case 'revenue_rms':
+        return (
+          'Tarification Dynamique (Yield / RMS), Devises & Taxes',
+          'Saisons, Restrictions (MinLOS / Stop-Sell), Codes Promo, Taux MRU/EUR/USD & Déclaration Taxe de Séjour'
         );
       case 'hotel_finance':
         return (
@@ -279,6 +285,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                       ),
                       const SizedBox(height: 12),
                       _navGroupLabel('FINANCE & COMPTA USALI'),
+                      _navItem(
+                        id: 'revenue_rms',
+                        icon: Icons.trending_up_rounded,
+                        label: 'Tarifs, Yield & Devises',
+                      ),
                       _navItem(
                         id: 'hotel_finance',
                         icon: Icons.analytics_rounded,
@@ -477,6 +488,8 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                             onOpenFloorPlan: () =>
                                 setState(() => _section = 'rack'),
                           ),
+                        'revenue_rms' =>
+                            HotelRevenueView(store: store, initialTab: 0),
                         'hotel_finance' =>
                             HotelFinanceView(store: store, initialTab: 0),
                         'city_ledger' =>

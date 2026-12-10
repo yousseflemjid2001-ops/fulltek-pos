@@ -14,7 +14,7 @@
 | 4 | **Housekeeping, Maintenance & Objets Trouvés** | App mobile étages, Départ vs Recouche, DND, Tickets OOO/OOS avec photo, Lost & Found | Oui (Phase 2) | Tableau statuts (Propre/Sale/En cours/Inspecter/OOO) sans tâches, maintenance ni Lost & Found | 🔴 **25 %** |
 | 5 | **CRM Client 360° & Corporate B2B** | Historique séjours, VIP/Blacklist, Préférences, Contrats Entreprises, Balance âgée | Oui (Phase 2 & 4) | **FAIT** : Fiche Client 360°, VIP/Blacklist (alerte résa), Match & Merge, Corporate/Ambassades Exonéré TVA, Balance Âgée + Relance WhatsApp PDF, Parcours WhatsApp FR/AR/EN | 🟢 **95 %** |
 | 6 | **Services Hôteliers (Room Service, MICE, Valet, Spa)** | Room Service, Minibar déstocké, MICE + BEO, Valet, Spa/Piscine, Conciergerie | Oui (Phase 2 & 3) | Room Service/Extras, MICE basique + PDF/WhatsApp, Parking/Valet Hôtel | 🟡 **55 %** |
-| 7 | **Yield Management, Saisons & Multi-Devises** | Saisons, MinLOS, Stop-Sell, Prix dynamique par occupation, MRU/EUR/USD, Taxe séjour | Oui (Phase 2 & 3) | Tarif fixe + Week-end + Taxe fixe simple ; pas de saisons, yield ni multi-devises | 🔴 **20 %** |
+| 7 | **Yield Management, Saisons & Multi-Devises** | Saisons, MinLOS, Stop-Sell, Prix dynamique par occupation, MRU/EUR/USD, Taxe séjour | Oui (Phase 2 & 3) | **FAIT** : Simulateur & Yield RMS par occupation, Saisons & Restrictions (MinLOS/CTA/CTD/Stop-Sell), Codes Promo, Multi-Devises (MRU/EUR/USD/MAD/XOF) & Déclaration Taxe Séjour/TPT/TVA PDF | 🟢 **95 %** |
 | 8 | **Night Audit, Compta USALI & Anti-Fraude** | Night Audit 5 étapes, Main Courante, USALI complet, Budget, Commissions OTA, Audit Trail | Oui (Phase 2) | Night Audit 1-clic simple + P&L USALI basique + vue City Ledger/Arrhes | 🟡 **50 %** |
 | 9 | **Parcours Client WhatsApp & Portail QR** | Pré-Check-In mobile, Upsell pré-arrivée, QR Room Service/Concierge, Avis post-séjour | Oui (Phase 2 & 3) | Envoi Facture PDF & Flash Report WhatsApp ; pas de portail QR ni scénarios auto | 🔴 **20 %** |
 | 10 | **Moteur de Réservation Direct (0 % com.)** | Site réservation public, dispo temps réel, paiement acompte en ligne | Oui (Phase 3) | Non implémenté | 🔴 **0 %** |
@@ -114,20 +114,16 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 5 — Tarification Dynamique (Yield / RMS), Taxes & Multi-Devises (MRU / EUR / USD)
 *Maximiser le RevPAR et facturer sans friction les clients internationaux.*
 
-- [ ] **5.1 Calendrier Tarifaire, Saisons & Restrictions**
-  - Création de **Saisons** (Haute Saison, Basse Saison, Ramadan, Congrès/Événements) avec tarifs différenciés par catégorie de chambre et par jour de la semaine.
-  - **Restrictions de vente** : `MinLOS` (séjour minimum ex. 2 nuits), `MaxLOS`, `CTA` (fermé à l'arrivée), `CTD` (fermé au départ), `Stop-Sell` (fermeture catégorie sur une date).
-  - **Codes Promo & Packages** (ex. `VIP15`, *Pack Business Nuit + Dîner + Transfert*, *3 nuits payées = 4e offerte*).
-- [ ] **5.2 Règles de Yield Management Automatique**
-  - Règles conditionnelles basées sur le **Taux d'Occupation** : ex. si TO ≥ 70 % → `+10 %`, si TO ≥ 85 % → `+20 %`, si Last-Minute J-0 et TO < 40 % → `-15 %`.
-  - Simulation immédiate de l'impact sur le tarif proposé à la réception.
-- [ ] **5.3 Moteur Multi-Devises Complet (MRU / EUR / USD / MAD / XOF)**
-  - Table des taux de change du jour (modifiable par la direction avec historique).
-  - Émission de **Devis & Factures A4 en EUR ou USD** (très demandé par les ONG, ambassades et voyageurs européens) avec équivalent légal en MRU.
-  - Encaissement multi-devises à la réception (ex. client paie 200 EUR en espèces + reste en MRU) avec **conversion comptable automatique** et suivi des **écarts de change**.
-- [ ] **5.4 Taxe de Séjour & Fiscalité Multi-Taux**
-  - Configuration fine : montant fixe par adulte/nuitée ou % du tarif, exonération enfants/diplomates, isolation sur ligne comptable séparée (`Taxe de Séjour` + `TVA 16 %` + `TPT`).
-  - **État mensuel / trimestriel de la Taxe de Séjour** (PDF/Excel) prêt pour déclaration municipale.
+- [x] **5.1 Calendrier Tarifaire, Saisons & Restrictions**
+  - Création de **Saisons** (Haute Saison, Basse Saison, Ramadan, Congrès/Événements) avec tarifs différenciés par catégorie de chambre.
+  - **Restrictions de vente** : `MinLOS`, `MaxLOS`, `CTA`, `CTD`, `Stop-Sell` par catégorie.
+  - **Codes Promo & Packages** (`VIP15`, `STAY4PAY3` 3 nuits payées = 4e offerte).
+- [x] **5.2 Règles de Yield Management Automatique**
+  - Règles conditionnelles basées sur le **Taux d'Occupation** (`≥ 70 % → +10 %`, `≥ 85 % → +20 %`, `Last-Minute J-0 < 40 % → -15 %`) + simulateur interactif en temps réel.
+- [x] **5.3 Moteur Multi-Devises Complet (MRU / EUR / USD / MAD / XOF)**
+  - Table des taux de change du jour modifiable + convertisseur d'encaissement réception en devises étrangères avec équivalent comptable MRU.
+- [x] **5.4 Taxe de Séjour & Fiscalité Multi-Taux**
+  - Configuration par adulte/nuitée ou chambre, exonération enfants, TPT + TVA % + **Déclaration Taxe de Séjour PDF A4 & WhatsApp**.
 
 ---
 

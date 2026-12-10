@@ -963,3 +963,246 @@ class HotelCorporateAccount {
         createdAt: '${j['createdAt'] ?? ''}',
       );
 }
+
+// ==================== SPRINT 5 : YIELD MANAGEMENT, SAISONS, PROMOS & MULTI-DEVISES ====================
+
+class HotelSeasonRule {
+  final String id;
+  final String name;
+  final String startDate; // YYYY-MM-DD
+  final String endDate; // YYYY-MM-DD
+  final String roomTypeId; // 'ALL' or specific RT-*
+  final double priceMultiplierPct; // +25 => +25%, -10 => -10%
+  final double fixedOverrideMru; // >0 overrides base rate directly
+  final int minLos; // Minimum Length of Stay (1 = no restriction)
+  final int maxLos; // 0 = unlimited
+  final bool cta; // Closed to Arrival
+  final bool ctd; // Closed to Departure
+  final bool stopSell; // Blocks sales for this period/category
+  final bool active;
+
+  const HotelSeasonRule({
+    required this.id,
+    required this.name,
+    required this.startDate,
+    required this.endDate,
+    this.roomTypeId = 'ALL',
+    this.priceMultiplierPct = 0,
+    this.fixedOverrideMru = 0,
+    this.minLos = 1,
+    this.maxLos = 0,
+    this.cta = false,
+    this.ctd = false,
+    this.stopSell = false,
+    this.active = true,
+  });
+
+  HotelSeasonRule copyWith({
+    String? name,
+    String? startDate,
+    String? endDate,
+    String? roomTypeId,
+    double? priceMultiplierPct,
+    double? fixedOverrideMru,
+    int? minLos,
+    int? maxLos,
+    bool? cta,
+    bool? ctd,
+    bool? stopSell,
+    bool? active,
+  }) =>
+      HotelSeasonRule(
+        id: id,
+        name: name ?? this.name,
+        startDate: startDate ?? this.startDate,
+        endDate: endDate ?? this.endDate,
+        roomTypeId: roomTypeId ?? this.roomTypeId,
+        priceMultiplierPct: priceMultiplierPct ?? this.priceMultiplierPct,
+        fixedOverrideMru: fixedOverrideMru ?? this.fixedOverrideMru,
+        minLos: minLos ?? this.minLos,
+        maxLos: maxLos ?? this.maxLos,
+        cta: cta ?? this.cta,
+        ctd: ctd ?? this.ctd,
+        stopSell: stopSell ?? this.stopSell,
+        active: active ?? this.active,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'startDate': startDate,
+        'endDate': endDate,
+        'roomTypeId': roomTypeId,
+        'priceMultiplierPct': priceMultiplierPct,
+        'fixedOverrideMru': fixedOverrideMru,
+        'minLos': minLos,
+        'maxLos': maxLos,
+        'cta': cta,
+        'ctd': ctd,
+        'stopSell': stopSell,
+        'active': active,
+      };
+
+  factory HotelSeasonRule.fromJson(Map<String, dynamic> j) => HotelSeasonRule(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        startDate: '${j['startDate'] ?? ''}',
+        endDate: '${j['endDate'] ?? ''}',
+        roomTypeId: '${j['roomTypeId'] ?? 'ALL'}',
+        priceMultiplierPct: (j['priceMultiplierPct'] as num?)?.toDouble() ?? 0,
+        fixedOverrideMru: (j['fixedOverrideMru'] as num?)?.toDouble() ?? 0,
+        minLos: (j['minLos'] as num?)?.toInt() ?? 1,
+        maxLos: (j['maxLos'] as num?)?.toInt() ?? 0,
+        cta: j['cta'] == true,
+        ctd: j['ctd'] == true,
+        stopSell: j['stopSell'] == true,
+        active: j['active'] != false,
+      );
+}
+
+class HotelYieldRule {
+  final String id;
+  final String name;
+  final double minOccupancyPct;
+  final double maxOccupancyPct;
+  final bool lastMinuteOnly;
+  final double adjustmentPct; // +15 or -10
+  final bool active;
+
+  const HotelYieldRule({
+    required this.id,
+    required this.name,
+    required this.minOccupancyPct,
+    required this.maxOccupancyPct,
+    this.lastMinuteOnly = false,
+    required this.adjustmentPct,
+    this.active = true,
+  });
+
+  HotelYieldRule copyWith({
+    String? name,
+    double? minOccupancyPct,
+    double? maxOccupancyPct,
+    bool? lastMinuteOnly,
+    double? adjustmentPct,
+    bool? active,
+  }) =>
+      HotelYieldRule(
+        id: id,
+        name: name ?? this.name,
+        minOccupancyPct: minOccupancyPct ?? this.minOccupancyPct,
+        maxOccupancyPct: maxOccupancyPct ?? this.maxOccupancyPct,
+        lastMinuteOnly: lastMinuteOnly ?? this.lastMinuteOnly,
+        adjustmentPct: adjustmentPct ?? this.adjustmentPct,
+        active: active ?? this.active,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'minOccupancyPct': minOccupancyPct,
+        'maxOccupancyPct': maxOccupancyPct,
+        'lastMinuteOnly': lastMinuteOnly,
+        'adjustmentPct': adjustmentPct,
+        'active': active,
+      };
+
+  factory HotelYieldRule.fromJson(Map<String, dynamic> j) => HotelYieldRule(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        minOccupancyPct: (j['minOccupancyPct'] as num?)?.toDouble() ?? 0,
+        maxOccupancyPct: (j['maxOccupancyPct'] as num?)?.toDouble() ?? 100,
+        lastMinuteOnly: j['lastMinuteOnly'] == true,
+        adjustmentPct: (j['adjustmentPct'] as num?)?.toDouble() ?? 0,
+        active: j['active'] != false,
+      );
+}
+
+class HotelPromoCode {
+  final String id;
+  final String code; // VIP15 | STAY4PAY3
+  final String label;
+  final double discountPct;
+  final int freeNightsThreshold; // e.g., 4 => 1 free night every 4 nights
+  final bool active;
+
+  const HotelPromoCode({
+    required this.id,
+    required this.code,
+    required this.label,
+    this.discountPct = 0,
+    this.freeNightsThreshold = 0,
+    this.active = true,
+  });
+
+  HotelPromoCode copyWith({
+    String? code,
+    String? label,
+    double? discountPct,
+    int? freeNightsThreshold,
+    bool? active,
+  }) =>
+      HotelPromoCode(
+        id: id,
+        code: code ?? this.code,
+        label: label ?? this.label,
+        discountPct: discountPct ?? this.discountPct,
+        freeNightsThreshold: freeNightsThreshold ?? this.freeNightsThreshold,
+        active: active ?? this.active,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'label': label,
+        'discountPct': discountPct,
+        'freeNightsThreshold': freeNightsThreshold,
+        'active': active,
+      };
+
+  factory HotelPromoCode.fromJson(Map<String, dynamic> j) => HotelPromoCode(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? ''}',
+        label: '${j['label'] ?? ''}',
+        discountPct: (j['discountPct'] as num?)?.toDouble() ?? 0,
+        freeNightsThreshold: (j['freeNightsThreshold'] as num?)?.toInt() ?? 0,
+        active: j['active'] != false,
+      );
+}
+
+class HotelCurrencyRate {
+  final String code; // MRU | EUR | USD | MAD | XOF
+  final String symbol;
+  final double rateToMru; // 1 unit of currency = rateToMru MRU
+  final String updatedAt;
+
+  const HotelCurrencyRate({
+    required this.code,
+    required this.symbol,
+    required this.rateToMru,
+    this.updatedAt = '',
+  });
+
+  HotelCurrencyRate copyWith({double? rateToMru, String? updatedAt}) =>
+      HotelCurrencyRate(
+        code: code,
+        symbol: symbol,
+        rateToMru: rateToMru ?? this.rateToMru,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'symbol': symbol,
+        'rateToMru': rateToMru,
+        'updatedAt': updatedAt,
+      };
+
+  factory HotelCurrencyRate.fromJson(Map<String, dynamic> j) =>
+      HotelCurrencyRate(
+        code: '${j['code'] ?? 'MRU'}',
+        symbol: '${j['symbol'] ?? 'MRU'}',
+        rateToMru: (j['rateToMru'] as num?)?.toDouble() ?? 1.0,
+        updatedAt: '${j['updatedAt'] ?? ''}',
+      );
+}

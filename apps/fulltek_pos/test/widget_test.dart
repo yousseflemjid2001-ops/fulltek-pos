@@ -1290,5 +1290,54 @@ void main() {
       );
       expect(msgAr, contains('PALACE2026'));
     });
+
+    test(
+        'Full-Tek Hotel Sprint 5: Yield Management RMS, Saisons/MinLOS/Stop-Sell, Promos, Multi-Devises & Taxe de Séjour',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_revenue_sprint5');
+
+      // 1. Dynamic quote with Season (+25% Congrès) + Yield (+20% at 90% occ) + Promo VIP15 + EUR conversion
+      final q = hotel.quoteDynamicRate(
+        roomTypeId: 'RT-STD',
+        ratePlanCode: 'BB',
+        checkInDate: '2026-12-21',
+        checkOutDate: '2026-12-24', // 3 nights (>= MinLOS 2)
+        adults: 2,
+        promoCode: 'VIP15',
+        currencyCode: 'EUR',
+        overrideOccupancyPct: 90,
+      );
+      expect(q.restrictionBlock, isNull);
+      expect(q.seasonAdjMru, greaterThan(0));
+      expect(q.yieldAdjMru, greaterThan(0));
+      expect(q.promoDiscountMru, greaterThan(0));
+      expect(q.grandTotalForeign, greaterThan(0));
+      expect(q.currencySymbol, '€');
+
+      // 2. MinLOS restriction blocks 1-night stay during Congrès (MinLOS = 2)
+      final blockedMinLos = hotel.quoteDynamicRate(
+        roomTypeId: 'RT-STD',
+        ratePlanCode: 'RO',
+        checkInDate: '2026-12-21',
+        checkOutDate: '2026-12-22',
+      );
+      expect(blockedMinLos.restrictionBlock, contains('MinLOS'));
+
+      // 3. Multi-currency update & conversion
+      hotel.updateCurrencyRate('EUR', 44.0);
+      expect(hotel.convertToMru(100, 'EUR'), 4400);
+
+      // 4. City Tax & TPT fiscal declaration
+      hotel.updateFiscalSettings(
+        cityTaxMru: 500,
+        tptMru: 100,
+        vatPct: 16,
+        perAdult: true,
+        exemptChildren: true,
+      );
+      final dec = hotel.computeCityTaxDeclaration();
+      expect(dec.totalCityTaxMru, greaterThan(0));
+      expect(dec.totalTptMru, greaterThan(0));
+    });
   });
 }
