@@ -103,20 +103,37 @@
   </style>
 </head>
 <body>
-  <div id="ft-splash" aria-label="Chargement Full-Tek Resto">
+  <div id="ft-splash" aria-label="Chargement Full-Tek">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" width="220" height="55">
       <g>
         <rect x="10" y="18" width="78" height="16" rx="8" fill="#FFFFFF"/>
-        <rect x="10" y="43" width="52" height="16" rx="8" fill="#E4572E"/>
+        <rect id="ft-splash-pill" x="10" y="43" width="52" height="16" rx="8" fill="#E4572E"/>
         <rect x="10" y="68" width="30" height="16" rx="8" fill="#FFFFFF"/>
       </g>
       <text x="120" y="56" font-family="'Segoe UI',Arial,sans-serif" font-size="44" font-weight="800" fill="#FFFFFF">Full·Tek</text>
-      <text x="122" y="87" font-family="'Segoe UI',Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="4" fill="#E4572E">RESTO POS</text>
+      <text id="ft-splash-sublogo" x="122" y="87" font-family="'Segoe UI',Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="4" fill="#E4572E">RESTO POS</text>
     </svg>
-    <div class="ft-bar-track"><div class="ft-bar-fill"></div></div>
-    <div class="ft-sub">Chargement de votre caisse Full·Tek Resto...</div>
+    <div class="ft-bar-track"><div id="ft-splash-bar" class="ft-bar-fill"></div></div>
+    <div id="ft-splash-msg" class="ft-sub">Chargement de votre caisse Full·Tek Resto...</div>
     <button id="ft-reload" onclick="location.reload(true)">Recharger la page</button>
   </div>
+  <script>
+    (function () {
+      if (window.location && window.location.hostname && window.location.hostname.toLowerCase().indexOf('hotel.') !== -1) {
+        var pill = document.getElementById('ft-splash-pill');
+        var sublogo = document.getElementById('ft-splash-sublogo');
+        var msg = document.getElementById('ft-splash-msg');
+        var bar = document.getElementById('ft-splash-bar');
+        if (pill) pill.setAttribute('fill', '#D4AF37');
+        if (sublogo) {
+          sublogo.setAttribute('fill', '#D4AF37');
+          sublogo.textContent = 'HOTEL PMS';
+        }
+        if (bar) bar.style.background = 'linear-gradient(90deg, #D4AF37, #0D9488)';
+        if (msg) msg.textContent = 'Chargement de votre espace Full·Tek Hotel...';
+      }
+    })();
+  </script>
   <script>
     window.addEventListener('flutter-first-frame', function () {
       var el = document.getElementById('ft-splash');
