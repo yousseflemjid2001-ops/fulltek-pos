@@ -10838,6 +10838,10 @@ TOTAL TEST :                     250 MRU
     _orderFoodCostById[closed.id] = orderFoodCost;
 
     _completedOrders.insert(0, closed);
+    final closedCode = closed.ticketNumber.trim();
+    incomingQrOrders.removeWhere(
+      (o) => '${o['orderCode'] ?? ''}'.trim() == closedCode,
+    );
     _saveOfflineCatalogCacheFromState();
     updateCloudQrOrderStatus(closed.ticketNumber, 'PAID');
 
@@ -13466,6 +13470,7 @@ TOTAL TEST :                     250 MRU
 
   Future<void> fetchIncomingQrActivity() async {
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty) return;
+    if (isLoadingQr) return;
     isLoadingQr = true;
     try {
       final res = await _httpRequest(

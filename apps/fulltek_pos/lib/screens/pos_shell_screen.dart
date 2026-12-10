@@ -49,7 +49,7 @@ class _PosShellScreenState extends State<PosShellScreen> {
         widget.store.fetchIncomingKioskOrders();
       });
       _qrPollTimer = Timer.periodic(
-        const Duration(seconds: 15),
+        const Duration(seconds: 4),
         (_) {
           widget.store.fetchIncomingQrActivity();
           widget.store.fetchIncomingKioskOrders();
