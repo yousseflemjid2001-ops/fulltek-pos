@@ -797,6 +797,15 @@ class PosStore extends ChangeNotifier {
         tenantCode = '${map['tenantCode'] ?? tenantCode}';
         tenantModule = '${map['tenantModule'] ?? tenantModule}';
         tenantName = '${map['tenantName'] ?? tenantName}';
+        if (tenantModule == 'hotel' ||
+            Uri.base.host.toLowerCase().contains('hotel.')) {
+          if (staff.isNotEmpty && _currentStaff == null) {
+            _currentStaff = staff.firstWhere(
+              (s) => s.role == PosRole.owner,
+              orElse: () => staff.first,
+            );
+          }
+        }
         storeNameAr = '${map['storeNameAr'] ?? storeNameAr}';
         storeAddress = '${map['storeAddress'] ?? storeAddress}';
         storePhone = '${map['storePhone'] ?? storePhone}';
@@ -2054,6 +2063,18 @@ class PosStore extends ChangeNotifier {
       accountOffline = false;
       cloudConnected = true;
       accountLoggedIn = true;
+      if (mod == 'hotel' || isHotelHost) {
+        if (staff.isEmpty) {
+          _ensureOwnerStaffPresent(
+            ownerPin: '${tenant['ownerPin'] ?? '4242'}',
+            managerName: tenantName,
+          );
+        }
+        _currentStaff = staff.firstWhere(
+          (s) => s.role == PosRole.owner,
+          orElse: () => staff.first,
+        );
+      }
       if (!enabledThemeCodes.contains(themeSpec.code)) {
         _themeId = FullTekThemes.fromCode(enabledThemeCodes.first);
       }
@@ -2098,6 +2119,16 @@ class PosStore extends ChangeNotifier {
     accountOffline = true;
     cloudConnected = false;
     accountLoggedIn = true;
+    if (tenantModule == 'hotel' ||
+        Uri.base.host.toLowerCase().contains('hotel.')) {
+      tenantModule = 'hotel';
+      if (staff.isNotEmpty) {
+        _currentStaff = staff.firstWhere(
+          (s) => s.role == PosRole.owner,
+          orElse: () => staff.first,
+        );
+      }
+    }
     _saveToStorage();
     notifyListeners();
     return null;

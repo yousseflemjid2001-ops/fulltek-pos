@@ -138,11 +138,11 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
           },
           home: !_store.accountLoggedIn
               ? AccountLoginScreen(store: _store)
-              : (_store.currentStaff == null
-                  ? PinLoginScreen(store: _store)
-                  : (Uri.base.host.toLowerCase().contains('hotel.') ||
-                          _store.tenantModule == 'hotel'
-                      ? HotelShellScreen(store: _store)
+              : ((Uri.base.host.toLowerCase().contains('hotel.') ||
+                      _store.tenantModule == 'hotel')
+                  ? HotelShellScreen(store: _store)
+                  : (_store.currentStaff == null
+                      ? PinLoginScreen(store: _store)
                       : PosShellScreen(store: _store))),
         );
       },
