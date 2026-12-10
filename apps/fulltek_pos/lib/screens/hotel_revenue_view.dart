@@ -870,7 +870,7 @@ class _HotelRevenueViewState extends State<HotelRevenueView> {
                     ),
                     FilledButton.tonalIcon(
                       icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('+ Règle Yield'),
+                      label: const Text('Règle Yield'),
                       onPressed: () => _openYieldDialog(),
                     ),
                   ],

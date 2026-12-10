@@ -762,7 +762,7 @@ class _HotelIntelligenceHubViewState extends State<HotelIntelligenceHubView>
                             .updateAiConciergeConfig(cfg.copyWith(langFr: v)),
                       ),
                       FilterChip(
-                        label: const Text('العربية'),
+                        label: const Text('Arabe (AR)'),
                         selected: cfg.langAr,
                         onSelected: (v) => _hotel
                             .updateAiConciergeConfig(cfg.copyWith(langAr: v)),

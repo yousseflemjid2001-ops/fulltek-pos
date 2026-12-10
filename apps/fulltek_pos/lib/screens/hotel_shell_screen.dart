@@ -130,13 +130,13 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
         );
       case 'revenue_rms':
         return (
-          'Tarification Dynamique (Yield / RMS), Devises & Taxes',
-          'Saisons, Restrictions (MinLOS / Stop-Sell), Codes Promo, Taux MRU/EUR/USD & Déclaration Taxe de Séjour'
+          'Tarification Dynamique (Yield / RMS) & Devises',
+          'Saisons, Restrictions (MinLOS / Stop-Sell), Promos, MRU/EUR/USD & Taxe de Séjour'
         );
       case 'intelligence_hub':
         return (
           'Pilotage Intelligent, Multi-Hôtels & Serrures RFID',
-          'Smart Pricing Yield, Audit Anti-Fraude, Concierge WhatsApp 24/7 (FR/AR/EN), Chaînes Multi-Hôtels & Serrures Connectées'
+          'Smart Pricing, Audit Anti-Fraude, Concierge WhatsApp 24/7, Multi-Hôtels & RFID'
         );
       case 'hotel_finance':
         return (
