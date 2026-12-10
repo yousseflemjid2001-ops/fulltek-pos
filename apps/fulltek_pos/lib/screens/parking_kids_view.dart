@@ -954,6 +954,80 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
     );
   }
 
+  /// Compact, clean payment method selector:
+  /// 5 main Mauritanian payment methods as chips + a compact dropdown for the remaining wallets.
+  Widget _buildCompactPaySelector({
+    required PosPalette p,
+    required String selected,
+    required bool includeOffert,
+    required ValueChanged<String> onSelected,
+  }) {
+    const primaryWalletNames = ['Bankily', 'Masrivi', 'Sedad', 'BIM-Bank'];
+    final allWallets = widget.store.activeWallets;
+    final primaryMethods = <String>[
+      'Espèces',
+      ...primaryWalletNames.where((w) => allWallets.contains(w)),
+      if (includeOffert) 'Offert (Client Resto)',
+    ];
+    final extraWallets =
+        allWallets.where((w) => !primaryWalletNames.contains(w)).toList();
+    final isExtraSelected = extraWallets.contains(selected);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: primaryMethods.map((m) {
+            return ChoiceChip(
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              label: Text(
+                m,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight:
+                      selected == m ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+              selected: selected == m,
+              onSelected: (_) => onSelected(m),
+            );
+          }).toList(),
+        ),
+        if (extraWallets.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            initialValue: isExtraSelected ? selected : null,
+            isDense: true,
+            decoration: InputDecoration(
+              labelText: isExtraSelected
+                  ? 'Wallet sélectionné'
+                  : 'Autres wallets (${extraWallets.length})',
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide(color: p.border),
+              ),
+            ),
+            items: extraWallets
+                .map((w) => DropdownMenuItem(
+                      value: w,
+                      child: Text(w, style: const TextStyle(fontSize: 12)),
+                    ))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) onSelected(v);
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildParkingTab(
     PosPalette p,
     List<_ParkingTicket> active,
@@ -1030,33 +1104,30 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
                     }),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ChoiceChip(
-                          label: const Text('💵 Paiement Entrée',
-                              style: TextStyle(
-                                  fontSize: 11.5, fontWeight: FontWeight.w800)),
-                          selected: _payAtEntry,
-                          onSelected: (_) {
-                            setState(() => _payAtEntry = true);
-                            _save();
-                          },
-                        ),
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    segments: const [
+                      ButtonSegment(
+                        value: true,
+                        label: Text('💵 Entrée',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w800)),
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: ChoiceChip(
-                          label: const Text('⏱️ Paiement Sortie',
-                              style: TextStyle(fontSize: 11.5)),
-                          selected: !_payAtEntry,
-                          onSelected: (_) {
-                            setState(() => _payAtEntry = false);
-                            _save();
-                          },
-                        ),
+                      ButtonSegment(
+                        value: false,
+                        label: Text('⏱️ Sortie',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w800)),
                       ),
                     ],
+                    selected: {_payAtEntry},
+                    onSelectionChanged: (s) {
+                      setState(() => _payAtEntry = s.first);
+                      _save();
+                    },
                   ),
                   if (_payAtEntry) ...[
                     const SizedBox(height: 10),
@@ -1066,20 +1137,11 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
                             fontWeight: FontWeight.w700,
                             color: p.textMuted)),
                     const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        'Espèces',
-                        ...widget.store.activeWallets,
-                        'Offert (Client Resto)',
-                      ].map((m) {
-                        return ChoiceChip(
-                          label: Text(m, style: const TextStyle(fontSize: 11.5)),
-                          selected: _pkPayMethod == m,
-                          onSelected: (_) => setState(() => _pkPayMethod = m),
-                        );
-                      }).toList(),
+                    _buildCompactPaySelector(
+                      p: p,
+                      selected: _pkPayMethod,
+                      includeOffert: true,
+                      onSelected: (m) => setState(() => _pkPayMethod = m),
                     ),
                   ],
                   const SizedBox(height: 14),
@@ -1326,18 +1388,11 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
                       ),
                     ],
                   ),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: ['Espèces', ...widget.store.activeWallets]
-                        .map((m) => ChoiceChip(
-                              label:
-                                  Text(m, style: const TextStyle(fontSize: 11.5)),
-                              selected: _kidsPayMethod == m,
-                              onSelected: (_) =>
-                                  setState(() => _kidsPayMethod = m),
-                            ))
-                        .toList(),
+                  _buildCompactPaySelector(
+                    p: p,
+                    selected: _kidsPayMethod,
+                    includeOffert: false,
+                    onSelected: (m) => setState(() => _kidsPayMethod = m),
                   ),
                   const SizedBox(height: 12),
                   FilledButton.icon(

@@ -199,13 +199,20 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
       }
     } catch (_) {}
 
-    // If no depot stock initialized yet, seed Dépôt Central with current global stock
-    if (_stockByDepot.isEmpty && widget.store.ingredients.isNotEmpty) {
+    // Auto-seed Dépôt Central for any ingredient that has global stock > 0 but 0 across all depots
+    if (_depots.isNotEmpty && widget.store.ingredients.isNotEmpty) {
       final centralId = _depots.first.id;
-      _stockByDepot[centralId] = {
-        for (final ing in widget.store.ingredients) ing.id: ing.currentStock,
-      };
-      _save();
+      bool seeded = false;
+      for (final ing in widget.store.ingredients) {
+        final totalInDepots = _depots.fold<double>(
+            0.0, (s, d) => s + (_stockByDepot[d.id]?[ing.id] ?? 0.0));
+        if (totalInDepots <= 0.0001 && ing.currentStock > 0) {
+          _stockByDepot.putIfAbsent(centralId, () => <String, double>{});
+          _stockByDepot[centralId]![ing.id] = ing.currentStock;
+          seeded = true;
+        }
+      }
+      if (seeded) _save();
     }
   }
 
@@ -774,69 +781,202 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                   ? Center(
                       child: Text('Aucun article en stock.',
                           style: TextStyle(color: p.textMuted)))
-                  : ListView.separated(
-                      itemCount: filteredIngredients.length,
-                      separatorBuilder: (_, __) =>
-                          Divider(height: 1, color: p.border),
-                      itemBuilder: (_, idx) {
-                        final ing = filteredIngredients[idx];
+                  : Builder(
+                      builder: (_) {
                         final visibleDepots = _selectedDepotFilter == 'ALL'
                             ? _depots
                             : _depots
                                 .where((d) => d.id == _selectedDepotFilter)
                                 .toList();
-                        final sumDepots = _depots.fold<double>(
-                            0, (s, d) => s + _qtyInDepot(d.id, ing.id));
-                        return ListTile(
-                          dense: true,
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${ing.nameFr} (${ing.unit})',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13),
-                                ),
+                        return Column(
+                          children: [
+                            // En-tête tableau ERP aligné
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: p.surfaceAlt,
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(11)),
+                                border: Border(
+                                    bottom: BorderSide(color: p.border)),
                               ),
-                              Text(
-                                'Total : ${sumDepots.toStringAsFixed(2)} ${ing.unit} · ${(sumDepots * ing.pmpCostMru).toStringAsFixed(0)} MRU',
-                                style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: p.primary),
-                              ),
-                            ],
-                          ),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: visibleDepots.map((d) {
-                                final qd = _qtyInDepot(d.id, ing.id);
-                                return ActionChip(
-                                  avatar: Text(d.iconEmoji,
-                                      style: const TextStyle(fontSize: 12)),
-                                  label: Text(
-                                    '${d.name} : ${qd.toStringAsFixed(2)} ${ing.unit}',
-                                    style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: Text(
+                                      isAr
+                                          ? 'المادة / الوحدة'
+                                          : 'Article / Ingrédient',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 12,
+                                          color: p.textPrimary),
+                                    ),
                                   ),
-                                  onPressed: () =>
-                                      _openAdjustDepotStockDialog(d, ing),
-                                );
-                              }).toList(),
+                                  ...visibleDepots.map((d) => Expanded(
+                                        flex: 2,
+                                        child: Text(
+                                          '${d.iconEmoji} ${d.name}',
+                                          textAlign: TextAlign.center,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 11.5,
+                                              color: p.textPrimary),
+                                        ),
+                                      )),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Text(
+                                      isAr
+                                          ? 'المجموع · القيمة'
+                                          : 'Total · Val. PMP',
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 12,
+                                          color: p.primary),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 44),
+                                ],
+                              ),
                             ),
-                          ),
-                          trailing: IconButton(
-                            tooltip: 'Transférer cet article',
-                            icon: Icon(Icons.swap_horiz_rounded,
-                                color: p.primary),
-                            onPressed: () =>
-                                _openTransferDialog(preselected: ing),
-                          ),
+                            Expanded(
+                              child: ListView.separated(
+                                itemCount: filteredIngredients.length,
+                                separatorBuilder: (_, __) =>
+                                    Divider(height: 1, color: p.border),
+                                itemBuilder: (_, idx) {
+                                  final ing = filteredIngredients[idx];
+                                  final sumDepots = _depots.fold<double>(
+                                      0, (s, d) => s + _qtyInDepot(d.id, ing.id));
+                                  final valMru = sumDepots * ing.pmpCostMru;
+                                  return Container(
+                                    color: idx.isOdd
+                                        ? p.surfaceAlt.withValues(alpha: 0.35)
+                                        : Colors.transparent,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 3,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                ing.nameFr,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 12.5,
+                                                    color: p.textPrimary),
+                                              ),
+                                              Text(
+                                                'Unité : ${ing.unit} · PMP : ${ing.pmpCostMru.toStringAsFixed(0)} MRU',
+                                                style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    color: p.textMuted),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        ...visibleDepots.map((d) {
+                                          final qd = _qtyInDepot(d.id, ing.id);
+                                          final hasQty = qd > 0.0001;
+                                          return Expanded(
+                                            flex: 2,
+                                            child: Center(
+                                              child: InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                onTap: () =>
+                                                    _openAdjustDepotStockDialog(
+                                                        d, ing),
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 5),
+                                                  decoration: BoxDecoration(
+                                                    color: hasQty
+                                                        ? p.primary.withValues(
+                                                            alpha: 0.10)
+                                                        : p.surfaceAlt,
+                                                    borderRadius:
+                                                        BorderRadius.circular(8),
+                                                    border: Border.all(
+                                                      color: hasQty
+                                                          ? p.primary
+                                                              .withValues(
+                                                                  alpha: 0.35)
+                                                          : p.border,
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    '${qd.toStringAsFixed(qd % 1 == 0 ? 0 : 2)} ${ing.unit}',
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: hasQty
+                                                          ? p.primary
+                                                          : p.textMuted,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        }),
+                                        Expanded(
+                                          flex: 2,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              Text(
+                                                '${sumDepots.toStringAsFixed(sumDepots % 1 == 0 ? 0 : 2)} ${ing.unit}',
+                                                style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: p.textPrimary),
+                                              ),
+                                              Text(
+                                                '${valMru.toStringAsFixed(0)} MRU',
+                                                style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: p.primary),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: 44,
+                                          child: IconButton(
+                                            tooltip: 'Transférer cet article',
+                                            icon: Icon(
+                                                Icons.swap_horiz_rounded,
+                                                color: p.primary,
+                                                size: 20),
+                                            onPressed: () =>
+                                                _openTransferDialog(
+                                                    preselected: ing),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
                         );
                       },
                     ),
