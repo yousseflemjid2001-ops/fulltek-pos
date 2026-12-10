@@ -579,6 +579,7 @@ class PosStore extends ChangeNotifier {
       'accountLoggedIn': accountLoggedIn,
       'accountOffline': accountOffline,
       'tenantCode': tenantCode,
+      'tenantModule': tenantModule,
       'tenantName': tenantName,
       'storeNameAr': storeNameAr,
       'storeAddress': storeAddress,
@@ -794,6 +795,7 @@ class PosStore extends ChangeNotifier {
         accountLoggedIn = true;
         accountOffline = map['accountOffline'] == true;
         tenantCode = '${map['tenantCode'] ?? tenantCode}';
+        tenantModule = '${map['tenantModule'] ?? tenantModule}';
         tenantName = '${map['tenantName'] ?? tenantName}';
         storeNameAr = '${map['storeNameAr'] ?? storeNameAr}';
         storeAddress = '${map['storeAddress'] ?? storeAddress}';
@@ -1388,6 +1390,7 @@ class PosStore extends ChangeNotifier {
   bool accountLoggedIn = false;
   String tenantName = 'Restaurant Oasis · Tevragh-Zeina';
   String tenantCode = 'DEMO';
+  String tenantModule = 'resto';
   String storeNameAr = '';
   String storeAddress = 'Tevragh Zeina, Nouakchott';
   String storePhone = '+222 45 25 11 00';
@@ -1996,14 +1999,19 @@ class PosStore extends ChangeNotifier {
       }
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       final tenant = (data['tenant'] as Map).cast<String, dynamic>();
-      if (tenant['module'] != 'resto') {
-        return 'Ce compte est un espace "${tenant['module']}" — ouvrez Full-Tek Resto avec un compte restaurant.';
+      final mod = '${tenant['module'] ?? 'resto'}'.trim().toLowerCase();
+      final isHotelHost = Uri.base.host.toLowerCase().contains('hotel.');
+      if (mod != 'resto' && mod != 'hotel') {
+        return isHotelHost
+            ? 'Ce compte est un espace "$mod" — connectez-vous avec un compte Full·Tek Hotel.'
+            : 'Ce compte est un espace "$mod" — ouvrez Full·Tek Resto/Hotel avec un compte compatible.';
       }
       if (tenant['status'] == 'expired') {
         return 'Abonnement expiré — contactez M. Taha (+222 42 74 42 42).';
       }
       final previousCode = tenantCode;
       cloudJwtToken = data['token'] as String?;
+      tenantModule = mod;
       tenantName = (tenant['name'] as String?) ?? tenantName;
       tenantCode = (tenant['tenantId'] as String?) ?? tenantCode;
       storeAddress = '${tenant['address'] ?? tenant['city'] ?? ''}'.trim();
@@ -2695,6 +2703,7 @@ class PosStore extends ChangeNotifier {
     cloudConnected = false;
     tenantName = 'Hôtel Full·Tek Palace (Démo)';
     tenantCode = 'HOTEL_DEMO';
+    tenantModule = 'hotel';
     final owner = staff.firstWhere(
       (s) => s.role == PosRole.owner,
       orElse: () => staff.first,

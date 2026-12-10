@@ -140,7 +140,8 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
               ? AccountLoginScreen(store: _store)
               : (_store.currentStaff == null
                   ? PinLoginScreen(store: _store)
-                  : (Uri.base.host.toLowerCase().contains('hotel.')
+                  : (Uri.base.host.toLowerCase().contains('hotel.') ||
+                          _store.tenantModule == 'hotel'
                       ? HotelShellScreen(store: _store)
                       : PosShellScreen(store: _store))),
         );
