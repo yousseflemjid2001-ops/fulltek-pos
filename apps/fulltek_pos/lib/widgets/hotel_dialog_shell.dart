@@ -41,6 +41,12 @@ class HotelDialogShell extends StatelessWidget {
     final mutedCol = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
     return base.copyWith(
+      textTheme: base.textTheme.apply(
+        fontFamilyFallback: const ['NotoSansArabic'],
+      ),
+      primaryTextTheme: base.primaryTextTheme.apply(
+        fontFamilyFallback: const ['NotoSansArabic'],
+      ),
       colorScheme: base.colorScheme.copyWith(
         primary: gold,
         onPrimary: inkDark,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../l10n/hotel_i18n.dart';
 import '../models/hotel_models.dart';
 import '../services/export_helper.dart';
 import '../services/hotel_store.dart';
@@ -402,11 +403,11 @@ class _HotelIntelligenceHubViewState extends State<HotelIntelligenceHubView>
             dividerColor: Colors.transparent,
             labelStyle:
                 const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
-            tabs: const [
-              Tab(text: 'Smart Pricing & Anti-Fraude'),
-              Tab(text: 'Concierge WhatsApp 24/7'),
-              Tab(text: 'Multi-Hôtels (Groupe)'),
-              Tab(text: 'Serrures RFID & Mobile Key'),
+            tabs: [
+              Tab(text: HotelI18n(widget.store.lang).tr('Smart Pricing & Anti-Fraude', 'التسعير الذكي ومكافحة الاحتيال', 'Smart Pricing & Anti-Fraud')),
+              Tab(text: HotelI18n(widget.store.lang).tr('Concierge WhatsApp 24/7', 'كونسيرج واتساب 24/7', '24/7 WhatsApp Concierge')),
+              Tab(text: HotelI18n(widget.store.lang).tr('Multi-Hôtels (Groupe)', 'إدارة المجموعة (فنادق متعددة)', 'Multi-Hotel Group')),
+              Tab(text: HotelI18n(widget.store.lang).tr('Serrures RFID & Mobile Key', 'أقفال RFID والمفتاح الرقمي', 'RFID & Mobile Keys')),
             ],
           ),
         ),
@@ -762,7 +763,7 @@ class _HotelIntelligenceHubViewState extends State<HotelIntelligenceHubView>
                             .updateAiConciergeConfig(cfg.copyWith(langFr: v)),
                       ),
                       FilterChip(
-                        label: const Text('Arabe (AR)'),
+                        label: const Text('العربية'),
                         selected: cfg.langAr,
                         onSelected: (v) => _hotel
                             .updateAiConciergeConfig(cfg.copyWith(langAr: v)),

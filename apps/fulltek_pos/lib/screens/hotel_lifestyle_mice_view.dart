@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/hotel_i18n.dart';
 import '../models/hotel_models.dart';
 import '../services/export_helper.dart';
 import '../services/hotel_store.dart';
@@ -1061,10 +1062,10 @@ class _HotelLifestyleMiceViewState extends State<HotelLifestyleMiceView>
             dividerColor: Colors.transparent,
             labelStyle:
                 const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
-            tabs: const [
-              Tab(text: 'Spa, Piscine & Bien-Être'),
-              Tab(text: 'Conciergerie & Transferts Aéroport'),
-              Tab(text: 'MICE Pro & Fiches BEO'),
+            tabs: [
+              Tab(text: HotelI18n(widget.store.lang).tr('Spa, Piscine & Bien-Être', 'السبا والمسبح واللياقة', 'Spa, Pool & Wellness')),
+              Tab(text: HotelI18n(widget.store.lang).tr('Conciergerie & Transferts Aéroport', 'الكونسيرج وتوصيل المطار', 'Concierge & Airport Transfers')),
+              Tab(text: HotelI18n(widget.store.lang).tr('MICE Pro & Fiches BEO', 'القاعات وأوامر التشغيل BEO', 'MICE Pro & BEO Sheets')),
             ],
           ),
         ),

@@ -90,11 +90,23 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
         final i18n = _store.i18n;
         final isHotelMode = Uri.base.host.toLowerCase().contains('hotel.') ||
             _store.tenantModule == 'hotel';
-        final baseTheme = _store.themeSpec.toThemeData();
+        final rawBase = _store.themeSpec.toThemeData();
+        final baseTheme = rawBase.copyWith(
+          textTheme: rawBase.textTheme.apply(
+            fontFamilyFallback: const ['NotoSansArabic'],
+          ),
+          primaryTextTheme: rawBase.primaryTextTheme.apply(
+            fontFamilyFallback: const ['NotoSansArabic'],
+          ),
+        );
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: isHotelMode
-              ? 'Full·Tek Hotel — PMS Cloud, Chambres & ERP'
+              ? (_store.lang == 'ar'
+                  ? 'Full·Tek Hotel — نظام إدارة الفنادق السحابي'
+                  : (_store.lang == 'en'
+                      ? 'Full·Tek Hotel — Cloud PMS, Rooms & ERP'
+                      : 'Full·Tek Hotel — PMS Cloud, Chambres & ERP'))
               : i18n.t('app_title'),
           theme: isHotelMode
               ? HotelDialogShell.hotelThemeFrom(baseTheme)

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../l10n/hotel_i18n.dart';
 import '../models/hotel_models.dart';
 import '../services/hotel_store.dart';
 import '../state/pos_store.dart';
@@ -811,11 +812,11 @@ END:VCALENDAR''',
                   dividerColor: Colors.transparent,
                   labelStyle: const TextStyle(
                       fontWeight: FontWeight.w800, fontSize: 12.5),
-                  tabs: const [
-                    Tab(text: 'Canaux OTA'),
-                    Tab(text: 'Sync iCal 2-Voies & Mapping'),
-                    Tab(text: 'Grille ARI & Parité Tarifaire'),
-                    Tab(text: 'Journal Sync & Webhook'),
+                  tabs: [
+                    Tab(text: HotelI18n(widget.store.lang).tr('Canaux OTA', 'منصات الحجز OTA', 'OTA Channels')),
+                    Tab(text: HotelI18n(widget.store.lang).tr('Sync iCal 2-Voies & Mapping', 'مزامنة iCal وربط الغرف', '2-Way iCal & Mapping')),
+                    Tab(text: HotelI18n(widget.store.lang).tr('Grille ARI & Parité Tarifaire', 'جدول الأسعار والتوافر ARI', 'ARI & Rate Parity')),
+                    Tab(text: HotelI18n(widget.store.lang).tr('Journal Sync & Webhook', 'سجل المزامنة و Webhook', 'Sync Log & Webhook')),
                   ],
                 ),
               ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/hotel_i18n.dart';
 import '../services/hotel_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -56,105 +57,9 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
     if (mounted) setState(() {});
   }
 
-  (String title, String subtitle) _headerMeta() {
-    switch (_section) {
-      case 'rack':
-        return (
-          'Rack & Planning des Chambres',
-          'Calendrier interactif 7 / 14 / 30 jours · cliquez sur une case pour réserver ou ouvrir un folio'
-        );
-      case 'front_desk':
-        return (
-          'Réception · Arrivées, Séjournants & Départs',
-          'Check-In Express, Fiche Individuelle de Police & gestion quotidienne Front-Desk'
-        );
-      case 'folios':
-        return (
-          'Folios Chambres, Division A/B & Check-Out',
-          'Notes de chambre, Folio A (Entreprise) / Folio B (Client), Factures A4 PDF & WhatsApp'
-        );
-      case 'housekeeping':
-        return (
-          'Gouvernance (Housekeeping) & Maintenance',
-          'Statut propreté en temps réel par étage & chambres Hors-Service (OOO)'
-        );
-      case 'crm_clients':
-        return (
-          'CRM Clients 360°, Corporate (B2B) & WhatsApp',
-          'Fiches clients VIP / Blacklist, contrats Ambassades/ONG (Exonéré TVA), Balance âgée & Parcours WhatsApp'
-        );
-      case 'night_audit':
-        return (
-          'Night Audit & KPIs Direction (USALI)',
-          'Clôture journalière 1-clic · Taux d\'Occupation, ADR, RevPAR, TRevPAR & Flash Report WhatsApp'
-        );
-      case 'direct_portal':
-        return (
-          'Moteur de Réservation Direct (0 %) & Portail Client QR',
-          'Lien réservation en ligne sans commission, Chevalets QR Chambres & Boîte de réception demandes clients'
-        );
-      case 'channel_manager':
-        return (
-          'Channel Manager OTA · Booking.com, Expedia & Airbnb',
-          'Synchronisation iCal 2-voies (.ics), Push ARI temps réel, parité tarifaire & protection anti-overbooking'
-        );
-      case 'room_service':
-        return (
-          'Room Service, Minibar, Pressing & Spa',
-          'Sélectionnez une chambre occupée et postez directement sur son Folio (ou encaissez un visiteur)'
-        );
-      case 'spa_wellness':
-        return (
-          'Spa, Piscine & Bien-Être',
-          'Planning cabines, Hammam, Day-Pass visiteurs, Gym & report 1-clic sur Folio chambre'
-        );
-      case 'concierge':
-        return (
-          'Conciergerie, Transferts Aéroport & Excursions',
-          'Suivi des vols, Pancarte Accueil A4, chauffeurs, locations véhicules & commissions hôtel'
-        );
-      case 'mice':
-        return (
-          'Salles de Conférence, Banquets & BEO (MICE Pro)',
-          'Calendrier visuel des salles 7j, fiches BEO Cuisine / Salle / Technique en PDF A4 & WhatsApp'
-        );
-      case 'valet_parking':
-        return (
-          'Parking Hôtel & Service Valet',
-          'Résidents hôtel (inclus), report sur Folio Chambre, ou visiteurs externes'
-        );
-      case 'pos_resto_full':
-        return (
-          'Caisse Restaurant Complet (POS)',
-          'Mode restaurant complet relié aux chambres via « Note de Chambre »'
-        );
-      case 'revenue_rms':
-        return (
-          'Tarification Dynamique (Yield / RMS) & Devises',
-          'Saisons, Restrictions (MinLOS / Stop-Sell), Promos, MRU/EUR/USD & Taxe de Séjour'
-        );
-      case 'intelligence_hub':
-        return (
-          'Pilotage Intelligent, Multi-Hôtels & Serrures RFID',
-          'Smart Pricing, Audit Anti-Fraude, Concierge WhatsApp 24/7, Multi-Hôtels & RFID'
-        );
-      case 'hotel_finance':
-        return (
-          'Finance Hôtel & Comptabilité Analytique (USALI)',
-          'CA par département (706 Hébergement · 701 F&B · 708 Services), GOP, Trésorerie & PDF WhatsApp'
-        );
-      case 'city_ledger':
-        return (
-          'City Ledger (4112), Entreprises & Arrhes (4191)',
-          'Créances sociétés / ONG, acomptes reçus avant séjour et suivi de trésorerie'
-        );
-      default:
-        return (
-          'Tableau de Bord Hôtel',
-          'Vue d\'ensemble des opérations · ${_hotel.businessDate}'
-        );
-    }
-  }
+  HotelI18n get _h => HotelI18n(widget.store.lang);
+
+  (String title, String subtitle) _headerMeta() => _h.headerMeta(_section);
 
   @override
   Widget build(BuildContext context) {
@@ -257,52 +162,52 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 10),
                     children: [
-                      _navGroupLabel('OPÉRATIONS HÔTEL'),
+                      _navGroupLabel(_h.grpOps),
                       _navItem(
                         id: 'dashboard',
                         icon: Icons.dashboard_rounded,
-                        label: 'Tableau de Bord',
+                        label: _h.navDashboard,
                       ),
                       _navItem(
                         id: 'rack',
                         icon: Icons.calendar_view_month_rounded,
-                        label: 'Rack / Planning',
+                        label: _h.navRack,
                       ),
                       _navItem(
                         id: 'front_desk',
                         icon: Icons.room_service_outlined,
-                        label: 'Réception & Séjours',
+                        label: _h.navFrontDesk,
                         badge: '${inHouse.length}',
                       ),
                       _navItem(
                         id: 'folios',
                         icon: Icons.receipt_long_rounded,
-                        label: 'Folios & Check-Out',
+                        label: _h.navFolios,
                       ),
                       _navItem(
                         id: 'housekeeping',
                         icon: Icons.cleaning_services_rounded,
-                        label: 'Gouvernance',
+                        label: _h.navHousekeeping,
                         badge: dirtyCount > 0 ? '$dirtyCount' : null,
                         badgeColor: Colors.redAccent,
                       ),
                       _navItem(
                         id: 'crm_clients',
                         icon: Icons.people_alt_rounded,
-                        label: 'CRM Clients & Corporate',
+                        label: _h.navCrm,
                         badge: '${_hotel.guestProfiles.length}',
                       ),
                       _navItem(
                         id: 'night_audit',
                         icon: Icons.nightlight_round,
-                        label: 'Night Audit USALI',
+                        label: _h.navNightAudit,
                       ),
                       const SizedBox(height: 12),
-                      _navGroupLabel('SERVICES HÔTELIERS'),
+                      _navGroupLabel(_h.grpServices),
                       _navItem(
                         id: 'direct_portal',
                         icon: Icons.qr_code_2_rounded,
-                        label: 'Booking Direct & QR',
+                        label: _h.navDirectPortal,
                         badge: _hotel.pendingGuestRequestsCount > 0
                             ? '${_hotel.pendingGuestRequestsCount}'
                             : null,
@@ -311,56 +216,56 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                       _navItem(
                         id: 'channel_manager',
                         icon: Icons.hub_outlined,
-                        label: 'Channel Manager OTA',
+                        label: _h.navChannelManager,
                         badge:
                             '${_hotel.otaChannels.where((c) => c.status == 'CONNECTED').length}',
                       ),
                       _navItem(
                         id: 'room_service',
                         icon: Icons.room_service_rounded,
-                        label: 'Room Service & Extras',
+                        label: _h.navRoomService,
                       ),
                       _navItem(
                         id: 'spa_wellness',
                         icon: Icons.spa_outlined,
-                        label: 'Spa, Piscine & Gym',
+                        label: _h.navSpa,
                       ),
                       _navItem(
                         id: 'concierge',
                         icon: Icons.flight_land_outlined,
-                        label: 'Conciergerie & Vols',
+                        label: _h.navConcierge,
                       ),
                       _navItem(
                         id: 'mice',
                         icon: Icons.groups_rounded,
-                        label: 'MICE & Fiches BEO',
+                        label: _h.navMice,
                       ),
                       _navItem(
                         id: 'valet_parking',
                         icon: Icons.local_parking_rounded,
-                        label: 'Parking & Valet Hôtel',
+                        label: _h.navValet,
                       ),
                       const SizedBox(height: 12),
-                      _navGroupLabel('FINANCE & COMPTA USALI'),
+                      _navGroupLabel(_h.grpFinance),
                       _navItem(
                         id: 'revenue_rms',
                         icon: Icons.trending_up_rounded,
-                        label: 'Tarifs, Yield & Devises',
+                        label: _h.navRevenue,
                       ),
                       _navItem(
                         id: 'intelligence_hub',
                         icon: Icons.shield_outlined,
-                        label: 'Pilotage, Groupe & RFID',
+                        label: _h.navIntelligence,
                       ),
                       _navItem(
                         id: 'hotel_finance',
                         icon: Icons.analytics_rounded,
-                        label: 'Finance Hôtel & USALI',
+                        label: _h.navFinance,
                       ),
                       _navItem(
                         id: 'city_ledger',
                         icon: Icons.account_balance_rounded,
-                        label: 'City Ledger & Arrhes',
+                        label: _h.navCityLedger,
                       ),
                     ],
                   ),
@@ -423,8 +328,9 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                               ),
                               onPressed: () => store.logoutAccount(),
                               icon: const Icon(Icons.logout_rounded, size: 15),
-                              label: const Text('Déconnexion',
-                                  style: TextStyle(fontSize: 11.5)),
+                              label: Text(
+                                  _h.tr('Déconnexion', 'تسجيل الخروج', 'Sign Out'),
+                                  style: const TextStyle(fontSize: 11.5)),
                             ),
                           ),
                         ],
@@ -476,14 +382,57 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                           ],
                         ),
                       ),
+                      // Quick Language Switcher in Top Bar (FR / AR / EN)
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: _navySurface,
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(
+                              color: _gold.withValues(alpha: 0.30)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            ('fr', 'FR'),
+                            ('ar', 'عربي'),
+                            ('en', 'EN'),
+                          ].map((entry) {
+                            final sel = store.lang == entry.$1;
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () => store.setLanguage(entry.$1),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: sel ? _gold : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  entry.$2,
+                                  style: TextStyle(
+                                    color: sel
+                                        ? _navyBg
+                                        : const Color(0xFFCBD5E1),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       _headerStatChip(
-                        'Chambres',
+                        _h.tr('Chambres', 'الغرف', 'Rooms'),
                         '${inHouse.length}/${_hotel.availableRoomsCount}',
                         _emerald,
                       ),
                       const SizedBox(width: 8),
                       _headerStatChip(
-                        'Folios 4111',
+                        _h.tr('Folios 4111', 'الفواتير', 'Folios'),
                         '${guestLedger.toStringAsFixed(0)} MRU',
                         Colors.indigo,
                       ),
@@ -497,7 +446,8 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                           onPressed: () => setState(() => _section = 'rack'),
                           icon: const Icon(Icons.calendar_view_month_rounded,
                               size: 16),
-                          label: const Text('Rack Chambres'),
+                          label: Text(_h.tr(
+                              'Rack Chambres', 'جدول الغرف', 'Room Rack')),
                         ),
                     ],
                   ),
@@ -715,36 +665,52 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
               _execKpiCard(
                 p: p,
                 icon: Icons.hotel_rounded,
-                title: 'Taux d\'Occupation',
+                title: _h.tr('Taux d\'Occupation', 'نسبة الإشغال', 'Occupancy Rate'),
                 value: '${_hotel.currentOccupancyPct.toStringAsFixed(0)} %',
-                subtitle: '$inHouseCount / ${_hotel.availableRoomsCount} chambres occupées',
+                subtitle: _h.tr(
+                  '$inHouseCount / ${_hotel.availableRoomsCount} chambres occupées',
+                  '$inHouseCount / ${_hotel.availableRoomsCount} غرفة مشغولة',
+                  '$inHouseCount / ${_hotel.availableRoomsCount} occupied rooms',
+                ),
                 color: _emerald,
                 onTap: () => setState(() => _section = 'rack'),
               ),
               _execKpiCard(
                 p: p,
                 icon: Icons.flight_land_rounded,
-                title: 'Arrivées / Départs',
+                title: _h.tr('Arrivées / Départs', 'الوصول / المغادرة', 'Arrivals / Departures'),
                 value: '$arrivalsCount / $departuresCount',
-                subtitle: 'Mouvements prévus le ${_hotel.businessDate}',
+                subtitle: _h.tr(
+                  'Mouvements prévus le ${_hotel.businessDate}',
+                  'الحركات المتوقعة بتاريخ ${_hotel.businessDate}',
+                  'Scheduled movements on ${_hotel.businessDate}',
+                ),
                 color: const Color(0xFF2563EB),
                 onTap: () => setState(() => _section = 'front_desk'),
               ),
               _execKpiCard(
                 p: p,
                 icon: Icons.account_balance_wallet_rounded,
-                title: 'Guest Ledger (4111)',
+                title: _h.tr('Guest Ledger (4111)', 'فواتير النزلاء (4111)', 'Guest Ledger (4111)'),
                 value: '${guestLedger.toStringAsFixed(0)} MRU',
-                subtitle: 'En-cours séjournants (Chambres + Extras)',
+                subtitle: _h.tr(
+                  'En-cours séjournants (Chambres + Extras)',
+                  'رصيد المقيمين الحالي (الغرف + الخدمات)',
+                  'Active in-house balance (Rooms + Extras)',
+                ),
                 color: Colors.indigo,
                 onTap: () => setState(() => _section = 'folios'),
               ),
               _execKpiCard(
                 p: p,
                 icon: Icons.cleaning_services_rounded,
-                title: 'Gouvernance',
-                value: '$cleanCount Propres',
-                subtitle: '$dirtyCount chambre(s) à nettoyer (Sale)',
+                title: _h.navHousekeeping,
+                value: _h.tr('$cleanCount Propres', '$cleanCount نظيفة', '$cleanCount Clean'),
+                subtitle: _h.tr(
+                  '$dirtyCount chambre(s) à nettoyer (Sale)',
+                  '$dirtyCount غرفة بحاجة للتنظيف',
+                  '$dirtyCount dirty room(s) to clean',
+                ),
                 color: dirtyCount > 0 ? Colors.orange : const Color(0xFF16A34A),
                 onTap: () => setState(() => _section = 'housekeeping'),
               ),
@@ -768,21 +734,26 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                const Column(
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Accès Rapide Opérations Hôtel',
-                      style: TextStyle(
+                      _h.tr('Accès Rapide Opérations Hôtel',
+                          'الوصول السريع لعمليات الفندق', 'Quick Hotel Operations'),
+                      style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
                         fontSize: 15,
                       ),
                     ),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 3),
                     Text(
-                      'Gérez vos chambres, reportez les notes du restaurant sur les folios et clôturez votre Night Audit en 1 clic.',
-                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                      _h.tr(
+                        'Gérez vos chambres, reportez les notes du restaurant sur les folios et clôturez votre Night Audit en 1 clic.',
+                        'أدر الغرف، رحّل طلبات المطعم على الفواتير وأغلق الإغلاق الليلي بنقرة واحدة.',
+                        'Manage rooms, post restaurant charges to folios and run Night Audit in 1 click.',
+                      ),
+                      style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                     ),
                   ],
                 ),
@@ -798,7 +769,8 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                       onPressed: () => setState(() => _section = 'rack'),
                       icon: const Icon(Icons.calendar_view_month_rounded,
                           size: 16),
-                      label: const Text('Ouvrir le Rack'),
+                      label: Text(_h.tr(
+                          'Ouvrir le Rack', 'فتح جدول الغرف', 'Open Tape Chart')),
                     ),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
@@ -807,7 +779,7 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                       ),
                       onPressed: () => setState(() => _section = 'room_service'),
                       icon: const Icon(Icons.room_service_rounded, size: 16),
-                      label: const Text('Room Service & Extras'),
+                      label: Text(_h.navRoomService),
                     ),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
@@ -817,7 +789,7 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                       ),
                       onPressed: () => setState(() => _section = 'night_audit'),
                       icon: const Icon(Icons.nightlight_round, size: 16),
-                      label: const Text('Night Audit'),
+                      label: Text(_h.navNightAudit),
                     ),
                   ],
                 ),
@@ -841,7 +813,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Clients actuellement en séjour (${inHouse.length})',
+                      _h.tr(
+                        'Clients actuellement en séjour (${inHouse.length})',
+                        'النزلاء المقيمون حالياً (${inHouse.length})',
+                        'Current In-House Guests (${inHouse.length})',
+                      ),
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
                         fontSize: 14.5,
@@ -850,7 +826,8 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                     ),
                     TextButton(
                       onPressed: () => setState(() => _section = 'folios'),
-                      child: const Text('Voir tous les Folios →'),
+                      child: Text(_h.tr('Voir tous les Folios →',
+                          'عرض جميع الفواتير ←', 'View All Folios →')),
                     ),
                   ],
                 ),
@@ -860,7 +837,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     child: Center(
                       child: Text(
-                        'Aucune chambre occupée pour le moment. Cliquez sur "Ouvrir le Rack" pour créer une réservation ou faire un Check-In.',
+                        _h.tr(
+                          'Aucune chambre occupée pour le moment. Cliquez sur "Ouvrir le Rack" pour créer une réservation ou faire un Check-In.',
+                          'لا توجد غرف مشغولة حالياً. انقر على "فتح جدول الغرف" لإنشاء حجز أو تسجيل دخول.',
+                          'No occupied rooms yet. Click "Open Tape Chart" to create a reservation or Check-In.',
+                        ),
                         style: TextStyle(color: p.textMuted),
                       ),
                     ),
@@ -885,13 +866,20 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                               fontWeight: FontWeight.w800, fontSize: 13.5),
                         ),
                         subtitle: Text(
-                          '${r.code} · Départ prévu : ${r.checkOutDate} · Plan ${r.ratePlanCode} · ${r.nightlyRateMru.toStringAsFixed(0)} MRU/nuit',
+                          _h.tr(
+                            '${r.code} · Départ prévu : ${r.checkOutDate} · Plan ${r.ratePlanCode} · ${r.nightlyRateMru.toStringAsFixed(0)} MRU/nuit',
+                            '${r.code} · المغادرة: ${r.checkOutDate} · خطة ${r.ratePlanCode} · ${r.nightlyRateMru.toStringAsFixed(0)} أوقية/ليلة',
+                            '${r.code} · Check-Out: ${r.checkOutDate} · Plan ${r.ratePlanCode} · ${r.nightlyRateMru.toStringAsFixed(0)} MRU/night',
+                          ),
                           style: const TextStyle(fontSize: 11.5),
                         ),
                         trailing: FilledButton.tonal(
                           onPressed: () => setState(() => _section = 'folios'),
-                          child: Text(
-                              'Solde : ${r.balanceDueMru.toStringAsFixed(0)} MRU'),
+                          child: Text(_h.tr(
+                            'Solde : ${r.balanceDueMru.toStringAsFixed(0)} MRU',
+                            'الرصيد: ${r.balanceDueMru.toStringAsFixed(0)} أوقية',
+                            'Balance: ${r.balanceDueMru.toStringAsFixed(0)} MRU',
+                          )),
                         ),
                       )),
               ],
