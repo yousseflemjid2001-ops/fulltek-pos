@@ -960,5 +960,89 @@ void main() {
       hotel.checkOut(res.id);
       expect(hotel.roomById(room.id)!.housekeepingStatus, 'SALE');
     });
+
+    test(
+        'Full-Tek Hotel Rack Pro: Drag & Drop, Groupes/Blocs Master Folio, Day-Use, Upgrades & No-Show',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_rack_pro_suite');
+      final today = hotel.businessDate;
+      final dPlus2 = hotel.fmtYmd(
+          (DateTime.tryParse(today) ?? DateTime.now()).add(const Duration(days: 2)));
+      final dPlus4 = hotel.fmtYmd(
+          (DateTime.tryParse(today) ?? DateTime.now()).add(const Duration(days: 4)));
+
+      // 1. Day-Use reservation
+      final du = hotel.createReservation(
+        guestName: 'M. Day-Use Express',
+        roomId: 'RM-101',
+        checkInDate: today,
+        checkOutDate: today,
+        nightlyRateMru: 7500,
+        isDayUse: true,
+        dayUseSlot: '09:00 - 18:00',
+      );
+      expect(du.isDayUse, isTrue);
+      expect(du.nightsCount, 1);
+
+      // 2. Drag & Drop move on Rack (RM-101 -> RM-102)
+      final moveErr = hotel.moveReservationOnRack(
+        du.id,
+        newRoomId: 'RM-102',
+        newCheckInDate: today,
+      );
+      expect(moveErr, isNull);
+      expect(
+          hotel.reservations.firstWhere((r) => r.id == du.id).roomId, 'RM-102');
+
+      // 3. Upgrade (RM-102 Standard -> RM-301 Suite VIP, paid +10000 MRU)
+      final upgErr = hotel.upgradeReservation(
+        du.id,
+        newRoomId: 'RM-301',
+        complimentary: false,
+        supplementPerNightMru: 10000,
+        note: 'Upgrade Suite',
+      );
+      expect(upgErr, isNull);
+      final upgRes = hotel.reservations.firstWhere((r) => r.id == du.id);
+      expect(upgRes.roomId, 'RM-301');
+      expect(upgRes.isUpgraded, isTrue);
+      expect(upgRes.totalChargesFor('A'), 10000);
+
+      // 4. No-Show with 1-night penalty
+      final ns = hotel.createReservation(
+        guestName: 'M. Absent NoShow',
+        roomId: 'RM-103',
+        checkInDate: today,
+        checkOutDate: dPlus2,
+        nightlyRateMru: 15000,
+      );
+      hotel.cancelReservation(ns.id,
+          noShow: true, penaltyMru: 15000, reason: 'Non présenté');
+      final nsAfter = hotel.reservations.firstWhere((r) => r.id == ns.id);
+      expect(nsAfter.status, 'NO_SHOW');
+      expect(nsAfter.noShowPenaltyMru, 15000);
+      expect(nsAfter.totalChargesFor('A'), 15000);
+
+      // 5. Group Block (3 rooms) + Bulk Check-In + Master Folio Consolidation
+      final grp = hotel.createGroupBlock(
+        name: 'Délégation Banque Mondiale',
+        companyName: 'Banque Mondiale',
+        contactName: 'Dr. Aminata',
+        checkInDate: dPlus2,
+        checkOutDate: dPlus4,
+        cutoffDate: today,
+        roomIds: const ['RM-101', 'RM-102', 'RM-103'],
+        roomingGuestNames: const ['Dr. Aminata', 'M. Moussa', 'Mme Claire'],
+      );
+      expect(hotel.groupReservations(grp.id).length, 3);
+      final checkedIn = hotel.checkInGroup(grp.id);
+      expect(checkedIn, 3);
+      final transferred = hotel.consolidateGroupToMasterFolio(grp.id);
+      expect(transferred, greaterThanOrEqualTo(2));
+      final master = hotel
+          .groupReservations(grp.id)
+          .firstWhere((r) => r.isGroupMaster);
+      expect(master.totalChargesFor('A'), greaterThanOrEqualTo(45000));
+    });
   });
 }

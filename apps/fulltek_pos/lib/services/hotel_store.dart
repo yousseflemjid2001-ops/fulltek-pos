@@ -38,10 +38,12 @@ class HotelStore extends ChangeNotifier {
   List<HotelRoom> rooms = [];
   List<HotelRatePlan> ratePlans = [];
   List<HotelReservation> reservations = [];
+  List<HotelGroupBlock> groupBlocks = [];
   List<HotelNightAuditRecord> nightAudits = [];
   double cityTaxPerNightMru = 0;
   String businessDate = _todayYmd();
   int _resCounter = 1;
+  int _groupCounter = 1;
   bool _cloudHydrated = false;
 
   HotelStore._(this.tenantCode, {String? jwtToken}) : _jwtToken = jwtToken {
@@ -209,6 +211,11 @@ class HotelStore extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => HotelReservation.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final gb = (m['groupBlocks'] as List?) ?? const [];
+    groupBlocks = gb
+        .whereType<Map>()
+        .map((e) => HotelGroupBlock.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     final na = (m['nightAudits'] as List?) ?? const [];
     nightAudits = na
         .whereType<Map>()
@@ -219,6 +226,8 @@ class HotelStore extends ChangeNotifier {
       businessDate = m['businessDate'] as String;
     }
     _resCounter = (m['resCounter'] as num?)?.toInt() ?? (reservations.length + 1);
+    _groupCounter =
+        (m['groupCounter'] as num?)?.toInt() ?? (groupBlocks.length + 1);
   }
 
   Map<String, dynamic> _toStateMap() => {
@@ -226,10 +235,12 @@ class HotelStore extends ChangeNotifier {
         'rooms': rooms.map((e) => e.toJson()).toList(),
         'ratePlans': ratePlans.map((e) => e.toJson()).toList(),
         'reservations': reservations.map((e) => e.toJson()).toList(),
+        'groupBlocks': groupBlocks.map((e) => e.toJson()).toList(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
         'businessDate': businessDate,
         'resCounter': _resCounter,
+        'groupCounter': _groupCounter,
       };
 
   void _saveLocal() {
@@ -320,25 +331,53 @@ class HotelStore extends ChangeNotifier {
   }
 
   /// Checks whether [roomId] has an overlapping active reservation between [inYmd] and [outYmd].
+  /// Supports both multi-night stays [inYmd, outYmd) and Day-Use stays (inYmd == outYmd).
   bool isRoomAvailable(
     String roomId,
     String inYmd,
     String outYmd, {
     String? ignoreReservationId,
+    bool isDayUse = false,
   }) {
     final rm = roomById(roomId);
     if (rm != null && rm.isOutOfOrder) return false;
+    final effOut = isDayUse || outYmd.compareTo(inYmd) <= 0
+        ? _todayYmd((DateTime.tryParse(inYmd) ?? DateTime.now())
+            .add(const Duration(days: 1)))
+        : outYmd;
     for (final r in reservations) {
       if (!r.isActiveOnRack) continue;
       if (ignoreReservationId != null && r.id == ignoreReservationId) continue;
       if (r.roomId != roomId) continue;
-      // Overlap check: [inYmd, outYmd) intersects [r.checkInDate, r.checkOutDate)
-      if (inYmd.compareTo(r.checkOutDate) < 0 &&
-          outYmd.compareTo(r.checkInDate) > 0) {
+      final rOut = r.isDayUse || r.checkOutDate.compareTo(r.checkInDate) <= 0
+          ? _todayYmd((DateTime.tryParse(r.checkInDate) ?? DateTime.now())
+              .add(const Duration(days: 1)))
+          : r.checkOutDate;
+      if (inYmd.compareTo(rOut) < 0 && effOut.compareTo(r.checkInDate) > 0) {
         return false;
       }
     }
     return true;
+  }
+
+  /// Counts available (non-OOO, unoccupied) rooms for a given date [ymd].
+  int freeRoomsCountForDate(String ymd) {
+    final nextDay = _todayYmd(
+      (DateTime.tryParse(ymd) ?? DateTime.now()).add(const Duration(days: 1)),
+    );
+    int free = 0;
+    for (final rm in rooms) {
+      if (rm.isOutOfOrder) continue;
+      if (isRoomAvailable(rm.id, ymd, nextDay)) free++;
+    }
+    return free;
+  }
+
+  double occupancyPctForDate(String ymd) {
+    final avail = availableRoomsCount;
+    if (avail <= 0) return 0;
+    final occ = avail - freeRoomsCountForDate(ymd);
+    return (occ / avail) * 100.0;
   }
 
   // ==================== ROOM TYPES & ROOMS CRUD ====================
@@ -412,6 +451,11 @@ class HotelStore extends ChangeNotifier {
     double depositMru = 0,
     String depositPayMethod = 'Espèces',
     String notes = '',
+    String groupId = '',
+    String groupName = '',
+    bool isGroupMaster = false,
+    bool isDayUse = false,
+    String dayUseSlot = '09:00 - 18:00',
   }) {
     final code = 'RES-${_resCounter.toString().padLeft(4, '0')}';
     _resCounter++;
@@ -428,7 +472,7 @@ class HotelStore extends ChangeNotifier {
       ));
     }
     final res = HotelReservation(
-      id: 'RES-${DateTime.now().microsecondsSinceEpoch}',
+      id: 'RES-${DateTime.now().microsecondsSinceEpoch}-${_resCounter}',
       code: code,
       guestName: guestName.trim(),
       guestPhone: guestPhone.trim(),
@@ -438,7 +482,7 @@ class HotelStore extends ChangeNotifier {
       roomId: roomId,
       ratePlanCode: ratePlanCode,
       checkInDate: checkInDate,
-      checkOutDate: checkOutDate,
+      checkOutDate: isDayUse ? checkInDate : checkOutDate,
       adults: adults,
       children: children,
       nightlyRateMru: nightlyRateMru,
@@ -449,6 +493,11 @@ class HotelStore extends ChangeNotifier {
       depositMru: depositMru,
       notes: notes.trim(),
       folioLines: lines,
+      groupId: groupId,
+      groupName: groupName,
+      isGroupMaster: isGroupMaster,
+      isDayUse: isDayUse,
+      dayUseSlot: dayUseSlot,
     );
     reservations.insert(0, res);
     _persist();
@@ -531,12 +580,325 @@ class HotelStore extends ChangeNotifier {
     _persist();
   }
 
-  void cancelReservation(String reservationId, {bool noShow = false}) {
+  void cancelReservation(
+    String reservationId, {
+    bool noShow = false,
+    double penaltyMru = 0,
+    String reason = '',
+  }) {
     final idx = reservations.indexWhere((r) => r.id == reservationId);
     if (idx < 0) return;
-    reservations[idx] =
-        reservations[idx].copyWith(status: noShow ? 'NO_SHOW' : 'CANCELLED');
+    final r = reservations[idx];
+    final lines = List<HotelFolioLine>.from(r.folioLines);
+    if (noShow && penaltyMru > 0) {
+      lines.add(HotelFolioLine(
+        id: 'FL-NS-${DateTime.now().microsecondsSinceEpoch}',
+        date: businessDate,
+        folioCode: 'A',
+        kind: 'NIGHT',
+        label: 'Pénalité No-Show · Ch. ${roomNumberFor(r.roomId)}',
+        amountMru: penaltyMru,
+        detail: reason.trim(),
+      ));
+    }
+    reservations[idx] = r.copyWith(
+      status: noShow ? 'NO_SHOW' : 'CANCELLED',
+      noShowPenaltyMru: noShow ? penaltyMru : r.noShowPenaltyMru,
+      cancelReason: reason.trim(),
+      folioLines: lines,
+    );
     _persist();
+  }
+
+  // ==================== DRAG & DROP RACK, RESIZE, UPGRADE & GROUP BLOCKS ====================
+
+  /// Moves a reservation on the Tape Chart (Drag & Drop) to [newRoomId] and/or [newCheckInDate].
+  /// Preserves stay duration, validates conflicts/OOO, and flags old room SALE if moving while IN_HOUSE.
+  String? moveReservationOnRack(
+    String reservationId, {
+    required String newRoomId,
+    required String newCheckInDate,
+  }) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return 'Réservation introuvable.';
+    final r = reservations[idx];
+    final rm = roomById(newRoomId);
+    if (rm == null) return 'Chambre cible introuvable.';
+    if (rm.isOutOfOrder) {
+      return 'Chambre ${rm.number} est Hors-Service (OOO).';
+    }
+    final inDt = DateTime.tryParse(newCheckInDate);
+    if (inDt == null) return 'Date invalide.';
+    final newOut = r.isDayUse
+        ? newCheckInDate
+        : _todayYmd(inDt.add(Duration(days: r.nightsCount)));
+    if (!isRoomAvailable(
+      newRoomId,
+      newCheckInDate,
+      newOut,
+      ignoreReservationId: reservationId,
+      isDayUse: r.isDayUse,
+    )) {
+      return 'Conflit : Ch. ${rm.number} déjà occupée sur $newCheckInDate → $newOut.';
+    }
+    final oldRoomId = r.roomId;
+    reservations[idx] = r.copyWith(
+      roomId: newRoomId,
+      checkInDate: newCheckInDate,
+      checkOutDate: newOut,
+    );
+    if (r.isInHouse && oldRoomId != newRoomId) {
+      final oldIdx = rooms.indexWhere((x) => x.id == oldRoomId);
+      if (oldIdx >= 0 && !rooms[oldIdx].isOutOfOrder) {
+        rooms[oldIdx] = rooms[oldIdx].copyWith(housekeepingStatus: 'SALE');
+      }
+    }
+    _persist();
+    return null;
+  }
+
+  /// Extends (+1) or shortens (-1) a reservation's checkout date directly from the Rack.
+  String? resizeReservationOnRack(String reservationId, int deltaDays) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return 'Réservation introuvable.';
+    final r = reservations[idx];
+    if (r.isDayUse) return 'Impossible de prolonger un Day-Use (convertissez en séjour).';
+    final inDt = DateTime.tryParse(r.checkInDate);
+    final outDt = DateTime.tryParse(r.checkOutDate);
+    if (inDt == null || outDt == null) return 'Dates invalides.';
+    final nextOutDt = outDt.add(Duration(days: deltaDays));
+    if (!nextOutDt.isAfter(inDt)) {
+      return 'Durée minimale : 1 nuit.';
+    }
+    final nextOut = _todayYmd(nextOutDt);
+    if (!isRoomAvailable(
+      r.roomId,
+      r.checkInDate,
+      nextOut,
+      ignoreReservationId: reservationId,
+    )) {
+      return 'Impossible de prolonger : chambre occupée après ${r.checkOutDate}.';
+    }
+    reservations[idx] = r.copyWith(checkOutDate: nextOut);
+    _persist();
+    return null;
+  }
+
+  /// Upgrades a reservation to a higher room category (Complimentary VIP or Paid Supplement).
+  String? upgradeReservation(
+    String reservationId, {
+    required String newRoomId,
+    required bool complimentary,
+    double supplementPerNightMru = 0,
+    String note = '',
+  }) {
+    final idx = reservations.indexWhere((r) => r.id == reservationId);
+    if (idx < 0) return 'Réservation introuvable.';
+    final r = reservations[idx];
+    final targetRm = roomById(newRoomId);
+    if (targetRm == null) return 'Chambre cible introuvable.';
+    if (targetRm.isOutOfOrder) return 'Chambre ${targetRm.number} est OOO.';
+    if (!isRoomAvailable(
+      newRoomId,
+      r.checkInDate,
+      r.checkOutDate,
+      ignoreReservationId: reservationId,
+      isDayUse: r.isDayUse,
+    )) {
+      return 'Chambre ${targetRm.number} non disponible aux dates du séjour.';
+    }
+    final oldRm = roomById(r.roomId);
+    final oldRtId = oldRm?.roomTypeId ?? '';
+    final newRt = roomTypeById(targetRm.roomTypeId);
+    final added = complimentary ? 0.0 : (supplementPerNightMru < 0 ? 0.0 : supplementPerNightMru);
+    final lines = List<HotelFolioLine>.from(r.folioLines);
+    if (!complimentary && added > 0) {
+      lines.add(HotelFolioLine(
+        id: 'FL-UPG-${DateTime.now().microsecondsSinceEpoch}',
+        date: businessDate,
+        folioCode: 'A',
+        kind: 'NIGHT',
+        label:
+            'Surclassement → Ch. ${targetRm.number} (${newRt?.name ?? ''}) · ${r.nightsCount} nuit(s)',
+        amountMru: added * r.nightsCount,
+        detail: note.trim(),
+      ));
+    }
+    reservations[idx] = r.copyWith(
+      roomId: newRoomId,
+      nightlyRateMru: r.nightlyRateMru + added,
+      upgradedFromRoomTypeId: oldRtId,
+      upgradeComplimentary: complimentary,
+      upgradeSupplementMru: added,
+      folioLines: lines,
+      notes: [
+        if (r.notes.isNotEmpty) r.notes,
+        'Upgrade ${complimentary ? "OFFERT VIP" : "+${added.toStringAsFixed(0)} MRU/nuit"} → Ch. ${targetRm.number}${note.isNotEmpty ? " ($note)" : ""}',
+      ].join(' · '),
+    );
+    if (r.isInHouse && oldRm != null && oldRm.id != newRoomId) {
+      final oldIdx = rooms.indexWhere((x) => x.id == oldRm.id);
+      if (oldIdx >= 0 && !rooms[oldIdx].isOutOfOrder) {
+        rooms[oldIdx] = rooms[oldIdx].copyWith(housekeepingStatus: 'SALE');
+      }
+    }
+    _persist();
+    return null;
+  }
+
+  /// Creates a Group / Delegation Block with N linked rooms, Cutoff Date & Master Folio routing.
+  HotelGroupBlock createGroupBlock({
+    required String name,
+    String companyName = '',
+    String contactName = '',
+    String contactPhone = '',
+    required String checkInDate,
+    required String checkOutDate,
+    String cutoffDate = '',
+    String ratePlanCode = 'BB',
+    required List<String> roomIds,
+    List<String> roomingGuestNames = const [],
+    double? customNightlyRateMru,
+    bool masterFolioRouting = true,
+    String status = 'CONFIRMED',
+    String notes = '',
+  }) {
+    final gCode = 'GRP-${_groupCounter.toString().padLeft(4, '0')}';
+    _groupCounter++;
+    final grp = HotelGroupBlock(
+      id: 'GRP-${DateTime.now().microsecondsSinceEpoch}',
+      code: gCode,
+      name: name.trim(),
+      companyName: companyName.trim(),
+      contactName: contactName.trim(),
+      contactPhone: contactPhone.trim(),
+      checkInDate: checkInDate,
+      checkOutDate: checkOutDate,
+      cutoffDate: cutoffDate.trim(),
+      ratePlanCode: ratePlanCode,
+      masterFolioRouting: masterFolioRouting,
+      notes: notes.trim(),
+      status: status,
+      createdAt: DateTime.now().toIso8601String(),
+    );
+    groupBlocks.insert(0, grp);
+
+    final planSup = ratePlans
+            .where((p) => p.code == ratePlanCode)
+            .map((p) => p.supplementPerNightMru)
+            .firstOrNull ??
+        0.0;
+
+    for (int i = 0; i < roomIds.length; i++) {
+      final rId = roomIds[i];
+      final rm = roomById(rId);
+      final rt = rm != null ? roomTypeById(rm.roomTypeId) : null;
+      final rate = customNightlyRateMru ?? ((rt?.baseRateMru ?? 15000) + planSup);
+      final guestLabel = (i < roomingGuestNames.length &&
+              roomingGuestNames[i].trim().isNotEmpty)
+          ? roomingGuestNames[i].trim()
+          : (i == 0 && contactName.trim().isNotEmpty
+              ? '${contactName.trim()} (Chef Groupe)'
+              : '${name.trim()} — Occupant #${i + 1}');
+      createReservation(
+        guestName: guestLabel,
+        guestPhone: contactPhone,
+        companyName: companyName.isNotEmpty ? companyName : name,
+        roomId: rId,
+        ratePlanCode: ratePlanCode,
+        checkInDate: checkInDate,
+        checkOutDate: checkOutDate,
+        nightlyRateMru: rate,
+        status: status,
+        autoRouteExtrasToFolioB: masterFolioRouting,
+        notes: 'Groupe $gCode · $name',
+        groupId: grp.id,
+        groupName: name.trim(),
+        isGroupMaster: i == 0,
+      );
+    }
+    _persist();
+    return grp;
+  }
+
+  List<HotelReservation> groupReservations(String groupId) =>
+      reservations.where((r) => r.groupId == groupId).toList();
+
+  /// Consolidates accommodation charges (Folio A) from all child rooms onto the Group Master Folio.
+  int consolidateGroupToMasterFolio(String groupId) {
+    final members = groupReservations(groupId);
+    if (members.length < 2) return 0;
+    final master = members.firstWhere(
+      (r) => r.isGroupMaster,
+      orElse: () => members.first,
+    );
+    final masterIdx = reservations.indexWhere((r) => r.id == master.id);
+    if (masterIdx < 0) return 0;
+
+    final masterLines = List<HotelFolioLine>.from(reservations[masterIdx].folioLines);
+    int transferred = 0;
+
+    for (final child in members) {
+      if (child.id == master.id) continue;
+      final cIdx = reservations.indexWhere((r) => r.id == child.id);
+      if (cIdx < 0) continue;
+      final kept = <HotelFolioLine>[];
+      for (final l in reservations[cIdx].folioLines) {
+        if (!l.isCredit && l.folioCode == 'A') {
+          masterLines.add(HotelFolioLine(
+            id: 'FL-GRP-${DateTime.now().microsecondsSinceEpoch}-$transferred',
+            date: l.date,
+            folioCode: 'A',
+            kind: l.kind,
+            label: '[Ch. ${roomNumberFor(child.roomId)}] ${l.label}',
+            amountMru: l.amountMru,
+            detail: 'Transfert Master Folio (${child.guestName})',
+            refId: child.code,
+          ));
+          transferred++;
+        } else {
+          kept.add(l);
+        }
+      }
+      if (kept.length != reservations[cIdx].folioLines.length) {
+        reservations[cIdx] = reservations[cIdx].copyWith(folioLines: kept);
+      }
+    }
+    if (transferred > 0) {
+      reservations[masterIdx] =
+          reservations[masterIdx].copyWith(folioLines: masterLines);
+      _persist();
+    }
+    return transferred;
+  }
+
+  /// Bulk Check-In for all confirmed/option rooms in a Group Block.
+  int checkInGroup(String groupId) {
+    int count = 0;
+    for (final r in groupReservations(groupId)) {
+      if (r.status == 'CONFIRMED' || r.status == 'OPTION') {
+        checkIn(r.id);
+        count++;
+      }
+    }
+    final gIdx = groupBlocks.indexWhere((g) => g.id == groupId);
+    if (gIdx >= 0 && count > 0) {
+      groupBlocks[gIdx] = groupBlocks[gIdx].copyWith(status: 'IN_HOUSE');
+      _persist();
+    }
+    return count;
+  }
+
+  /// Releases (cancels) unconfirmed OPTION rooms in a Group Block (e.g., past Cutoff Date).
+  int releaseGroupOptions(String groupId) {
+    int released = 0;
+    for (final r in groupReservations(groupId)) {
+      if (r.status == 'OPTION') {
+        cancelReservation(r.id, reason: 'Cutoff Date dépassée — bloc relâché');
+        released++;
+      }
+    }
+    return released;
   }
 
   // ==================== ROOM CHARGE (POS <-> PMS) & FOLIOS ====================

@@ -206,6 +206,17 @@ class HotelReservation {
   final double depositMru;
   final String notes;
   final List<HotelFolioLine> folioLines;
+  // --- Sprint 2: Groupes/Blocs, Day-Use, Upgrades, No-Show ---
+  final String groupId;
+  final String groupName;
+  final bool isGroupMaster;
+  final bool isDayUse;
+  final String dayUseSlot; // e.g. '09:00 - 18:00'
+  final String upgradedFromRoomTypeId;
+  final bool upgradeComplimentary;
+  final double upgradeSupplementMru;
+  final double noShowPenaltyMru;
+  final String cancelReason;
 
   const HotelReservation({
     required this.id,
@@ -229,9 +240,23 @@ class HotelReservation {
     this.depositMru = 0,
     this.notes = '',
     this.folioLines = const [],
+    this.groupId = '',
+    this.groupName = '',
+    this.isGroupMaster = false,
+    this.isDayUse = false,
+    this.dayUseSlot = '09:00 - 18:00',
+    this.upgradedFromRoomTypeId = '',
+    this.upgradeComplimentary = false,
+    this.upgradeSupplementMru = 0,
+    this.noShowPenaltyMru = 0,
+    this.cancelReason = '',
   });
 
+  bool get isGroupBooking => groupId.isNotEmpty;
+  bool get isUpgraded => upgradedFromRoomTypeId.isNotEmpty;
+
   int get nightsCount {
+    if (isDayUse) return 1;
     final a = DateTime.tryParse(checkInDate);
     final b = DateTime.tryParse(checkOutDate);
     if (a == null || b == null) return 1;
@@ -278,6 +303,16 @@ class HotelReservation {
     double? depositMru,
     String? notes,
     List<HotelFolioLine>? folioLines,
+    String? groupId,
+    String? groupName,
+    bool? isGroupMaster,
+    bool? isDayUse,
+    String? dayUseSlot,
+    String? upgradedFromRoomTypeId,
+    bool? upgradeComplimentary,
+    double? upgradeSupplementMru,
+    double? noShowPenaltyMru,
+    String? cancelReason,
   }) =>
       HotelReservation(
         id: id,
@@ -302,6 +337,17 @@ class HotelReservation {
         depositMru: depositMru ?? this.depositMru,
         notes: notes ?? this.notes,
         folioLines: folioLines ?? this.folioLines,
+        groupId: groupId ?? this.groupId,
+        groupName: groupName ?? this.groupName,
+        isGroupMaster: isGroupMaster ?? this.isGroupMaster,
+        isDayUse: isDayUse ?? this.isDayUse,
+        dayUseSlot: dayUseSlot ?? this.dayUseSlot,
+        upgradedFromRoomTypeId:
+            upgradedFromRoomTypeId ?? this.upgradedFromRoomTypeId,
+        upgradeComplimentary: upgradeComplimentary ?? this.upgradeComplimentary,
+        upgradeSupplementMru: upgradeSupplementMru ?? this.upgradeSupplementMru,
+        noShowPenaltyMru: noShowPenaltyMru ?? this.noShowPenaltyMru,
+        cancelReason: cancelReason ?? this.cancelReason,
       );
 
   Map<String, dynamic> toJson() => {
@@ -326,6 +372,16 @@ class HotelReservation {
         'depositMru': depositMru,
         'notes': notes,
         'folioLines': folioLines.map((e) => e.toJson()).toList(),
+        'groupId': groupId,
+        'groupName': groupName,
+        'isGroupMaster': isGroupMaster,
+        'isDayUse': isDayUse,
+        'dayUseSlot': dayUseSlot,
+        'upgradedFromRoomTypeId': upgradedFromRoomTypeId,
+        'upgradeComplimentary': upgradeComplimentary,
+        'upgradeSupplementMru': upgradeSupplementMru,
+        'noShowPenaltyMru': noShowPenaltyMru,
+        'cancelReason': cancelReason,
       };
 
   factory HotelReservation.fromJson(Map<String, dynamic> j) => HotelReservation(
@@ -353,6 +409,116 @@ class HotelReservation {
             .whereType<Map>()
             .map((e) => HotelFolioLine.fromJson(Map<String, dynamic>.from(e)))
             .toList(),
+        groupId: '${j['groupId'] ?? ''}',
+        groupName: '${j['groupName'] ?? ''}',
+        isGroupMaster: j['isGroupMaster'] == true,
+        isDayUse: j['isDayUse'] == true,
+        dayUseSlot: '${j['dayUseSlot'] ?? '09:00 - 18:00'}',
+        upgradedFromRoomTypeId: '${j['upgradedFromRoomTypeId'] ?? ''}',
+        upgradeComplimentary: j['upgradeComplimentary'] == true,
+        upgradeSupplementMru:
+            (j['upgradeSupplementMru'] as num?)?.toDouble() ?? 0,
+        noShowPenaltyMru: (j['noShowPenaltyMru'] as num?)?.toDouble() ?? 0,
+        cancelReason: '${j['cancelReason'] ?? ''}',
+      );
+}
+
+class HotelGroupBlock {
+  final String id;
+  final String code; // GRP-0001
+  final String name; // ex: Délégation SNIM / Sommet UEMOA
+  final String companyName;
+  final String contactName;
+  final String contactPhone;
+  final String checkInDate;
+  final String checkOutDate;
+  final String cutoffDate;
+  final String ratePlanCode;
+  final bool masterFolioRouting;
+  final String notes;
+  /// OPTION | CONFIRMED | IN_HOUSE | CHECKED_OUT | CANCELLED
+  final String status;
+  final String createdAt;
+
+  const HotelGroupBlock({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.companyName = '',
+    this.contactName = '',
+    this.contactPhone = '',
+    required this.checkInDate,
+    required this.checkOutDate,
+    this.cutoffDate = '',
+    this.ratePlanCode = 'BB',
+    this.masterFolioRouting = true,
+    this.notes = '',
+    this.status = 'CONFIRMED',
+    this.createdAt = '',
+  });
+
+  HotelGroupBlock copyWith({
+    String? name,
+    String? companyName,
+    String? contactName,
+    String? contactPhone,
+    String? checkInDate,
+    String? checkOutDate,
+    String? cutoffDate,
+    String? ratePlanCode,
+    bool? masterFolioRouting,
+    String? notes,
+    String? status,
+  }) =>
+      HotelGroupBlock(
+        id: id,
+        code: code,
+        name: name ?? this.name,
+        companyName: companyName ?? this.companyName,
+        contactName: contactName ?? this.contactName,
+        contactPhone: contactPhone ?? this.contactPhone,
+        checkInDate: checkInDate ?? this.checkInDate,
+        checkOutDate: checkOutDate ?? this.checkOutDate,
+        cutoffDate: cutoffDate ?? this.cutoffDate,
+        ratePlanCode: ratePlanCode ?? this.ratePlanCode,
+        masterFolioRouting: masterFolioRouting ?? this.masterFolioRouting,
+        notes: notes ?? this.notes,
+        status: status ?? this.status,
+        createdAt: createdAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'name': name,
+        'companyName': companyName,
+        'contactName': contactName,
+        'contactPhone': contactPhone,
+        'checkInDate': checkInDate,
+        'checkOutDate': checkOutDate,
+        'cutoffDate': cutoffDate,
+        'ratePlanCode': ratePlanCode,
+        'masterFolioRouting': masterFolioRouting,
+        'notes': notes,
+        'status': status,
+        'createdAt': createdAt,
+      };
+
+  factory HotelGroupBlock.fromJson(Map<String, dynamic> j) => HotelGroupBlock(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'GRP-0001'}',
+        name: '${j['name'] ?? ''}',
+        companyName: '${j['companyName'] ?? ''}',
+        contactName: '${j['contactName'] ?? ''}',
+        contactPhone: '${j['contactPhone'] ?? ''}',
+        checkInDate: '${j['checkInDate'] ?? ''}',
+        checkOutDate: '${j['checkOutDate'] ?? ''}',
+        cutoffDate: '${j['cutoffDate'] ?? ''}',
+        ratePlanCode: '${j['ratePlanCode'] ?? 'BB'}',
+        masterFolioRouting: j['masterFolioRouting'] != false,
+        notes: '${j['notes'] ?? ''}',
+        status: '${j['status'] ?? 'CONFIRMED'}',
+        createdAt: '${j['createdAt'] ?? ''}',
       );
 }
 

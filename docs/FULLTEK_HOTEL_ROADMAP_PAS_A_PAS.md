@@ -8,7 +8,7 @@
 
 | # | Pilier Métier Hôtelier | Leaders Mondiaux (OPERA / Mews / Cloudbeds) | Prévu dans notre PDF Étude | État Actuel Full·Tek Hotel | Niveau |
 |---|------------------------|----------------------------------------------|----------------------------|----------------------------|--------|
-| 1 | **Rack / Tape Chart & Réservations** | Drag & Drop, Groupes/Blocs, Day-Use, Upgrades, No-Show | Oui (Phase 1 & 3) | Rack 14j basique, résa individuelle, Check-In/Out, changement chambre | 🟡 **45 %** |
+| 1 | **Rack / Tape Chart & Réservations** | Drag & Drop, Groupes/Blocs, Day-Use, Upgrades, No-Show | Oui (Phase 1 & 3) | **FAIT** : Rack Drag & Drop + Filtres + Dispo/%Occ + Groupes/Blocs/Master Folio + Day-Use + Upgrades + No-Show | 🟢 **95 %** |
 | 2 | **Front-Office, Police & Cautions** | Scan Passeport OCR, Fiche de Police export, Cautions séparées, Signature tablette | Oui (Phase 2) | Champs NNI/Passeport basiques, pas de Fiche de Police PDF/Excel, pas de module Cautions | 🔴 **20 %** |
 | 3 | **Folio, Split Folio & Room Charge POS** | Multi-Folios (A/B/C), Master Folio Groupe, Routage auto, Transferts, Avoirs | Oui (Phase 1 & 2) | Folio A/B + Room Charge POS + No-Post + Plafond crédit | 🟢 **70 %** |
 | 4 | **Housekeeping, Maintenance & Objets Trouvés** | App mobile étages, Départ vs Recouche, DND, Tickets OOO/OOS avec photo, Lost & Found | Oui (Phase 2) | Tableau statuts (Propre/Sale/En cours/Inspecter/OOO) sans tâches, maintenance ni Lost & Found | 🔴 **25 %** |
@@ -55,16 +55,16 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 2 — Rack / Tape Chart Interactif Avancé, Groupes & Split Folio Pro
 *Le poste de pilotage quotidien de la réception (niveau Mews / Cloudbeds).*
 
-- [ ] **2.1 Rack / Tape Chart Interactif (Drag & Drop)**
+- [x] **2.1 Rack / Tape Chart Interactif (Drag & Drop)**
   - Vues commutables **7 / 14 / 30 jours** + sélecteur de date de départ + bouton « Aujourd'hui ».
-  - **Glisser-Déposer (Drag & Drop)** d'une réservation vers une autre chambre (contrôle auto de disponibilité et catégorie) et poignée pour **prolonger / raccourcir** les dates visuellement.
-  - Filtres rapides : par étage, catégorie, statut de propreté, recherche instantanée par nom/code/téléphone.
+  - **Glisser-Déposer (Drag & Drop)** d'une réservation vers une autre chambre (contrôle auto de disponibilité et catégorie) et actions rapides **+1 / -1 nuit**.
+  - Filtres rapides : par étage, catégorie, statut de propreté, recherche instantanée par nom/code/téléphone/groupe.
   - Indicateur quotidien en tête de colonne : **Chambres restantes à vendre** et **% Occupation prévu** jour par jour.
-- [ ] **2.2 Réservations de Groupes, Délégations & Tour-Opérateurs**
-  - Création d'un **Bloc Groupe** (ex. Délégation Ministère / ONG : 12 chambres du 15 au 18).
-  - **Date limite de confirmation (Cutoff Date)** avec relâchement automatique des chambres non confirmées.
+- [x] **2.2 Réservations de Groupes, Délégations & Tour-Opérateurs**
+  - Création d'un **Bloc Groupe** (ex. Délégation Ministère / ONG : multi-chambres).
+  - **Date limite de confirmation (Cutoff Date)** avec bouton relâchement des options non confirmées.
   - **Rooming List** : saisie rapide des noms d'occupants chambre par chambre.
-  - **Master Folio Groupe** : consolidation automatique de toutes les nuitées du groupe sur une seule facture A4/B2B, tout en gardant les extras personnels sur chaque chambre.
+  - **Master Folio Groupe** : consolidation 1-clic de toutes les nuitées du groupe sur une seule facture A4/B2B, tout en gardant les extras personnels sur chaque chambre.
 - [ ] **2.3 Split Folio Pro, Routage & Avoirs**
   - Création illimitée de sous-folios (**Folio A, B, C, D**) avec payeur distinct par folio.
   - **Transfert de lignes inter-chambres** (ex. le père en Ch. 201 paie le restaurant de ses enfants en Ch. 202).

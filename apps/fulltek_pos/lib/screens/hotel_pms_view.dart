@@ -35,6 +35,10 @@ class _HotelPmsViewState extends State<HotelPmsView> {
   int _tab = 0; // 0=Rack, 1=Front-Desk, 2=Folio, 3=Housekeeping, 4=Night Audit
   int _rackDays = 14;
   late DateTime _rackStart;
+  String _rackSearch = '';
+  String _rackFloorFilter = 'ALL';
+  String _rackTypeFilter = 'ALL';
+  String _rackHkFilter = 'ALL';
   String _frontFilter = 'IN_HOUSE'; // IN_HOUSE | ARRIVALS | DEPARTURES | ALL
   String _frontSearch = '';
   String? _selectedFolioResId;
@@ -175,6 +179,8 @@ class _HotelPmsViewState extends State<HotelPmsView> {
     int children = 0;
     bool noPost = false;
     bool autoRouteB = false;
+    bool isDayUse = false;
+    String dayUseSlot = '09:00 - 18:00';
 
     final startDt = DateTime.tryParse(prefillCheckIn ?? _hotel.businessDate) ?? DateTime.now();
     String checkIn = _hotel.fmtYmd(startDt);
@@ -351,6 +357,79 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     ],
                   ),
                   const SizedBox(height: 10),
+                  // Day-Use (Usage Journée) Switch
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: isDayUse
+                          ? const Color(0xFF7C3AED).withValues(alpha: 0.12)
+                          : Colors.grey.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isDayUse
+                            ? const Color(0xFF7C3AED).withValues(alpha: 0.5)
+                            : Colors.grey.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.wb_sunny_rounded,
+                            size: 18, color: Color(0xFF7C3AED)),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Day-Use (Usage Journée)',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800, fontSize: 12.5)),
+                              Text('Arrivée & départ le même jour (tarif journée)',
+                                  style: TextStyle(fontSize: 10.5, color: Colors.grey)),
+                            ],
+                          ),
+                        ),
+                        if (isDayUse)
+                          DropdownButton<String>(
+                            value: dayUseSlot,
+                            underline: const SizedBox.shrink(),
+                            items: const [
+                              '08:00 - 16:00',
+                              '09:00 - 18:00',
+                              '10:00 - 19:00',
+                              '12:00 - 20:00',
+                            ]
+                                .map((s) => DropdownMenuItem(
+                                    value: s,
+                                    child: Text(s, style: const TextStyle(fontSize: 11.5))))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => dayUseSlot = v);
+                            },
+                          ),
+                        Switch(
+                          value: isDayUse,
+                          activeColor: const Color(0xFF7C3AED),
+                          onChanged: (v) {
+                            setD(() {
+                              isDayUse = v;
+                              if (isDayUse) {
+                                checkOut = checkIn;
+                                final half = (computeDefaultNightly(roomId, ratePlan) * 0.5)
+                                    .round();
+                                rateCtrl.text = '$half';
+                              } else {
+                                final inDt = DateTime.tryParse(checkIn) ?? DateTime.now();
+                                checkOut = _hotel.fmtYmd(inDt.add(const Duration(days: 1)));
+                                rateCtrl.text = computeDefaultNightly(roomId, ratePlan)
+                                    .toStringAsFixed(0);
+                              }
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
@@ -366,7 +445,9 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                             if (d != null) {
                               setD(() {
                                 checkIn = _hotel.fmtYmd(d);
-                                if (checkOut.compareTo(checkIn) <= 0) {
+                                if (isDayUse) {
+                                  checkOut = checkIn;
+                                } else if (checkOut.compareTo(checkIn) <= 0) {
                                   checkOut = _hotel
                                       .fmtYmd(d.add(const Duration(days: 1)));
                                 }
@@ -374,30 +455,32 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                             }
                           },
                           icon: const Icon(Icons.login_rounded, size: 16),
-                          label: Text('Arrivée : $checkIn'),
+                          label: Text(isDayUse ? 'Date Day-Use : $checkIn' : 'Arrivée : $checkIn'),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final inDt =
-                                DateTime.tryParse(checkIn) ?? DateTime.now();
-                            final d = await showDatePicker(
-                              context: ctx,
-                              initialDate: DateTime.tryParse(checkOut) ??
-                                  inDt.add(const Duration(days: 1)),
-                              firstDate: inDt.add(const Duration(days: 1)),
-                              lastDate: DateTime(2032),
-                            );
-                            if (d != null) {
-                              setD(() => checkOut = _hotel.fmtYmd(d));
-                            }
-                          },
-                          icon: const Icon(Icons.logout_rounded, size: 16),
-                          label: Text('Départ : $checkOut'),
+                      if (!isDayUse) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final inDt =
+                                  DateTime.tryParse(checkIn) ?? DateTime.now();
+                              final d = await showDatePicker(
+                                context: ctx,
+                                initialDate: DateTime.tryParse(checkOut) ??
+                                    inDt.add(const Duration(days: 1)),
+                                firstDate: inDt.add(const Duration(days: 1)),
+                                lastDate: DateTime(2032),
+                              );
+                              if (d != null) {
+                                setD(() => checkOut = _hotel.fmtYmd(d));
+                              }
+                            },
+                            icon: const Icon(Icons.logout_rounded, size: 16),
+                            label: Text('Départ : $checkOut'),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -518,7 +601,12 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   setD(() => err = 'Veuillez saisir le nom du client.');
                   return;
                 }
-                if (!_hotel.isRoomAvailable(roomId, checkIn, checkOut)) {
+                if (!_hotel.isRoomAvailable(
+                  roomId,
+                  checkIn,
+                  checkOut,
+                  isDayUse: isDayUse,
+                )) {
                   setD(() => err =
                       'La chambre ${_hotel.roomNumberFor(roomId)} est déjà occupée ou hors-service sur ces dates.');
                   return;
@@ -534,7 +622,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   roomId: roomId,
                   ratePlanCode: ratePlan,
                   checkInDate: checkIn,
-                  checkOutDate: checkOut,
+                  checkOutDate: isDayUse ? checkIn : checkOut,
                   adults: adults,
                   children: children,
                   nightlyRateMru: nightly,
@@ -544,6 +632,8 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                   depositMru: deposit,
                   depositPayMethod: depositMethod,
                   notes: notesCtrl.text.trim(),
+                  isDayUse: isDayUse,
+                  dayUseSlot: dayUseSlot,
                 );
                 if (deposit > 0) {
                   widget.store.recordDirectServiceSale(
@@ -1054,26 +1144,1073 @@ class _HotelPmsViewState extends State<HotelPmsView> {
     );
   }
 
-  // ==================== TAB 0 : RACK / PLANNING VISUEL ====================
+  // ==================== RACK PRO DIALOGS : QUICK ACTIONS, UPGRADE, NO-SHOW, GROUPES ====================
+
+  Future<void> _openRackQuickActions(HotelReservation res) async {
+    final rm = _hotel.roomById(res.roomId);
+    final rt = rm != null ? _hotel.roomTypeById(rm.roomTypeId) : null;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: _statusColor(res.status, FullTekThemes.paletteOf(context)),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'Ch. ${_hotel.roomNumberFor(res.roomId)}',
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 12),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(res.guestName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w900)),
+                  Text(
+                    '${res.code} · ${rt?.name ?? ''} · ${res.isDayUse ? "Day-Use (${res.dayUseSlot})" : "${res.checkInDate} → ${res.checkOutDate} (${res.nightsCount}n)"}',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 470,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  Chip(
+                    avatar: const Icon(Icons.payments_rounded, size: 15),
+                    label: Text(
+                        'Tarif: ${res.nightlyRateMru.toStringAsFixed(0)} MRU${res.isDayUse ? " (Jour)" : "/nuit"}',
+                        style: const TextStyle(fontSize: 11.5)),
+                  ),
+                  Chip(
+                    avatar: const Icon(Icons.account_balance_wallet_rounded, size: 15),
+                    label: Text(
+                        'Solde dû: ${res.balanceDueMru.toStringAsFixed(0)} MRU',
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                  ),
+                  if (res.isDayUse)
+                    const Chip(
+                      backgroundColor: Color(0xFFEDE9FE),
+                      label: Text('☀️ DAY-USE',
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF6D28D9))),
+                    ),
+                  if (res.isGroupBooking)
+                    Chip(
+                      backgroundColor: const Color(0xFFE0E7FF),
+                      label: Text(
+                          '👥 ${res.groupName}${res.isGroupMaster ? " (MASTER)" : ""}',
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF3730A3))),
+                    ),
+                  if (res.isUpgraded)
+                    Chip(
+                      backgroundColor: const Color(0xFFFEF3C7),
+                      label: Text(
+                          res.upgradeComplimentary
+                              ? '⬆️ UPGRADE VIP OFFERT'
+                              : '⬆️ UPGRADE +${res.upgradeSupplementMru.toStringAsFixed(0)} MRU',
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF92400E))),
+                    ),
+                ],
+              ),
+              const Divider(height: 18),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                    label: const Text('Ouvrir Folio & Facture'),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      setState(() {
+                        _selectedFolioResId = res.id;
+                        _tab = 2;
+                      });
+                    },
+                  ),
+                  if (res.status == 'CONFIRMED' || res.status == 'OPTION')
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.login_rounded, size: 16),
+                      label: const Text('Check-In Express'),
+                      onPressed: () {
+                        _hotel.checkIn(res.id);
+                        Navigator.of(ctx).pop();
+                        _toast('✅ Check-In effectué — Ch. ${_hotel.roomNumberFor(res.roomId)}');
+                      },
+                    ),
+                  if (res.status == 'IN_HOUSE')
+                    FilledButton.tonalIcon(
+                      icon: const Icon(Icons.logout_rounded, size: 16),
+                      label: const Text('Check-Out'),
+                      onPressed: () {
+                        _hotel.checkOut(res.id);
+                        Navigator.of(ctx).pop();
+                        _toast('✅ Check-Out terminé — Ch. ${_hotel.roomNumberFor(res.roomId)} passée SALE.');
+                      },
+                    ),
+                  if (!res.isDayUse && res.isActiveOnRack) ...[
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
+                      label: const Text('+1 nuit'),
+                      onPressed: () {
+                        final err = _hotel.resizeReservationOnRack(res.id, 1);
+                        Navigator.of(ctx).pop();
+                        _toast(err ?? '✅ Séjour prolongé de +1 nuit.');
+                      },
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.remove_circle_outline_rounded, size: 16),
+                      label: const Text('-1 nuit'),
+                      onPressed: () {
+                        final err = _hotel.resizeReservationOnRack(res.id, -1);
+                        Navigator.of(ctx).pop();
+                        _toast(err ?? '✅ Séjour raccourci de -1 nuit.');
+                      },
+                    ),
+                  ],
+                  if (res.isActiveOnRack)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.upgrade_rounded,
+                          size: 16, color: Color(0xFFD97706)),
+                      label: const Text('Surclasser (Upgrade)'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _openUpgradeDialog(res);
+                      },
+                    ),
+                  if (res.status == 'CONFIRMED' || res.status == 'OPTION')
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.person_off_rounded,
+                          size: 16, color: Colors.redAccent),
+                      label: const Text('Marquer No-Show'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _openNoShowDialog(res);
+                      },
+                    ),
+                  if (res.isActiveOnRack)
+                    TextButton.icon(
+                      icon: const Icon(Icons.cancel_outlined,
+                          size: 16, color: Colors.red),
+                      label: const Text('Annuler Résa',
+                          style: TextStyle(color: Colors.red)),
+                      onPressed: () {
+                        _hotel.cancelReservation(res.id,
+                            reason: 'Annulation réception');
+                        Navigator.of(ctx).pop();
+                        _toast('Réservation ${res.code} annulée.');
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                '💡 Astuce : vous pouvez aussi glisser-déposer (Drag & Drop) cette barre directement sur une autre chambre ou date du Rack.',
+                style: TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Fermer')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openUpgradeDialog(
+    HotelReservation res, {
+    String? preselectedRoomId,
+  }) async {
+    final curRm = _hotel.roomById(res.roomId);
+    final curRt = curRm != null ? _hotel.roomTypeById(curRm.roomTypeId) : null;
+    final candidates = _hotel.rooms.where((rm) {
+      if (rm.id == res.roomId || rm.isOutOfOrder) return false;
+      return _hotel.isRoomAvailable(
+        rm.id,
+        res.checkInDate,
+        res.checkOutDate,
+        ignoreReservationId: res.id,
+        isDayUse: res.isDayUse,
+      );
+    }).toList();
+
+    if (candidates.isEmpty) {
+      _toast('Aucune autre chambre disponible aux dates de ce séjour.');
+      return;
+    }
+
+    String targetRoomId = (preselectedRoomId != null &&
+            candidates.any((c) => c.id == preselectedRoomId))
+        ? preselectedRoomId
+        : candidates.first.id;
+    bool complimentary = false;
+    double suggestedDiff(String rmId) {
+      final tRm = _hotel.roomById(rmId);
+      final tRt = tRm != null ? _hotel.roomTypeById(tRm.roomTypeId) : null;
+      final diff = (tRt?.baseRateMru ?? 0) - (curRt?.baseRateMru ?? 0);
+      return diff > 0 ? diff : 0;
+    }
+
+    final supCtrl =
+        TextEditingController(text: suggestedDiff(targetRoomId).toStringAsFixed(0));
+    final noteCtrl = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.upgrade_rounded, color: Color(0xFFD97706)),
+              SizedBox(width: 8),
+              Text('Surclassement (Upgrade Chambre)',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          content: SizedBox(
+            width: 450,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Client : ${res.guestName} · Actuelle : Ch. ${curRm?.number ?? ''} (${curRt?.name ?? ''})',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: targetRoomId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nouvelle chambre cible',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: candidates.map((rm) {
+                    final rt = _hotel.roomTypeById(rm.roomTypeId);
+                    return DropdownMenuItem(
+                      value: rm.id,
+                      child: Text(
+                          'Ch. ${rm.number} · ${rt?.name ?? ''} (${rt?.baseRateMru.toStringAsFixed(0) ?? '0'} MRU/nuit)'),
+                    );
+                  }).toList(),
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setD(() {
+                      targetRoomId = v;
+                      supCtrl.text = suggestedDiff(v).toStringAsFixed(0);
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: complimentary,
+                  activeColor: const Color(0xFFD97706),
+                  title: const Text('Surclassement Offert (Geste VIP — 0 MRU)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  subtitle: const Text(
+                      'Déplace le client sans supplément tout en gardant la trace sur la fiche.',
+                      style: TextStyle(fontSize: 11)),
+                  onChanged: (v) => setD(() => complimentary = v),
+                ),
+                if (!complimentary) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: supCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Supplément Upgrade / Nuit (MRU)',
+                      helperText:
+                          'Total ajouté au Folio A : ${((double.tryParse(supCtrl.text) ?? 0) * res.nightsCount).toStringAsFixed(0)} MRU (${res.nightsCount} nuit(s))',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setD(() {}),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Motif / Note (ex: Client fidèle, Anniversaire, Demande client)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            FilledButton.icon(
+              icon: const Icon(Icons.upgrade_rounded, size: 17),
+              label: const Text('Valider Surclassement'),
+              onPressed: () {
+                final err = _hotel.upgradeReservation(
+                  res.id,
+                  newRoomId: targetRoomId,
+                  complimentary: complimentary,
+                  supplementPerNightMru: double.tryParse(supCtrl.text.trim()) ?? 0,
+                  note: noteCtrl.text.trim(),
+                );
+                Navigator.of(ctx).pop();
+                _toast(err ??
+                    '⬆️ Surclassement validé → Ch. ${_hotel.roomNumberFor(targetRoomId)}');
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    supCtrl.dispose();
+    noteCtrl.dispose();
+  }
+
+  Future<void> _openNoShowDialog(HotelReservation res) async {
+    final penaltyCtrl =
+        TextEditingController(text: res.nightlyRateMru.toStringAsFixed(0));
+    final reasonCtrl =
+        TextEditingController(text: 'Client non présenté à la date prévue');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.person_off_rounded, color: Colors.redAccent),
+              SizedBox(width: 8),
+              Text('Déclarer No-Show & Pénalité',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '${res.code} · ${res.guestName} · Ch. ${_hotel.roomNumberFor(res.roomId)}',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Acompte déjà versé : ${res.depositMru.toStringAsFixed(0)} MRU · Tarif nuitée : ${res.nightlyRateMru.toStringAsFixed(0)} MRU',
+                  style: const TextStyle(fontSize: 11.5, color: Colors.grey),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      label: const Text('Sans frais (0 MRU)'),
+                      onPressed: () => setD(() => penaltyCtrl.text = '0'),
+                    ),
+                    ActionChip(
+                      label: Text(
+                          '1 Nuitée (${res.nightlyRateMru.toStringAsFixed(0)} MRU)'),
+                      onPressed: () => setD(
+                          () => penaltyCtrl.text = res.nightlyRateMru.toStringAsFixed(0)),
+                    ),
+                    if (res.depositMru > 0)
+                      ActionChip(
+                        label: Text(
+                            'Conserver Acompte (${res.depositMru.toStringAsFixed(0)} MRU)'),
+                        onPressed: () => setD(
+                            () => penaltyCtrl.text = res.depositMru.toStringAsFixed(0)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: penaltyCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Pénalité No-Show à facturer sur Folio A (MRU)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: reasonCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Motif / Observation',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+              icon: const Icon(Icons.person_off_rounded, size: 17),
+              label: const Text('Confirmer No-Show'),
+              onPressed: () {
+                final pen = double.tryParse(penaltyCtrl.text.trim()) ?? 0;
+                _hotel.cancelReservation(
+                  res.id,
+                  noShow: true,
+                  penaltyMru: pen,
+                  reason: reasonCtrl.text.trim(),
+                );
+                Navigator.of(ctx).pop();
+                _toast(
+                    '⚠️ ${res.code} marqué NO-SHOW${pen > 0 ? " (pénalité ${pen.toStringAsFixed(0)} MRU postée)" : ""}.');
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    penaltyCtrl.dispose();
+    reasonCtrl.dispose();
+  }
+
+  Future<void> _openGroupBlockDialog() async {
+    final nameCtrl = TextEditingController();
+    final compCtrl = TextEditingController();
+    final contactCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final roomingCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+
+    final startDt = DateTime.tryParse(_hotel.businessDate) ?? DateTime.now();
+    String checkIn = _hotel.fmtYmd(startDt);
+    String checkOut = _hotel.fmtYmd(startDt.add(const Duration(days: 2)));
+    String cutoff = _hotel.fmtYmd(startDt.add(const Duration(days: 1)));
+    String ratePlan = _hotel.ratePlans.isNotEmpty ? _hotel.ratePlans.first.code : 'BB';
+    String status = 'CONFIRMED';
+    bool masterRouting = true;
+    final selectedRooms = <String>{};
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final availRooms = _hotel.rooms
+              .where((rm) =>
+                  !rm.isOutOfOrder &&
+                  _hotel.isRoomAvailable(rm.id, checkIn, checkOut))
+              .toList();
+          selectedRooms.removeWhere((id) => !availRooms.any((r) => r.id == id));
+
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.groups_rounded, color: Color(0xFF4F46E5)),
+                SizedBox(width: 8),
+                Text('Nouveau Bloc Groupe / Délégation',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+              ],
+            ),
+            content: SizedBox(
+              width: 600,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (err != null)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(err!,
+                            style: const TextStyle(
+                                color: Colors.red, fontWeight: FontWeight.w700)),
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: nameCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Nom du Groupe / Événement *',
+                              hintText: 'ex: Délégation SNIM / Sommet UEMOA',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: compCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Société / ONG / Ministère',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: contactCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Responsable / Chef de Groupe',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Téléphone / WhatsApp',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final d = await showDatePicker(
+                                context: ctx,
+                                initialDate:
+                                    DateTime.tryParse(checkIn) ?? DateTime.now(),
+                                firstDate: DateTime(2024),
+                                lastDate: DateTime(2032),
+                              );
+                              if (d != null) {
+                                setD(() {
+                                  checkIn = _hotel.fmtYmd(d);
+                                  if (checkOut.compareTo(checkIn) <= 0) {
+                                    checkOut = _hotel
+                                        .fmtYmd(d.add(const Duration(days: 1)));
+                                  }
+                                });
+                              }
+                            },
+                            icon: const Icon(Icons.login_rounded, size: 15),
+                            label: Text('Arrivée: $checkIn',
+                                style: const TextStyle(fontSize: 11.5)),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final inDt =
+                                  DateTime.tryParse(checkIn) ?? DateTime.now();
+                              final d = await showDatePicker(
+                                context: ctx,
+                                initialDate: DateTime.tryParse(checkOut) ??
+                                    inDt.add(const Duration(days: 1)),
+                                firstDate: inDt.add(const Duration(days: 1)),
+                                lastDate: DateTime(2032),
+                              );
+                              if (d != null) {
+                                setD(() => checkOut = _hotel.fmtYmd(d));
+                              }
+                            },
+                            icon: const Icon(Icons.logout_rounded, size: 15),
+                            label: Text('Départ: $checkOut',
+                                style: const TextStyle(fontSize: 11.5)),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final d = await showDatePicker(
+                                context: ctx,
+                                initialDate:
+                                    DateTime.tryParse(cutoff) ?? DateTime.now(),
+                                firstDate: DateTime(2024),
+                                lastDate: DateTime(2032),
+                              );
+                              if (d != null) {
+                                setD(() => cutoff = _hotel.fmtYmd(d));
+                              }
+                            },
+                            icon: const Icon(Icons.timer_outlined, size: 15),
+                            label: Text('Cutoff: $cutoff',
+                                style: const TextStyle(fontSize: 11.5)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: ratePlan,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Plan Tarifaire',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: _hotel.ratePlans
+                                .map((rp) => DropdownMenuItem(
+                                    value: rp.code, child: Text(rp.name)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) setD(() => ratePlan = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: status,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Statut initial du bloc',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'CONFIRMED', child: Text('Confirmé')),
+                              DropdownMenuItem(
+                                  value: 'OPTION',
+                                  child: Text('Option (avec Cutoff Date)')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setD(() => status = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Sélectionnez les chambres du bloc (${selectedRooms.length} sélectionnée(s) / ${availRooms.length} disponibles) :',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 12),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: availRooms.map((rm) {
+                        final rt = _hotel.roomTypeById(rm.roomTypeId);
+                        final picked = selectedRooms.contains(rm.id);
+                        return FilterChip(
+                          selected: picked,
+                          selectedColor:
+                              const Color(0xFF4F46E5).withValues(alpha: 0.22),
+                          label: Text(
+                            'Ch. ${rm.number} (${rt?.name.split(' ').last ?? ''})',
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                          onSelected: (v) => setD(() {
+                            if (v) {
+                              selectedRooms.add(rm.id);
+                            } else {
+                              selectedRooms.remove(rm.id);
+                            }
+                          }),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: roomingCtrl,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Rooming List (1 nom par ligne, optionnel)',
+                        hintText: 'M. Sidi Ould Ahmed\nMme Fatou Diop\nM. Jean-Luc Moreau',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: masterRouting,
+                      title: const Text(
+                        'Routage Master Folio : Hébergement sur Folio A Groupe · Extras sur Folio B Client',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      onChanged: (v) => setD(() => masterRouting = v ?? true),
+                    ),
+                    TextField(
+                      controller: notesCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Notes Groupe / Conditions contractuelles',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton.icon(
+                icon: const Icon(Icons.groups_rounded, size: 17),
+                label: Text('Créer Bloc (${selectedRooms.length} ch.)'),
+                onPressed: () {
+                  if (nameCtrl.text.trim().isEmpty) {
+                    setD(() => err = 'Saisissez le nom du groupe.');
+                    return;
+                  }
+                  if (selectedRooms.isEmpty) {
+                    setD(() => err = 'Sélectionnez au moins 1 chambre disponible.');
+                    return;
+                  }
+                  final names = roomingCtrl.text
+                      .split('\n')
+                      .map((e) => e.trim())
+                      .where((e) => e.isNotEmpty)
+                      .toList();
+                  final grp = _hotel.createGroupBlock(
+                    name: nameCtrl.text.trim(),
+                    companyName: compCtrl.text.trim(),
+                    contactName: contactCtrl.text.trim(),
+                    contactPhone: phoneCtrl.text.trim(),
+                    checkInDate: checkIn,
+                    checkOutDate: checkOut,
+                    cutoffDate: cutoff,
+                    ratePlanCode: ratePlan,
+                    roomIds: selectedRooms.toList(),
+                    roomingGuestNames: names,
+                    masterFolioRouting: masterRouting,
+                    status: status,
+                    notes: notesCtrl.text.trim(),
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast(
+                      '👥 Bloc ${grp.code} (${selectedRooms.length} chambres) créé sur le Rack !');
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    nameCtrl.dispose();
+    compCtrl.dispose();
+    contactCtrl.dispose();
+    phoneCtrl.dispose();
+    roomingCtrl.dispose();
+    notesCtrl.dispose();
+  }
+
+  Future<void> _openGroupsManagerDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.groups_rounded, color: Color(0xFF4F46E5)),
+              const SizedBox(width: 8),
+              Text('Gestion des Groupes & Blocs (${_hotel.groupBlocks.length})',
+                  style: const TextStyle(
+                      fontSize: 15.5, fontWeight: FontWeight.w900)),
+              const Spacer(),
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('Nouveau Bloc'),
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  _openGroupBlockDialog();
+                },
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 680,
+            height: 440,
+            child: _hotel.groupBlocks.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Aucun bloc groupe pour le moment.\nCréez un bloc pour gérer délégations, ONG, mariages et Master Folio.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: _hotel.groupBlocks.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (_, idx) {
+                      final g = _hotel.groupBlocks[idx];
+                      final members = _hotel.groupReservations(g.id);
+                      final master = members
+                          .where((r) => r.isGroupMaster)
+                          .firstOrNull ??
+                          members.firstOrNull;
+                      final totalCharges = members.fold<double>(
+                          0, (s, r) => s + r.totalChargesMru);
+                      final totalDue = members.fold<double>(
+                          0, (s, r) => s + r.balanceDueMru);
+                      final hasOptions =
+                          members.any((r) => r.status == 'OPTION');
+                      return Card(
+                        margin: EdgeInsets.zero,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF4F46E5)
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(g.code,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 11.5,
+                                            color: Color(0xFF4F46E5))),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '${g.name}${g.companyName.isNotEmpty ? " · ${g.companyName}" : ""}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 13.5),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${members.length} ch. · ${g.checkInDate} → ${g.checkOutDate}',
+                                    style: const TextStyle(
+                                        fontSize: 11.5, color: Colors.grey),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: members
+                                    .map((m) => Chip(
+                                          visualDensity: VisualDensity.compact,
+                                          label: Text(
+                                            'Ch.${_hotel.roomNumberFor(m.roomId)} · ${m.guestName} (${_statusLabel(m.status)})',
+                                            style: const TextStyle(fontSize: 10.5),
+                                          ),
+                                        ))
+                                    .toList(),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Text(
+                                    'Cutoff: ${g.cutoffDate.isEmpty ? "—" : g.cutoffDate} · Facturé: ${totalCharges.toStringAsFixed(0)} MRU · Solde: ${totalDue.toStringAsFixed(0)} MRU',
+                                    style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                  const Spacer(),
+                                  Wrap(
+                                    spacing: 6,
+                                    children: [
+                                      if (members.any((m) =>
+                                          m.status == 'CONFIRMED' ||
+                                          m.status == 'OPTION'))
+                                        FilledButton.tonalIcon(
+                                          icon: const Icon(Icons.login_rounded,
+                                              size: 14),
+                                          label: const Text('Check-In Groupe',
+                                              style: TextStyle(fontSize: 11)),
+                                          onPressed: () {
+                                            final n = _hotel.checkInGroup(g.id);
+                                            setD(() {});
+                                            _toast(
+                                                '✅ $n chambre(s) du groupe ${g.code} passées en séjour !');
+                                          },
+                                        ),
+                                      OutlinedButton.icon(
+                                        icon: const Icon(
+                                            Icons.merge_type_rounded,
+                                            size: 14),
+                                        label: const Text('Consolider Master Folio',
+                                            style: TextStyle(fontSize: 11)),
+                                        onPressed: () {
+                                          final n = _hotel
+                                              .consolidateGroupToMasterFolio(g.id);
+                                          setD(() {});
+                                          _toast(n > 0
+                                              ? '✅ $n ligne(s) consolidées sur le Master Folio !'
+                                              : 'Toutes les lignes Folio A sont déjà consolidées.');
+                                        },
+                                      ),
+                                      if (hasOptions)
+                                        TextButton(
+                                          onPressed: () {
+                                            final n =
+                                                _hotel.releaseGroupOptions(g.id);
+                                            setD(() {});
+                                            _toast(
+                                                '🔓 $n option(s) relâchée(s) sur le Rack.');
+                                          },
+                                          child: const Text('Relâcher Options',
+                                              style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: Colors.redAccent)),
+                                        ),
+                                      if (master != null)
+                                        FilledButton(
+                                          onPressed: () {
+                                            Navigator.of(ctx).pop();
+                                            setState(() {
+                                              _selectedFolioResId = master.id;
+                                              _tab = 2;
+                                            });
+                                          },
+                                          child: const Text('Master Folio',
+                                              style: TextStyle(fontSize: 11)),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ==================== TAB 0 : RACK / TAPE CHART INTERACTIF (DRAG & DROP) ====================
 
   Widget _buildRackTab(PosPalette p) {
     final days = List.generate(
       _rackDays,
       (i) => _rackStart.add(Duration(days: i)),
     );
-    const double roomColW = 155;
-    const double dayColW = 76;
+    const double roomColW = 170;
+    const double dayColW = 84;
+
+    final floors = <String>{'ALL', ..._hotel.rooms.map((r) => r.floor)}.toList();
+    final q = _rackSearch.trim().toLowerCase();
+
+    final filteredRooms = _hotel.rooms.where((rm) {
+      if (_rackFloorFilter != 'ALL' && rm.floor != _rackFloorFilter) return false;
+      if (_rackTypeFilter != 'ALL' && rm.roomTypeId != _rackTypeFilter) {
+        return false;
+      }
+      if (_rackHkFilter != 'ALL' && rm.housekeepingStatus != _rackHkFilter) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final matchRoom = rm.number.toLowerCase().contains(q) ||
+            (_hotel.roomTypeById(rm.roomTypeId)?.name.toLowerCase().contains(q) ??
+                false);
+        final matchGuest = _hotel.reservations.any((r) =>
+            r.isActiveOnRack &&
+            r.roomId == rm.id &&
+            (r.guestName.toLowerCase().contains(q) ||
+                r.code.toLowerCase().contains(q) ||
+                r.groupName.toLowerCase().contains(q) ||
+                r.guestPhone.toLowerCase().contains(q)));
+        if (!matchRoom && !matchGuest) return false;
+      }
+      return true;
+    }).toList();
 
     HotelReservation? resForCell(String roomId, String ymd) {
       for (final r in _hotel.reservations) {
         if (!r.isActiveOnRack) continue;
         if (r.roomId != roomId) continue;
-        if (ymd.compareTo(r.checkInDate) >= 0 &&
+        if (r.isDayUse) {
+          if (ymd == r.checkInDate) return r;
+        } else if (ymd.compareTo(r.checkInDate) >= 0 &&
             ymd.compareTo(r.checkOutDate) < 0) {
           return r;
         }
       }
       return null;
+    }
+
+    Color barColorFor(HotelReservation res) {
+      if (res.isDayUse) return const Color(0xFF7C3AED);
+      if (res.isGroupBooking && res.status != 'IN_HOUSE') {
+        return const Color(0xFF4F46E5);
+      }
+      return _statusColor(res.status, p);
     }
 
     return Container(
@@ -1086,6 +2223,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Row 1: Navigation + Period + Pro Actions (Groupes / Day-Use)
           Wrap(
             spacing: 8,
             runSpacing: 6,
@@ -1117,7 +2255,7 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                         _rackStart = _rackStart.add(const Duration(days: 7))),
                     icon: const Icon(Icons.chevron_right_rounded),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   for (final d in const [7, 14, 30])
                     Padding(
                       padding: const EdgeInsets.only(right: 4),
@@ -1129,13 +2267,131 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                     ),
                 ],
               ),
-              const Wrap(
-                spacing: 10,
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  _LegendDot(color: Color(0xFF059669), label: 'En séjour'),
-                  _LegendDot(color: Color(0xFF2563EB), label: 'Confirmée'),
-                  _LegendDot(color: Color(0xFFD97706), label: 'Option'),
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.groups_rounded, size: 16),
+                    label: Text(
+                      '+ Groupe / Bloc (${_hotel.groupBlocks.length})',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: _openGroupsManagerDialog,
+                  ),
+                  const _LegendDot(color: Color(0xFF059669), label: 'En séjour'),
+                  const _LegendDot(color: Color(0xFF2563EB), label: 'Confirmée'),
+                  const _LegendDot(color: Color(0xFFD97706), label: 'Option'),
+                  const _LegendDot(color: Color(0xFF7C3AED), label: 'Day-Use'),
+                  const _LegendDot(color: Color(0xFF4F46E5), label: 'Groupe'),
                 ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Row 2: Search + Floor / Category / Cleanliness Filters + Drag & Drop hint
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 220,
+                height: 34,
+                child: TextField(
+                  onChanged: (v) => setState(() => _rackSearch = v),
+                  style: const TextStyle(fontSize: 12),
+                  decoration: InputDecoration(
+                    hintText: 'Rechercher client, ch., groupe...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 16),
+                    isDense: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8)),
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 34,
+                child: DropdownButtonHideUnderline(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: p.border),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: DropdownButton<String>(
+                      value: floors.contains(_rackFloorFilter)
+                          ? _rackFloorFilter
+                          : 'ALL',
+                      style: TextStyle(fontSize: 11.5, color: p.textPrimary),
+                      items: floors
+                          .map((f) => DropdownMenuItem(
+                                value: f,
+                                child: Text(f == 'ALL' ? 'Tous étages' : f),
+                              ))
+                          .toList(),
+                      onChanged: (v) =>
+                          setState(() => _rackFloorFilter = v ?? 'ALL'),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 34,
+                child: DropdownButtonHideUnderline(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: p.border),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: DropdownButton<String>(
+                      value: _rackTypeFilter,
+                      style: TextStyle(fontSize: 11.5, color: p.textPrimary),
+                      items: [
+                        const DropdownMenuItem(
+                            value: 'ALL', child: Text('Toutes catégories')),
+                        ..._hotel.roomTypes.map((rt) => DropdownMenuItem(
+                              value: rt.id,
+                              child: Text(rt.name),
+                            )),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _rackTypeFilter = v ?? 'ALL'),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 34,
+                child: DropdownButtonHideUnderline(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: p.border),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: DropdownButton<String>(
+                      value: _rackHkFilter,
+                      style: TextStyle(fontSize: 11.5, color: p.textPrimary),
+                      items: const [
+                        DropdownMenuItem(value: 'ALL', child: Text('Tout état')),
+                        DropdownMenuItem(value: 'PROPRE', child: Text('🟢 Propres')),
+                        DropdownMenuItem(value: 'SALE', child: Text('🔴 Sales')),
+                        DropdownMenuItem(value: 'OOO', child: Text('⚫ Hors-Service')),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _rackHkFilter = v ?? 'ALL'),
+                    ),
+                  ),
+                ),
+              ),
+              Text(
+                '🖱️ Glissez-déposez une barre pour déplacer chambre/dates · Cliquez pour actions rapides',
+                style: TextStyle(fontSize: 11, color: p.textMuted),
               ),
             ],
           ),
@@ -1147,62 +2403,119 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                 width: roomColW + dayColW * days.length,
                 child: Column(
                   children: [
-                    // Header dates row
+                    // Header dates + Live Free Rooms & % Occupancy row
                     Row(
                       children: [
                         Container(
                           width: roomColW,
-                          height: 36,
+                          height: 52,
                           alignment: Alignment.centerLeft,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                           decoration: BoxDecoration(
                             color: p.surfaceAlt,
                             border: Border.all(color: p.border),
                           ),
-                          child: const Text('Chambre / Type',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w900, fontSize: 11.5)),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Chambres (${filteredRooms.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w900, fontSize: 11.5),
+                              ),
+                              Text(
+                                'Dispo / % Occ.',
+                                style:
+                                    TextStyle(fontSize: 10, color: p.textMuted),
+                              ),
+                            ],
+                          ),
                         ),
                         ...days.map((d) {
                           final ymd = _hotel.fmtYmd(d);
                           final isToday = ymd == _hotel.businessDate;
+                          final free = _hotel.freeRoomsCountForDate(ymd);
+                          final occPct = _hotel.occupancyPctForDate(ymd);
+                          final occColor = occPct >= 90
+                              ? Colors.redAccent
+                              : (occPct >= 70
+                                  ? const Color(0xFFD97706)
+                                  : const Color(0xFF059669));
+                          const wdNames = [
+                            'Lun',
+                            'Mar',
+                            'Mer',
+                            'Jeu',
+                            'Ven',
+                            'Sam',
+                            'Dim'
+                          ];
+                          final wd = wdNames[(d.weekday - 1).clamp(0, 6)];
                           return Container(
                             width: dayColW,
-                            height: 36,
+                            height: 52,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: isToday
-                                  ? const Color(0xFF0D9488).withValues(alpha: 0.18)
+                                  ? const Color(0xFFD4AF37).withValues(alpha: 0.18)
                                   : p.surfaceAlt,
-                              border: Border.all(color: p.border),
-                            ),
-                            child: Text(
-                              '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}',
-                              style: TextStyle(
-                                fontWeight:
-                                    isToday ? FontWeight.w900 : FontWeight.w700,
-                                fontSize: 11.5,
+                              border: Border.all(
                                 color: isToday
-                                    ? const Color(0xFF0D9488)
-                                    : p.textPrimary,
+                                    ? const Color(0xFFD4AF37)
+                                    : p.border,
                               ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '$wd ${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}',
+                                  style: TextStyle(
+                                    fontWeight: isToday
+                                        ? FontWeight.w900
+                                        : FontWeight.w700,
+                                    fontSize: 11,
+                                    color: isToday
+                                        ? const Color(0xFFD4AF37)
+                                        : p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: occColor.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    '$free lib · ${occPct.toStringAsFixed(0)}%',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: occColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           );
                         }),
                       ],
                     ),
-                    // Room rows
+                    // Room rows with DragTarget + Draggable reservation bars
                     Expanded(
                       child: ListView.builder(
-                        itemCount: _hotel.rooms.length,
+                        itemCount: filteredRooms.length,
                         itemBuilder: (_, idx) {
-                          final rm = _hotel.rooms[idx];
+                          final rm = filteredRooms[idx];
                           final rt = _hotel.roomTypeById(rm.roomTypeId);
                           return Row(
                             children: [
                               Container(
                                 width: roomColW,
-                                height: 48,
+                                height: 50,
                                 padding:
                                     const EdgeInsets.symmetric(horizontal: 8),
                                 decoration: BoxDecoration(
@@ -1229,15 +2542,26 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text('Ch. ${rm.number}',
-                                              style: const TextStyle(
-                                                  fontWeight: FontWeight.w900,
-                                                  fontSize: 12)),
+                                          Row(
+                                            children: [
+                                              Text('Ch. ${rm.number}',
+                                                  style: const TextStyle(
+                                                      fontWeight: FontWeight.w900,
+                                                      fontSize: 12)),
+                                              const SizedBox(width: 4),
+                                              if (rm.isOutOfOrder)
+                                                const Text('OOO',
+                                                    style: TextStyle(
+                                                        fontSize: 9,
+                                                        fontWeight: FontWeight.w900,
+                                                        color: Colors.redAccent)),
+                                            ],
+                                          ),
                                           Text(
-                                            rt?.name ?? '',
+                                            '${rt?.name ?? ''} · ${rm.floor}',
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                                fontSize: 10,
+                                                fontSize: 9.8,
                                                 color: p.textMuted),
                                           ),
                                         ],
@@ -1251,60 +2575,188 @@ class _HotelPmsViewState extends State<HotelPmsView> {
                                 final res = resForCell(rm.id, ymd);
                                 final isStart =
                                     res != null && res.checkInDate == ymd;
-                                return InkWell(
-                                  onTap: () {
-                                    if (res != null) {
-                                      setState(() {
-                                        _selectedFolioResId = res.id;
-                                        _tab = 2;
-                                      });
-                                    } else if (!rm.isOutOfOrder) {
-                                      _openNewReservationDialog(
-                                        prefillRoomId: rm.id,
-                                        prefillCheckIn: ymd,
+                                final isEnd = res != null &&
+                                    (res.isDayUse ||
+                                        _hotel.fmtYmd(d.add(
+                                                const Duration(days: 1))) ==
+                                            res.checkOutDate);
+
+                                return DragTarget<HotelReservation>(
+                                  onWillAcceptWithDetails: (details) =>
+                                      !rm.isOutOfOrder &&
+                                      (details.data.roomId != rm.id ||
+                                          details.data.checkInDate != ymd),
+                                  onAcceptWithDetails: (details) {
+                                    final dragged = details.data;
+                                    final oldRm = _hotel.roomById(dragged.roomId);
+                                    final oldRt = oldRm != null
+                                        ? _hotel.roomTypeById(oldRm.roomTypeId)
+                                        : null;
+                                    final newRt =
+                                        _hotel.roomTypeById(rm.roomTypeId);
+                                    final isHigherCat = oldRt != null &&
+                                        newRt != null &&
+                                        newRt.baseRateMru > oldRt.baseRateMru &&
+                                        dragged.checkInDate == ymd;
+                                    if (isHigherCat) {
+                                      _openUpgradeDialog(
+                                        dragged,
+                                        preselectedRoomId: rm.id,
+                                      );
+                                      return;
+                                    }
+                                    final err = _hotel.moveReservationOnRack(
+                                      dragged.id,
+                                      newRoomId: rm.id,
+                                      newCheckInDate: ymd,
+                                    );
+                                    _toast(err ??
+                                        '✅ ${dragged.guestName} déplacé → Ch. ${rm.number} ($ymd)');
+                                  },
+                                  builder: (ctx, candidateData, rejectedData) {
+                                    final isHovering = candidateData.isNotEmpty;
+                                    bool canDrop = false;
+                                    if (isHovering) {
+                                      final dragged = candidateData.first!;
+                                      final newOut = dragged.isDayUse
+                                          ? ymd
+                                          : _hotel.fmtYmd(d.add(Duration(
+                                              days: dragged.nightsCount)));
+                                      canDrop = _hotel.isRoomAvailable(
+                                        rm.id,
+                                        ymd,
+                                        newOut,
+                                        ignoreReservationId: dragged.id,
+                                        isDayUse: dragged.isDayUse,
                                       );
                                     }
-                                  },
-                                  child: Container(
-                                    width: dayColW,
-                                    height: 48,
-                                    padding: const EdgeInsets.all(3),
-                                    decoration: BoxDecoration(
-                                      border: Border.all(
-                                          color: p.border.withValues(alpha: 0.6)),
-                                      color: rm.isOutOfOrder
-                                          ? Colors.grey.withValues(alpha: 0.10)
-                                          : null,
-                                    ),
-                                    child: res == null
-                                        ? const SizedBox.shrink()
-                                        : Container(
+
+                                    Widget barWidget() {
+                                      final r = res!;
+                                      final bg = barColorFor(r);
+                                      final prefix = r.isDayUse
+                                          ? '☀️ '
+                                          : (r.isGroupBooking
+                                              ? '👥 '
+                                              : (r.isUpgraded ? '⬆️ ' : ''));
+                                      final bar = Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 5),
+                                        alignment: Alignment.centerLeft,
+                                        decoration: BoxDecoration(
+                                          color: bg,
+                                          borderRadius:
+                                              BorderRadius.horizontal(
+                                            left: isStart
+                                                ? const Radius.circular(6)
+                                                : Radius.zero,
+                                            right: isEnd
+                                                ? const Radius.circular(6)
+                                                : Radius.zero,
+                                          ),
+                                          border: r.isUpgraded
+                                              ? Border.all(
+                                                  color:
+                                                      const Color(0xFFFBBF24),
+                                                  width: 1.2)
+                                              : null,
+                                        ),
+                                        child: Text(
+                                          isStart
+                                              ? '$prefix${r.guestName}'
+                                              : '· ${r.code}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      );
+                                      return Draggable<HotelReservation>(
+                                        data: r,
+                                        feedback: Material(
+                                          color: Colors.transparent,
+                                          child: Container(
+                                            width: 170,
+                                            height: 36,
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 4),
+                                                horizontal: 10),
                                             alignment: Alignment.centerLeft,
                                             decoration: BoxDecoration(
-                                              color: _statusColor(res.status, p),
-                                              borderRadius: BorderRadius.horizontal(
-                                                left: isStart
-                                                    ? const Radius.circular(6)
-                                                    : Radius.zero,
-                                                right: Radius.zero,
-                                              ),
+                                              color: bg.withValues(alpha: 0.94),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              boxShadow: const [
+                                                BoxShadow(
+                                                    color: Colors.black38,
+                                                    blurRadius: 10,
+                                                    offset: Offset(0, 4)),
+                                              ],
                                             ),
                                             child: Text(
-                                              isStart
-                                                  ? res.guestName
-                                                  : '· ${res.code}',
+                                              '$prefix${r.guestName} (${r.nightsCount}n)',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                 color: Colors.white,
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w800,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w900,
                                               ),
                                             ),
                                           ),
-                                  ),
+                                        ),
+                                        childWhenDragging: Opacity(
+                                          opacity: 0.35,
+                                          child: bar,
+                                        ),
+                                        child: bar,
+                                      );
+                                    }
+
+                                    return InkWell(
+                                      onTap: () {
+                                        if (res != null) {
+                                          _openRackQuickActions(res);
+                                        } else if (!rm.isOutOfOrder) {
+                                          _openNewReservationDialog(
+                                            prefillRoomId: rm.id,
+                                            prefillCheckIn: ymd,
+                                          );
+                                        }
+                                      },
+                                      child: Container(
+                                        width: dayColW,
+                                        height: 50,
+                                        padding: const EdgeInsets.all(3),
+                                        decoration: BoxDecoration(
+                                          border: Border.all(
+                                            color: isHovering
+                                                ? (canDrop
+                                                    ? const Color(0xFF10B981)
+                                                    : Colors.redAccent)
+                                                : p.border
+                                                    .withValues(alpha: 0.55),
+                                            width: isHovering ? 2 : 1,
+                                          ),
+                                          color: isHovering
+                                              ? (canDrop
+                                                  ? const Color(0xFF10B981)
+                                                      .withValues(alpha: 0.18)
+                                                  : Colors.redAccent
+                                                      .withValues(alpha: 0.18))
+                                              : (rm.isOutOfOrder
+                                                  ? Colors.grey
+                                                      .withValues(alpha: 0.10)
+                                                  : null),
+                                        ),
+                                        child: res == null
+                                            ? const SizedBox.shrink()
+                                            : barWidget(),
+                                      ),
+                                    );
+                                  },
                                 );
                               }),
                             ],
