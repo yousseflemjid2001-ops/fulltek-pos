@@ -3915,6 +3915,65 @@ class PosStore extends ChangeNotifier {
     return true;
   }
 
+  /// Finds the linked Privilege Card (VIP discount %) for a Postpaid/Prepaid customer
+  /// by cardCode (priority), phone, or normalized full name.
+  PrivilegeCardCustomer? privilegeCardForCustomer(KarniCustomer customer) {
+    final cCode = customer.cardCode.trim().toLowerCase();
+    final cPhone = customer.phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    final cName = customer.name.trim().toLowerCase();
+
+    if (cCode.isNotEmpty) {
+      for (final card in privilegeCards) {
+        if (card.discountPercent > 0 &&
+            card.cardCode.trim().toLowerCase() == cCode) {
+          return card;
+        }
+      }
+    }
+    if (cPhone.isNotEmpty) {
+      for (final card in privilegeCards) {
+        final p = card.phone.replaceAll(RegExp(r'[^0-9+]'), '');
+        if (card.discountPercent > 0 && p.isNotEmpty && p == cPhone) {
+          return card;
+        }
+      }
+    }
+    if (cName.isNotEmpty) {
+      for (final card in privilegeCards) {
+        if (card.discountPercent > 0 &&
+            card.name.trim().toLowerCase() == cName) {
+          return card;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Automatically applies (or clears) the linked Privilege discount on the active order
+  /// when a Postpaid/Prepaid customer account is selected at checkout.
+  PrivilegeCardCustomer? autoApplyPrivilegeForCustomer(
+      KarniCustomer? customer) {
+    final order = activeOrder;
+    if (order == null) return null;
+    if (customer == null) return null;
+    final card = privilegeCardForCustomer(customer);
+    if (card != null && card.discountPercent > 0) {
+      // Only overwrite if no higher manual discount is already set
+      final curIsPrivilege = (order.privilegeCardCode ?? '').trim().isNotEmpty;
+      if (order.discountAmount <= 0 ||
+          curIsPrivilege ||
+          card.discountPercent > order.discountPercent) {
+        applyPrivilegeCardToActiveOrder(card);
+      }
+      return card;
+    }
+    // If previous discount came from a different customer's privilege card, clear it
+    if ((order.privilegeCardCode ?? '').trim().isNotEmpty) {
+      applyPrivilegeCardToActiveOrder(null);
+    }
+    return null;
+  }
+
   /// Sets or changes the waiter/server managing the active order & its table.
   void setActiveOrderServer(String serverName) {
     final clean = serverName.trim();
@@ -10514,17 +10573,60 @@ TOTAL TEST :                     250 MRU
   /// frees table, queues Sync (strictly skipped in Training Mode).
   PosOrder? completeCheckout(List<PaymentEntry> payments) {
     lastCheckoutError = null;
-    final order = activeOrder;
-    if (order == null || order.items.isEmpty) {
+    final initialOrder = activeOrder;
+    if (initialOrder == null || initialOrder.items.isEmpty) {
       lastCheckoutError = 'Commande vide.';
       return null;
     }
-    final paidSum = payments.fold(0.0, (s, p) => s + p.amountMru);
+    PosOrder order = initialOrder;
+
+    // Safety net: if a Postpaid/Prepaid (Karni) customer has an active Privilege Card
+    // discount and the order has no discount applied yet, auto-apply it and adjust the
+    // matching Karni payment entry so the customer is NEVER charged full price without discount.
+    var effectivePayments = List<PaymentEntry>.from(payments);
+    if (order.discountAmount <= 0.001) {
+      final karniEntryIdx = effectivePayments.indexWhere(
+        (p) => p.method == PaymentMethod.karni && p.karniCustomerId != null,
+      );
+      if (karniEntryIdx != -1) {
+        final custId = effectivePayments[karniEntryIdx].karniCustomerId!;
+        final cust = karniCustomers
+            .cast<KarniCustomer?>()
+            .firstWhere((c) => c?.id == custId, orElse: () => null);
+        if (cust != null) {
+          final card = privilegeCardForCustomer(cust);
+          if (card != null && card.discountPercent > 0) {
+            final oldNet = order.netTotal;
+            order = order.copyWith(
+              customerName: cust.name,
+              customerPhone: cust.phone,
+              privilegeCardCode: card.cardCode,
+              discountPercent: card.discountPercent.clamp(0.0, 50.0),
+              discountAmountFixedMru: 0,
+            );
+            _openOrdersById[order.id] = order;
+            final newNet = order.netTotal;
+            final kp = effectivePayments[karniEntryIdx];
+            if ((kp.amountMru - oldNet).abs() < 0.05) {
+              effectivePayments[karniEntryIdx] = PaymentEntry(
+                method: kp.method,
+                amountMru: newNet,
+                karniCustomerId: kp.karniCustomerId,
+                reference: kp.reference,
+              );
+            }
+          }
+        }
+      }
+    }
+
+    final paidSum = effectivePayments.fold(0.0, (s, p) => s + p.amountMru);
     if (paidSum + 0.01 < order.netTotal) {
       lastCheckoutError = 'Montant insuffisant pour clôturer le ticket.';
       return null;
     }
-    final karniErr = validateKarniLimits(payments, isTraining: order.isTraining);
+    final karniErr =
+        validateKarniLimits(effectivePayments, isTraining: order.isTraining);
     if (karniErr != null) {
       lastCheckoutError = karniErr;
       return null;
@@ -10534,7 +10636,7 @@ TOTAL TEST :                     250 MRU
     lastCheckoutKitchenTicketText = null;
 
     final closed = order.copyWith(
-      payments: payments,
+      payments: effectivePayments,
       status: 'paid',
       paidAt: DateTime.now(),
       cashierName: _currentStaff?.name ?? order.cashierName ?? order.staffName,
@@ -10626,7 +10728,7 @@ TOTAL TEST :                     250 MRU
     }
 
     // Update customer account (411) balance: consumes any positive advance first, then adds debt!
-    for (final p in payments) {
+    for (final p in effectivePayments) {
       if (p.method == PaymentMethod.karni && p.karniCustomerId != null) {
         final cIdx =
             karniCustomers.indexWhere((c) => c.id == p.karniCustomerId);

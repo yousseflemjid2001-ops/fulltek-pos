@@ -7747,10 +7747,16 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                       color: isPrepaid ? p.success : p.primary,
                                     ),
                                   ),
-                                  title: Text(
-                                    '${c.name}${c.cardCode.isNotEmpty ? ' · 🪪 ${c.cardCode}' : ''}',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w800),
+                                  title: Builder(
+                                    builder: (_) {
+                                      final vip =
+                                          store.privilegeCardForCustomer(c);
+                                      return Text(
+                                        '${c.name}${c.cardCode.isNotEmpty ? ' · 🪪 ${c.cardCode}' : ''}${vip != null ? ' · ⭐ -${vip.discountPercent.toStringAsFixed(0)}%' : ''}',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800),
+                                      );
+                                    },
                                   ),
                                   subtitle: Text(
                                     isPrepaid
@@ -7993,22 +7999,44 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 onPressed: () => Navigator.of(ctx).pop(),
                 child: const Text('Annuler'),
               ),
-              FilledButton.icon(
-                key: const Key('confirm_customer_transfer_btn'),
-                icon: const Icon(Icons.check_rounded, size: 18),
-                onPressed: currentSel != null
-                    ? () {
-                        final checkErr = store.validateCustomerAccountCharge(
-                            currentSel, order.netTotal);
-                        if (checkErr != null) {
-                          setD(() => err = checkErr);
-                          return;
-                        }
-                        Navigator.of(ctx).pop(currentSel);
-                      }
-                    : null,
-                label: Text(
-                    'Imputer sur Compte (${order.netTotal.toStringAsFixed(0)} MRU)'),
+              Builder(
+                builder: (_) {
+                  final selVip = currentSel != null
+                      ? store.privilegeCardForCustomer(currentSel)
+                      : null;
+                  final previewOrder = (selVip != null &&
+                          selVip.discountPercent > 0 &&
+                          order.discountAmount <= 0.001)
+                      ? order.copyWith(
+                          privilegeCardCode: selVip.cardCode,
+                          discountPercent:
+                              selVip.discountPercent.clamp(0.0, 50.0),
+                          discountAmountFixedMru: 0,
+                        )
+                      : order;
+                  final chargeTotal = previewOrder.netTotal;
+                  return FilledButton.icon(
+                    key: const Key('confirm_customer_transfer_btn'),
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    onPressed: currentSel != null
+                        ? () {
+                            final checkErr =
+                                store.validateCustomerAccountCharge(
+                                    currentSel, chargeTotal);
+                            if (checkErr != null) {
+                              setD(() => err = checkErr);
+                              return;
+                            }
+                            Navigator.of(ctx).pop(currentSel);
+                          }
+                        : null,
+                    label: Text(
+                      selVip != null && selVip.discountPercent > 0
+                          ? 'Imputer (${chargeTotal.toStringAsFixed(0)} MRU · -${selVip.discountPercent.toStringAsFixed(0)}%)'
+                          : 'Imputer sur Compte (${chargeTotal.toStringAsFixed(0)} MRU)',
+                    ),
+                  );
+                },
               ),
             ],
           );
@@ -8018,10 +8046,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     scanCtrl.dispose();
     if (chosen == null) return;
 
+    store.autoApplyPrivilegeForCustomer(chosen);
+    final finalOrder = store.activeOrder ?? order;
     final closed = store.completeCheckout([
       PaymentEntry(
         method: PaymentMethod.karni,
-        amountMru: order.netTotal,
+        amountMru: finalOrder.netTotal,
         karniCustomerId: chosen.id,
       ),
     ]);

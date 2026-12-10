@@ -1728,5 +1728,88 @@ END:VCALENDAR''';
       hotel.checkOut(res.id);
       expect(hotel.rfidKeyCards.first.status, 'EXPIRED');
     });
+
+    test(
+        'Remise Privilège automatique sur Compte Post-Payé & Pré-Payé (le compte est débité du NET après remise)',
+        () {
+      final store = PosStore();
+      store.loginWithPin('7410');
+
+      // 1. Client POST-PAYÉ avec Carte Privilège -10%
+      final postCust = store.addQuickKarniCustomer(
+        name: 'Client VIP Postpaid',
+        phone: '46001122',
+        cardCode: 'VIP-POST-10',
+        accountType: 'POSTPAID',
+        creditLimitMru: 50000,
+      );
+      store.savePrivilegeCard(
+        name: 'Client VIP Postpaid',
+        phone: '46001122',
+        cardCode: 'VIP-POST-10',
+        discountPercent: 10.0,
+      );
+
+      store.startCounterOrder();
+      final item = store.menuItems.first;
+      store.addItemToActiveOrder(item);
+      store.addItemToActiveOrder(item);
+      final grossBefore = store.activeOrder!.netTotal;
+      final expectedPostNet = grossBefore * 0.90;
+
+      // Even if caller passes grossBefore, completeCheckout safety net applies -10% & adjusts debit!
+      final closedPost = store.completeCheckout([
+        PaymentEntry(
+          method: PaymentMethod.karni,
+          amountMru: grossBefore,
+          karniCustomerId: postCust.id,
+        ),
+      ]);
+      expect(closedPost, isNotNull);
+      expect(closedPost!.discountPercent, 10.0);
+      expect(closedPost.netTotal, closeTo(expectedPostNet, 0.01));
+      final updatedPost =
+          store.karniCustomers.firstWhere((c) => c.id == postCust.id);
+      expect(updatedPost.balanceDueMru, closeTo(expectedPostNet, 0.01));
+
+      // 2. Client PRÉ-PAYÉ (dépôt 5000 MRU) avec Carte Privilège -15%
+      final preCust = store.addQuickKarniCustomer(
+        name: 'Client VIP Prepaid',
+        phone: '46003344',
+        cardCode: 'VIP-PRE-15',
+        accountType: 'PREPAID',
+        prepaidBalanceMru: 5000,
+        creditLimitMru: 0,
+      );
+      store.savePrivilegeCard(
+        name: 'Client VIP Prepaid',
+        phone: '46003344',
+        cardCode: 'VIP-PRE-15',
+        discountPercent: 15.0,
+      );
+
+      store.startCounterOrder();
+      store.addItemToActiveOrder(item);
+      store.addItemToActiveOrder(item);
+      final preGross = store.activeOrder!.netTotal;
+      final expectedPreNet = preGross * 0.85;
+
+      store.autoApplyPrivilegeForCustomer(preCust);
+      expect(store.activeOrder!.netTotal, closeTo(expectedPreNet, 0.01));
+      final closedPre = store.completeCheckout([
+        PaymentEntry(
+          method: PaymentMethod.karni,
+          amountMru: store.activeOrder!.netTotal,
+          karniCustomerId: preCust.id,
+        ),
+      ]);
+      expect(closedPre, isNotNull);
+      final updatedPre =
+          store.karniCustomers.firstWhere((c) => c.id == preCust.id);
+      expect(
+        updatedPre.prepaidBalanceMru,
+        closeTo(5000 - expectedPreNet, 0.01),
+      );
+    });
   });
 }

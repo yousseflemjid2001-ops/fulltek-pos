@@ -522,15 +522,33 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                     prefixIcon: const Icon(Icons.person_outline_rounded),
                   ),
                   items: widget.store.karniCustomers.map((c) {
+                    final vip = widget.store.privilegeCardForCustomer(c);
+                    final vipTag = vip != null
+                        ? ' · ⭐ -${vip.discountPercent.toStringAsFixed(0)}%'
+                        : '';
+                    final balInfo = c.isPrepaid
+                        ? 'Prépayé ${c.prepaidBalanceMru.toStringAsFixed(0)} MRU'
+                        : '${c.balanceDueMru.toStringAsFixed(0)} / ${c.creditLimitMru.toStringAsFixed(0)} MRU';
                     return DropdownMenuItem(
                       value: c.id,
                       child: Text(
-                        '${c.name} (${c.balanceDueMru.toStringAsFixed(0)} / ${c.creditLimitMru.toStringAsFixed(0)} MRU)',
+                        '${c.name}$vipTag ($balInfo)',
                         overflow: TextOverflow.ellipsis,
                       ),
                     );
                   }).toList(),
-                  onChanged: (v) => setState(() => _selectedKarniId = v),
+                  onChanged: (v) {
+                    setState(() {
+                      _selectedKarniId = v;
+                      final cust = widget.store.karniCustomers
+                          .cast<KarniCustomer?>()
+                          .firstWhere((c) => c?.id == v, orElse: () => null);
+                      widget.store.autoApplyPrivilegeForCustomer(cust);
+                      final rem = _remaining;
+                      _amountCtrl.text =
+                          rem > 0 ? rem.toStringAsFixed(0) : '0';
+                    });
+                  },
                 ),
                 const SizedBox(height: 12),
               ],
@@ -672,6 +690,15 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
         setState(() {
           _method = m;
           _selectedWalletLabel = walletLabel;
+          if (m == PaymentMethod.karni && _selectedKarniId != null) {
+            final cust = widget.store.karniCustomers
+                .cast<KarniCustomer?>()
+                .firstWhere((c) => c?.id == _selectedKarniId,
+                    orElse: () => null);
+            widget.store.autoApplyPrivilegeForCustomer(cust);
+            final rem = _remaining;
+            _amountCtrl.text = rem > 0 ? rem.toStringAsFixed(0) : '0';
+          }
         });
         if (m != PaymentMethod.cash && m != PaymentMethod.karni) {
           final curOrder = widget.store.activeOrder;
