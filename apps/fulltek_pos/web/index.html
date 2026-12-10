@@ -34,6 +34,11 @@
   <script>
     if (window.location && window.location.hostname && window.location.hostname.toLowerCase().indexOf('hotel.') !== -1) {
       document.title = 'Full·Tek Hotel — PMS Cloud, Chambres & ERP';
+      var icons = document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]');
+      for (var i = 0; i < icons.length; i++) {
+        icons[i].setAttribute('href', 'favicon-hotel.svg');
+        if (icons[i].getAttribute('rel') === 'icon') icons[i].setAttribute('type', 'image/svg+xml');
+      }
     }
   </script>
   <link rel="manifest" href="manifest.json">
