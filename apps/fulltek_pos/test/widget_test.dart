@@ -1460,5 +1460,100 @@ void main() {
       hotel.updateLostFoundStatus(lf.id, 'RESTITUE');
       expect(hotel.lostFoundItems.first.status, 'RESTITUE');
     });
+
+    test(
+        'Full-Tek Hotel Sprint 8: Channel Manager iCal 2-Voies, Anti-Overbooking, Grille ARI Parité, Stop-Sell & OTA VCC',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_channel_manager_sprint8');
+
+      // 1. Default OTA channels & URLs
+      expect(hotel.otaChannels.length, greaterThanOrEqualTo(4));
+      expect(hotel.icalExportUrl(roomNumber: '101'),
+          contains('/public/hotel/test_hotel_channel_manager_sprint8/ical/101.ics'));
+      expect(hotel.otaWebhookUrl(), contains('/ota-webhook'));
+
+      // 2. Export RFC 5545 iCal (.ics)
+      final icsExport = hotel.exportIcalForRoom();
+      expect(icsExport, contains('BEGIN:VCALENDAR'));
+      expect(icsExport, contains('END:VCALENDAR'));
+
+      // 3. Import iCal (.ics) + deduplication + Anti-Overbooking reassignment
+      const sampleIcs = '''BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:airbnb-ext-99001@airbnb.com
+DTSTART;VALUE=DATE:20261224
+DTEND;VALUE=DATE:20261226
+SUMMARY:Reserved - Claire Martin
+END:VEVENT
+END:VCALENDAR''';
+      final imp1 = hotel.importIcalContent(
+        icsContent: sampleIcs,
+        channelCode: 'AIRBNB',
+        roomId: 'RM-101',
+      );
+      expect(imp1.imported, 1);
+      expect(imp1.conflicts, 0);
+
+      // Re-importing same UID must deduplicate
+      final impDup = hotel.importIcalContent(
+        icsContent: sampleIcs,
+        channelCode: 'AIRBNB',
+        roomId: 'RM-101',
+      );
+      expect(impDup.imported, 0);
+      expect(impDup.skippedDuplicates, 1);
+
+      // Overlapping UID on RM-101 triggers automatic Anti-Overbooking reassignment to another Standard room
+      const overlapIcs = '''BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:booking-ext-99002@booking.com
+DTSTART;VALUE=DATE:20261224
+DTEND;VALUE=DATE:20261226
+SUMMARY:Reserved - Karim Benali
+END:VEVENT
+END:VCALENDAR''';
+      final impOverlap = hotel.importIcalContent(
+        icsContent: overlapIcs,
+        channelCode: 'BOOKING',
+        roomId: 'RM-101',
+      );
+      expect(impOverlap.imported, 1);
+      expect(impOverlap.reassigned, 1);
+
+      // 4. ARI Parity Grid & Global Push
+      final grid = hotel.computeAriParityGrid(roomTypeId: 'RT-STD', days: 7);
+      expect(grid.length, 7);
+      final firstDay = grid.first;
+      final directRate = firstDay['directRateMru'] as double;
+      final rates = firstDay['channelRates'] as Map<String, double>;
+      expect(rates['BOOKING']!, greaterThan(directRate));
+      final pushed = hotel.pushAriToChannels(days: 14);
+      expect(pushed, greaterThan(0));
+
+      // 5. Real-time OTA Reservation Pull with VCC & Stop-Sell protection
+      final pullOk = hotel.pullOtaReservation(
+        channelCode: 'BOOKING',
+        guestName: 'Sophie Laurent',
+        roomTypeId: 'RT-DLX',
+        checkIn: '2026-12-27',
+        checkOut: '2026-12-29',
+        vccLast4: '4821',
+        prepaidByVcc: true,
+      );
+      expect(pullOk.error, isNull);
+      expect(pullOk.reservation!.notes, contains('VCC ****4821'));
+
+      hotel.toggleChannelStopSell('BOOKING', true);
+      final pullBlocked = hotel.pullOtaReservation(
+        channelCode: 'BOOKING',
+        guestName: 'Blocked Guest',
+        roomTypeId: 'RT-DLX',
+        checkIn: '2026-12-27',
+        checkOut: '2026-12-29',
+      );
+      expect(pullBlocked.error, isNotNull);
+    });
   });
 }

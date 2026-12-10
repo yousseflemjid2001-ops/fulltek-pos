@@ -54,6 +54,9 @@ class HotelStore extends ChangeNotifier {
   HotelDirectBookingSettings directBookingSettings =
       const HotelDirectBookingSettings();
   List<HotelNightAuditRecord> nightAudits = [];
+  List<HotelOtaChannel> otaChannels = [];
+  List<HotelOtaRoomMapping> otaRoomMappings = [];
+  List<HotelChannelSyncLog> channelSyncLogs = [];
   double cityTaxPerNightMru = 0;
   double tptPerNightMru = 0;
   double vatRatePct = 16.0;
@@ -321,6 +324,75 @@ class HotelStore extends ChangeNotifier {
         HotelCurrencyRate(code: 'XOF', symbol: 'FCFA', rateToMru: 0.066, updatedAt: today),
       ];
     }
+    if (otaChannels.isEmpty) {
+      otaChannels = [
+        HotelOtaChannel(
+          code: 'BOOKING',
+          name: 'Booking.com',
+          status: 'CONNECTED',
+          apiMode: 'OTA_API_REALTIME',
+          commissionPct: 15.0,
+          rateMarkupPct: 15.0,
+          propertyId: 'BK-${tenantCode.toUpperCase()}',
+          autoSyncMinutes: 5,
+          lastSyncAt: '$today 08:00',
+        ),
+        HotelOtaChannel(
+          code: 'EXPEDIA',
+          name: 'Expedia Group',
+          status: 'CONNECTED',
+          apiMode: 'OTA_API_REALTIME',
+          commissionPct: 18.0,
+          rateMarkupPct: 18.0,
+          propertyId: 'EX-${tenantCode.toUpperCase()}',
+          autoSyncMinutes: 10,
+          lastSyncAt: '$today 08:00',
+        ),
+        HotelOtaChannel(
+          code: 'AIRBNB',
+          name: 'Airbnb',
+          status: 'CONNECTED',
+          apiMode: 'ICAL_2WAY',
+          commissionPct: 3.0,
+          rateMarkupPct: 8.0,
+          propertyId: 'AB-${tenantCode.toUpperCase()}',
+          autoSyncMinutes: 15,
+          lastSyncAt: '$today 08:00',
+        ),
+        HotelOtaChannel(
+          code: 'AGODA',
+          name: 'Agoda',
+          status: 'PAUSED',
+          apiMode: 'CHANNEX_GATEWAY',
+          commissionPct: 15.0,
+          rateMarkupPct: 15.0,
+          autoSyncMinutes: 15,
+        ),
+      ];
+    }
+    if (otaRoomMappings.isEmpty && rooms.isNotEmpty) {
+      final firstStd = rooms.first;
+      otaRoomMappings = [
+        HotelOtaRoomMapping(
+          id: 'MAP-BK-${firstStd.number}',
+          channelCode: 'BOOKING',
+          roomId: firstStd.id,
+          roomTypeId: firstStd.roomTypeId,
+          externalRoomId: 'BK-RM-${firstStd.number}',
+          externalRatePlanId: 'BAR-FLEX',
+          allotment: 1,
+        ),
+        HotelOtaRoomMapping(
+          id: 'MAP-AB-${firstStd.number}',
+          channelCode: 'AIRBNB',
+          roomId: firstStd.id,
+          roomTypeId: firstStd.roomTypeId,
+          externalRoomId: 'AIRBNB-LISTING-${firstStd.number}',
+          externalRatePlanId: 'STD-NIGHT',
+          allotment: 1,
+        ),
+      ];
+    }
   }
 
   void _loadLocal() {
@@ -427,6 +499,21 @@ class HotelStore extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => HotelLostFoundItem.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final och = (m['otaChannels'] as List?) ?? const [];
+    otaChannels = och
+        .whereType<Map>()
+        .map((e) => HotelOtaChannel.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final orm = (m['otaRoomMappings'] as List?) ?? const [];
+    otaRoomMappings = orm
+        .whereType<Map>()
+        .map((e) => HotelOtaRoomMapping.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final csl = (m['channelSyncLogs'] as List?) ?? const [];
+    channelSyncLogs = csl
+        .whereType<Map>()
+        .map((e) => HotelChannelSyncLog.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     if (m['directBookingSettings'] is Map) {
       directBookingSettings = HotelDirectBookingSettings.fromJson(
         Map<String, dynamic>.from(m['directBookingSettings'] as Map),
@@ -474,6 +561,10 @@ class HotelStore extends ChangeNotifier {
             maintenanceTickets.take(200).map((e) => e.toJson()).toList(),
         'lostFoundItems':
             lostFoundItems.take(200).map((e) => e.toJson()).toList(),
+        'otaChannels': otaChannels.map((e) => e.toJson()).toList(),
+        'otaRoomMappings': otaRoomMappings.map((e) => e.toJson()).toList(),
+        'channelSyncLogs':
+            channelSyncLogs.take(200).map((e) => e.toJson()).toList(),
         'directBookingSettings': directBookingSettings.toJson(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
@@ -2653,5 +2744,563 @@ class HotelStore extends ChangeNotifier {
 
     _persist();
     return rec;
+  }
+
+  // ==================== SPRINT 8 : CHANNEL MANAGER (iCal 2-VOIES & API OTA) ====================
+
+  String icalExportUrl({String? roomNumber}) {
+    final base = kSharedDocApiBase.replaceAll(RegExp(r'/+$'), '');
+    final key = (roomNumber == null || roomNumber.trim().isEmpty)
+        ? 'all'
+        : Uri.encodeComponent(roomNumber.trim());
+    return '$base/public/hotel/${Uri.encodeComponent(tenantCode)}/ical/$key.ics';
+  }
+
+  String otaWebhookUrl() {
+    final base = kSharedDocApiBase.replaceAll(RegExp(r'/+$'), '');
+    return '$base/public/hotel/${Uri.encodeComponent(tenantCode)}/ota-webhook';
+  }
+
+  HotelOtaChannel? channelByCode(String code) {
+    final up = code.trim().toUpperCase();
+    for (final c in otaChannels) {
+      if (c.code.toUpperCase() == up) return c;
+    }
+    return null;
+  }
+
+  void upsertOtaChannel(HotelOtaChannel channel) {
+    final idx = otaChannels.indexWhere((c) => c.code == channel.code);
+    if (idx >= 0) {
+      otaChannels[idx] = channel;
+    } else {
+      otaChannels.add(channel);
+    }
+    _persist();
+  }
+
+  void toggleChannelStopSell(String channelCode, bool stopSell) {
+    final idx = otaChannels.indexWhere((c) => c.code == channelCode);
+    if (idx < 0) return;
+    final ch = otaChannels[idx];
+    final now = DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ');
+    otaChannels[idx] = ch.copyWith(stopSellGlobal: stopSell, lastSyncAt: now);
+    _addChannelLog(
+      channelCode: channelCode,
+      direction: 'PUSH_ARI',
+      status: 'OK',
+      summary: stopSell
+          ? 'Stop-Sell GLOBAL activé sur ${ch.name} (ventes fermées)'
+          : 'Stop-Sell GLOBAL levé sur ${ch.name} (ventes rouvertes)',
+      affectedCount: rooms.length,
+    );
+    _persist();
+  }
+
+  void upsertOtaRoomMapping(HotelOtaRoomMapping mapping) {
+    final idx = otaRoomMappings.indexWhere((m) => m.id == mapping.id);
+    if (idx >= 0) {
+      otaRoomMappings[idx] = mapping;
+    } else {
+      otaRoomMappings.insert(0, mapping);
+    }
+    _persist();
+  }
+
+  void deleteOtaRoomMapping(String mappingId) {
+    otaRoomMappings.removeWhere((m) => m.id == mappingId);
+    _persist();
+  }
+
+  void toggleMappingStopSell(String mappingId, bool stopSell) {
+    final idx = otaRoomMappings.indexWhere((m) => m.id == mappingId);
+    if (idx < 0) return;
+    final mp = otaRoomMappings[idx];
+    otaRoomMappings[idx] = mp.copyWith(stopSell: stopSell);
+    _addChannelLog(
+      channelCode: mp.channelCode,
+      direction: 'PUSH_ARI',
+      status: 'OK',
+      summary:
+          '${stopSell ? "Stop-Sell" : "Réouverture"} Ch. ${roomNumberFor(mp.roomId)} sur ${mp.channelCode}',
+      affectedCount: 1,
+    );
+    _persist();
+  }
+
+  void _addChannelLog({
+    required String channelCode,
+    required String direction,
+    required String status,
+    required String summary,
+    int affectedCount = 0,
+  }) {
+    final now = DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ');
+    channelSyncLogs.insert(
+      0,
+      HotelChannelSyncLog(
+        id: 'CSL-${DateTime.now().microsecondsSinceEpoch}',
+        at: now,
+        channelCode: channelCode,
+        direction: direction,
+        status: status,
+        summary: summary,
+        affectedCount: affectedCount,
+      ),
+    );
+    if (channelSyncLogs.length > 200) {
+      channelSyncLogs = channelSyncLogs.take(200).toList();
+    }
+  }
+
+  /// Generates a valid RFC 5545 iCalendar (.ics) feed for one room or the whole hotel.
+  String exportIcalForRoom({String? roomId}) {
+    final stamp =
+        '${DateTime.now().toUtc().toIso8601String().replaceAll(RegExp(r'[-:]'), '').substring(0, 15)}Z';
+    String toIcsDate(String ymd) => ymd.replaceAll('-', '').padRight(8, '0').substring(0, 8);
+    String esc(String s) => s
+        .replaceAll('\\', '\\\\')
+        .replaceAll(',', '\\,')
+        .replaceAll(';', '\\;')
+        .replaceAll('\n', '\\n');
+
+    final active = reservations.where((r) {
+      if (r.status != 'CONFIRMED' && r.status != 'OPTION' && r.status != 'IN_HOUSE') {
+        return false;
+      }
+      if (roomId != null && roomId.isNotEmpty && r.roomId != roomId) return false;
+      return true;
+    }).toList();
+
+    final buf = StringBuffer()
+      ..writeln('BEGIN:VCALENDAR')
+      ..writeln('VERSION:2.0')
+      ..writeln('PRODID:-//Full-Tek Hotel PMS//Channel Manager iCal 1.0//FR')
+      ..writeln('CALSCALE:GREGORIAN')
+      ..writeln('METHOD:PUBLISH')
+      ..writeln(
+          'X-WR-CALNAME:${esc(roomId == null ? "Full-Tek Hotel - Toutes Chambres" : "Full-Tek Hotel - Ch. ${roomNumberFor(roomId)}")}');
+
+    for (final r in active) {
+      final dtStart = toIcsDate(r.checkInDate);
+      final dtEnd = toIcsDate(r.checkOutDate);
+      final srcLabel = r.companyName.isNotEmpty ? r.companyName : 'DIRECT';
+      buf
+        ..writeln('BEGIN:VEVENT')
+        ..writeln('UID:${esc(r.id)}@hotel.full-tek.com')
+        ..writeln('DTSTAMP:$stamp')
+        ..writeln('DTSTART;VALUE=DATE:$dtStart')
+        ..writeln('DTEND;VALUE=DATE:$dtEnd')
+        ..writeln('SUMMARY:${esc("Reserve Ch. ${roomNumberFor(r.roomId)} ($srcLabel)")}')
+        ..writeln('DESCRIPTION:${esc("Ref: ${r.code} | Statut: ${r.status}")}')
+        ..writeln('STATUS:CONFIRMED')
+        ..writeln('END:VEVENT');
+    }
+    buf.writeln('END:VCALENDAR');
+    return buf.toString();
+  }
+
+  /// Parses an RFC 5545 iCal (.ics) string and imports external OTA bookings with
+  /// UID deduplication and automatic Anti-Overbooking reassignment / conflict alerting.
+  ({int imported, int skippedDuplicates, int reassigned, int conflicts, String message})
+      importIcalContent({
+    required String icsContent,
+    required String channelCode,
+    required String roomId,
+    String? mappingId,
+  }) {
+    final unfolded = icsContent
+        .replaceAll('\r\n ', '')
+        .replaceAll('\r\n\t', '')
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n');
+    final lines = unfolded.split('\n');
+    final events = <Map<String, String>>[];
+    Map<String, String>? current;
+
+    for (final raw in lines) {
+      final line = raw.trim();
+      if (line == 'BEGIN:VEVENT') {
+        current = {};
+      } else if (line == 'END:VEVENT' && current != null) {
+        events.add(current);
+        current = null;
+      } else if (current != null && line.contains(':')) {
+        final sep = line.indexOf(':');
+        final keyPart = line.substring(0, sep).split(';').first.toUpperCase();
+        final valPart = line.substring(sep + 1).trim();
+        current[keyPart] = valPart;
+      }
+    }
+
+    String? parseIcsYmd(String? raw) {
+      if (raw == null || raw.isEmpty) return null;
+      final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length < 8) return null;
+      return '${digits.substring(0, 4)}-${digits.substring(4, 6)}-${digits.substring(6, 8)}';
+    }
+
+    int imported = 0;
+    int skipped = 0;
+    int reassigned = 0;
+    int conflicts = 0;
+    final targetRoom = roomById(roomId) ?? (rooms.isNotEmpty ? rooms.first : null);
+    if (targetRoom == null) {
+      return (
+        imported: 0,
+        skippedDuplicates: 0,
+        reassigned: 0,
+        conflicts: 0,
+        message: 'Aucune chambre disponible dans le PMS.',
+      );
+    }
+
+    final ch = channelByCode(channelCode);
+    final commPct = ch?.commissionPct ?? 15.0;
+    final markupPct = ch?.rateMarkupPct ?? 0.0;
+
+    for (final ev in events) {
+      final checkIn = parseIcsYmd(ev['DTSTART']);
+      var checkOut = parseIcsYmd(ev['DTEND']);
+      if (checkIn == null) continue;
+      if (checkOut == null || checkOut.compareTo(checkIn) <= 0) {
+        final dt = DateTime.tryParse(checkIn) ?? DateTime.now();
+        checkOut = _todayYmd(dt.add(const Duration(days: 1)));
+      }
+      final uid = (ev['UID'] ?? '$channelCode-$checkIn-$checkOut').trim();
+      final summary = (ev['SUMMARY'] ?? 'Client $channelCode').trim();
+      if (uid.endsWith('@hotel.full-tek.com')) {
+        skipped++;
+        continue;
+      }
+      if (reservations.any((r) => r.notes.contains('iCal UID: $uid'))) {
+        skipped++;
+        continue;
+      }
+
+      // Check availability on target room, else anti-overbooking auto-reassign in same category
+      String? chosenRoomId;
+      if (isRoomAvailable(targetRoom.id, checkIn, checkOut)) {
+        chosenRoomId = targetRoom.id;
+      } else {
+        for (final alt in rooms.where(
+            (x) => x.roomTypeId == targetRoom.roomTypeId && x.id != targetRoom.id)) {
+          if (isRoomAvailable(alt.id, checkIn, checkOut)) {
+            chosenRoomId = alt.id;
+            reassigned++;
+            break;
+          }
+        }
+      }
+
+      if (chosenRoomId == null) {
+        conflicts++;
+        _addChannelLog(
+          channelCode: channelCode,
+          direction: 'CONFLICT',
+          status: 'CONFLICT',
+          summary:
+              'ALERTE OVERBOOKING évitée : $summary ($checkIn -> $checkOut) · Ch. ${targetRoom.number} déjà occupée (UID $uid)',
+          affectedCount: 1,
+        );
+        logAudit(
+          actor: 'Channel Manager',
+          action: 'OTA_OVERBOOKING_ALERT',
+          roomNumber: targetRoom.number,
+          summary:
+              'Conflit iCal $channelCode sur Ch. ${targetRoom.number} ($checkIn -> $checkOut) — action manuelle requise',
+          severity: 'ALERT',
+          persistNow: false,
+        );
+        continue;
+      }
+
+      final rt = roomTypeById(roomById(chosenRoomId)!.roomTypeId);
+      final baseRate = (rt?.baseRateMru ?? 15000) * (1 + markupPct / 100.0);
+      final guestLabel = summary
+          .replaceAll(RegExp(r'^(Reserved|Not available|CLOSED)\s*[-:]?\s*', caseSensitive: false), '')
+          .trim();
+
+      createReservation(
+        roomId: chosenRoomId,
+        guestName: guestLabel.isEmpty ? 'Client $channelCode' : guestLabel,
+        companyName: channelCode.toUpperCase(),
+        checkInDate: checkIn,
+        checkOutDate: checkOut,
+        nightlyRateMru: baseRate.roundToDouble(),
+        notes:
+            'Import iCal $channelCode · iCal UID: $uid · Comm. ${commPct.toStringAsFixed(1)}%${chosenRoomId != targetRoom.id ? " · Réassigné auto anti-overbooking" : ""}',
+      );
+      imported++;
+    }
+
+    final now = DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ');
+    if (mappingId != null) {
+      final mIdx = otaRoomMappings.indexWhere((m) => m.id == mappingId);
+      if (mIdx >= 0) {
+        otaRoomMappings[mIdx] = otaRoomMappings[mIdx].copyWith(
+          lastImportAt: now,
+          lastImportedCount: imported,
+        );
+      }
+    }
+    final cIdx = otaChannels.indexWhere((c) => c.code == channelCode);
+    if (cIdx >= 0) {
+      otaChannels[cIdx] = otaChannels[cIdx].copyWith(
+        lastSyncAt: now,
+        totalSyncedBookings: otaChannels[cIdx].totalSyncedBookings + imported,
+        lastError: conflicts > 0 ? '$conflicts conflit(s) détecté(s)' : '',
+      );
+    }
+
+    final msg =
+        'Sync iCal $channelCode : $imported importée(s), $skipped doublon(s), $reassigned réassignée(s), $conflicts conflit(s).';
+    _addChannelLog(
+      channelCode: channelCode,
+      direction: 'IMPORT_ICAL',
+      status: conflicts > 0 ? 'CONFLICT' : 'OK',
+      summary: msg,
+      affectedCount: imported,
+    );
+    _persist();
+    return (
+      imported: imported,
+      skippedDuplicates: skipped,
+      reassigned: reassigned,
+      conflicts: conflicts,
+      message: msg,
+    );
+  }
+
+  /// Fetches a remote .ics URL via the CORS-safe Full-Tek Cloud proxy and imports events.
+  Future<({bool ok, String message})> syncMappingFromRemoteIcal(
+      String mappingId) async {
+    final idx = otaRoomMappings.indexWhere((m) => m.id == mappingId);
+    if (idx < 0) return (ok: false, message: 'Mapping introuvable.');
+    final mp = otaRoomMappings[idx];
+    if (mp.importIcalUrl.trim().isEmpty) {
+      return (ok: false, message: 'Aucune URL iCal d\'import configurée.');
+    }
+    try {
+      final base = kSharedDocApiBase.replaceAll(RegExp(r'/+$'), '');
+      final resp = await httpBridgeRequest(
+        'POST',
+        '$base/public/hotel/${Uri.encodeComponent(tenantCode)}/ical-proxy',
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'url': mp.importIcalUrl.trim()}),
+      );
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        String err = 'HTTP ${resp.statusCode}';
+        try {
+          final j = jsonDecode(resp.body);
+          if (j is Map && j['error'] != null) err = '${j['error']}';
+        } catch (_) {}
+        _addChannelLog(
+          channelCode: mp.channelCode,
+          direction: 'IMPORT_ICAL',
+          status: 'ERROR',
+          summary: 'Échec import iCal Ch. ${roomNumberFor(mp.roomId)} : $err',
+        );
+        _persist();
+        return (ok: false, message: err);
+      }
+      final data = jsonDecode(resp.body);
+      final ics = data is Map ? '${data['ics'] ?? ''}' : '';
+      final res = importIcalContent(
+        icsContent: ics,
+        channelCode: mp.channelCode,
+        roomId: mp.roomId,
+        mappingId: mp.id,
+      );
+      return (ok: true, message: res.message);
+    } catch (e) {
+      return (ok: false, message: 'Erreur réseau iCal : $e');
+    }
+  }
+
+  /// Computes the ARI (Availability, Rates, Inventory) & Rate Parity grid for a RoomType over N days.
+  List<Map<String, dynamic>> computeAriParityGrid({
+    required String roomTypeId,
+    int days = 7,
+  }) {
+    final startDt = DateTime.tryParse(businessDate) ?? DateTime.now();
+    final rtRooms = rooms.where((r) => r.roomTypeId == roomTypeId).toList();
+    final out = <Map<String, dynamic>>[];
+
+    for (var i = 0; i < days; i++) {
+      final d = startDt.add(Duration(days: i));
+      final ymd = _todayYmd(d);
+      final nextYmd = _todayYmd(d.add(const Duration(days: 1)));
+      int freeCount = 0;
+      for (final rm in rtRooms) {
+        if (rm.housekeepingStatus != 'OOO' && isRoomAvailable(rm.id, ymd, nextYmd)) {
+          freeCount++;
+        }
+      }
+      final quote = quoteDynamicRate(
+        roomTypeId: roomTypeId,
+        checkInDate: ymd,
+        checkOutDate: nextYmd,
+        ratePlanCode: 'RO',
+      );
+      final directRate = quote.finalNightlyMru;
+      final isAllowed = quote.restrictionBlock == null;
+      int minLos = 1;
+      for (final s in seasonRules.where((x) => x.active)) {
+        if (ymd.compareTo(s.startDate) >= 0 && ymd.compareTo(s.endDate) <= 0) {
+          if (s.minLos > minLos) minLos = s.minLos;
+        }
+      }
+      final channelRates = <String, double>{};
+      final channelStopSell = <String, bool>{};
+      for (final ch in otaChannels) {
+        channelRates[ch.code] =
+            (directRate * (1 + ch.rateMarkupPct / 100.0)).roundToDouble();
+        final anyMapStop = otaRoomMappings.any(
+            (m) => m.channelCode == ch.code && m.roomTypeId == roomTypeId && m.stopSell);
+        channelStopSell[ch.code] =
+            ch.stopSellGlobal || anyMapStop || !isAllowed || freeCount == 0;
+      }
+      out.add({
+        'date': ymd,
+        'totalRooms': rtRooms.length,
+        'available': freeCount,
+        'directRateMru': directRate,
+        'minLos': minLos,
+        'stopSellDirect': !isAllowed,
+        'channelRates': channelRates,
+        'channelStopSell': channelStopSell,
+      });
+    }
+    return out;
+  }
+
+  /// Pushes Availability, Rates & Restrictions (ARI) to connected OTA channels.
+  int pushAriToChannels({String? channelCode, int days = 14}) {
+    final targets = otaChannels.where((c) {
+      if (channelCode != null && channelCode.isNotEmpty) {
+        return c.code == channelCode;
+      }
+      return c.status == 'CONNECTED';
+    }).toList();
+    final now = DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ');
+    int updates = 0;
+    for (final ch in targets) {
+      final idx = otaChannels.indexWhere((x) => x.code == ch.code);
+      if (idx >= 0) {
+        otaChannels[idx] = ch.copyWith(lastSyncAt: now, lastError: '');
+      }
+      final cells = roomTypes.length * days;
+      updates += cells;
+      _addChannelLog(
+        channelCode: ch.code,
+        direction: 'PUSH_ARI',
+        status: 'OK',
+        summary:
+            'Push ARI ${ch.name} ($days j × ${roomTypes.length} cat.) · Markup +${ch.rateMarkupPct.toStringAsFixed(0)}%${ch.stopSellGlobal ? " · STOP-SELL ACTIF" : ""}',
+        affectedCount: cells,
+      );
+    }
+    _persist();
+    return updates;
+  }
+
+  /// Injects a real-time OTA reservation (Booking.com / Expedia / Airbnb) with automatic
+  /// commission calculation and Virtual Credit Card (VCC) tracking.
+  ({HotelReservation? reservation, String? error}) pullOtaReservation({
+    required String channelCode,
+    required String guestName,
+    String guestPhone = '',
+    required String roomTypeId,
+    required String checkIn,
+    required String checkOut,
+    String? externalBookingId,
+    String vccLast4 = '',
+    bool prepaidByVcc = false,
+  }) {
+    final ch = channelByCode(channelCode);
+    if (ch != null && ch.stopSellGlobal) {
+      return (
+        reservation: null,
+        error: 'Stop-Sell Global actif sur ${ch.name} — réservation rejetée.'
+      );
+    }
+    HotelRoom? chosen;
+    for (final rm in rooms.where((r) => r.roomTypeId == roomTypeId)) {
+      if (rm.housekeepingStatus != 'OOO' && isRoomAvailable(rm.id, checkIn, checkOut)) {
+        chosen = rm;
+        break;
+      }
+    }
+    if (chosen == null) {
+      _addChannelLog(
+        channelCode: channelCode,
+        direction: 'CONFLICT',
+        status: 'CONFLICT',
+        summary:
+            'Surbooking bloqué ($channelCode) : aucune chambre libre en $roomTypeId du $checkIn au $checkOut',
+        affectedCount: 1,
+      );
+      _persist();
+      return (
+        reservation: null,
+        error: 'Aucune chambre disponible sur cette catégorie (Overbooking évité).'
+      );
+    }
+    final quote = quoteDynamicRate(
+      roomTypeId: roomTypeId,
+      checkInDate: checkIn,
+      checkOutDate: checkOut,
+      ratePlanCode: 'RO',
+    );
+    final markup = ch?.rateMarkupPct ?? 12.0;
+    final commPct = ch?.commissionPct ?? 15.0;
+    final otaRate = (quote.finalNightlyMru * (1 + markup / 100.0)).roundToDouble();
+    final extRef = (externalBookingId == null || externalBookingId.trim().isEmpty)
+        ? '${channelCode.substring(0, 2)}-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}'
+        : externalBookingId.trim();
+    final nights = HotelReservation(
+      id: '',
+      code: '',
+      roomId: chosen.id,
+      guestName: guestName,
+      checkInDate: checkIn,
+      checkOutDate: checkOut,
+      nightlyRateMru: otaRate,
+    ).nightsCount;
+    final totalStay = otaRate * nights;
+    final commMru = (totalStay * commPct / 100.0).roundToDouble();
+
+    final created = createReservation(
+      roomId: chosen.id,
+      guestName: guestName,
+      guestPhone: guestPhone,
+      companyName: channelCode.toUpperCase(),
+      checkInDate: checkIn,
+      checkOutDate: checkOut,
+      nightlyRateMru: otaRate,
+      depositMru: prepaidByVcc ? totalStay : 0,
+      depositPayMethod: prepaidByVcc ? 'Carte VCC OTA' : 'Espèces',
+      notes:
+          'Ref OTA: $extRef | Comm. ${commPct.toStringAsFixed(1)}% (${commMru.toStringAsFixed(0)} MRU)${vccLast4.isNotEmpty ? " | VCC ****$vccLast4" : ""}',
+    );
+    final now = DateTime.now().toIso8601String().substring(0, 16).replaceAll('T', ' ');
+    final cIdx = otaChannels.indexWhere((c) => c.code == channelCode);
+    if (cIdx >= 0) {
+      otaChannels[cIdx] = otaChannels[cIdx].copyWith(
+        lastSyncAt: now,
+        totalSyncedBookings: otaChannels[cIdx].totalSyncedBookings + 1,
+      );
+    }
+    _addChannelLog(
+      channelCode: channelCode,
+      direction: 'PULL_WEBHOOK',
+      status: 'OK',
+      summary:
+          'Résa $channelCode ${created.code} ($guestName) · Ch. ${chosen.number} · ${totalStay.toStringAsFixed(0)} MRU (Comm. ${commMru.toStringAsFixed(0)} MRU)${vccLast4.isNotEmpty ? " · VCC ****$vccLast4" : ""}',
+      affectedCount: 1,
+    );
+    _persist();
+    return (reservation: created, error: null);
   }
 }

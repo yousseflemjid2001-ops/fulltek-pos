@@ -429,6 +429,210 @@ async function handlePublicHotelRoute({
     return true;
   }
 
+  // 5. GET /public/hotel/:tenantCode/ical/:roomKey.ics — Live RFC 5545 iCal Export for Booking.com / Airbnb / Expedia
+  m = pathname.match(/^\/public\/hotel\/([^/]+)\/ical\/([^/]+)\.ics$/i);
+  if (req.method === 'GET' && m) {
+    const code = decodeURIComponent(m[1]);
+    const roomKey = decodeURIComponent(m[2]).trim();
+    const loaded = loadHotelTenantAndState(database, code);
+    if (!loaded) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Hotel introuvable');
+      return true;
+    }
+    const { tenant, state } = loaded;
+    const rooms = Array.isArray(state.rooms) ? state.rooms : [];
+    const reservations = Array.isArray(state.reservations) ? state.reservations : [];
+    const isAll = roomKey.toLowerCase() === 'all';
+    const targetRoom = isAll
+      ? null
+      : rooms.find(
+          (r) =>
+            String(r.number || '').toLowerCase() === roomKey.toLowerCase() ||
+            String(r.id || '').toLowerCase() === roomKey.toLowerCase()
+        );
+    const activeRes = reservations.filter((r) => {
+      if (!['CONFIRMED', 'OPTION', 'IN_HOUSE', 'CHECKED_IN'].includes(String(r.status || ''))) return false;
+      if (isAll) return true;
+      if (!targetRoom) return false;
+      return String(r.roomId || '') === String(targetRoom.id || '');
+    });
+    const toIcsDate = (ymd) => String(ymd || '').replace(/-/g, '').slice(0, 8);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+    const escIcs = (v) =>
+      String(v || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/,/g, '\\,')
+        .replace(/;/g, '\\;')
+        .replace(/\r?\n/g, '\\n');
+
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Full-Tek Hotel PMS//Channel Manager iCal 1.0//FR',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      `X-WR-CALNAME:${escIcs(tenant.name)} - ${isAll ? 'Toutes Chambres' : `Chambre ${targetRoom ? targetRoom.number : roomKey}`}`,
+    ];
+    for (const r of activeRes) {
+      const rm = rooms.find((x) => x.id === r.roomId);
+      const rmNum = rm ? rm.number : r.roomId || '?';
+      const dtStart = toIcsDate(r.checkInDate || r.checkIn);
+      let dtEnd = toIcsDate(r.checkOutDate || r.checkOut);
+      if (!dtStart) continue;
+      if (!dtEnd || dtEnd <= dtStart) dtEnd = dtStart;
+      lines.push('BEGIN:VEVENT');
+      lines.push(`UID:${escIcs(r.id || r.code)}@hotel.full-tek.com`);
+      lines.push(`DTSTAMP:${stamp}`);
+      lines.push(`DTSTART;VALUE=DATE:${dtStart}`);
+      lines.push(`DTEND;VALUE=DATE:${dtEnd}`);
+      lines.push(`SUMMARY:${escIcs(`Reserve Ch. ${rmNum} (${r.companyName || r.source || 'DIRECT'})`)}`);
+      lines.push(`DESCRIPTION:${escIcs(`Ref: ${r.code || r.id} | Statut: ${r.status || 'CONFIRMED'}`)}`);
+      lines.push('STATUS:CONFIRMED');
+      lines.push('END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    res.writeHead(200, {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': `inline; filename="fulltek-${roomKey.replace(/[^a-zA-Z0-9_-]/g, '')}.ics"`,
+      'Cache-Control': 'no-cache, max-age=60',
+    });
+    res.end(lines.join('\r\n') + '\r\n');
+    return true;
+  }
+
+  // 6. POST /public/hotel/:tenantCode/ical-proxy — CORS-safe remote .ics fetcher (Airbnb / Booking.com / Expedia)
+  m = pathname.match(/^\/public\/hotel\/([^/]+)\/ical-proxy\/?$/);
+  if (req.method === 'POST' && m) {
+    const body = await readJsonBody(req, standardLimit);
+    const targetUrl = String(body?.url || '').trim();
+    if (!/^https?:\/\//i.test(targetUrl)) {
+      sendJson(res, 400, { error: 'URL iCal invalide (http:// ou https:// requis).' });
+      return true;
+    }
+    try {
+      const parsed = new URL(targetUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '::1' ||
+        /^127\./.test(host) ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+      ) {
+        sendJson(res, 403, { error: 'Hôte privé non autorisé.' });
+        return true;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const resp = await fetch(targetUrl, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'FullTek-Hotel-ChannelManager/1.0' },
+      });
+      clearTimeout(timer);
+      if (!resp.ok) {
+        sendJson(res, 502, { error: `Flux iCal distant indisponible (HTTP ${resp.status}).` });
+        return true;
+      }
+      const icsText = (await resp.text()).slice(0, 512 * 1024);
+      if (!icsText.includes('BEGIN:VCALENDAR')) {
+        sendJson(res, 422, { error: 'Le lien ne renvoie pas un fichier iCalendar (.ics) valide.' });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, ics: icsText });
+    } catch (err) {
+      sendJson(res, 502, { error: `Erreur récupération iCal: ${err.message || err}` });
+    }
+    return true;
+  }
+
+  // 7. POST /public/hotel/:tenantCode/ota-webhook — Live OTA Reservation Push (Booking.com / Expedia / Airbnb / Channex)
+  m = pathname.match(/^\/public\/hotel\/([^/]+)\/ota-webhook\/?$/);
+  if (req.method === 'POST' && m) {
+    const code = decodeURIComponent(m[1]);
+    const loaded = loadHotelTenantAndState(database, code);
+    if (!loaded) {
+      sendJson(res, 404, { error: 'Hôtel introuvable.' });
+      return true;
+    }
+    const body = await readJsonBody(req, standardLimit);
+    const { tenant, state } = loaded;
+    const rooms = Array.isArray(state.rooms) ? state.rooms : [];
+    const reservations = Array.isArray(state.reservations) ? state.reservations : [];
+    const checkIn = String(body?.checkIn || new Date().toISOString().slice(0, 10));
+    const checkOut = String(body?.checkOut || new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10));
+    const roomTypeId = String(body?.roomTypeId || '');
+    const requestedRoomNum = String(body?.roomNumber || '');
+    const channel = String(body?.channel || 'BOOKING').toUpperCase();
+    const externalId = String(body?.externalBookingId || `OTA-${Date.now()}`);
+
+    // Deduplicate by externalBookingId
+    if (reservations.some((r) => String(r.notes || '').includes(externalId))) {
+      sendJson(res, 200, { ok: true, duplicate: true, externalBookingId: externalId });
+      return true;
+    }
+    const isBusy = (rmId) =>
+      reservations.some((r) => {
+        const rIn = String(r.checkInDate || r.checkIn || '');
+        const rOut = String(r.checkOutDate || r.checkOut || '');
+        return (
+          r.roomId === rmId &&
+          ['CONFIRMED', 'OPTION', 'IN_HOUSE', 'CHECKED_IN'].includes(r.status) &&
+          rIn < checkOut &&
+          rOut > checkIn
+        );
+      });
+    let chosen = rooms.find((r) => requestedRoomNum && r.number === requestedRoomNum && !isBusy(r.id));
+    if (!chosen && roomTypeId) {
+      chosen = rooms.find((r) => r.roomTypeId === roomTypeId && !isBusy(r.id));
+    }
+    if (!chosen) chosen = rooms.find((r) => !isBusy(r.id)) || rooms[0];
+    if (!chosen) {
+      sendJson(res, 409, { error: 'Aucune chambre configurée.' });
+      return true;
+    }
+    const resCode = `${channel.slice(0, 3)}-${String(Date.now()).slice(-5)}`;
+    const rate = Number(body?.nightlyRateMru || 18000);
+    const commPct = Number(body?.commissionPct || (channel === 'AIRBNB' ? 3 : 15));
+    const vccLast4 = String(body?.vccLast4 || '');
+    const newRes = {
+      id: `RES-OTA-${Date.now()}`,
+      code: resCode,
+      roomId: chosen.id,
+      guestName: String(body?.guestName || `Client ${channel}`),
+      guestPhone: String(body?.guestPhone || ''),
+      nationality: String(body?.guestNationality || 'International'),
+      companyName: channel,
+      checkInDate: checkIn,
+      checkOutDate: checkOut,
+      status: 'CONFIRMED',
+      ratePlanCode: String(body?.ratePlanCode || 'RO'),
+      nightlyRateMru: rate,
+      depositMru: Number(body?.vccBalanceMru || 0),
+      notes: `Ref OTA: ${externalId} | Comm. ${commPct}%${vccLast4 ? ` | VCC ****${vccLast4}` : ''}`,
+      folioLines: [],
+    };
+    state.reservations = [newRes, ...reservations];
+    const logs = Array.isArray(state.channelSyncLogs) ? state.channelSyncLogs : [];
+    state.channelSyncLogs = [
+      {
+        id: `CSL-${Date.now()}`,
+        at: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        channelCode: channel,
+        direction: 'PULL_WEBHOOK',
+        status: 'OK',
+        summary: `Réservation ${resCode} (${newRes.guestName}) · Ch. ${chosen.number} · ${checkIn} -> ${checkOut}`,
+        affectedCount: 1,
+      },
+      ...logs,
+    ].slice(0, 200);
+    saveHotelState(database, tenant.id, state);
+    sendJson(res, 201, { ok: true, code: resCode, roomNumber: chosen.number });
+    return true;
+  }
+
   return false;
 }
 

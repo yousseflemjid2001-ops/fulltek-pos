@@ -1677,3 +1677,234 @@ class HotelLostFoundItem {
         notes: '${j['notes'] ?? ''}',
       );
 }
+
+// ==================== SPRINT 8 : CHANNEL MANAGER (iCal 2-VOIES & API OTA) ====================
+
+class HotelOtaChannel {
+  /// BOOKING | EXPEDIA | AIRBNB | AGODA | HOTELS_COM | GOOGLE_HOTEL
+  final String code;
+  final String name;
+
+  /// CONNECTED | PAUSED | ERROR
+  final String status;
+
+  /// ICAL_2WAY | OTA_API_REALTIME | CHANNEX_GATEWAY
+  final String apiMode;
+  final double commissionPct;
+
+  /// Percentage markup applied on top of Direct rate when pushing to this OTA (e.g. +15%)
+  final double rateMarkupPct;
+  final String propertyId;
+  final String apiKeyMasked;
+  final int autoSyncMinutes;
+  final bool stopSellGlobal;
+  final String lastSyncAt;
+  final int totalSyncedBookings;
+  final String lastError;
+
+  const HotelOtaChannel({
+    required this.code,
+    required this.name,
+    this.status = 'CONNECTED',
+    this.apiMode = 'ICAL_2WAY',
+    this.commissionPct = 15.0,
+    this.rateMarkupPct = 12.0,
+    this.propertyId = '',
+    this.apiKeyMasked = '',
+    this.autoSyncMinutes = 15,
+    this.stopSellGlobal = false,
+    this.lastSyncAt = '',
+    this.totalSyncedBookings = 0,
+    this.lastError = '',
+  });
+
+  HotelOtaChannel copyWith({
+    String? name,
+    String? status,
+    String? apiMode,
+    double? commissionPct,
+    double? rateMarkupPct,
+    String? propertyId,
+    String? apiKeyMasked,
+    int? autoSyncMinutes,
+    bool? stopSellGlobal,
+    String? lastSyncAt,
+    int? totalSyncedBookings,
+    String? lastError,
+  }) =>
+      HotelOtaChannel(
+        code: code,
+        name: name ?? this.name,
+        status: status ?? this.status,
+        apiMode: apiMode ?? this.apiMode,
+        commissionPct: commissionPct ?? this.commissionPct,
+        rateMarkupPct: rateMarkupPct ?? this.rateMarkupPct,
+        propertyId: propertyId ?? this.propertyId,
+        apiKeyMasked: apiKeyMasked ?? this.apiKeyMasked,
+        autoSyncMinutes: autoSyncMinutes ?? this.autoSyncMinutes,
+        stopSellGlobal: stopSellGlobal ?? this.stopSellGlobal,
+        lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+        totalSyncedBookings: totalSyncedBookings ?? this.totalSyncedBookings,
+        lastError: lastError ?? this.lastError,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'name': name,
+        'status': status,
+        'apiMode': apiMode,
+        'commissionPct': commissionPct,
+        'rateMarkupPct': rateMarkupPct,
+        'propertyId': propertyId,
+        'apiKeyMasked': apiKeyMasked,
+        'autoSyncMinutes': autoSyncMinutes,
+        'stopSellGlobal': stopSellGlobal,
+        'lastSyncAt': lastSyncAt,
+        'totalSyncedBookings': totalSyncedBookings,
+        'lastError': lastError,
+      };
+
+  factory HotelOtaChannel.fromJson(Map<String, dynamic> j) => HotelOtaChannel(
+        code: '${j['code'] ?? 'BOOKING'}',
+        name: '${j['name'] ?? 'Booking.com'}',
+        status: '${j['status'] ?? 'CONNECTED'}',
+        apiMode: '${j['apiMode'] ?? 'ICAL_2WAY'}',
+        commissionPct: (j['commissionPct'] as num?)?.toDouble() ?? 15.0,
+        rateMarkupPct: (j['rateMarkupPct'] as num?)?.toDouble() ?? 12.0,
+        propertyId: '${j['propertyId'] ?? ''}',
+        apiKeyMasked: '${j['apiKeyMasked'] ?? ''}',
+        autoSyncMinutes: (j['autoSyncMinutes'] as num?)?.toInt() ?? 15,
+        stopSellGlobal: j['stopSellGlobal'] == true,
+        lastSyncAt: '${j['lastSyncAt'] ?? ''}',
+        totalSyncedBookings: (j['totalSyncedBookings'] as num?)?.toInt() ?? 0,
+        lastError: '${j['lastError'] ?? ''}',
+      );
+}
+
+class HotelOtaRoomMapping {
+  final String id;
+  final String channelCode;
+  final String roomId;
+  final String roomTypeId;
+  final String externalRoomId;
+  final String externalRatePlanId;
+  final String importIcalUrl;
+  final int allotment;
+  final bool stopSell;
+  final String lastImportAt;
+  final int lastImportedCount;
+
+  const HotelOtaRoomMapping({
+    required this.id,
+    required this.channelCode,
+    required this.roomId,
+    this.roomTypeId = '',
+    this.externalRoomId = '',
+    this.externalRatePlanId = 'BAR-STANDARD',
+    this.importIcalUrl = '',
+    this.allotment = 1,
+    this.stopSell = false,
+    this.lastImportAt = '',
+    this.lastImportedCount = 0,
+  });
+
+  HotelOtaRoomMapping copyWith({
+    String? channelCode,
+    String? roomId,
+    String? roomTypeId,
+    String? externalRoomId,
+    String? externalRatePlanId,
+    String? importIcalUrl,
+    int? allotment,
+    bool? stopSell,
+    String? lastImportAt,
+    int? lastImportedCount,
+  }) =>
+      HotelOtaRoomMapping(
+        id: id,
+        channelCode: channelCode ?? this.channelCode,
+        roomId: roomId ?? this.roomId,
+        roomTypeId: roomTypeId ?? this.roomTypeId,
+        externalRoomId: externalRoomId ?? this.externalRoomId,
+        externalRatePlanId: externalRatePlanId ?? this.externalRatePlanId,
+        importIcalUrl: importIcalUrl ?? this.importIcalUrl,
+        allotment: allotment ?? this.allotment,
+        stopSell: stopSell ?? this.stopSell,
+        lastImportAt: lastImportAt ?? this.lastImportAt,
+        lastImportedCount: lastImportedCount ?? this.lastImportedCount,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'channelCode': channelCode,
+        'roomId': roomId,
+        'roomTypeId': roomTypeId,
+        'externalRoomId': externalRoomId,
+        'externalRatePlanId': externalRatePlanId,
+        'importIcalUrl': importIcalUrl,
+        'allotment': allotment,
+        'stopSell': stopSell,
+        'lastImportAt': lastImportAt,
+        'lastImportedCount': lastImportedCount,
+      };
+
+  factory HotelOtaRoomMapping.fromJson(Map<String, dynamic> j) =>
+      HotelOtaRoomMapping(
+        id: '${j['id'] ?? ''}',
+        channelCode: '${j['channelCode'] ?? 'BOOKING'}',
+        roomId: '${j['roomId'] ?? ''}',
+        roomTypeId: '${j['roomTypeId'] ?? ''}',
+        externalRoomId: '${j['externalRoomId'] ?? ''}',
+        externalRatePlanId: '${j['externalRatePlanId'] ?? 'BAR-STANDARD'}',
+        importIcalUrl: '${j['importIcalUrl'] ?? ''}',
+        allotment: (j['allotment'] as num?)?.toInt() ?? 1,
+        stopSell: j['stopSell'] == true,
+        lastImportAt: '${j['lastImportAt'] ?? ''}',
+        lastImportedCount: (j['lastImportedCount'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class HotelChannelSyncLog {
+  final String id;
+  final String at;
+  final String channelCode;
+
+  /// EXPORT_ICAL | IMPORT_ICAL | PUSH_ARI | PULL_WEBHOOK | CONFLICT
+  final String direction;
+
+  /// OK | CONFLICT | ERROR
+  final String status;
+  final String summary;
+  final int affectedCount;
+
+  const HotelChannelSyncLog({
+    required this.id,
+    required this.at,
+    required this.channelCode,
+    required this.direction,
+    this.status = 'OK',
+    required this.summary,
+    this.affectedCount = 0,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'at': at,
+        'channelCode': channelCode,
+        'direction': direction,
+        'status': status,
+        'summary': summary,
+        'affectedCount': affectedCount,
+      };
+
+  factory HotelChannelSyncLog.fromJson(Map<String, dynamic> j) =>
+      HotelChannelSyncLog(
+        id: '${j['id'] ?? ''}',
+        at: '${j['at'] ?? ''}',
+        channelCode: '${j['channelCode'] ?? 'ALL'}',
+        direction: '${j['direction'] ?? 'PUSH_ARI'}',
+        status: '${j['status'] ?? 'OK'}',
+        summary: '${j['summary'] ?? ''}',
+        affectedCount: (j['affectedCount'] as num?)?.toInt() ?? 0,
+      );
+}

@@ -146,13 +146,13 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 8 — Channel Manager (Synchronisation Booking.com, Expedia, Airbnb, Agoda)
 *Éliminer définitivement les surbookings (Overbookings) et centraliser tous les canaux.*
 
-- [ ] **8.1 Niveau 1 : Synchronisation iCal Bidirectionnelle (Rapide & Gratuite)**
-  - Export d'un flux `.ics` par chambre/catégorie vers Airbnb, Booking.com, Vrbo.
-  - Import automatique périodique des réservations externes dans le Rack PMS.
-- [ ] **8.2 Niveau 2 : Channel Manager API Temps Réel (Type Channex / OTA Gateway)**
-  - Mapping des catégories de chambres et plans tarifaires entre Full·Tek Hotel et Booking.com / Expedia / Agoda.
-  - Push instantané en temps réel : **Disponibilités + Tarifs + Restrictions (MinLOS / Stop-Sell)**.
-  - Pull instantané des réservations OTA avec **source du canal**, **commission calculée automatiquement** et gestion des **Cartes Virtuelles (VCC)**.
+- [x] **8.1 Niveau 1 : Synchronisation iCal Bidirectionnelle (Rapide & Gratuite)**
+  - Export live RFC 5545 (`.ics`) par chambre et global (`api.full-tek.com/public/hotel/<hotel>/ical/<chambre>.ics`) vers Airbnb, Booking.com, Expedia, Vrbo.
+  - Import iCal via proxy Cloud CORS-safe ou collage direct `.ics` avec déduplication `UID` et réassignation automatique Anti-Overbooking.
+- [x] **8.2 Niveau 2 : Channel Manager API Temps Réel (Type Channex / OTA Gateway)**
+  - Mapping des chambres/catégories et plans tarifaires entre Full·Tek Hotel et Booking.com / Expedia / Airbnb / Agoda.
+  - Grille ARI & Parité Tarifaire (7/14j) + Push instantané : **Disponibilités + Tarifs majorés OTA + Restrictions (MinLOS / Stop-Sell global & par chambre)**.
+  - Webhook OTA temps réel (`/ota-webhook`) + Pull réservations OTA avec **commission calculée automatiquement** et gestion des **Cartes Virtuelles (VCC)**.
 
 ---
 

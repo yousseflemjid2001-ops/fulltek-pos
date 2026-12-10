@@ -3,6 +3,7 @@ import '../services/hotel_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
+import 'hotel_channel_manager_view.dart';
 import 'hotel_crm_view.dart';
 import 'hotel_direct_portal_view.dart';
 import 'hotel_finance_view.dart';
@@ -89,6 +90,11 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
         return (
           'Moteur de Réservation Direct (0 %) & Portail Client QR',
           'Lien réservation en ligne sans commission, Chevalets QR Chambres & Boîte de réception demandes clients'
+        );
+      case 'channel_manager':
+        return (
+          'Channel Manager OTA · Booking.com, Expedia & Airbnb',
+          'Synchronisation iCal 2-voies (.ics), Push ARI temps réel, parité tarifaire & protection anti-overbooking'
         );
       case 'room_service':
         return (
@@ -284,6 +290,13 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                             ? '${_hotel.pendingGuestRequestsCount}'
                             : null,
                         badgeColor: Colors.redAccent,
+                      ),
+                      _navItem(
+                        id: 'channel_manager',
+                        icon: Icons.hub_outlined,
+                        label: 'Channel Manager OTA',
+                        badge:
+                            '${_hotel.otaChannels.where((c) => c.status == 'CONNECTED').length}',
                       ),
                       _navItem(
                         id: 'room_service',
@@ -488,6 +501,8 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                             HotelNightAuditProView(store: store, initialTab: 0),
                         'direct_portal' =>
                             HotelDirectPortalView(store: store, initialTab: 0),
+                        'channel_manager' =>
+                            HotelChannelManagerView(store: store),
                         'room_service' => HotelServicesView(
                             store: store,
                             initialTab: 0,
