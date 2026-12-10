@@ -3908,7 +3908,7 @@ class PosStore extends ChangeNotifier {
       customerName: card.name,
       customerPhone: card.phone,
       privilegeCardCode: card.cardCode,
-      discountPercent: card.discountPercent.clamp(0.0, 50.0),
+      discountPercent: card.discountPercent.clamp(0.0, 100.0),
       discountAmountFixedMru: 0,
     );
     notifyListeners();
@@ -3974,9 +3974,20 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
-  /// Finds the linked Privilege Card (VIP discount %) for a Payroll Employee (421)
-  /// via linked KarniCustomer (411), accountRef/cardCode, phone, or normalized full name.
+  /// Finds the linked Privilege Card (VIP discount %) for a Payroll Employee (421):
+  /// 1. Direct `emp.privilegeDiscountPercent` configured on the employee's profile (priority),
+  /// 2. Linked KarniCustomer (411),
+  /// 3. Direct match in privilegeCards by accountRef/cardCode, phone, or normalized full name.
   PrivilegeCardCustomer? privilegeCardForEmployee(PayrollEmployee emp) {
+    if (emp.privilegeDiscountPercent > 0) {
+      return PrivilegeCardCustomer(
+        id: 'emp-priv-${emp.id}',
+        cardCode: emp.accountRef.isNotEmpty ? 'EMP-${emp.accountRef}' : 'EMP-${emp.id}',
+        name: emp.name,
+        phone: emp.phone,
+        discountPercent: emp.privilegeDiscountPercent.clamp(0.0, 100.0),
+      );
+    }
     // 1. Check any linked KarniCustomer (411) first
     for (final c in karniCustomers) {
       if (c.linkedEmployeeId == emp.id) {
@@ -9362,6 +9373,7 @@ class PosStore extends ChangeNotifier {
     required double baseSalaryMru,
     double monthlyBonusMru = 0,
     double monthlyDeductionMru = 0,
+    double? privilegeDiscountPercent,
   }) {
     final clean = name.trim();
     if (existingId != null) {
@@ -9374,6 +9386,7 @@ class PosStore extends ChangeNotifier {
           baseSalaryMru: baseSalaryMru.clamp(0.0, 1e12),
           monthlyBonusMru: monthlyBonusMru.clamp(0.0, 1e12),
           monthlyDeductionMru: monthlyDeductionMru.clamp(0.0, 1e12),
+          privilegeDiscountPercent: privilegeDiscountPercent?.clamp(0.0, 100.0),
         );
         payrollEmployees[idx] = updated;
         _savePayrollEmployees();
@@ -9391,6 +9404,8 @@ class PosStore extends ChangeNotifier {
       baseSalaryMru: baseSalaryMru.clamp(0.0, 1e12),
       monthlyBonusMru: monthlyBonusMru.clamp(0.0, 1e12),
       monthlyDeductionMru: monthlyDeductionMru.clamp(0.0, 1e12),
+      privilegeDiscountPercent:
+          (privilegeDiscountPercent ?? 0.0).clamp(0.0, 100.0),
     );
     payrollEmployees.add(created);
     _savePayrollEmployees();

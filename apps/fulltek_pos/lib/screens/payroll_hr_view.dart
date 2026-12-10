@@ -242,6 +242,11 @@ class _PayrollHrViewState extends State<PayrollHrView> {
     final bonusCtrl = TextEditingController(
         text:
             existing != null ? existing.monthlyBonusMru.toStringAsFixed(0) : '0');
+    final privPctCtrl = TextEditingController(
+        text: existing != null && existing.privilegeDiscountPercent > 0
+            ? existing.privilegeDiscountPercent.toStringAsFixed(
+                existing.privilegeDiscountPercent % 1 == 0 ? 0 : 1)
+            : '0');
     String? err;
 
     await showDialog<void>(
@@ -309,6 +314,18 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: privPctCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: '⭐ Remise Privilège Employé (%)',
+                      hintText: 'Ex: 10, 20, 30 (appliquée auto en caisse)',
+                      suffixText: '%',
+                      isDense: true,
+                    ),
+                  ),
                   if (err != null) ...[
                     const SizedBox(height: 8),
                     Text(err!,
@@ -342,6 +359,8 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                   baseSalaryMru: sal,
                   monthlyBonusMru:
                       double.tryParse(bonusCtrl.text.trim()) ?? 0,
+                  privilegeDiscountPercent:
+                      double.tryParse(privPctCtrl.text.trim().replaceAll(',', '.')) ?? 0,
                 );
                 Navigator.of(ctx).pop();
                 _toast('✅ Fiche employé enregistrée.');
@@ -357,6 +376,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
     phoneCtrl.dispose();
     salaryCtrl.dispose();
     bonusCtrl.dispose();
+    privPctCtrl.dispose();
   }
 
   Future<void> _showAdvanceDialog(
@@ -1568,11 +1588,38 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(e.name,
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 14,
-                                  color: p.textPrimary)),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(e.name,
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 14,
+                                      color: p.textPrimary)),
+                              if (e.privilegeDiscountPercent > 0) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.amber.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                        color: Colors.amber
+                                            .withValues(alpha: 0.6)),
+                                  ),
+                                  child: Text(
+                                    '⭐ -${e.privilegeDiscountPercent.toStringAsFixed(e.privilegeDiscountPercent % 1 == 0 ? 0 : 1)}%',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.amber.shade800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                           Text(
                             '${e.roleLabel}${e.phone.isNotEmpty ? ' · ${e.phone}' : ''}',
                             style:

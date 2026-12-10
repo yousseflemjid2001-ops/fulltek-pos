@@ -1870,6 +1870,30 @@ END:VCALENDAR''';
       final updatedEmp2 =
           store.payrollEmployees.firstWhere((e) => e.id == emp.id);
       expect(updatedEmp2.totalOutstandingLoansMru, closeTo(expectedNetMru, 0.01));
+
+      // 3. Employé avec remise configurée DIRECTEMENT sur sa fiche (privilegeDiscountPercent = 15%, sans carte séparée)
+      final empDirect = store.upsertPayrollEmployee(
+        name: 'TAHA Direct Staff',
+        roleLabel: 'Gérant',
+        baseSalaryMru: 17500,
+        privilegeDiscountPercent: 15.0,
+      );
+      store.startCounterOrder();
+      store.addItemToActiveOrder(item);
+      final grossDirect = store.activeOrder!.netTotal;
+      final expectedDirectNet = grossDirect * 0.85;
+      final res3 = store.checkoutOrderOnEmployeeAccount(
+        employeeId: empDirect.id,
+        installmentMode: false,
+      );
+      expect(res3.error, isNull);
+      expect(res3.order!.discountPercent, 15.0);
+      expect(res3.order!.netTotal, closeTo(expectedDirectNet, 0.01));
+      expect(res3.payrollTx!.amountMru, closeTo(expectedDirectNet, 0.01));
+      final updatedDirect =
+          store.payrollEmployees.firstWhere((e) => e.id == empDirect.id);
+      expect(
+          updatedDirect.currentMonthAdvancesMru, closeTo(expectedDirectNet, 0.01));
     });
   });
 }

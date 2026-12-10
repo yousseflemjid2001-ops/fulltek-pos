@@ -8103,7 +8103,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           final previewOrder = willApplyVip
               ? order.copyWith(
                   privilegeCardCode: empVip.cardCode,
-                  discountPercent: empVip.discountPercent.clamp(0.0, 50.0),
+                  discountPercent: empVip.discountPercent.clamp(0.0, 100.0),
                   discountAmountFixedMru: 0,
                 )
               : order;

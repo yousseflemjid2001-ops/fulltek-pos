@@ -2381,6 +2381,7 @@ class PayrollEmployee {
   final double monthlyLoanInstallmentMru;
   final List<Map<String, dynamic>> parallelLoans;
   final String lastPaidMonth; // ex: '2026-12'
+  final double privilegeDiscountPercent; // ex: 10.0, 20.0 (% remise staff auto en caisse)
 
   const PayrollEmployee({
     required this.id,
@@ -2396,6 +2397,7 @@ class PayrollEmployee {
     this.monthlyLoanInstallmentMru = 0.0,
     this.parallelLoans = const [],
     this.lastPaidMonth = '',
+    this.privilegeDiscountPercent = 0.0,
   });
 
   double get parallelMonthlyInstallmentSum => parallelLoans.fold<double>(
@@ -2449,6 +2451,7 @@ class PayrollEmployee {
     double? monthlyLoanInstallmentMru,
     List<Map<String, dynamic>>? parallelLoans,
     String? lastPaidMonth,
+    double? privilegeDiscountPercent,
   }) {
     return PayrollEmployee(
       id: id,
@@ -2466,6 +2469,8 @@ class PayrollEmployee {
           monthlyLoanInstallmentMru ?? this.monthlyLoanInstallmentMru,
       parallelLoans: parallelLoans ?? this.parallelLoans,
       lastPaidMonth: lastPaidMonth ?? this.lastPaidMonth,
+      privilegeDiscountPercent:
+          privilegeDiscountPercent ?? this.privilegeDiscountPercent,
     );
   }
 
@@ -2483,6 +2488,7 @@ class PayrollEmployee {
         'monthlyLoanInstallmentMru': monthlyLoanInstallmentMru,
         'parallelLoans': parallelLoans,
         'lastPaidMonth': lastPaidMonth,
+        'privilegeDiscountPercent': privilegeDiscountPercent,
       };
 
   factory PayrollEmployee.fromJson(Map<String, dynamic> j) => PayrollEmployee(
@@ -2505,6 +2511,8 @@ class PayrollEmployee {
             .map((m) => Map<String, dynamic>.from(m))
             .toList(),
         lastPaidMonth: '${j['lastPaidMonth'] ?? ''}',
+        privilegeDiscountPercent:
+            ((j['privilegeDiscountPercent'] ?? 0) as num).toDouble(),
       );
 }
 
