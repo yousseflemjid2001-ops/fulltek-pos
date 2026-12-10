@@ -159,15 +159,15 @@ Chaque sprint est autonome, testable et déployable immédiatement sur `https://
 ### SPRINT 9 — Spa / Piscine / Activités, Conciergerie & MICE (Banquets) Pro
 *Maximiser le TRevPAR (revenu total par chambre disponible).*
 
-- [ ] **9.1 Module Spa, Piscine & Bien-Être**
-  - Planning horaire des cabines/praticiens (massages, hammam, accès piscine visiteurs externes, abonnements gym).
-  - Encaissement direct ou **Report sur Chambre (Room Charge)** en 1 clic.
-- [ ] **9.2 Conciergerie & Transferts Aéroport**
-  - Registre des transferts (N° de vol, heure atterrissage, chauffeur/prestataire assigné, pancarte client, statut `Planifié` / `En route` / `Terminé`).
-  - Réservation d'excursions / location véhicules avec suivi automatique de la **commission hôtel**.
-- [ ] **9.3 MICE Pro (Conférences & Banquets)**
-  - Calendrier visuel des salles de conférence (occupation matin / après-midi / soirée).
-  - **BEO (Banquet Event Order)** : fiche opérationnelle PDF imprimable pour la Cuisine (pauses café, déjeuners), la Salle (disposition en U / Théâtre / Banquet) et la Technique (vidéoprojecteur, micros).
+- [x] **9.1 Module Spa, Piscine & Bien-Être**
+  - Planning horaire des cabines/praticiens avec anti-double-réservation cabine (massages, hammam, accès piscine visiteurs externes Day-Pass, abonnements gym).
+  - Encaissement direct ou **Report sur Chambre (Room Charge)** en 1 clic sur le Folio.
+- [x] **9.2 Conciergerie & Transferts Aéroport**
+  - Registre des transferts (N° de vol, heure atterrissage, chauffeur/véhicule assigné, **Pancarte Accueil A4 imprimable**, statut `PLANIFIE` / `EN_ROUTE` / `TERMINE`) + Report Folio.
+  - Excursions / location véhicules avec suivi automatique de la **commission hôtel (%) & MRU**.
+- [x] **9.3 MICE Pro (Conférences & Banquets)**
+  - Calendrier visuel 7 jours des salles de conférence avec protection anti-double-réservation par créneau (Matin / Après-midi / Soirée / Journée).
+  - **BEO (Banquet Event Order)** : fiche opérationnelle PDF A4 imprimable & WhatsApp (Cuisine, Mise en place Salle en U/Théâtre/Banquet, Audiovisuel & Technique).
 
 ---
 

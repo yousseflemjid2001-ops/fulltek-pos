@@ -57,6 +57,9 @@ class HotelStore extends ChangeNotifier {
   List<HotelOtaChannel> otaChannels = [];
   List<HotelOtaRoomMapping> otaRoomMappings = [];
   List<HotelChannelSyncLog> channelSyncLogs = [];
+  List<HotelSpaAppointment> spaAppointments = [];
+  List<HotelConciergeTransfer> conciergeTransfers = [];
+  List<HotelMiceEvent> miceEvents = [];
   double cityTaxPerNightMru = 0;
   double tptPerNightMru = 0;
   double vatRatePct = 16.0;
@@ -514,6 +517,22 @@ class HotelStore extends ChangeNotifier {
         .whereType<Map>()
         .map((e) => HotelChannelSyncLog.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+    final spa = (m['spaAppointments'] as List?) ?? const [];
+    spaAppointments = spa
+        .whereType<Map>()
+        .map((e) => HotelSpaAppointment.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final trf = (m['conciergeTransfers'] as List?) ?? const [];
+    conciergeTransfers = trf
+        .whereType<Map>()
+        .map((e) =>
+            HotelConciergeTransfer.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final mce = (m['miceEvents'] as List?) ?? const [];
+    miceEvents = mce
+        .whereType<Map>()
+        .map((e) => HotelMiceEvent.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
     if (m['directBookingSettings'] is Map) {
       directBookingSettings = HotelDirectBookingSettings.fromJson(
         Map<String, dynamic>.from(m['directBookingSettings'] as Map),
@@ -565,6 +584,11 @@ class HotelStore extends ChangeNotifier {
         'otaRoomMappings': otaRoomMappings.map((e) => e.toJson()).toList(),
         'channelSyncLogs':
             channelSyncLogs.take(200).map((e) => e.toJson()).toList(),
+        'spaAppointments':
+            spaAppointments.take(250).map((e) => e.toJson()).toList(),
+        'conciergeTransfers':
+            conciergeTransfers.take(250).map((e) => e.toJson()).toList(),
+        'miceEvents': miceEvents.take(150).map((e) => e.toJson()).toList(),
         'directBookingSettings': directBookingSettings.toJson(),
         'nightAudits': nightAudits.take(90).map((e) => e.toJson()).toList(),
         'cityTaxPerNightMru': cityTaxPerNightMru,
@@ -3302,5 +3326,265 @@ class HotelStore extends ChangeNotifier {
     );
     _persist();
     return (reservation: created, error: null);
+  }
+
+  // ==================== SPRINT 9 : SPA/PISCINE, CONCIERGERIE & MICE BEO ====================
+
+  ({HotelSpaAppointment? appointment, String? error}) createSpaAppointment({
+    required String date,
+    required String timeSlot,
+    required String serviceType,
+    required String serviceName,
+    required String cabinOrZone,
+    String therapistName = '',
+    required String guestName,
+    String guestPhone = '',
+    String roomId = '',
+    String reservationId = '',
+    required double amountMru,
+  }) {
+    // Prevent double-booking a closed cabin at the same date & timeSlot
+    final isSharedZone = cabinOrZone.toLowerCase().contains('piscine') ||
+        cabinOrZone.toLowerCase().contains('fitness') ||
+        cabinOrZone.toLowerCase().contains('gym');
+    if (!isSharedZone) {
+      final clash = spaAppointments.any((a) =>
+          a.status != 'ANNULE' &&
+          a.date == date &&
+          a.timeSlot == timeSlot &&
+          a.cabinOrZone == cabinOrZone);
+      if (clash) {
+        return (
+          appointment: null,
+          error: '$cabinOrZone est déjà réservée le $date à $timeSlot.'
+        );
+      }
+    }
+    final code = 'SPA-${(spaAppointments.length + 1).toString().padLeft(3, '0')}';
+    final item = HotelSpaAppointment(
+      id: 'SPA-${DateTime.now().microsecondsSinceEpoch}',
+      code: code,
+      date: date,
+      timeSlot: timeSlot,
+      serviceType: serviceType,
+      serviceName: serviceName,
+      cabinOrZone: cabinOrZone,
+      therapistName: therapistName,
+      guestName: guestName,
+      guestPhone: guestPhone,
+      roomId: roomId,
+      reservationId: reservationId,
+      amountMru: amountMru,
+    );
+    spaAppointments.insert(0, item);
+    _persist();
+    return (appointment: item, error: null);
+  }
+
+  void updateSpaAppointmentStatus(String id, String status) {
+    final idx = spaAppointments.indexWhere((a) => a.id == id);
+    if (idx < 0) return;
+    spaAppointments[idx] = spaAppointments[idx].copyWith(status: status);
+    _persist();
+  }
+
+  String? billSpaToRoomFolio(String appointmentId) {
+    final idx = spaAppointments.indexWhere((a) => a.id == appointmentId);
+    if (idx < 0) return 'Rendez-vous Spa introuvable.';
+    final ap = spaAppointments[idx];
+    if (ap.billedToFolio) return 'Déjà reporté sur le Folio chambre.';
+    String targetResId = ap.reservationId;
+    if (targetResId.isEmpty && ap.roomId.isNotEmpty) {
+      final active = inHouseReservations.where((r) => r.roomId == ap.roomId);
+      if (active.isNotEmpty) targetResId = active.first.id;
+    }
+    if (targetResId.isEmpty) {
+      return 'Aucune chambre occupée liée à ce client Spa (utilisez Encaisser Direct).';
+    }
+    final err = postRoomCharge(
+      reservationId: targetResId,
+      kind: 'SPA',
+      label: 'Spa & Bien-Être · ${ap.serviceName} (${ap.code})',
+      amountMru: ap.amountMru,
+      detail: '${ap.date} ${ap.timeSlot} · ${ap.cabinOrZone}',
+    );
+    if (err != null) return err;
+    spaAppointments[idx] = ap.copyWith(
+      billedToFolio: true,
+      status: ap.status == 'PLANIFIE' ? 'TERMINE' : ap.status,
+    );
+    _persist();
+    return null;
+  }
+
+  void paySpaDirect(String appointmentId, String payMethod) {
+    final idx = spaAppointments.indexWhere((a) => a.id == appointmentId);
+    if (idx < 0) return;
+    spaAppointments[idx] = spaAppointments[idx].copyWith(
+      paidMethod: payMethod,
+      status: 'TERMINE',
+    );
+    _persist();
+  }
+
+  double get totalSpaRevenueMru => spaAppointments
+      .where((a) => a.status != 'ANNULE')
+      .fold(0.0, (s, a) => s + a.amountMru);
+
+  HotelConciergeTransfer createConciergeTransfer({
+    required String kind,
+    required String date,
+    required String time,
+    String flightNumber = '',
+    required String guestName,
+    String guestPhone = '',
+    String roomNumber = '',
+    String reservationId = '',
+    required String pickupLocation,
+    required String dropoffLocation,
+    String driverOrVendor = '',
+    String vehicleInfo = '',
+    String signBoardText = '',
+    required double priceMru,
+    double hotelCommissionPct = 15,
+  }) {
+    final code =
+        'TRF-${(conciergeTransfers.length + 1).toString().padLeft(3, '0')}';
+    final item = HotelConciergeTransfer(
+      id: 'TRF-${DateTime.now().microsecondsSinceEpoch}',
+      code: code,
+      kind: kind,
+      date: date,
+      time: time,
+      flightNumber: flightNumber.trim().toUpperCase(),
+      guestName: guestName.trim(),
+      guestPhone: guestPhone.trim(),
+      roomNumber: roomNumber.trim(),
+      reservationId: reservationId,
+      pickupLocation: pickupLocation.trim(),
+      dropoffLocation: dropoffLocation.trim(),
+      driverOrVendor: driverOrVendor.trim(),
+      vehicleInfo: vehicleInfo.trim(),
+      signBoardText: signBoardText.trim().isEmpty
+          ? guestName.trim().toUpperCase()
+          : signBoardText.trim(),
+      priceMru: priceMru,
+      hotelCommissionPct: hotelCommissionPct,
+    );
+    conciergeTransfers.insert(0, item);
+    _persist();
+    return item;
+  }
+
+  void updateConciergeTransferStatus(String id, String status) {
+    final idx = conciergeTransfers.indexWhere((t) => t.id == id);
+    if (idx < 0) return;
+    conciergeTransfers[idx] = conciergeTransfers[idx].copyWith(status: status);
+    _persist();
+  }
+
+  String? billTransferToRoomFolio(String transferId) {
+    final idx = conciergeTransfers.indexWhere((t) => t.id == transferId);
+    if (idx < 0) return 'Prestation conciergerie introuvable.';
+    final tr = conciergeTransfers[idx];
+    if (tr.billedToFolio) return 'Déjà reporté sur le Folio chambre.';
+    String targetResId = tr.reservationId;
+    if (targetResId.isEmpty && tr.roomNumber.isNotEmpty) {
+      final rm = rooms.where((r) => r.number == tr.roomNumber);
+      if (rm.isNotEmpty) {
+        final active =
+            inHouseReservations.where((r) => r.roomId == rm.first.id);
+        if (active.isNotEmpty) targetResId = active.first.id;
+      }
+    }
+    if (targetResId.isEmpty) {
+      return 'Aucune chambre occupée trouvée pour ce client.';
+    }
+    final err = postRoomCharge(
+      reservationId: targetResId,
+      kind: 'CONCIERGE',
+      label: 'Conciergerie · ${tr.kind} (${tr.code})',
+      amountMru: tr.priceMru,
+      detail:
+          '${tr.pickupLocation} -> ${tr.dropoffLocation}${tr.flightNumber.isNotEmpty ? " · Vol ${tr.flightNumber}" : ""}',
+    );
+    if (err != null) return err;
+    conciergeTransfers[idx] = tr.copyWith(billedToFolio: true);
+    _persist();
+    return null;
+  }
+
+  double get totalConciergeCommissionMru => conciergeTransfers
+      .where((t) => t.status != 'ANNULE')
+      .fold(0.0, (s, t) => s + t.hotelCommissionMru);
+
+  bool isMiceHallAvailable(String hallName, String eventDate, String slot) {
+    return !miceEvents.any((e) {
+      if (e.status == 'ANNULE') return false;
+      if (e.hallName != hallName || e.eventDate != eventDate) return false;
+      if (e.slot == 'JOURNEE_COMPLETE' || slot == 'JOURNEE_COMPLETE') {
+        return true;
+      }
+      return e.slot == slot;
+    });
+  }
+
+  ({HotelMiceEvent? event, String? error}) createMiceEvent({
+    required String title,
+    required String clientName,
+    String clientPhone = '',
+    String companyName = '',
+    required String hallName,
+    required String eventDate,
+    required String slot,
+    required int paxCount,
+    required String layoutStyle,
+    String cateringNotes = '',
+    String avTechNotes = '',
+    String setupNotes = '',
+    required double totalAmountMru,
+    double depositMru = 0,
+    String status = 'CONFIRME',
+  }) {
+    if (!isMiceHallAvailable(hallName, eventDate, slot)) {
+      return (
+        event: null,
+        error:
+            '$hallName est déjà occupée le $eventDate sur le créneau $slot.'
+      );
+    }
+    final code = 'BEO-${(miceEvents.length + 1).toString().padLeft(3, '0')}';
+    final ev = HotelMiceEvent(
+      id: 'MICE-${DateTime.now().microsecondsSinceEpoch}',
+      code: code,
+      title: title.trim(),
+      clientName: clientName.trim(),
+      clientPhone: clientPhone.trim(),
+      companyName: companyName.trim(),
+      hallName: hallName,
+      eventDate: eventDate,
+      slot: slot,
+      paxCount: paxCount,
+      layoutStyle: layoutStyle,
+      cateringNotes: cateringNotes.trim(),
+      avTechNotes: avTechNotes.trim(),
+      setupNotes: setupNotes.trim(),
+      totalAmountMru: totalAmountMru,
+      depositMru: depositMru,
+      status: status,
+    );
+    miceEvents.insert(0, ev);
+    _persist();
+    return (event: ev, error: null);
+  }
+
+  void updateMiceEventStatus(String id, String status, {double? depositMru}) {
+    final idx = miceEvents.indexWhere((e) => e.id == id);
+    if (idx < 0) return;
+    miceEvents[idx] = miceEvents[idx].copyWith(
+      status: status,
+      depositMru: depositMru,
+    );
+    _persist();
   }
 }

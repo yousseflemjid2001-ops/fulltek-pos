@@ -1908,3 +1908,344 @@ class HotelChannelSyncLog {
         affectedCount: (j['affectedCount'] as num?)?.toInt() ?? 0,
       );
 }
+
+// ==================== SPRINT 9 : SPA/PISCINE, CONCIERGERIE & MICE BEO ====================
+
+class HotelSpaAppointment {
+  final String id;
+  final String code; // SPA-001
+  final String date; // YYYY-MM-DD
+  final String timeSlot; // e.g. 10:00
+  /// MASSAGE | HAMMAM | PISCINE_DAYPASS | GYM_ABO | SOIN_VISAGE
+  final String serviceType;
+  final String serviceName;
+  final String cabinOrZone;
+  final String therapistName;
+  final String guestName;
+  final String guestPhone;
+  final String roomId;
+  final String reservationId;
+  final double amountMru;
+  /// PLANIFIE | EN_COURS | TERMINE | ANNULE
+  final String status;
+  final bool billedToFolio;
+  final String paidMethod;
+
+  const HotelSpaAppointment({
+    required this.id,
+    required this.code,
+    required this.date,
+    required this.timeSlot,
+    required this.serviceType,
+    required this.serviceName,
+    required this.cabinOrZone,
+    this.therapistName = '',
+    required this.guestName,
+    this.guestPhone = '',
+    this.roomId = '',
+    this.reservationId = '',
+    required this.amountMru,
+    this.status = 'PLANIFIE',
+    this.billedToFolio = false,
+    this.paidMethod = '',
+  });
+
+  HotelSpaAppointment copyWith({
+    String? status,
+    bool? billedToFolio,
+    String? paidMethod,
+    String? therapistName,
+  }) =>
+      HotelSpaAppointment(
+        id: id,
+        code: code,
+        date: date,
+        timeSlot: timeSlot,
+        serviceType: serviceType,
+        serviceName: serviceName,
+        cabinOrZone: cabinOrZone,
+        therapistName: therapistName ?? this.therapistName,
+        guestName: guestName,
+        guestPhone: guestPhone,
+        roomId: roomId,
+        reservationId: reservationId,
+        amountMru: amountMru,
+        status: status ?? this.status,
+        billedToFolio: billedToFolio ?? this.billedToFolio,
+        paidMethod: paidMethod ?? this.paidMethod,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'date': date,
+        'timeSlot': timeSlot,
+        'serviceType': serviceType,
+        'serviceName': serviceName,
+        'cabinOrZone': cabinOrZone,
+        'therapistName': therapistName,
+        'guestName': guestName,
+        'guestPhone': guestPhone,
+        'roomId': roomId,
+        'reservationId': reservationId,
+        'amountMru': amountMru,
+        'status': status,
+        'billedToFolio': billedToFolio,
+        'paidMethod': paidMethod,
+      };
+
+  factory HotelSpaAppointment.fromJson(Map<String, dynamic> j) =>
+      HotelSpaAppointment(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'SPA-001'}',
+        date: '${j['date'] ?? ''}',
+        timeSlot: '${j['timeSlot'] ?? '10:00'}',
+        serviceType: '${j['serviceType'] ?? 'MASSAGE'}',
+        serviceName: '${j['serviceName'] ?? ''}',
+        cabinOrZone: '${j['cabinOrZone'] ?? 'Cabine 1'}',
+        therapistName: '${j['therapistName'] ?? ''}',
+        guestName: '${j['guestName'] ?? ''}',
+        guestPhone: '${j['guestPhone'] ?? ''}',
+        roomId: '${j['roomId'] ?? ''}',
+        reservationId: '${j['reservationId'] ?? ''}',
+        amountMru: (j['amountMru'] as num?)?.toDouble() ?? 0,
+        status: '${j['status'] ?? 'PLANIFIE'}',
+        billedToFolio: j['billedToFolio'] == true,
+        paidMethod: '${j['paidMethod'] ?? ''}',
+      );
+}
+
+class HotelConciergeTransfer {
+  final String id;
+  final String code; // TRF-001
+  /// ARRIVEE_AEROPORT | DEPART_AEROPORT | EXCURSION | LOCATION_VEHICULE
+  final String kind;
+  final String date; // YYYY-MM-DD
+  final String time; // HH:mm
+  final String flightNumber;
+  final String guestName;
+  final String guestPhone;
+  final String roomNumber;
+  final String reservationId;
+  final String pickupLocation;
+  final String dropoffLocation;
+  final String driverOrVendor;
+  final String vehicleInfo;
+  final String signBoardText;
+  final double priceMru;
+  final double hotelCommissionPct;
+  /// PLANIFIE | EN_ROUTE | TERMINE | ANNULE
+  final String status;
+  final bool billedToFolio;
+
+  const HotelConciergeTransfer({
+    required this.id,
+    required this.code,
+    required this.kind,
+    required this.date,
+    required this.time,
+    this.flightNumber = '',
+    required this.guestName,
+    this.guestPhone = '',
+    this.roomNumber = '',
+    this.reservationId = '',
+    this.pickupLocation = 'Aéroport International Nouakchott (NKC)',
+    this.dropoffLocation = 'Hôtel',
+    this.driverOrVendor = '',
+    this.vehicleInfo = '',
+    this.signBoardText = '',
+    this.priceMru = 0,
+    this.hotelCommissionPct = 15,
+    this.status = 'PLANIFIE',
+    this.billedToFolio = false,
+  });
+
+  double get hotelCommissionMru =>
+      (priceMru * hotelCommissionPct / 100.0).roundToDouble();
+
+  HotelConciergeTransfer copyWith({
+    String? status,
+    bool? billedToFolio,
+    String? driverOrVendor,
+  }) =>
+      HotelConciergeTransfer(
+        id: id,
+        code: code,
+        kind: kind,
+        date: date,
+        time: time,
+        flightNumber: flightNumber,
+        guestName: guestName,
+        guestPhone: guestPhone,
+        roomNumber: roomNumber,
+        reservationId: reservationId,
+        pickupLocation: pickupLocation,
+        dropoffLocation: dropoffLocation,
+        driverOrVendor: driverOrVendor ?? this.driverOrVendor,
+        vehicleInfo: vehicleInfo,
+        signBoardText: signBoardText,
+        priceMru: priceMru,
+        hotelCommissionPct: hotelCommissionPct,
+        status: status ?? this.status,
+        billedToFolio: billedToFolio ?? this.billedToFolio,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'kind': kind,
+        'date': date,
+        'time': time,
+        'flightNumber': flightNumber,
+        'guestName': guestName,
+        'guestPhone': guestPhone,
+        'roomNumber': roomNumber,
+        'reservationId': reservationId,
+        'pickupLocation': pickupLocation,
+        'dropoffLocation': dropoffLocation,
+        'driverOrVendor': driverOrVendor,
+        'vehicleInfo': vehicleInfo,
+        'signBoardText': signBoardText,
+        'priceMru': priceMru,
+        'hotelCommissionPct': hotelCommissionPct,
+        'status': status,
+        'billedToFolio': billedToFolio,
+      };
+
+  factory HotelConciergeTransfer.fromJson(Map<String, dynamic> j) =>
+      HotelConciergeTransfer(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'TRF-001'}',
+        kind: '${j['kind'] ?? 'ARRIVEE_AEROPORT'}',
+        date: '${j['date'] ?? ''}',
+        time: '${j['time'] ?? '12:00'}',
+        flightNumber: '${j['flightNumber'] ?? ''}',
+        guestName: '${j['guestName'] ?? ''}',
+        guestPhone: '${j['guestPhone'] ?? ''}',
+        roomNumber: '${j['roomNumber'] ?? ''}',
+        reservationId: '${j['reservationId'] ?? ''}',
+        pickupLocation: '${j['pickupLocation'] ?? ''}',
+        dropoffLocation: '${j['dropoffLocation'] ?? ''}',
+        driverOrVendor: '${j['driverOrVendor'] ?? ''}',
+        vehicleInfo: '${j['vehicleInfo'] ?? ''}',
+        signBoardText: '${j['signBoardText'] ?? ''}',
+        priceMru: (j['priceMru'] as num?)?.toDouble() ?? 0,
+        hotelCommissionPct:
+            (j['hotelCommissionPct'] as num?)?.toDouble() ?? 15,
+        status: '${j['status'] ?? 'PLANIFIE'}',
+        billedToFolio: j['billedToFolio'] == true,
+      );
+}
+
+class HotelMiceEvent {
+  final String id;
+  final String code; // BEO-001
+  final String title;
+  final String clientName;
+  final String clientPhone;
+  final String companyName;
+  final String hallName;
+  final String eventDate; // YYYY-MM-DD
+  /// MATIN | APRES_MIDI | SOIREE | JOURNEE_COMPLETE
+  final String slot;
+  final int paxCount;
+  /// THEATRE | EN_U | BANQUET | CLASSE | COCKTAIL
+  final String layoutStyle;
+  final String cateringNotes;
+  final String avTechNotes;
+  final String setupNotes;
+  final double totalAmountMru;
+  final double depositMru;
+  /// OPTION | CONFIRME | EN_COURS | CLOTURE | ANNULE
+  final String status;
+
+  const HotelMiceEvent({
+    required this.id,
+    required this.code,
+    required this.title,
+    required this.clientName,
+    this.clientPhone = '',
+    this.companyName = '',
+    required this.hallName,
+    required this.eventDate,
+    this.slot = 'JOURNEE_COMPLETE',
+    this.paxCount = 40,
+    this.layoutStyle = 'THEATRE',
+    this.cateringNotes = '',
+    this.avTechNotes = '',
+    this.setupNotes = '',
+    required this.totalAmountMru,
+    this.depositMru = 0,
+    this.status = 'CONFIRME',
+  });
+
+  double get balanceDueMru =>
+      (totalAmountMru - depositMru) < 0 ? 0 : (totalAmountMru - depositMru);
+
+  HotelMiceEvent copyWith({
+    String? status,
+    double? depositMru,
+    String? cateringNotes,
+    String? avTechNotes,
+    String? setupNotes,
+  }) =>
+      HotelMiceEvent(
+        id: id,
+        code: code,
+        title: title,
+        clientName: clientName,
+        clientPhone: clientPhone,
+        companyName: companyName,
+        hallName: hallName,
+        eventDate: eventDate,
+        slot: slot,
+        paxCount: paxCount,
+        layoutStyle: layoutStyle,
+        cateringNotes: cateringNotes ?? this.cateringNotes,
+        avTechNotes: avTechNotes ?? this.avTechNotes,
+        setupNotes: setupNotes ?? this.setupNotes,
+        totalAmountMru: totalAmountMru,
+        depositMru: depositMru ?? this.depositMru,
+        status: status ?? this.status,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'title': title,
+        'clientName': clientName,
+        'clientPhone': clientPhone,
+        'companyName': companyName,
+        'hallName': hallName,
+        'eventDate': eventDate,
+        'slot': slot,
+        'paxCount': paxCount,
+        'layoutStyle': layoutStyle,
+        'cateringNotes': cateringNotes,
+        'avTechNotes': avTechNotes,
+        'setupNotes': setupNotes,
+        'totalAmountMru': totalAmountMru,
+        'depositMru': depositMru,
+        'status': status,
+      };
+
+  factory HotelMiceEvent.fromJson(Map<String, dynamic> j) => HotelMiceEvent(
+        id: '${j['id'] ?? ''}',
+        code: '${j['code'] ?? 'BEO-001'}',
+        title: '${j['title'] ?? ''}',
+        clientName: '${j['clientName'] ?? ''}',
+        clientPhone: '${j['clientPhone'] ?? ''}',
+        companyName: '${j['companyName'] ?? ''}',
+        hallName: '${j['hallName'] ?? 'Salle Plénière Atlas'}',
+        eventDate: '${j['eventDate'] ?? ''}',
+        slot: '${j['slot'] ?? 'JOURNEE_COMPLETE'}',
+        paxCount: (j['paxCount'] as num?)?.toInt() ?? 40,
+        layoutStyle: '${j['layoutStyle'] ?? 'THEATRE'}',
+        cateringNotes: '${j['cateringNotes'] ?? ''}',
+        avTechNotes: '${j['avTechNotes'] ?? ''}',
+        setupNotes: '${j['setupNotes'] ?? ''}',
+        totalAmountMru: (j['totalAmountMru'] as num?)?.toDouble() ?? 0,
+        depositMru: (j['depositMru'] as num?)?.toDouble() ?? 0,
+        status: '${j['status'] ?? 'CONFIRME'}',
+      );
+}

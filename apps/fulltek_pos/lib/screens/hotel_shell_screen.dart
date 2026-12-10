@@ -8,6 +8,7 @@ import 'hotel_crm_view.dart';
 import 'hotel_direct_portal_view.dart';
 import 'hotel_finance_view.dart';
 import 'hotel_housekeeping_pro_view.dart';
+import 'hotel_lifestyle_mice_view.dart';
 import 'hotel_night_audit_pro_view.dart';
 import 'hotel_pms_view.dart';
 import 'hotel_revenue_view.dart';
@@ -101,10 +102,20 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
           'Room Service, Minibar, Pressing & Spa',
           'Sélectionnez une chambre occupée et postez directement sur son Folio (ou encaissez un visiteur)'
         );
+      case 'spa_wellness':
+        return (
+          'Spa, Piscine & Bien-Être',
+          'Planning cabines, Hammam, Day-Pass visiteurs, Gym & report 1-clic sur Folio chambre'
+        );
+      case 'concierge':
+        return (
+          'Conciergerie, Transferts Aéroport & Excursions',
+          'Suivi des vols, Pancarte Accueil A4, chauffeurs, locations véhicules & commissions hôtel'
+        );
       case 'mice':
         return (
-          'Salles de Conférence, Séminaires & Banquets (MICE)',
-          'Réservation de salles, forfaits pauses-café / audiovisuel, Devis PDF A4 & WhatsApp'
+          'Salles de Conférence, Banquets & BEO (MICE Pro)',
+          'Calendrier visuel des salles 7j, fiches BEO Cuisine / Salle / Technique en PDF A4 & WhatsApp'
         );
       case 'valet_parking':
         return (
@@ -304,9 +315,19 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                         label: 'Room Service & Extras',
                       ),
                       _navItem(
+                        id: 'spa_wellness',
+                        icon: Icons.spa_outlined,
+                        label: 'Spa, Piscine & Gym',
+                      ),
+                      _navItem(
+                        id: 'concierge',
+                        icon: Icons.flight_land_outlined,
+                        label: 'Conciergerie & Vols',
+                      ),
+                      _navItem(
                         id: 'mice',
                         icon: Icons.groups_rounded,
-                        label: 'Salles & Banquets (MICE)',
+                        label: 'MICE & Fiches BEO',
                       ),
                       _navItem(
                         id: 'valet_parking',
@@ -509,10 +530,12 @@ class _HotelShellScreenState extends State<HotelShellScreen> {
                             onOpenFullRestaurantPos: () =>
                                 setState(() => _section = 'pos_resto_full'),
                           ),
-                        'mice' => HotelServicesView(
-                            store: store,
-                            initialTab: 1,
-                          ),
+                        'spa_wellness' =>
+                            HotelLifestyleMiceView(store: store, initialTab: 0),
+                        'concierge' =>
+                            HotelLifestyleMiceView(store: store, initialTab: 1),
+                        'mice' =>
+                            HotelLifestyleMiceView(store: store, initialTab: 2),
                         'valet_parking' => HotelServicesView(
                             store: store,
                             initialTab: 2,

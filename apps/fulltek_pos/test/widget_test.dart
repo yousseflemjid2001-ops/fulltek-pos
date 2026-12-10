@@ -1555,5 +1555,97 @@ END:VCALENDAR''';
       );
       expect(pullBlocked.error, isNotNull);
     });
+
+    test(
+        'Full-Tek Hotel Sprint 9: Spa Cabine Clash & Room Charge, Conciergerie Commission & MICE BEO Anti-Clash',
+        () {
+      final hotel = HotelStore.forTenant('test_hotel_lifestyle_mice_sprint9');
+
+      // Prepare an in-house guest for Room Charge
+      final res = hotel.createReservation(
+        guestName: 'Mme Mariem VIP',
+        roomId: 'RM-201',
+        checkInDate: hotel.businessDate,
+        checkOutDate: '2026-12-25',
+        nightlyRateMru: 22000,
+      );
+      hotel.checkIn(res.id);
+
+      // 1. Spa appointment + cabin clash guard + 1-click Room Charge to Folio
+      final spa1 = hotel.createSpaAppointment(
+        date: hotel.businessDate,
+        timeSlot: '15:00',
+        serviceType: 'MASSAGE',
+        serviceName: 'Massage Relaxant 60m',
+        cabinOrZone: 'Cabine 1 · Jasmin',
+        guestName: 'Mme Mariem VIP',
+        roomId: 'RM-201',
+        reservationId: res.id,
+        amountMru: 4500,
+      );
+      expect(spa1.error, isNull);
+
+      final spaClash = hotel.createSpaAppointment(
+        date: hotel.businessDate,
+        timeSlot: '15:00',
+        serviceType: 'MASSAGE',
+        serviceName: 'Autre Massage',
+        cabinOrZone: 'Cabine 1 · Jasmin',
+        guestName: 'Visiteur',
+        amountMru: 4500,
+      );
+      expect(spaClash.error, isNotNull);
+
+      final billSpaErr = hotel.billSpaToRoomFolio(spa1.appointment!.id);
+      expect(billSpaErr, isNull);
+      expect(hotel.spaAppointments.first.billedToFolio, isTrue);
+
+      // 2. Concierge airport transfer + excursion hotel commission + Folio charge
+      final trf = hotel.createConciergeTransfer(
+        kind: 'ARRIVEE_AEROPORT',
+        date: hotel.businessDate,
+        time: '14:30',
+        flightNumber: 'AF718',
+        guestName: 'Mme Mariem VIP',
+        roomNumber: '201',
+        reservationId: res.id,
+        pickupLocation: 'Aéroport NKC',
+        dropoffLocation: 'Hôtel Palace',
+        driverOrVendor: 'Mohamed VIP',
+        priceMru: 3000,
+        hotelCommissionPct: 20,
+      );
+      expect(trf.hotelCommissionMru, 600);
+      expect(hotel.billTransferToRoomFolio(trf.id), isNull);
+
+      // 3. MICE Event + Hall Double-Booking Guard
+      final ev1 = hotel.createMiceEvent(
+        title: 'Sommet Énergie 2026',
+        clientName: 'Direction Énergie',
+        hallName: 'Salle Plénière Atlas',
+        eventDate: hotel.businessDate,
+        slot: 'JOURNEE_COMPLETE',
+        paxCount: 80,
+        layoutStyle: 'THEATRE',
+        cateringNotes: 'Pause café + Déjeuner',
+        avTechNotes: 'Vidéoprojecteur + 3 micros HF',
+        totalAmountMru: 200000,
+        depositMru: 80000,
+      );
+      expect(ev1.error, isNull);
+      expect(ev1.event!.balanceDueMru, 120000);
+
+      final evClash = hotel.createMiceEvent(
+        title: 'Réunion Concurrente',
+        clientName: 'Client B',
+        hallName: 'Salle Plénière Atlas',
+        eventDate: hotel.businessDate,
+        slot: 'MATIN',
+        paxCount: 20,
+        layoutStyle: 'EN_U',
+        totalAmountMru: 50000,
+      );
+      expect(evClash.error, isNotNull);
+    });
   });
 }
