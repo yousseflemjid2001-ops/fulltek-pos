@@ -58,6 +58,7 @@ class BackOfficeScreen extends StatefulWidget {
 
 class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _sectionIndex = 0;
+  final Set<String> _collapsedNavCategories = {};
   String _salesQuery = '';
   int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto, 3 = Mouvements & Retours Stock
   int _financeSubTab = 0; // 0 = Comptes Tiers (411/401), 1 = Paie & Prêts (421)
@@ -206,37 +207,115 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         }
 
         final isAr = store.lang == 'ar';
+        final isEn = store.lang == 'en';
+        String tr(String fr, String ar, String en) =>
+            isAr ? ar : (isEn ? en : fr);
+
         final allSections = <({
           String id,
+          String categoryKey,
           String label,
           IconData icon,
           PosPermission permission,
           Widget view,
         })>[
+          // 1. PILOTAGE & ANALYSE
           (
             id: 'dashboard',
-            label: isAr ? 'لوحة القيادة' : 'Tableau de Bord',
+            categoryKey: 'pilotage',
+            label: tr('Tableau de Bord', 'لوحة القيادة', 'Dashboard'),
             icon: Icons.dashboard_rounded,
             permission: PosPermission.boDashboard,
             view: OwnerDashboardView(store: store),
           ),
           (
             id: 'reports_audit',
-            label: isAr ? 'التقارير والتدقيق' : 'Rapports, Graphiques & Audit',
+            categoryKey: 'pilotage',
+            label: tr('Rapports, Graphiques & Audit', 'التقارير والتدقيق', 'Reports, Charts & Audit'),
             icon: Icons.analytics_rounded,
             permission: PosPermission.boSalesJournal,
             view: ReportsAuditView(store: store),
           ),
+          // 2. VENTES & CLIENTS
+          (
+            id: 'sales',
+            categoryKey: 'ventes',
+            label: tr('Journal des Ventes Caisse', 'سجل مبيعات الصندوق', 'POS Sales Journal'),
+            icon: Icons.receipt_long_rounded,
+            permission: PosPermission.boSalesJournal,
+            view: _buildSalesJournal(store, p),
+          ),
+          (
+            id: 'b2b_invoices',
+            categoryKey: 'ventes',
+            label: tr(
+              'Facturation Ventes (Devis · BL · Facture)',
+              'فواتير المبيعات (عرض · تسليم · فاتورة)',
+              'Sales Invoicing (Quote · DN · Invoice)',
+            ),
+            icon: Icons.description_rounded,
+            permission: PosPermission.boB2bInvoices,
+            view: _buildB2bInvoices(store, p),
+          ),
+          (
+            id: 'karni',
+            categoryKey: 'ventes',
+            label: tr('Clients (CRM) & Karni', 'الزبناء والكرني', 'Customers (CRM) & Credit'),
+            icon: Icons.people_alt_rounded,
+            permission: PosPermission.boKarni,
+            view: UnifiedCrmView(store: store),
+          ),
+          (
+            id: 'qr_menu',
+            categoryKey: 'ventes',
+            label: tr('Menu QR & Commande en Ligne', 'قائمة QR والطلب أونلاين', 'QR Menu & Online Order'),
+            icon: Icons.qr_code_2_rounded,
+            permission: PosPermission.boMenuStock,
+            view: QrMenuManagerView(
+              store: store,
+              onOrderAccepted: () {
+                if (mounted) Navigator.of(context).pop();
+              },
+            ),
+          ),
+          // 3. CATALOGUE, STOCK & ACHATS
+          (
+            id: 'menu_stock',
+            categoryKey: 'stock',
+            label: tr('Menu, Familles & Suppléments', 'القائمة والأصناف', 'Menu, Categories & Extras'),
+            icon: Icons.inventory_2_rounded,
+            permission: PosPermission.boMenuStock,
+            view: MenuStockView(store: store),
+          ),
           (
             id: 'suppliers_purchases',
-            label: isAr ? 'المخزون والمشتريات' : 'Stock & Achats',
+            categoryKey: 'stock',
+            label: tr('Stock & Achats', 'المخزون والمشتريات', 'Stock & Purchases'),
             icon: Icons.local_shipping_rounded,
             permission: PosPermission.boSuppliersPurchases,
             view: _buildSuppliersAndPurchases(store, p),
           ),
           (
+            id: 'recipes_foodcost',
+            categoryKey: 'stock',
+            label: tr('Fiches Techniques & Marges', 'البطاقات التقنية والهوامش', 'Recipes, Merchandise & Margins'),
+            icon: Icons.restaurant_menu_rounded,
+            permission: PosPermission.boRecipesFoodCost,
+            view: _buildRecipesAndFoodCost(store, p),
+          ),
+          (
+            id: 'inventory_waste',
+            categoryKey: 'stock',
+            label: tr('Inventaire & Pertes Stock', 'الجرد وخسائر المخزون', 'Inventory & Waste'),
+            icon: Icons.fact_check_rounded,
+            permission: PosPermission.boInventoryWaste,
+            view: _buildInventoryAndWaste(store, p),
+          ),
+          // 4. FINANCE & COMPTABILITÉ
+          (
             id: 'finance',
-            label: isAr ? 'المالية (الغير والأجور)' : 'Finance (Tiers & Paie)',
+            categoryKey: 'finance',
+            label: tr('Finance (Tiers & Paie)', 'المالية (الغير والأجور)', 'Finance (Accounts & Payroll)'),
             icon: Icons.account_box_rounded,
             permission: PosPermission.boAccounting,
             view: Column(
@@ -280,88 +359,75 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             ),
           ),
           (
-            id: 'b2b_invoices',
-            label: isAr
-                ? 'فواتير المبيعات (عرض · تسليم · فاتورة)'
-                : 'Facturation Ventes (Devis · BL · Facture)',
-            icon: Icons.description_rounded,
-            permission: PosPermission.boB2bInvoices,
-            view: _buildB2bInvoices(store, p),
-          ),
-          (
-            id: 'recipes_foodcost',
-            label: isAr ? 'البطاقات التقنية والهوامش' : 'Fiches Techniques & Marges',
-            icon: Icons.restaurant_menu_rounded,
-            permission: PosPermission.boRecipesFoodCost,
-            view: _buildRecipesAndFoodCost(store, p),
-          ),
-          (
-            id: 'inventory_waste',
-            label: isAr ? 'الجرد وخسائر المخزون' : 'Inventaire & Pertes Stock',
-            icon: Icons.fact_check_rounded,
-            permission: PosPermission.boInventoryWaste,
-            view: _buildInventoryAndWaste(store, p),
-          ),
-          (
             id: 'accounting',
-            label: isAr ? 'المحاسبة' : 'Comptabilité',
+            categoryKey: 'finance',
+            label: tr('Comptabilité', 'المحاسبة', 'Accounting'),
             icon: Icons.account_balance_rounded,
             permission: PosPermission.boAccounting,
             view: _buildAccountingAndExpenses(store, p),
           ),
           (
             id: 'treasury_z',
-            label: isAr ? 'الخزينة وإغلاق Z' : 'Trésorerie & Clôtures Z',
+            categoryKey: 'finance',
+            label: tr('Trésorerie & Clôtures Z', 'الخزينة وإغلاق Z', 'Treasury & Z Closings'),
             icon: Icons.account_balance_wallet_rounded,
             permission: PosPermission.boTreasuryZ,
             view: _buildTreasuryAndClosings(store, p),
           ),
-          (
-            id: 'menu_stock',
-            label: isAr ? 'القائمة والأصناف' : 'Menu, Familles & Suppléments',
-            icon: Icons.inventory_2_rounded,
-            permission: PosPermission.boMenuStock,
-            view: MenuStockView(store: store),
-          ),
-          (
-            id: 'qr_menu',
-            label: isAr ? 'قائمة QR والطلب أونلاين' : 'Menu QR & Commande en Ligne',
-            icon: Icons.qr_code_2_rounded,
-            permission: PosPermission.boMenuStock,
-            view: QrMenuManagerView(
-              store: store,
-              onOrderAccepted: () {
-                if (mounted) Navigator.of(context).pop();
-              },
-            ),
-          ),
-          (
-            id: 'sales',
-            label: isAr ? 'سجل مبيعات الصندوق' : 'Journal des Ventes Caisse',
-            icon: Icons.receipt_long_rounded,
-            permission: PosPermission.boSalesJournal,
-            view: _buildSalesJournal(store, p),
-          ),
-          (
-            id: 'karni',
-            label: isAr ? 'الزبناء والكرني' : 'Clients (CRM) & Karni',
-            icon: Icons.people_alt_rounded,
-            permission: PosPermission.boKarni,
-            view: UnifiedCrmView(store: store),
-          ),
+          // 5. PARAMÈTRES & ÉQUIPE
           (
             id: 'printers',
-            label: isAr ? 'الطابعات' : 'Imprimantes (Sans Aperçu)',
+            categoryKey: 'settings',
+            label: tr('Imprimantes (Sans Aperçu)', 'الطابعات', 'Printers (Silent)'),
             icon: Icons.print_rounded,
             permission: PosPermission.boMenuStock,
             view: PrintersSettingsView(store: store),
           ),
           (
             id: 'team_fiscal',
-            label: isAr ? 'المستخدمون والصلاحيات' : 'Profils & Utilisateurs',
+            categoryKey: 'settings',
+            label: tr('Profils & Utilisateurs', 'المستخدمون والصلاحيات', 'Profiles & Users'),
             icon: Icons.manage_accounts_rounded,
             permission: PosPermission.boProfilesUsers,
             view: _buildTeamAndFiscalSettings(store, p),
+          ),
+        ];
+
+        final navCategories = <({
+          String key,
+          String label,
+          IconData icon,
+          Color accent,
+        })>[
+          (
+            key: 'pilotage',
+            label: tr('PILOTAGE & ANALYSE', 'القيادة والتحليل', 'ANALYTICS'),
+            icon: Icons.insights_rounded,
+            accent: const Color(0xFF818CF8),
+          ),
+          (
+            key: 'ventes',
+            label: tr('VENTES & CLIENTS', 'المبيعات والزبناء', 'SALES & CRM'),
+            icon: Icons.point_of_sale_rounded,
+            accent: const Color(0xFF34D399),
+          ),
+          (
+            key: 'stock',
+            label: tr('CATALOGUE & STOCK', 'القائمة والمخزون', 'CATALOG & STOCK'),
+            icon: Icons.inventory_2_outlined,
+            accent: const Color(0xFFFBBF24),
+          ),
+          (
+            key: 'finance',
+            label: tr('FINANCE & COMPTA', 'المالية والمحاسبة', 'FINANCE & ACCOUNTING'),
+            icon: Icons.account_balance_outlined,
+            accent: const Color(0xFF38BDF8),
+          ),
+          (
+            key: 'settings',
+            label: tr('PARAMÈTRES & ÉQUIPE', 'الإعدادات والفريق', 'SETTINGS & TEAM'),
+            icon: Icons.tune_rounded,
+            accent: const Color(0xFFC084FC),
           ),
         ];
 
@@ -440,49 +506,115 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                 ),
                 const Divider(height: 1, color: Color(0xFF1E293B)),
                 Expanded(
-                  child: ListView.builder(
+                  child: ListView(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                    itemCount: effectiveSections.length,
-                    itemBuilder: (_, idx) {
-                      final s = effectiveSections[idx];
-                      final active = idx == safeIdx;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: ListTile(
-                          key: Key('bo_nav_${s.id}'),
-                          dense: true,
-                          visualDensity: const VisualDensity(vertical: -1),
-                          selected: active,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9)),
-                          selectedTileColor:
-                              const Color(0xFF7C3AED).withValues(alpha: 0.24),
-                          leading: Icon(
-                            s.icon,
-                            size: 18,
-                            color: active
-                                ? const Color(0xFFC4B5FD)
-                                : const Color(0xFF94A3B8),
-                          ),
-                          title: Text(
-                            s.label,
-                            style: TextStyle(
-                              fontSize: 12.2,
-                              fontWeight:
-                                  active ? FontWeight.w800 : FontWeight.w600,
-                              color: active
-                                  ? Colors.white
-                                  : const Color(0xFFCBD5E1),
+                    children: [
+                      for (final cat in navCategories)
+                        ...() {
+                          final catItems = <({int idx, dynamic sec})>[];
+                          for (var i = 0; i < effectiveSections.length; i++) {
+                            if (effectiveSections[i].categoryKey == cat.key) {
+                              catItems.add((idx: i, sec: effectiveSections[i]));
+                            }
+                          }
+                          if (catItems.isEmpty) return const <Widget>[];
+                          final collapsed =
+                              _collapsedNavCategories.contains(cat.key);
+                          final hasActive =
+                              catItems.any((e) => e.idx == safeIdx);
+                          return <Widget>[
+                            InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () => setState(() {
+                                if (collapsed) {
+                                  _collapsedNavCategories.remove(cat.key);
+                                } else {
+                                  _collapsedNavCategories.add(cat.key);
+                                }
+                              }),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 10, 6, 5),
+                                child: Row(
+                                  children: [
+                                    Icon(cat.icon, size: 13.5, color: cat.accent),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        cat.label,
+                                        style: TextStyle(
+                                          fontSize: 10.2,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.9,
+                                          color: hasActive
+                                              ? cat.accent
+                                              : const Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(
+                                      collapsed
+                                          ? Icons.chevron_right_rounded
+                                          : Icons.expand_more_rounded,
+                                      size: 16,
+                                      color: const Color(0xFF64748B),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
-                          onTap: () {
-                            setState(() => _sectionIndex = idx);
-                            if (!wide) Navigator.of(context).pop();
-                          },
-                        ),
-                      );
-                    },
+                            if (!collapsed)
+                              ...catItems.map((entry) {
+                                final s = entry.sec;
+                                final idx = entry.idx;
+                                final active = idx == safeIdx;
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: ListTile(
+                                    key: Key('bo_nav_${s.id}'),
+                                    dense: true,
+                                    visualDensity:
+                                        const VisualDensity(vertical: -1),
+                                    selected: active,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(9),
+                                      side: active
+                                          ? BorderSide(
+                                              color: cat.accent
+                                                  .withValues(alpha: 0.45))
+                                          : BorderSide.none,
+                                    ),
+                                    selectedTileColor:
+                                        cat.accent.withValues(alpha: 0.16),
+                                    leading: Icon(
+                                      s.icon,
+                                      size: 17,
+                                      color: active
+                                          ? cat.accent
+                                          : const Color(0xFF94A3B8),
+                                    ),
+                                    title: Text(
+                                      s.label,
+                                      style: TextStyle(
+                                        fontSize: 12.2,
+                                        fontWeight: active
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: active
+                                            ? Colors.white
+                                            : const Color(0xFFCBD5E1),
+                                      ),
+                                    ),
+                                    onTap: () {
+                                      setState(() => _sectionIndex = idx);
+                                      if (!wide) Navigator.of(context).pop();
+                                    },
+                                  ),
+                                );
+                              }),
+                          ];
+                        }(),
+                    ],
                   ),
                 ),
                 const Divider(height: 1, color: Color(0xFF1E293B)),
