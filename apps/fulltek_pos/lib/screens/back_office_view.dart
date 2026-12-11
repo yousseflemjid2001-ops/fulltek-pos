@@ -209,6 +209,8 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
 
         final isAr = store.lang == 'ar';
         final isEn = store.lang == 'en';
+        final isMarketMode = Uri.base.host.toLowerCase().contains('market.') ||
+            Uri.base.queryParameters['mode']?.toLowerCase() == 'market';
         String tr(String fr, String ar, String en) =>
             isAr ? ar : (isEn ? en : fr);
 
@@ -266,39 +268,42 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             permission: PosPermission.boKarni,
             view: UnifiedCrmView(store: store),
           ),
-          (
-            id: 'qr_menu',
-            categoryKey: 'ventes',
-            label: tr('Menu QR & Commande en Ligne', 'قائمة QR والطلب أونلاين', 'QR Menu & Online Order'),
-            icon: Icons.qr_code_2_rounded,
-            permission: PosPermission.boMenuStock,
-            view: QrMenuManagerView(
-              store: store,
-              onOrderAccepted: () {
-                if (mounted) Navigator.of(context).pop();
-              },
+          if (!isMarketMode)
+            (
+              id: 'qr_menu',
+              categoryKey: 'ventes',
+              label: tr('Menu QR & Commande en Ligne', 'قائمة QR والطلب أونلاين', 'QR Menu & Online Order'),
+              icon: Icons.qr_code_2_rounded,
+              permission: PosPermission.boMenuStock,
+              view: QrMenuManagerView(
+                store: store,
+                onOrderAccepted: () {
+                  if (mounted) Navigator.of(context).pop();
+                },
+              ),
             ),
-          ),
           // 3. CATALOGUE, STOCK & ACHATS
-          (
-            id: 'market_mdm',
-            categoryKey: 'stock',
-            label: tr('Market · Rayons & Articles Pro', 'السوبرماركت · الأقسام والمنتجات', 'Market · Aisles & Products Pro'),
-            icon: Icons.storefront_rounded,
-            permission: PosPermission.boMenuStock,
-            view: Padding(
-              padding: const EdgeInsets.all(16),
-              child: MarketCatalogView(store: store),
+          if (isMarketMode)
+            (
+              id: 'market_mdm',
+              categoryKey: 'stock',
+              label: tr('Rayons, Familles & Articles Pro', 'الأقسام والمنتجات (سوبرماركت)', 'Aisles, Categories & Products Pro'),
+              icon: Icons.storefront_rounded,
+              permission: PosPermission.boMenuStock,
+              view: Padding(
+                padding: const EdgeInsets.all(16),
+                child: MarketCatalogView(store: store),
+              ),
             ),
-          ),
-          (
-            id: 'menu_stock',
-            categoryKey: 'stock',
-            label: tr('Menu, Familles & Suppléments', 'القائمة والأصناف', 'Menu, Categories & Extras'),
-            icon: Icons.inventory_2_rounded,
-            permission: PosPermission.boMenuStock,
-            view: MenuStockView(store: store),
-          ),
+          if (!isMarketMode)
+            (
+              id: 'menu_stock',
+              categoryKey: 'stock',
+              label: tr('Menu, Familles & Suppléments', 'القائمة والأصناف', 'Menu, Categories & Extras'),
+              icon: Icons.inventory_2_rounded,
+              permission: PosPermission.boMenuStock,
+              view: MenuStockView(store: store),
+            ),
           (
             id: 'suppliers_purchases',
             categoryKey: 'stock',
@@ -307,14 +312,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             permission: PosPermission.boSuppliersPurchases,
             view: _buildSuppliersAndPurchases(store, p),
           ),
-          (
-            id: 'recipes_foodcost',
-            categoryKey: 'stock',
-            label: tr('Fiches Techniques & Marges', 'البطاقات التقنية والهوامش', 'Recipes, Merchandise & Margins'),
-            icon: Icons.restaurant_menu_rounded,
-            permission: PosPermission.boRecipesFoodCost,
-            view: _buildRecipesAndFoodCost(store, p),
-          ),
+          if (!isMarketMode)
+            (
+              id: 'recipes_foodcost',
+              categoryKey: 'stock',
+              label: tr('Fiches Techniques & Marges', 'البطاقات التقنية والهوامش', 'Recipes, Merchandise & Margins'),
+              icon: Icons.restaurant_menu_rounded,
+              permission: PosPermission.boRecipesFoodCost,
+              view: _buildRecipesAndFoodCost(store, p),
+            ),
           (
             id: 'inventory_waste',
             categoryKey: 'stock',
