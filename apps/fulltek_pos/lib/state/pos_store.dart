@@ -800,12 +800,18 @@ class PosStore extends ChangeNotifier {
         tenantModule = '${map['tenantModule'] ?? tenantModule}';
         tenantName = '${map['tenantName'] ?? tenantName}';
         if (tenantModule == 'hotel' ||
-            Uri.base.host.toLowerCase().contains('hotel.')) {
+            Uri.base.host.toLowerCase().contains('hotel.') ||
+            tenantModule == 'market' ||
+            Uri.base.host.toLowerCase().contains('market.')) {
           if (staff.isNotEmpty && _currentStaff == null) {
             _currentStaff = staff.firstWhere(
               (s) => s.role == PosRole.owner,
               orElse: () => staff.first,
             );
+          }
+          if (tenantModule == 'market' ||
+              Uri.base.host.toLowerCase().contains('market.')) {
+            market.bindTenant(tenantCode);
           }
         }
         storeNameAr = '${map['storeNameAr'] ?? storeNameAr}';
@@ -2012,10 +2018,19 @@ class PosStore extends ChangeNotifier {
       final tenant = (data['tenant'] as Map).cast<String, dynamic>();
       final mod = '${tenant['module'] ?? 'resto'}'.trim().toLowerCase();
       final isHotelHost = Uri.base.host.toLowerCase().contains('hotel.');
-      if (mod != 'resto' && mod != 'hotel') {
-        return isHotelHost
-            ? 'Ce compte est un espace "$mod" — connectez-vous avec un compte Full·Tek Hotel.'
-            : 'Ce compte est un espace "$mod" — ouvrez Full·Tek Resto/Hotel avec un compte compatible.';
+      final isMarketHost = Uri.base.host.toLowerCase().contains('market.');
+      if (isMarketHost && mod != 'market') {
+        return 'Ce compte est un espace "$mod" — connectez-vous avec un compte Full·Tek Market créé dans Admin.';
+      }
+      if (isHotelHost && mod != 'hotel') {
+        return 'Ce compte est un espace "$mod" — connectez-vous avec un compte Full·Tek Hotel.';
+      }
+      if (!isHotelHost && !isMarketHost && mod != 'resto') {
+        return mod == 'market'
+            ? 'Ce compte est un espace Supermarché — connectez-vous sur https://market.full-tek.com'
+            : (mod == 'hotel'
+                ? 'Ce compte est un espace Hôtel — connectez-vous sur https://hotel.full-tek.com'
+                : 'Ce compte est un espace "$mod" — ouvrez Full·Tek Resto avec un compte compatible.');
       }
       if (tenant['status'] == 'expired') {
         return 'Abonnement expiré — contactez M. Taha (+222 42 74 42 42).';
@@ -2065,7 +2080,7 @@ class PosStore extends ChangeNotifier {
       accountOffline = false;
       cloudConnected = true;
       accountLoggedIn = true;
-      if (mod == 'hotel' || isHotelHost) {
+      if (mod == 'hotel' || isHotelHost || mod == 'market' || isMarketHost) {
         if (staff.isEmpty) {
           _ensureOwnerStaffPresent(
             ownerPin: '${tenant['ownerPin'] ?? '4242'}',
@@ -2076,6 +2091,9 @@ class PosStore extends ChangeNotifier {
           (s) => s.role == PosRole.owner,
           orElse: () => staff.first,
         );
+        if (mod == 'market' || isMarketHost) {
+          market.bindTenant(tenantCode);
+        }
       }
       if (!enabledThemeCodes.contains(themeSpec.code)) {
         _themeId = FullTekThemes.fromCode(enabledThemeCodes.first);
@@ -2130,6 +2148,16 @@ class PosStore extends ChangeNotifier {
           orElse: () => staff.first,
         );
       }
+    } else if (tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.')) {
+      tenantModule = 'market';
+      if (staff.isNotEmpty) {
+        _currentStaff = staff.firstWhere(
+          (s) => s.role == PosRole.owner,
+          orElse: () => staff.first,
+        );
+      }
+      market.bindTenant(tenantCode);
     }
     _saveToStorage();
     notifyListeners();
