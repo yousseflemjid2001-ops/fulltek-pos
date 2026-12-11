@@ -309,6 +309,128 @@ class MarketStore extends ChangeNotifier {
     return null;
   }
 
+  /// Universal Supermarket Scanner Decoder:
+  /// 1. Quantity multiplier prefix: `5*6130001000012` or `5x6130001000012`
+  /// 2. Weighing scale EAN-13 barcodes (`20`–`25` weight in grams, `26`–`29` price in MRU)
+  ///    Format: PP (2) + PLU (5) + VALUE (5) + CHECK (1)
+  /// 3. Standard EAN-13, alias barcodes, & Multi-UoM Pack/Carton barcodes
+  /// 4. Direct PLU code (4-5 digits) or SKU fallback
+  ({
+    MarketArticle article,
+    MarketPackagingUnit? packaging,
+    double qty,
+    double? overrideUnitPriceMru,
+    bool fromScaleBarcode,
+  })? decodeAndResolveScan(String rawInput) {
+    var input = rawInput.trim();
+    if (input.isEmpty) return null;
+
+    double multiplier = 1.0;
+    final multMatch = RegExp(r'^(\d+(?:[.,]\d+)?)\s*[*xX]\s*(.+)$').firstMatch(input);
+    if (multMatch != null) {
+      multiplier = double.tryParse(multMatch.group(1)!.replaceAll(',', '.')) ?? 1.0;
+      if (multiplier <= 0) multiplier = 1.0;
+      input = multMatch.group(2)!.trim();
+    }
+
+    // 1. Check direct barcode match first (EAN-13, alias, Pack/Carton)
+    final direct = findByBarcode(input);
+    if (direct != null) {
+      return (
+        article: direct.article,
+        packaging: direct.packaging,
+        qty: multiplier,
+        overrideUnitPriceMru: direct.packaging?.sellingPriceMru,
+        fromScaleBarcode: false,
+      );
+    }
+
+    // 2. Check Weighing Scale EAN-13 barcode (13 digits starting with 20..29)
+    if (RegExp(r'^2[0-9]\d{11}$').hasMatch(input)) {
+      final prefix = int.parse(input.substring(0, 2));
+      final plu5 = input.substring(2, 7);
+      final plu4 = input.substring(2, 6);
+      final val5 = int.tryParse(input.substring(7, 12)) ?? 0;
+      final art = findByPlu(plu5) ?? findByPlu(plu4);
+      if (art != null) {
+        if (prefix <= 25) {
+          // Weight-embedded in grams (e.g. 01250 = 1.250 kg)
+          final weightKg = (val5 / 1000.0).clamp(0.001, 999.0);
+          return (
+            article: art,
+            packaging: null,
+            qty: weightKg * multiplier,
+            overrideUnitPriceMru: art.retailPriceMru,
+            fromScaleBarcode: true,
+          );
+        } else {
+          // Price-embedded in MRU
+          final embeddedPrice = val5.toDouble();
+          final estWeight = art.retailPriceMru > 0
+              ? (embeddedPrice / art.retailPriceMru)
+              : 1.0;
+          return (
+            article: art,
+            packaging: null,
+            qty: estWeight * multiplier,
+            overrideUnitPriceMru: art.retailPriceMru,
+            fromScaleBarcode: true,
+          );
+        }
+      }
+    }
+
+    // 3. Direct PLU code (4-5 digits)
+    if (RegExp(r'^\d{3,5}$').hasMatch(input)) {
+      final art = findByPlu(input);
+      if (art != null) {
+        return (
+          article: art,
+          packaging: null,
+          qty: multiplier,
+          overrideUnitPriceMru: null,
+          fromScaleBarcode: false,
+        );
+      }
+    }
+
+    // 4. SKU exact match
+    final lower = input.toLowerCase();
+    for (final art in articles) {
+      if (art.sku.toLowerCase() == lower) {
+        return (
+          article: art,
+          packaging: null,
+          qty: multiplier,
+          overrideUnitPriceMru: null,
+          fromScaleBarcode: false,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Deducts base-unit stock for a completed Market sale (respects Multi-UoM conversionFactor).
+  void deductStockForLines(
+      List<({String articleId, double baseUnitsQty})> lines) {
+    bool changed = false;
+    for (final line in lines) {
+      final idx = articles.indexWhere((a) => a.id == line.articleId);
+      if (idx == -1) continue;
+      final art = articles[idx];
+      if (!art.trackStock) continue;
+      articles[idx] = art.copyWith(
+        currentStockBaseUnit:
+            (art.currentStockBaseUnit - line.baseUnitsQty).clamp(0.0, 1e9),
+      );
+      changed = true;
+    }
+    if (changed) {
+      _save();
+      notifyListeners();
+    }
+  }
+
   int get weighedArticlesCount => articles.where((a) => a.isWeighed).length;
   int get perishableArticlesCount =>
       articles.where((a) => a.isPerishable).length;

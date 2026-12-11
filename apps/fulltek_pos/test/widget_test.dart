@@ -1956,5 +1956,42 @@ END:VCALENDAR''';
       expect(weighed!.isWeighed, isTrue);
       expect(weighed.baseUnit, 'kg');
     });
+
+    test(
+        'Full-Tek Market Caisse Express: Multiplicateur 5*EAN, Pack de 6 (déduction stock base), Balance EAN-13 (20..29 poids kg)',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+
+      // 1. Multiplicateur 5*EAN-13
+      final multScan = mkt.decodeAndResolveScan('5*6130001000012');
+      expect(multScan, isNotNull);
+      expect(multScan!.article.sku, 'ART-00001');
+      expect(multScan.qty, 5.0);
+      expect(multScan.fromScaleBarcode, isFalse);
+
+      // 2. Pack de 6 EAN-13 + déduction stock en unités de base (6 pcs)
+      final initialStock = multScan.article.currentStockBaseUnit;
+      final packScan = mkt.decodeAndResolveScan('6130001000067');
+      expect(packScan, isNotNull);
+      expect(packScan!.packaging?.label, 'Pack de 6');
+      expect(packScan.overrideUnitPriceMru, 140.0);
+      mkt.deductStockForLines([
+        (
+          articleId: packScan.article.id,
+          baseUnitsQty: packScan.qty * (packScan.packaging?.conversionFactor ?? 1),
+        ),
+      ]);
+      final updatedEau =
+          mkt.articles.firstWhere((a) => a.id == packScan.article.id);
+      expect(updatedEau.currentStockBaseUnit, closeTo(initialStock - 6.0, 0.01));
+
+      // 3. Balance Dibal / Rongta / Aclas EAN-13 poids intégré (20 00105 01250 8 -> 1.250 kg Pommes)
+      final scaleScan = mkt.decodeAndResolveScan('2000105012508');
+      expect(scaleScan, isNotNull);
+      expect(scaleScan!.fromScaleBarcode, isTrue);
+      expect(scaleScan.article.pluCode, '0105');
+      expect(scaleScan.qty, closeTo(1.250, 0.001));
+    });
   });
 }
