@@ -9,7 +9,7 @@ import 'market_operations_view.dart';
 import 'market_pos_view.dart';
 
 /// Dedicated Full·Tek Market Workspace Shell for `market.full-tek.com`.
-/// 100% isolated from Full·Tek Resto (no tables, no kitchen KDS, no restaurant dishes).
+/// 100% isolated from Full·Tek Resto, with a unified "Fonctions" menu modal just like Resto!
 class MarketShellScreen extends StatefulWidget {
   final PosStore store;
   const MarketShellScreen({super.key, required this.store});
@@ -19,8 +19,9 @@ class MarketShellScreen extends StatefulWidget {
 }
 
 class _MarketShellScreenState extends State<MarketShellScreen> {
-  /// pos | catalog | closing | backoffice
+  /// pos | catalog | ops | closing | backoffice
   String _section = 'pos';
+  int _opsTabIndex = 0;
 
   @override
   void initState() {
@@ -28,19 +29,340 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
     widget.store.market.bindTenant(widget.store.tenantCode);
   }
 
+  String _sectionTitle(bool isAr) {
+    if (_section == 'pos') return isAr ? 'الصندوق (POS)' : 'Caisse Market';
+    if (_section == 'catalog') {
+      return isAr ? 'الأقسام والمنتجات' : 'Rayons & Articles Pro';
+    }
+    if (_section == 'closing') return isAr ? 'إغلاق X / Z' : 'Clôture X / Z';
+    if (_section == 'backoffice') return isAr ? 'الإدارة ERP' : 'Back-Office ERP';
+    return switch (_opsTabIndex) {
+      0 => 'Réceptions & Achats (BR)',
+      1 => 'Alertes Lots & DLC (FEFO)',
+      2 => 'Ventes, Marges & Carte Stock',
+      3 => 'Étiquettes & Balances PLU',
+      4 => 'Promotions & Inventaire',
+      _ => 'Import/Export & Réassort',
+    };
+  }
+
+  void _navigateTo(String section, {int opsTab = 0}) {
+    setState(() {
+      _section = section;
+      _opsTabIndex = opsTab;
+    });
+  }
+
+  Future<void> _openFunctionsMenu() async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    final isAr = store.lang == 'ar';
+    final mkt = store.market;
+    final dlcAlerts = mkt.expiredLotsCount + mkt.expiringSoonLotsCount;
+
+    final tiles = <({
+      IconData icon,
+      Color color,
+      String title,
+      String subtitle,
+      bool active,
+      int badge,
+      VoidCallback onTap,
+    })>[
+      (
+        icon: Icons.point_of_sale_rounded,
+        color: const Color(0xFF10B981),
+        title: isAr ? 'الصندوق (POS)' : 'Caisse Market',
+        subtitle: 'Scanner EAN-13, Balances, Attente & Rappel',
+        active: _section == 'pos',
+        badge: 0,
+        onTap: () => _navigateTo('pos'),
+      ),
+      (
+        icon: Icons.storefront_rounded,
+        color: const Color(0xFF0EA5E9),
+        title: isAr ? 'الأقسام والمنتجات' : 'Rayons & Articles Pro',
+        subtitle: 'Taxonomie 3 niv., Marques, Packs/Cartons, DLC',
+        active: _section == 'catalog',
+        badge: 0,
+        onTap: () => _navigateTo('catalog'),
+      ),
+      (
+        icon: Icons.local_shipping_rounded,
+        color: const Color(0xFF059669),
+        title: 'Réceptions & Achats (BR)',
+        subtitle: 'Bons de Réception, PMP Auto, Fournisseurs 401',
+        active: _section == 'ops' && _opsTabIndex == 0,
+        badge: 0,
+        onTap: () => _navigateTo('ops', opsTab: 0),
+      ),
+      (
+        icon: Icons.event_available_rounded,
+        color: dlcAlerts > 0 ? const Color(0xFFDC2626) : const Color(0xFFF59E0B),
+        title: 'Alertes Lots & DLC (FEFO)',
+        subtitle: 'Produits expirés, alertes DLC & rotation FEFO',
+        active: _section == 'ops' && _opsTabIndex == 1,
+        badge: dlcAlerts,
+        onTap: () => _navigateTo('ops', opsTab: 1),
+      ),
+      (
+        icon: Icons.bar_chart_rounded,
+        color: const Color(0xFF6366F1),
+        title: 'Ventes, Marges & Carte Stock',
+        subtitle: 'Top Ventes, Marge PMP, CA Rayon & Mouvements',
+        active: _section == 'ops' && _opsTabIndex == 2,
+        badge: 0,
+        onTap: () => _navigateTo('ops', opsTab: 2),
+      ),
+      (
+        icon: Icons.qr_code_2_rounded,
+        color: const Color(0xFF0284C7),
+        title: 'Étiquettes & Balances PLU',
+        subtitle: 'Gondoles A4/58×40 EAN-13, Dibal/Rongta/Aclas',
+        active: _section == 'ops' && _opsTabIndex == 3,
+        badge: 0,
+        onTap: () => _navigateTo('ops', opsTab: 3),
+      ),
+      (
+        icon: Icons.campaign_rounded,
+        color: const Color(0xFFEC4899),
+        title: 'Promotions & Inventaire',
+        subtitle: 'Offres 2+1 / -X% Auto, Inventaire Scan & Casse',
+        active: _section == 'ops' && _opsTabIndex == 4,
+        badge: 0,
+        onTap: () => _navigateTo('ops', opsTab: 4),
+      ),
+      (
+        icon: Icons.sync_alt_rounded,
+        color: const Color(0xFFD97706),
+        title: 'Import/Export & Réassort',
+        subtitle: 'Catalogue Excel CSV & Commandes Auto Min/Max',
+        active: _section == 'ops' && _opsTabIndex == 5,
+        badge: mkt.lowStockArticlesCount,
+        onTap: () => _navigateTo('ops', opsTab: 5),
+      ),
+      (
+        icon: Icons.receipt_long_rounded,
+        color: const Color(0xFF14B8A6),
+        title: isAr ? 'إغلاق X / Z' : 'Clôture Z & Sync',
+        subtitle: 'Comptage caisse, rapport X/Z & synchronisation',
+        active: _section == 'closing',
+        badge: 0,
+        onTap: () => _navigateTo('closing'),
+      ),
+      (
+        icon: Icons.account_balance_rounded,
+        color: const Color(0xFF7C3AED),
+        title: isAr ? 'الإدارة ERP' : 'Back-Office ERP',
+        subtitle: 'Achats, Factures, Comptabilité, Profils & Droits',
+        active: _section == 'backoffice',
+        badge: 0,
+        onTap: () => _navigateTo('backoffice'),
+      ),
+    ];
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880, maxHeight: 620),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header
+                Row(
+                  children: [
+                    Icon(Icons.apps_rounded, color: p.primary, size: 24),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Full·Tek Market — Fonctions & Modules',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${store.tenantName.isNotEmpty ? store.tenantName : 'Supermarché'} · Accès direct à tous les modules Market',
+                            style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: Icon(Icons.close_rounded, color: p.textMuted),
+                    ),
+                  ],
+                ),
+                const Divider(height: 18),
+                // 3-Column Pro Grid (exact Resto Fonctions style)
+                Expanded(
+                  child: GridView.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 285,
+                      mainAxisExtent: 82,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                    ),
+                    itemCount: tiles.length,
+                    itemBuilder: (_, i) {
+                      final t = tiles[i];
+                      return Material(
+                        color: t.active
+                            ? t.color.withValues(alpha: 0.14)
+                            : p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(13),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(13),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            t.onTap();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(
+                                color: t.active
+                                    ? t.color
+                                    : p.border,
+                                width: t.active ? 1.8 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: t.color.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(t.icon, color: t.color, size: 22),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              t.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 12.5,
+                                                color: p.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          if (t.badge > 0)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFDC2626),
+                                                borderRadius:
+                                                    BorderRadius.circular(99),
+                                              ),
+                                              child: Text(
+                                                '${t.badge}',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w900,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        t.subtitle,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: p.textMuted,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const Divider(height: 16),
+                // Footer (Languages + Logout)
+                Row(
+                  children: [
+                    _langBtn(p, 'FR', 'fr', closeCtx: ctx),
+                    const SizedBox(width: 4),
+                    _langBtn(p, 'عربي', 'ar', closeCtx: ctx),
+                    const SizedBox(width: 4),
+                    _langBtn(p, 'EN', 'en', closeCtx: ctx),
+                    const Spacer(),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.danger,
+                        side: BorderSide(color: p.danger.withValues(alpha: 0.45)),
+                      ),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        store.logoutAccount();
+                      },
+                      icon: const Icon(Icons.logout_rounded, size: 17),
+                      label: Text(isAr ? 'تسجيل الخروج' : 'Déconnexion'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
     final isAr = store.lang == 'ar';
+    final alerts = store.market.expiredLotsCount +
+        store.market.expiringSoonLotsCount;
 
     return Scaffold(
       backgroundColor: p.bg,
       body: Column(
         children: [
-          // Top Market Bar (adapts dynamically to active Full·Tek theme)
+          // Clean Top Market Bar: Logo + Caisse Quick Home + Unified "Fonctions" Button (like Resto) + Thèmes
           Container(
-            height: 58,
+            height: 56,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               color: p.headerBg,
@@ -58,59 +380,83 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                           Brightness.dark,
                   animate: false,
                 ),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _navPill(
-                          active: _section == 'pos',
-                          icon: Icons.point_of_sale_rounded,
-                          label: isAr ? 'الصندوق (POS)' : 'Caisse Market',
-                          onTap: () => setState(() => _section = 'pos'),
-                        ),
+                const SizedBox(width: 12),
+                // Direct Home Button: Caisse Market
+                _navPill(
+                  active: _section == 'pos',
+                  icon: Icons.point_of_sale_rounded,
+                  label: isAr ? 'الصندوق (POS)' : 'Caisse Market',
+                  onTap: () => _navigateTo('pos'),
+                ),
+                if (_section != 'pos') ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.chevron_right_rounded,
+                      size: 18, color: p.textMuted),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      _sectionTitle(isAr),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                // Unified "Fonctions" Button (all Market modules in 1 clean grid modal, just like Resto!)
+                FilledButton.icon(
+                  key: const Key('market_functions_btn'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.primary,
+                    foregroundColor: p.onPrimary,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: _openFunctionsMenu,
+                  icon: const Icon(Icons.apps_rounded, size: 18),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        isAr ? 'الوظائف' : 'Fonctions',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900, fontSize: 12.5),
+                      ),
+                      if (alerts > 0) ...[
                         const SizedBox(width: 6),
-                        _navPill(
-                          active: _section == 'catalog',
-                          icon: Icons.storefront_rounded,
-                          label: isAr
-                              ? 'الأقسام والمنتجات'
-                              : 'Rayons & Articles',
-                          onTap: () => setState(() => _section = 'catalog'),
-                        ),
-                        const SizedBox(width: 6),
-                        _navPill(
-                          active: _section == 'ops',
-                          icon: Icons.local_shipping_rounded,
-                          label: isAr
-                              ? 'الاستلام، الصلاحية والإحصاء'
-                              : 'Réceptions, DLC & Stats',
-                          onTap: () => setState(() => _section = 'ops'),
-                        ),
-                        const SizedBox(width: 6),
-                        _navPill(
-                          active: _section == 'closing',
-                          icon: Icons.receipt_long_rounded,
-                          label: isAr ? 'إغلاق X / Z' : 'Clôture X / Z',
-                          onTap: () => setState(() => _section = 'closing'),
-                        ),
-                        const SizedBox(width: 6),
-                        _navPill(
-                          active: _section == 'backoffice',
-                          icon: Icons.account_balance_rounded,
-                          label: isAr ? 'الإدارة ERP' : 'Back-Office ERP',
-                          onTap: () => setState(() => _section = 'backoffice'),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDC2626),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            '$alerts',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                // Theme / Colors Switcher (same 5 Full·Tek themes as Resto)
+                // Theme / Colors Switcher (5 Full·Tek themes)
                 PopupMenuButton<FullTekThemeId>(
                   key: const Key('market_theme_menu'),
-                  tooltip: isAr ? 'تغيير الألوان / الثيم' : 'Changer de thème / couleurs',
+                  tooltip: isAr
+                      ? 'تغيير الألوان / الثيم'
+                      : 'Changer de thème / couleurs',
                   onSelected: store.setTheme,
                   itemBuilder: (_) => store.availableThemes
                       .map(
@@ -142,8 +488,8 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                     decoration: BoxDecoration(
                       color: p.primary.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                          color: p.primary.withValues(alpha: 0.45)),
+                      border:
+                          Border.all(color: p.primary.withValues(alpha: 0.45)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -205,7 +551,10 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                 ),
               'ops' => Padding(
                   padding: const EdgeInsets.all(14),
-                  child: MarketOperationsView(store: store),
+                  child: MarketOperationsView(
+                    store: store,
+                    initialTabIndex: _opsTabIndex,
+                  ),
                 ),
               'closing' => ClosingZView(store: store),
               _ => BackOfficeScreen(store: store),
@@ -254,11 +603,19 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
     );
   }
 
-  Widget _langBtn(PosPalette p, String label, String code) {
+  Widget _langBtn(
+    PosPalette p,
+    String label,
+    String code, {
+    BuildContext? closeCtx,
+  }) {
     final active = widget.store.lang == code;
     return InkWell(
       borderRadius: BorderRadius.circular(6),
-      onTap: () => widget.store.setLanguage(code),
+      onTap: () {
+        widget.store.setLanguage(code);
+        if (closeCtx != null) Navigator.of(closeCtx).pop();
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
         decoration: BoxDecoration(

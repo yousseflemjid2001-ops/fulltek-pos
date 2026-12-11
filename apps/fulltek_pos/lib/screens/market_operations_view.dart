@@ -15,14 +15,33 @@ import '../theme/fulltek_themes.dart';
 /// - Tab 4: Étiquettes Gondoles / Code-Barres (A4 & Thermique) & Export PLU Balances (Dibal / Rongta / Aclas)
 class MarketOperationsView extends StatefulWidget {
   final PosStore store;
-  const MarketOperationsView({super.key, required this.store});
+  final int initialTabIndex;
+  const MarketOperationsView({
+    super.key,
+    required this.store,
+    this.initialTabIndex = 0,
+  });
 
   @override
   State<MarketOperationsView> createState() => _MarketOperationsViewState();
 }
 
 class _MarketOperationsViewState extends State<MarketOperationsView> {
-  int _tabIndex = 0; // 0: BR, 1: FEFO DLC, 2: Stats & Carte, 3: Étiquettes & Balances
+  late int _tabIndex; // 0: BR, 1: FEFO DLC, 2: Stats & Carte, 3: Étiquettes, 4: Promos/Inv, 5: Import/Réassort
+
+  @override
+  void initState() {
+    super.initState();
+    _tabIndex = widget.initialTabIndex.clamp(0, 5);
+  }
+
+  @override
+  void didUpdateWidget(covariant MarketOperationsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTabIndex != widget.initialTabIndex) {
+      setState(() => _tabIndex = widget.initialTabIndex.clamp(0, 5));
+    }
+  }
   String _stockCardArticleFilter = 'ALL';
   String _stockCardTypeFilter = 'ALL'; // ALL | RECEPTION | SALE | ADJUSTMENT
 
