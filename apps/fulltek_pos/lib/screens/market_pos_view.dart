@@ -112,6 +112,7 @@ class MarketPosView extends StatefulWidget {
 class _MarketPosViewState extends State<MarketPosView> {
   final _scanCtrl = TextEditingController();
   final _scanFocus = FocusNode();
+  final _manualSearchCtrl = TextEditingController();
 
   final List<_MarketCartLine> _cart = [];
   final List<_ParkedMarketTicket> _parked = [];
@@ -136,6 +137,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     _mkt.removeListener(_onStoreChanged);
     _scanCtrl.dispose();
     _scanFocus.dispose();
+    _manualSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -1254,25 +1256,16 @@ class _MarketPosViewState extends State<MarketPosView> {
   @override
   Widget build(BuildContext context) {
     final p = FullTekThemes.paletteOf(context);
-    final q = _scanCtrl.text.trim().toLowerCase();
-    final filtered = _mkt.articles.where((a) {
-      if (a.status != 'ACTIVE') return false;
-      if (_selectedRayonId == 'WEIGHED' &&
-          !a.isWeighed &&
-          a.primaryBarcode.isNotEmpty) {
-        return false;
-      } else if (_selectedRayonId != 'ALL' &&
-          _selectedRayonId != 'WEIGHED' &&
-          a.rayonId != _selectedRayonId) {
-        return false;
-      }
-      if (q.isEmpty || RegExp(r'^\d+\*').hasMatch(q)) return true;
-      return a.nameFr.toLowerCase().contains(q) ||
-          a.nameAr.toLowerCase().contains(q) ||
-          a.sku.toLowerCase().contains(q) ||
-          a.primaryBarcode.toLowerCase().contains(q) ||
-          a.pluCode.toLowerCase().contains(q);
-    }).toList();
+    final activeQuery = _manualSearchCtrl.text.trim().isNotEmpty
+        ? _manualSearchCtrl.text.trim()
+        : _scanCtrl.text.trim();
+    final searchRes = _mkt.searchArticlesFast(
+      activeQuery,
+      rayonFilter: _selectedRayonId,
+      limit: 60,
+    );
+    final filtered = searchRes.items;
+    final totalMatches = searchRes.totalMatches;
 
     final changeDue =
         (_tenderedCashMru > _netTotal) ? (_tenderedCashMru - _netTotal) : 0.0;
@@ -1994,7 +1987,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Articles au Poids & Accès Manuel',
+                          'Articles au Poids & Recherche Rapide',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -2006,6 +1999,48 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 6),
+                  // High-Speed Read-Only Article Search (2-4 letters, handles 100k+ articles)
+                  TextField(
+                    key: const Key('market_manual_name_search'),
+                    controller: _manualSearchCtrl,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) {
+                      if (filtered.length == 1) {
+                        _onTapArticle(filtered.first);
+                        setState(() => _manualSearchCtrl.clear());
+                      }
+                    },
+                    decoration: InputDecoration(
+                      prefixIcon: Icon(Icons.search_rounded,
+                          size: 18, color: p.primary),
+                      hintText: 'Rechercher par nom (2–4 lettres)...',
+                      filled: true,
+                      fillColor: p.surfaceAlt,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      suffixIcon: _manualSearchCtrl.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Effacer',
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              onPressed: () =>
+                                  setState(() => _manualSearchCtrl.clear()),
+                            )
+                          : null,
+                    ),
+                  ),
+                  if (totalMatches > filtered.length)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Top ${filtered.length} sur $totalMatches résultats — tapez 1–2 lettres de plus',
+                        style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: p.textMuted),
+                      ),
+                    ),
                   const SizedBox(height: 6),
                   SizedBox(
                     height: 34,

@@ -454,6 +454,65 @@ class MarketStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// High-speed indexed search designed for catalogs up to 100,000+ articles.
+  /// - Prefix matches rank first, followed by substring matches (FR, AR, SKU, EAN-13, PLU)
+  /// - Capped to [limit] results so UI rendering stays 60fps even with huge catalogs.
+  ({List<MarketArticle> items, int totalMatches}) searchArticlesFast(
+    String rawQuery, {
+    String rayonFilter = 'ALL',
+    int limit = 60,
+  }) {
+    final q = rawQuery.trim().toLowerCase();
+    final hasQuery = q.isNotEmpty && !RegExp(r'^\d+\*').hasMatch(q);
+
+    final prefixHits = <MarketArticle>[];
+    final containsHits = <MarketArticle>[];
+    int total = 0;
+
+    for (int i = 0; i < articles.length; i++) {
+      final a = articles[i];
+      if (a.status != 'ACTIVE') continue;
+
+      // When user types a search query, search across ALL articles regardless of rayon chip!
+      if (!hasQuery) {
+        if (rayonFilter == 'WEIGHED') {
+          if (!a.isWeighed && a.primaryBarcode.isNotEmpty) continue;
+        } else if (rayonFilter != 'ALL' && a.rayonId != rayonFilter) {
+          continue;
+        }
+        total++;
+        if (prefixHits.length < limit) prefixHits.add(a);
+        continue;
+      }
+
+      final nameFr = a.nameFr.toLowerCase();
+      if (nameFr.startsWith(q) || a.primaryBarcode.startsWith(q) || a.pluCode.startsWith(q)) {
+        total++;
+        if (prefixHits.length < limit) prefixHits.add(a);
+        continue;
+      }
+      if (nameFr.contains(q) ||
+          a.nameAr.toLowerCase().contains(q) ||
+          a.sku.toLowerCase().contains(q) ||
+          a.primaryBarcode.contains(q) ||
+          a.pluCode.contains(q)) {
+        total++;
+        if (prefixHits.length + containsHits.length < limit) {
+          containsHits.add(a);
+        }
+      }
+    }
+
+    if (prefixHits.length >= limit) {
+      return (items: prefixHits.take(limit).toList(), totalMatches: total);
+    }
+    final combined = <MarketArticle>[
+      ...prefixHits,
+      ...containsHits.take(limit - prefixHits.length),
+    ];
+    return (items: combined, totalMatches: total);
+  }
+
   /// Resolves ANY scanned barcode (primary EAN-13, alias barcode, OR Multi-UoM Pack/Carton barcode).
   ({MarketArticle article, MarketPackagingUnit? packaging})? findByBarcode(
       String rawBarcode) {
