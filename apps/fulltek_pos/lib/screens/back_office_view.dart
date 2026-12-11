@@ -4190,14 +4190,40 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                   ],
                 ),
                 const SizedBox(height: 10),
-                TextField(
-                  controller: barcodeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Code-Barres EAN / Scanner (optionnel)',
-                    hintText: 'Ex: 6111035001234',
-                    prefixIcon: Icon(Icons.qr_code_scanner_rounded, size: 18),
-                    isDense: true,
-                  ),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 125,
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Référence (auto)',
+                          isDense: true,
+                        ),
+                        child: Text(
+                          existing?.sku ??
+                              'MRC-${(store.ingredients.length + 1).toString().padLeft(3, '0')}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: barcodeCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Code-Barres EAN / Scanner (optionnel)',
+                          hintText: 'Ex: 6111035001234',
+                          prefixIcon:
+                              Icon(Icons.qr_code_scanner_rounded, size: 18),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 Row(

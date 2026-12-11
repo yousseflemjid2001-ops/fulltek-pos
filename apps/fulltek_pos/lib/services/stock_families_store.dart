@@ -62,6 +62,19 @@ class StockFamiliesStore {
     );
   }
 
+  static String nextFamilyCode(String tenantCode) {
+    final families = loadFamilies(tenantCode);
+    int maxSeq = families.length;
+    for (final f in families) {
+      final m = RegExp(r'(\d+)$').firstMatch(f.code);
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n > maxSeq) maxSeq = n;
+      }
+    }
+    return 'FAM-${(maxSeq + 1).toString().padLeft(3, '0')}';
+  }
+
   static void upsertFamily(
     String tenantCode, {
     required String code,
@@ -194,7 +207,8 @@ Future<void> showStockFamiliesManagerDialog(
   PosStore store, {
   VoidCallback? onChanged,
 }) async {
-  final codeCtrl = TextEditingController();
+  final codeCtrl = TextEditingController(
+      text: StockFamiliesStore.nextFamilyCode(store.tenantCode));
   final nameCtrl = TextEditingController();
   String? editingOldCode;
 
@@ -334,8 +348,8 @@ Future<void> showStockFamiliesManagerDialog(
                         controller: codeCtrl,
                         textCapitalization: TextCapitalization.characters,
                         decoration: const InputDecoration(
-                          labelText: 'Code Famille *',
-                          hintText: 'ex: BOIS',
+                          labelText: 'Réf. Famille (auto)',
+                          hintText: 'FAM-001',
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),
@@ -345,9 +359,10 @@ Future<void> showStockFamiliesManagerDialog(
                     Expanded(
                       child: TextField(
                         controller: nameCtrl,
+                        autofocus: true,
                         decoration: const InputDecoration(
                           labelText: 'Désignation Famille *',
-                          hintText: 'ex: Boissons & Eaux',
+                          hintText: 'ex: Produits Laitiers, Boissons...',
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),
@@ -356,18 +371,22 @@ Future<void> showStockFamiliesManagerDialog(
                     const SizedBox(width: 8),
                     FilledButton.icon(
                       onPressed: () {
-                        final c = codeCtrl.text.trim().toUpperCase();
                         final n = nameCtrl.text.trim();
-                        if (c.isEmpty || n.isEmpty) return;
+                        if (n.isEmpty) return;
+                        final c = codeCtrl.text.trim().isEmpty
+                            ? StockFamiliesStore.nextFamilyCode(
+                                store.tenantCode)
+                            : codeCtrl.text.trim().toUpperCase();
                         StockFamiliesStore.upsertFamily(
                           store.tenantCode,
                           code: c,
                           name: n,
                           previousCode: editingOldCode,
                         );
-                        codeCtrl.clear();
                         nameCtrl.clear();
                         editingOldCode = null;
+                        codeCtrl.text =
+                            StockFamiliesStore.nextFamilyCode(store.tenantCode);
                         setD(() {});
                         onChanged?.call();
                       },
