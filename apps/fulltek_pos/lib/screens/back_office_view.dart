@@ -4615,100 +4615,188 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ChoiceChip(
-                    selected: _recipesSubTab == 0,
-                    onSelected: (_) => setState(() => _recipesSubTab = 0),
-                    label: Text('Fiches Articles (${dishes.length})'),
-                  ),
-                  ChoiceChip(
-                    selected: _recipesSubTab == 2,
-                    onSelected: (_) => setState(() => _recipesSubTab = 2),
-                    label: Text(
-                        'Marchandises / Matières 1ères (${store.ingredients.length})'),
-                  ),
-                  ChoiceChip(
-                    selected: _recipesSubTab == 1,
-                    onSelected: (_) => setState(() => _recipesSubTab = 1),
-                    label: Text(
-                        'Sous-Recettes / Sauces (${store.subRecipes.length})'),
-                  ),
-                  ChoiceChip(
-                    selected: _recipesSubTab == 3,
-                    onSelected: (_) => setState(() => _recipesSubTab = 3),
-                    label: const Text('📊 Menu Engineering (Stars & Marges)'),
-                  ),
-                  const SizedBox(width: 4),
-                  _valuationModeToggle(store, p),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.accent,
-                      foregroundColor: Colors.white,
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Ligne 1 : Onglets à gauche · Mode valorisation (PMP / Dernier Achat) aligné à droite
+                Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            ChoiceChip(
+                              showCheckmark: false,
+                              selected: _recipesSubTab == 0,
+                              onSelected: (_) =>
+                                  setState(() => _recipesSubTab = 0),
+                              label: Text('Fiches Articles (${dishes.length})',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                            const SizedBox(width: 6),
+                            ChoiceChip(
+                              showCheckmark: false,
+                              selected: _recipesSubTab == 2,
+                              onSelected: (_) =>
+                                  setState(() => _recipesSubTab = 2),
+                              label: Text(
+                                  'Marchandises / Matières 1ères (${store.ingredients.length})',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                            const SizedBox(width: 6),
+                            ChoiceChip(
+                              showCheckmark: false,
+                              selected: _recipesSubTab == 1,
+                              onSelected: (_) =>
+                                  setState(() => _recipesSubTab = 1),
+                              label: Text(
+                                  'Sous-Recettes (${store.subRecipes.length})',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                            const SizedBox(width: 6),
+                            ChoiceChip(
+                              showCheckmark: false,
+                              selected: _recipesSubTab == 3,
+                              onSelected: (_) =>
+                                  setState(() => _recipesSubTab = 3),
+                              label: const Text('Menu Engineering',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    onPressed: () => _openAddMerchandiseDialog(store),
-                    icon: const Icon(Icons.inventory_2_outlined, size: 17),
-                    label: const Text('+ Nouvelle Marchandise (Stock)'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const Key('merchandise_families_btn'),
-                    onPressed: () => showStockFamiliesManagerDialog(
-                      context,
-                      store,
-                      onChanged: () => setState(() {}),
+                    const SizedBox(width: 10),
+                    _valuationModeToggle(store, p),
+                  ],
+                ),
+                const Divider(height: 16),
+                // Ligne 2 : Barre d'actions uniforme (même hauteur 36px, même rayon 9px)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    SizedBox(
+                      height: 36,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.accent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9)),
+                        ),
+                        onPressed: () => _openAddMerchandiseDialog(store),
+                        icon: const Icon(Icons.inventory_2_outlined, size: 16),
+                        label: const Text('+ Nouvelle Marchandise',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w800)),
+                      ),
                     ),
-                    icon: const Icon(Icons.category_outlined, size: 17),
-                    label: const Text('Familles Marchandises'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const Key('ai_purchase_assistant_btn'),
-                    onPressed: store.ingredients.isEmpty
-                        ? null
-                        : () => _openAiPurchaseAssistantDialog(store),
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-                    label: const Text('Assistant IA Commandes'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      if (store.ingredients.isEmpty) {
-                        _openAddMerchandiseDialog(store);
-                      } else {
-                        _openSubRecipeDialog(store);
-                      }
-                    },
-                    icon: const Icon(Icons.soup_kitchen_outlined, size: 17),
-                    label: const Text('Sous-Recette'),
-                  ),
-                  ElevatedButton.icon(
-                    onPressed: dishes.isEmpty
-                        ? null
-                        : () {
-                            if (store.ingredients.isEmpty) {
-                              _openAddMerchandiseDialog(store);
-                            } else {
-                              _openAddRecipeBomDialog(store);
-                            }
-                          },
-                    icon: const Icon(Icons.add_link_rounded, size: 17),
-                    label: const Text('Lier Marchandise → Article'),
-                  ),
-                ],
-              ),
-            ],
+                    SizedBox(
+                      height: 36,
+                      child: OutlinedButton.icon(
+                        key: const Key('merchandise_families_btn'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9)),
+                        ),
+                        onPressed: () => showStockFamiliesManagerDialog(
+                          context,
+                          store,
+                          onChanged: () => setState(() {}),
+                        ),
+                        icon: const Icon(Icons.category_outlined, size: 16),
+                        label: const Text('Familles Marchandises',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    SizedBox(
+                      height: 36,
+                      child: OutlinedButton.icon(
+                        key: const Key('ai_purchase_assistant_btn'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9)),
+                        ),
+                        onPressed: store.ingredients.isEmpty
+                            ? null
+                            : () => _openAiPurchaseAssistantDialog(store),
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                        label: const Text('Assistant IA Commandes',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    SizedBox(
+                      height: 36,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9)),
+                        ),
+                        onPressed: () {
+                          if (store.ingredients.isEmpty) {
+                            _openAddMerchandiseDialog(store);
+                          } else {
+                            _openSubRecipeDialog(store);
+                          }
+                        },
+                        icon: const Icon(Icons.soup_kitchen_outlined, size: 16),
+                        label: const Text('Sous-Recette',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    SizedBox(
+                      height: 36,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.primary,
+                          foregroundColor: p.onPrimary,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9)),
+                        ),
+                        onPressed: dishes.isEmpty
+                            ? null
+                            : () {
+                                if (store.ingredients.isEmpty) {
+                                  _openAddMerchandiseDialog(store);
+                                } else {
+                                  _openAddRecipeBomDialog(store);
+                                }
+                              },
+                        icon: const Icon(Icons.add_link_rounded, size: 16),
+                        label: const Text('Lier Marchandise → Article',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           Expanded(
@@ -5117,100 +5205,153 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
-                                    Text('${d.icon} ${d.nameFr}',
+                                    // Col 1: Nom du plat (largeur flexible)
+                                    Expanded(
+                                      flex: 3,
+                                      child: Text(
+                                        '${d.icon} ${d.nameFr}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                             fontWeight: FontWeight.w800,
-                                            fontSize: 14,
-                                            color: p.textPrimary)),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 6,
-                                      children: [
-                                        _kpiChip(
-                                            'Vente TTC',
-                                            '${d.priceMru.toStringAsFixed(0)} MRU',
-                                            p.primary,
-                                            p),
-                                        _kpiChip(
-                                            'Coût Matière',
-                                            '${cost.toStringAsFixed(1)} MRU',
-                                            p.warning,
-                                            p),
-                                        _kpiChip(
-                                            'Marge HT',
-                                            '${marginMru.toStringAsFixed(0)} MRU (Food Cost ${foodCostPct.toStringAsFixed(1)}%)',
-                                            badgeColor,
-                                            p),
-                                        OutlinedButton.icon(
-                                          style: OutlinedButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
-                                          ),
-                                          onPressed: () {
-                                            if (store.ingredients.isEmpty) {
-                                              _openAddMerchandiseDialog(store);
-                                            } else {
-                                              _openAddRecipeBomDialog(
-                                                store,
-                                                preselectedProduct: d,
-                                              );
-                                            }
-                                          },
-                                          icon: const Icon(Icons.add, size: 15),
-                                          label: const Text('+ Marchandise',
-                                              style: TextStyle(fontSize: 11.5)),
+                                            fontSize: 13.5,
+                                            color: p.textPrimary),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    // Col 2: Vente TTC (largeur fixe alignée)
+                                    SizedBox(
+                                      width: 98,
+                                      child: _kpiChip(
+                                          'TTC',
+                                          '${d.priceMru.toStringAsFixed(0)} MRU',
+                                          p.primary,
+                                          p),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    // Col 3: Coût Matière (largeur fixe alignée)
+                                    SizedBox(
+                                      width: 102,
+                                      child: _kpiChip(
+                                          'Coût',
+                                          '${cost.toStringAsFixed(1)} MRU',
+                                          p.warning,
+                                          p),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    // Col 4: Marge HT & Food Cost % (largeur fixe alignée)
+                                    SizedBox(
+                                      width: 158,
+                                      child: _kpiChip(
+                                          'Marge',
+                                          '${marginMru.toStringAsFixed(0)} MRU (${foodCostPct.toStringAsFixed(0)}%)',
+                                          badgeColor,
+                                          p),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    // Col 5: Boutons d'action de largeur fixe parfaitement alignés en colonne
+                                    SizedBox(
+                                      width: 112,
+                                      height: 32,
+                                      child: OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8)),
                                         ),
-                                        if (lines.isEmpty)
-                                          OutlinedButton.icon(
-                                            style: OutlinedButton.styleFrom(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                            ),
-                                            onPressed: () =>
-                                                _quickLink1to1Merchandise(
-                                                    store, d),
-                                            icon: const Icon(
-                                                Icons.link_rounded,
-                                                size: 15),
-                                            label: const Text('Revente 1:1',
-                                                style:
-                                                    TextStyle(fontSize: 11.5)),
-                                          ),
-                                        OutlinedButton.icon(
-                                          style: OutlinedButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
-                                          ),
-                                          onPressed: () =>
-                                              _openTechSheetMetaDialog(store, d),
-                                          icon: const Icon(
-                                              Icons.edit_note_rounded,
-                                              size: 15),
-                                          label: Text(
-                                              allergens.isNotEmpty
-                                                  ? 'Étapes (${allergens.length} allerg.)'
-                                                  : 'Étapes & Allergènes',
-                                              style: const TextStyle(
-                                                  fontSize: 11.5)),
+                                        onPressed: () {
+                                          if (store.ingredients.isEmpty) {
+                                            _openAddMerchandiseDialog(store);
+                                          } else {
+                                            _openAddRecipeBomDialog(
+                                              store,
+                                              preselectedProduct: d,
+                                            );
+                                          }
+                                        },
+                                        icon: const Icon(Icons.add, size: 14),
+                                        label: const Text('Matière',
+                                            style: TextStyle(fontSize: 11)),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    SizedBox(
+                                      width: 96,
+                                      height: 32,
+                                      child: lines.isEmpty
+                                          ? OutlinedButton.icon(
+                                              style: OutlinedButton.styleFrom(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 6),
+                                                shape: RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8)),
+                                              ),
+                                              onPressed: () =>
+                                                  _quickLink1to1Merchandise(
+                                                      store, d),
+                                              icon: const Icon(
+                                                  Icons.link_rounded,
+                                                  size: 14),
+                                              label: const Text('1:1',
+                                                  style:
+                                                      TextStyle(fontSize: 11)),
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    SizedBox(
+                                      width: 92,
+                                      height: 32,
+                                      child: OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6),
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8)),
                                         ),
-                                        FilledButton.icon(
-                                          style: FilledButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
-                                            backgroundColor: p.primary,
-                                            foregroundColor: p.onPrimary,
-                                          ),
-                                          onPressed: () => _printDishTechSheetA4(
-                                              store, d, lines, cost),
-                                          icon: const Icon(Icons.print_rounded,
-                                              size: 15),
-                                          label: const Text('Fiche A4',
-                                              style: TextStyle(fontSize: 11.5)),
+                                        onPressed: () =>
+                                            _openTechSheetMetaDialog(store, d),
+                                        icon: const Icon(
+                                            Icons.edit_note_rounded,
+                                            size: 14),
+                                        label: Text(
+                                            allergens.isNotEmpty
+                                                ? 'Étapes (${allergens.length})'
+                                                : 'Étapes',
+                                            style:
+                                                const TextStyle(fontSize: 11)),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    SizedBox(
+                                      width: 94,
+                                      height: 32,
+                                      child: FilledButton.icon(
+                                        style: FilledButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8),
+                                          backgroundColor: p.primary,
+                                          foregroundColor: p.onPrimary,
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(8)),
                                         ),
-                                      ],
+                                        onPressed: () => _printDishTechSheetA4(
+                                            store, d, lines, cost),
+                                        icon: const Icon(Icons.print_rounded,
+                                            size: 14),
+                                        label: const Text('Fiche A4',
+                                            style: TextStyle(fontSize: 11)),
+                                      ),
                                     ),
                                   ],
                                 ),
