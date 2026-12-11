@@ -233,7 +233,9 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
                             children: [
                               FullTekLogo(
                                 size: 56,
-                                variant: isHotel ? 'Hotel' : 'Resto',
+                                variant: isHotel
+                                    ? 'Hotel'
+                                    : (isMarket ? 'Market' : 'Resto'),
                                 forceDarkBackground: isHotel,
                               ),
                               if (isHotel) ...[
@@ -439,6 +441,40 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
                                         fontSize: 14.5),
                                   ),
                                 ),
+                                if (isMarket) ...[
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
+                                    key: const Key('market_demo_mode_btn'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFF10B981),
+                                      side: BorderSide(
+                                          color: const Color(0xFF10B981)
+                                              .withValues(alpha: 0.65),
+                                          width: 1.3),
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 13),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(14)),
+                                    ),
+                                    onPressed: _busy
+                                        ? null
+                                        : () =>
+                                            store.enterMarketDemoWorkspace(),
+                                    icon: const Icon(Icons.storefront_rounded,
+                                        size: 18),
+                                    label: Text(
+                                      lang == 'ar'
+                                          ? 'تجربة وضع العرض السوبرماركت (فوري)'
+                                          : (lang == 'en'
+                                              ? 'Try Instant Market Demo (No Password)'
+                                              : 'Tester en Mode Démo Market (Instantané)'),
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5),
+                                    ),
+                                  ),
+                                ],
                                 if (isHotel) ...[
                                   const SizedBox(height: 10),
                                   OutlinedButton.icon(
@@ -476,6 +512,31 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
                         ),
                       ),
 
+                      if (isMarket) ...[
+                        const SizedBox(height: 16),
+                        FadeTransition(
+                          opacity: _pillsFade,
+                          child: Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: const [
+                              _HotelFeaturePill(
+                                  icon: Icons.qr_code_scanner_rounded,
+                                  label: 'Scanner EAN-13'),
+                              _HotelFeaturePill(
+                                  icon: Icons.scale_rounded,
+                                  label: 'Balances PLU'),
+                              _HotelFeaturePill(
+                                  icon: Icons.inventory_2_rounded,
+                                  label: 'Multi-Packs & DLC'),
+                              _HotelFeaturePill(
+                                  icon: Icons.local_offer_rounded,
+                                  label: 'Promotions & ERP'),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (isHotel) ...[
                         const SizedBox(height: 16),
                         FadeTransition(

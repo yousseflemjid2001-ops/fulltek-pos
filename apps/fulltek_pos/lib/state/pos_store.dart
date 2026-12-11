@@ -2748,6 +2748,26 @@ class PosStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Instant offline demo entry for `market.full-tek.com` (Full·Tek Market).
+  void enterMarketDemoWorkspace() {
+    if (staff.isEmpty) {
+      _seedMauritanianRestaurantData();
+    }
+    accountLoggedIn = true;
+    accountOffline = true;
+    cloudConnected = false;
+    tenantName = 'Supermarché Full·Tek (Démo)';
+    tenantCode = 'MARKET_DEMO';
+    tenantModule = 'market';
+    final owner = staff.firstWhere(
+      (s) => s.role == PosRole.owner,
+      orElse: () => staff.first,
+    );
+    _currentStaff = owner;
+    market.bindTenant(tenantCode);
+    notifyListeners();
+  }
+
   void logoutAccount() {
     accountLoggedIn = false;
     cloudJwtToken = null;
