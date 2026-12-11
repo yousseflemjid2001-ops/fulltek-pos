@@ -3937,11 +3937,20 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   ? null
                   : () async {
                       setD(() => isSaving = true);
+                      var cleanUrl = imgCtrl.text.trim();
+                      if (cleanUrl.contains('google.') &&
+                          cleanUrl.contains('imgurl=')) {
+                        final extracted =
+                            Uri.tryParse(cleanUrl)?.queryParameters['imgurl'];
+                        if (extracted != null && extracted.trim().isNotEmpty) {
+                          cleanUrl = extracted.trim();
+                        }
+                      }
                       await store.saveCategory(
                         existingId: cat.id,
                         nameFr: nameCtrl.text,
                         icon: iconCtrl.text,
-                        imageUrl: imgCtrl.text,
+                        imageUrl: cleanUrl,
                       );
                       if (ctx.mounted) Navigator.of(ctx).pop();
                     },
@@ -4367,6 +4376,43 @@ class _PosRegisterViewState extends State<PosRegisterView> {
       return _catalogInner(store, p, showTopTabs: true);
     }
     final i18n = store.i18n;
+    String unwrapGoogleImg(String raw) {
+      final s = raw.trim();
+      if (s.contains('google.') && s.contains('imgurl=')) {
+        final extracted = Uri.tryParse(s)?.queryParameters['imgurl'];
+        if (extracted != null && extracted.trim().isNotEmpty) {
+          return extracted.trim();
+        }
+      }
+      return s;
+    }
+
+    String defaultAssetForCategory(String label) {
+      final l = label.toLowerCase();
+      if (l.contains('grill') || l.contains('viand') || l.contains('mechoui')) {
+        return 'assets/images/menu/resto_mechoui.jpg';
+      }
+      if (l.contains('sandwich') || l.contains('burger') || l.contains('tacos')) {
+        return 'assets/images/menu/burger_chameau.jpg';
+      }
+      if (l.contains('pizza') || l.contains('chawarma') || l.contains('snack')) {
+        return 'assets/images/menu/chawarma_royal.jpg';
+      }
+      if (l.contains('poulet') || l.contains('volaille')) {
+        return 'assets/images/menu/poulet_braise.jpg';
+      }
+      if (l.contains('chaud') || l.contains('cafe') || l.contains('café') || l.contains('thé') || l.contains('the')) {
+        return 'assets/images/menu/the_saharien.jpg';
+      }
+      if (l.contains('jus') || l.contains('boisson')) {
+        return 'assets/images/menu/bissap.jpg';
+      }
+      if (l.contains('salade') || l.contains('entr')) {
+        return 'assets/images/menu/salade_fatouche.jpg';
+      }
+      return 'assets/images/menu/resto_thieboudienne.jpg';
+    }
+
     Widget railItem({
       required String id,
       required String icon,
@@ -4375,7 +4421,22 @@ class _PosRegisterViewState extends State<PosRegisterView> {
       MenuCategory? category,
     }) {
       final sel = _selectedCategoryId == id;
-      final cleanImg = imageUrl.trim();
+      var cleanImg = unwrapGoogleImg(imageUrl);
+      if (cleanImg.isEmpty && category != null) {
+        // Fallback 1: use first dish photo in this category
+        for (final item in store.menuItems) {
+          if (item.categoryId == category.id &&
+              item.imageUrl.trim().isNotEmpty) {
+            cleanImg = unwrapGoogleImg(item.imageUrl);
+            break;
+          }
+        }
+        // Fallback 2: bundled local food photo matching category name
+        if (cleanImg.isEmpty) {
+          cleanImg = defaultAssetForCategory(label);
+        }
+      }
+      final fallbackAsset = defaultAssetForCategory(label);
       Widget thumb;
       if (cleanImg.isNotEmpty) {
         final isNet = cleanImg.startsWith('http://') ||
@@ -4390,8 +4451,12 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 ? Image.network(
                     cleanImg,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) =>
-                        Center(child: Text(icon, style: const TextStyle(fontSize: 20))),
+                    errorBuilder: (_, _, _) => Image.asset(
+                      fallbackAsset,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Center(
+                          child: Text(icon, style: const TextStyle(fontSize: 20))),
+                    ),
                   )
                 : Image.asset(
                     cleanImg,
