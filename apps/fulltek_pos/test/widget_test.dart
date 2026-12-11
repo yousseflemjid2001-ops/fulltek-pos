@@ -9,6 +9,7 @@ import 'package:fulltek_pos/models/backoffice_models.dart';
 import 'package:fulltek_pos/models/market_models.dart';
 import 'package:fulltek_pos/models/pos_models.dart';
 import 'package:fulltek_pos/services/http_bridge.dart';
+import 'package:fulltek_pos/services/market_label_scale_service.dart';
 import 'package:fulltek_pos/services/receipt_formatter.dart';
 import 'package:fulltek_pos/state/pos_store.dart';
 import 'package:fulltek_pos/theme/fulltek_themes.dart';
@@ -2081,6 +2082,84 @@ END:VCALENDAR''';
       expect(top.first.qtyBase, closeTo(5.0, 0.01));
       expect(mkt.totalSalesRevenueMru, closeTo(artAfterBr.retailPriceMru * 5.0, 0.01));
       expect(mkt.salesByRayon(), isNotEmpty);
+    });
+
+    test(
+        'Full-Tek Market M3: EAN-13 SVG vectoriel, Étiquettes Gondoles A4/Thermique/Promo & Export PLU Balances (Dibal/Rongta/Aclas)',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+      final eau = mkt.articles.firstWhere((a) => a.sku == 'ART-00001');
+
+      // 1. EAN-13 Check digit & 95-module bit pattern + SVG
+      final ean = MarketLabelScaleService.normalizeToEan13('613000100001');
+      expect(ean.length, 13);
+      expect(MarketLabelScaleService.encodeEan13Bits(ean).length, 95);
+      final svg = MarketLabelScaleService.buildEan13Svg(ean);
+      expect(svg, contains('<svg'));
+      expect(svg, contains('<rect'));
+
+      // 2. Shelf Labels HTML (A4 Gondola, Thermal 58x40, A4 Promo)
+      final htmlA4 = MarketLabelScaleService.buildShelfLabelsHtml(
+        items: [(article: eau, copies: 2, promoPriceMru: null)],
+        format: 'A4_GONDOLA',
+        storeName: 'Supermarché Nouakchott',
+      );
+      expect(htmlA4, contains('Supermarché Nouakchott'));
+      expect(htmlA4, contains('<svg'));
+
+      final htmlThermal = MarketLabelScaleService.buildShelfLabelsHtml(
+        items: [(article: eau, copies: 1, promoPriceMru: null)],
+        format: 'THERMAL_58X40',
+        storeName: 'Supermarché Nouakchott',
+      );
+      expect(htmlThermal, contains('58mm 40mm'));
+
+      final htmlPromo = MarketLabelScaleService.buildShelfLabelsHtml(
+        items: [(article: eau, copies: 1, promoPriceMru: 20.0)],
+        format: 'A4_PROMO',
+        storeName: 'Supermarché Nouakchott',
+      );
+      expect(htmlPromo, contains('old-price'));
+      expect(htmlPromo, contains('-20%'));
+
+      // 3. Scale PLU Exports (Dibal / Rongta / Aclas)
+      final dibal = MarketLabelScaleService.exportScalePluCsv(
+        articles: mkt.articles,
+        scaleBrand: 'DIBAL',
+        barcodePrefix: 22,
+      );
+      expect(dibal, contains('PLU;EAN_PREFIX;NAME;PRICE_MRU'));
+      expect(dibal, contains('00105;22;'));
+
+      final rongta = MarketLabelScaleService.exportScalePluCsv(
+        articles: mkt.articles,
+        scaleBrand: 'RONGTA',
+        barcodePrefix: 22,
+      );
+      expect(rongta, contains('Hotkey,Name,LFCode,Code,BarcodeType'));
+      expect(rongta, contains('00105,00105,22,'));
+
+      final aclas = MarketLabelScaleService.exportScalePluCsv(
+        articles: mkt.articles,
+        scaleBrand: 'ACLAS',
+        barcodePrefix: 22,
+      );
+      expect(aclas, contains('PLU,ItemCode,Name,UnitPrice,Unit,Flag'));
+      expect(aclas, contains('00105,'));
+
+      // 4. Round-trip generated scale barcode -> decoded by MarketStore POS scanner
+      final sampleBc = MarketLabelScaleService.generateSampleScaleBarcode(
+        pluCode: '0105',
+        weightKg: 1.750,
+        prefix: 22,
+      );
+      expect(sampleBc.length, 13);
+      final decoded = mkt.decodeAndResolveScan(sampleBc);
+      expect(decoded, isNotNull);
+      expect(decoded!.fromScaleBarcode, isTrue);
+      expect(decoded.article.pluCode, '0105');
+      expect(decoded.qty, closeTo(1.750, 0.001));
     });
   });
 }

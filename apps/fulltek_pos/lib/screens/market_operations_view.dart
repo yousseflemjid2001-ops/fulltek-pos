@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/market_models.dart';
+import '../services/export_helper.dart';
+import '../services/market_label_scale_service.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
-/// Full·Tek Market M1 + M2 Operations Hub:
+/// Full·Tek Market M1 + M2 + M3 Operations Hub:
 /// - Tab 1: Réceptions & Achats (BR) — Scan EAN-13, Multi-UoM, Auto-PMP, Lots/DLC, 401
 /// - Tab 2: Alertes Lots & DLC (FEFO) — Expirés, Expirent bientôt, Rotation FEFO
 /// - Tab 3: Ventes par Article, Marges & Carte de Stock (Journal des Mouvements)
+/// - Tab 4: Étiquettes Gondoles / Code-Barres (A4 & Thermique) & Export PLU Balances (Dibal / Rongta / Aclas)
 class MarketOperationsView extends StatefulWidget {
   final PosStore store;
   const MarketOperationsView({super.key, required this.store});
@@ -17,9 +21,17 @@ class MarketOperationsView extends StatefulWidget {
 }
 
 class _MarketOperationsViewState extends State<MarketOperationsView> {
-  int _tabIndex = 0; // 0: BR, 1: FEFO DLC, 2: Stats & Carte de Stock
+  int _tabIndex = 0; // 0: BR, 1: FEFO DLC, 2: Stats & Carte, 3: Étiquettes & Balances
   String _stockCardArticleFilter = 'ALL';
   String _stockCardTypeFilter = 'ALL'; // ALL | RECEPTION | SALE | ADJUSTMENT
+
+  // M3 State — Labels & Scales
+  String _labelFormat = 'A4_GONDOLA'; // A4_GONDOLA | THERMAL_58X40 | A4_PROMO
+  String _labelRayonFilter = 'ALL';
+  double _labelPromoDiscountPct = 15.0;
+  final Map<String, int> _labelCopies = {}; // articleId -> copies (>=1 selected)
+  String _scaleBrand = 'DIBAL'; // DIBAL | RONGTA | ACLAS
+  int _scalePrefix = 22;
 
   MarketStore get _mkt => widget.store.market;
 
@@ -127,6 +139,12 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                         icon: Icons.bar_chart_rounded,
                         label: 'Ventes, Marges & Carte Stock',
                       ),
+                      _tabChip(
+                        p: p,
+                        index: 3,
+                        icon: Icons.qr_code_2_rounded,
+                        label: 'Étiquettes & Balances PLU',
+                      ),
                     ],
                   ),
                 ],
@@ -137,7 +155,8 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
               child: switch (_tabIndex) {
                 0 => _buildReceiptsTab(p),
                 1 => _buildLotsFefoTab(p),
-                _ => _buildAnalyticsAndStockCardTab(p),
+                2 => _buildAnalyticsAndStockCardTab(p),
+                _ => _buildLabelsAndScalesTab(p),
               },
             ),
           ],
@@ -1757,6 +1776,594 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
           ),
         ],
       ),
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 4 — M3 : ÉTIQUETTES GONDOLES / CODE-BARRES & EXPORT PLU BALANCES
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildLabelsAndScalesTab(PosPalette p) {
+    final filteredArticles = _mkt.articles.where((a) {
+      if (_labelRayonFilter != 'ALL' && a.rayonId != _labelRayonFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final selectedEntries =
+        <({MarketArticle article, int copies, double? promoPriceMru})>[];
+    for (final a in _mkt.articles) {
+      final qty = _labelCopies[a.id] ?? 0;
+      if (qty > 0) {
+        final promoPrice = _labelFormat == 'A4_PROMO'
+            ? (a.retailPriceMru * (1 - _labelPromoDiscountPct / 100.0))
+                .roundToDouble()
+            : null;
+        selectedEntries.add(
+          (article: a, copies: qty, promoPriceMru: promoPrice),
+        );
+      }
+    }
+    final totalLabelsCount =
+        selectedEntries.fold<int>(0, (s, e) => s + e.copies);
+
+    final weighedArticles = _mkt.articles
+        .where((a) => a.isWeighed || a.pluCode.trim().isNotEmpty)
+        .toList();
+
+    final storeName = widget.store.tenantName.trim().isNotEmpty
+        ? widget.store.tenantName.trim()
+        : 'Full·Tek Market';
+
+    void printOrDownloadLabels({required bool downloadOnly}) {
+      if (selectedEntries.isEmpty) {
+        _toast('Cochez au moins un article pour générer les étiquettes.',
+            isError: true);
+        return;
+      }
+      final html = MarketLabelScaleService.buildShelfLabelsHtml(
+        items: selectedEntries,
+        format: _labelFormat,
+        storeName: storeName,
+        rayonResolver: (a) => _mkt.nodeById(a.rayonId)?.nameFr ?? '',
+      );
+      final title = _labelFormat == 'THERMAL_58X40'
+          ? 'Étiquettes Thermiques 58×40 — $storeName'
+          : (_labelFormat == 'A4_PROMO'
+              ? 'Étiquettes Promo A4 — $storeName'
+              : 'Planche Étiquettes Gondoles A4 — $storeName');
+      if (downloadOnly) {
+        final ok = downloadTextFile(
+          'etiquettes_${_labelFormat.toLowerCase()}.html',
+          '<!DOCTYPE html><html><head><meta charset="utf-8"><title>$title</title></head><body>$html</body></html>',
+          mimeType: 'text/html;charset=utf-8',
+        );
+        _toast(ok
+            ? '✅ Fichier HTML téléchargé ($totalLabelsCount étiquettes).'
+            : 'Téléchargement HTML non supporté sur cette plateforme.',
+            isError: !ok);
+      } else {
+        final ok = printReportA4Html(title, html);
+        _toast(ok
+            ? '🖨️ Fenêtre d’impression ouverte ($totalLabelsCount étiquettes).'
+            : 'Impression navigateur non disponible.',
+            isError: !ok);
+      }
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // LEFT: Étiquettes Gondoles & Code-Barres EAN-13
+        Expanded(
+          flex: 6,
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Toolbar
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(11)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.local_offer_rounded,
+                              size: 18, color: Color(0xFF10B981)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Étiquettes Gondoles & Code-Barres EAN-13 ($totalLabelsCount sélect.)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                  color: p.textPrimary),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              setState(() {
+                                for (final a in filteredArticles) {
+                                  _labelCopies[a.id] =
+                                      (_labelCopies[a.id] ?? 0) > 0
+                                          ? _labelCopies[a.id]!
+                                          : 1;
+                                }
+                              });
+                            },
+                            child: const Text('Tout cocher'),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                setState(() => _labelCopies.clear()),
+                            child: const Text('Vider'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Planche A4 (70×38mm)'),
+                            selected: _labelFormat == 'A4_GONDOLA',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'A4_GONDOLA'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Thermique 58×40mm'),
+                            selected: _labelFormat == 'THERMAL_58X40',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'THERMAL_58X40'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Promo A4 (Jaune/Rouge)'),
+                            selected: _labelFormat == 'A4_PROMO',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'A4_PROMO'),
+                          ),
+                          SizedBox(
+                            width: 170,
+                            child: DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                value: _labelRayonFilter,
+                                isDense: true,
+                                isExpanded: true,
+                                style: TextStyle(
+                                    fontSize: 12, color: p.textPrimary),
+                                items: [
+                                  const DropdownMenuItem(
+                                      value: 'ALL',
+                                      child: Text('Tous les rayons')),
+                                  ..._mkt.rayons.map((r) => DropdownMenuItem(
+                                        value: r.id,
+                                        child: Text(r.nameFr,
+                                            overflow: TextOverflow.ellipsis),
+                                      )),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() => _labelRayonFilter = v);
+                                  }
+                                },
+                              ),
+                            ),
+                          ),
+                          if (_labelFormat == 'A4_PROMO')
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('Remise :',
+                                    style: TextStyle(
+                                        fontSize: 11.5, color: p.textMuted)),
+                                const SizedBox(width: 4),
+                                DropdownButton<double>(
+                                  value: _labelPromoDiscountPct,
+                                  isDense: true,
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 5.0, child: Text('-5%')),
+                                    DropdownMenuItem(
+                                        value: 10.0, child: Text('-10%')),
+                                    DropdownMenuItem(
+                                        value: 15.0, child: Text('-15%')),
+                                    DropdownMenuItem(
+                                        value: 20.0, child: Text('-20%')),
+                                    DropdownMenuItem(
+                                        value: 30.0, child: Text('-30%')),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(
+                                          () => _labelPromoDiscountPct = v);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                // Article Checklist
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: filteredArticles.length,
+                    separatorBuilder: (_, __) =>
+                        Divider(height: 1, color: p.border),
+                    itemBuilder: (_, idx) {
+                      final a = filteredArticles[idx];
+                      final copies = _labelCopies[a.id] ?? 0;
+                      final selected = copies > 0;
+                      final ean = MarketLabelScaleService.normalizeToEan13(
+                        a.primaryBarcode.trim().isNotEmpty
+                            ? a.primaryBarcode.trim()
+                            : a.sku,
+                      );
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        child: Row(
+                          children: [
+                            Checkbox(
+                              value: selected,
+                              activeColor: const Color(0xFF10B981),
+                              onChanged: (v) {
+                                setState(() {
+                                  if (v == true) {
+                                    _labelCopies[a.id] = 1;
+                                  } else {
+                                    _labelCopies.remove(a.id);
+                                  }
+                                });
+                              },
+                            ),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    a.nameFr,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                        color: p.textPrimary),
+                                  ),
+                                  Text(
+                                    '${a.sku} · EAN-13 : $ean · ${a.retailPriceMru.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                        fontSize: 11, color: p.textMuted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (selected)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(
+                                        Icons.remove_circle_outline,
+                                        size: 18),
+                                    onPressed: () {
+                                      setState(() {
+                                        if (copies <= 1) {
+                                          _labelCopies.remove(a.id);
+                                        } else {
+                                          _labelCopies[a.id] = copies - 1;
+                                        }
+                                      });
+                                    },
+                                  ),
+                                  Text('$copies',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          color: p.textPrimary)),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.add_circle_outline,
+                                        size: 18),
+                                    onPressed: () => setState(
+                                        () => _labelCopies[a.id] = copies + 1),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                // Bottom Print / Download Bar
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(11)),
+                    border: Border(top: BorderSide(color: p.border)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Code-barres vectoriels EAN-13 ISO/IEC 15420 scannables.',
+                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            printOrDownloadLabels(downloadOnly: true),
+                        icon: const Icon(Icons.download_rounded, size: 17),
+                        label: const Text('HTML'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF10B981),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () =>
+                            printOrDownloadLabels(downloadOnly: false),
+                        icon: const Icon(Icons.print_rounded, size: 17),
+                        label: Text('Imprimer ($totalLabelsCount)'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        // RIGHT: Export PLU Balances (Dibal · Rongta · Aclas)
+        Expanded(
+          flex: 5,
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(11)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.scale_rounded,
+                              size: 18, color: Color(0xFF0EA5E9)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Export PLU Balances (${weighedArticles.length} articles)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                  color: p.textPrimary),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Dibal (D-900/M-500)'),
+                            selected: _scaleBrand == 'DIBAL',
+                            onSelected: (_) =>
+                                setState(() => _scaleBrand = 'DIBAL'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Rongta (RLS1000/1100)'),
+                            selected: _scaleBrand == 'RONGTA',
+                            onSelected: (_) =>
+                                setState(() => _scaleBrand = 'RONGTA'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Aclas (LS2/LS2X)'),
+                            selected: _scaleBrand == 'ACLAS',
+                            onSelected: (_) =>
+                                setState(() => _scaleBrand = 'ACLAS'),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('Préfixe EAN :',
+                                  style: TextStyle(
+                                      fontSize: 11.5, color: p.textMuted)),
+                              const SizedBox(width: 4),
+                              DropdownButton<int>(
+                                value: _scalePrefix,
+                                isDense: true,
+                                items: [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+                                    .map((px) => DropdownMenuItem(
+                                          value: px,
+                                          child: Text('$px'),
+                                        ))
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() => _scalePrefix = v);
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: weighedArticles.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Text(
+                              'Aucun article pesé (ou avec code PLU).\nDéfinissez un article en type « Pesé (Balance) » dans Rayons & Articles.',
+                              textAlign: TextAlign.center,
+                              style:
+                                  TextStyle(color: p.textMuted, fontSize: 12),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: weighedArticles.length,
+                          separatorBuilder: (_, __) =>
+                              Divider(height: 1, color: p.border),
+                          itemBuilder: (_, idx) {
+                            final a = weighedArticles[idx];
+                            final plu = a.pluCode.trim().isNotEmpty
+                                ? a.pluCode.trim().padLeft(5, '0')
+                                : (100 + idx + 1).toString().padLeft(5, '0');
+                            final sampleBarcode = MarketLabelScaleService
+                                .generateSampleScaleBarcode(
+                              pluCode: plu,
+                              weightKg: 1.250,
+                              prefix: _scalePrefix,
+                            );
+                            return ListTile(
+                              dense: true,
+                              leading: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0EA5E9)
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Text(
+                                  'PLU $plu',
+                                  style: const TextStyle(
+                                    color: Color(0xFF0284C7),
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                '${a.nameFr} — ${a.retailPriceMru.toStringAsFixed(0)} MRU/${a.baseUnit}',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12.5,
+                                    color: p.textPrimary),
+                              ),
+                              subtitle: Text(
+                                'Test étiquette 1.250 kg : $sampleBarcode',
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    fontFamily: 'monospace',
+                                    color: p.textMuted),
+                              ),
+                              trailing: IconButton(
+                                tooltip:
+                                    'Copier code-barres test (à scanner en caisse)',
+                                icon: const Icon(Icons.copy_rounded, size: 17),
+                                onPressed: () {
+                                  Clipboard.setData(
+                                      ClipboardData(text: sampleBarcode));
+                                  _toast(
+                                      '📋 Code balance $sampleBarcode copié (testable en Caisse Market).');
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                // Bottom Export Bar
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(11)),
+                    border: Border(top: BorderSide(color: p.border)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Prêt pour Dibal DFS, Rongta RLS1000 & Aclas LS2.',
+                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final csv = MarketLabelScaleService.exportScalePluCsv(
+                            articles: _mkt.articles,
+                            scaleBrand: _scaleBrand,
+                            barcodePrefix: _scalePrefix,
+                          );
+                          Clipboard.setData(ClipboardData(text: csv));
+                          _toast('📋 CSV $_scaleBrand copié dans le presse-papiers.');
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('Copier CSV'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0EA5E9),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () {
+                          final csv = MarketLabelScaleService.exportScalePluCsv(
+                            articles: _mkt.articles,
+                            scaleBrand: _scaleBrand,
+                            barcodePrefix: _scalePrefix,
+                          );
+                          final filename =
+                              'fulltek_plu_${_scaleBrand.toLowerCase()}.csv';
+                          final ok = downloadTextFile(filename, csv);
+                          _toast(
+                            ok
+                                ? '✅ Fichier $filename téléchargé (${weighedArticles.length} PLU).'
+                                : 'Téléchargement CSV non supporté sur cette plateforme.',
+                            isError: !ok,
+                          );
+                        },
+                        icon: const Icon(Icons.download_rounded, size: 17),
+                        label: Text('Exporter $_scaleBrand'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
