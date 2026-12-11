@@ -7,6 +7,7 @@ import '../services/market_label_scale_service.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/pricing_assistants.dart';
 
 /// Full·Tek Market M1 + M2 + M3 Operations Hub:
 /// - Tab 1: Réceptions & Achats (BR) — Scan EAN-13, Multi-UoM, Auto-PMP, Lots/DLC, 401
@@ -313,22 +314,41 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                 sub: 'Recalcul PMP à chaque réception',
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
+            SizedBox(
+              height: 54,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0EA5E9),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: _openContainerImportToReceipt,
+                icon: const Icon(Icons.directions_boat_rounded, size: 20),
+                label: const Text(
+                  'Import Conteneur → BR',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
             SizedBox(
               height: 54,
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF10B981),
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: _openNewGoodsReceiptDialog,
                 icon: const Icon(Icons.add_box_rounded, size: 20),
                 label: const Text(
-                  'Nouveau Bon de Réception (BR)',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                  'Nouveau BR',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5),
                 ),
               ),
             ),
@@ -542,6 +562,66 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
       'VIREMENT' => 'Virement Bancaire',
       _ => mode,
     };
+  }
+
+  Future<void> _openContainerImportToReceipt() async {
+    if (_mkt.articles.isEmpty) {
+      _toast('Créez au moins un article avant un import conteneur.',
+          isError: true);
+      return;
+    }
+    final p = FullTekThemes.paletteOf(context);
+    final res = await showContainerImportAssistantDialog(
+      context: context,
+      palette: p,
+      catalogIngredients: _mkt.articles
+          .map((a) => (id: a.id, name: '${a.sku} · ${a.nameFr}', unit: a.baseUnit))
+          .toList(),
+    );
+    if (res == null || res.lines.isEmpty) return;
+
+    final brLines = <MarketGoodsReceiptLine>[];
+    for (final line in res.lines) {
+      MarketArticle? art =
+          _mkt.articles.where((a) => a.id == line.ingredientId).firstOrNull;
+      if (art == null) {
+        // Auto-create MarketArticle if user typed a new product name inside the container assistant
+        final newArt = MarketArticle(
+          id: 'mkt-imp-${DateTime.now().microsecondsSinceEpoch}-${brLines.length}',
+          sku: _mkt.nextSku,
+          nameFr: line.name,
+          baseUnit: line.unit.isNotEmpty ? line.unit : 'pcs',
+          purchasePriceHtMru: line.landedUnitCostMru,
+          pmpCostMru: line.landedUnitCostMru,
+          retailPriceMru: (line.landedUnitCostMru * 1.20).ceilToDouble(),
+          currentStockBaseUnit: 0,
+        );
+        art = _mkt.upsertArticle(newArt);
+      }
+      brLines.add(
+        MarketGoodsReceiptLine(
+          articleId: art.id,
+          articleName: art.nameFr,
+          uomLabel: art.baseUnit,
+          conversionFactor: 1.0,
+          qtyUom: line.qty,
+          unitCostUomHtMru: line.landedUnitCostMru,
+        ),
+      );
+    }
+
+    final br = _mkt.recordGoodsReceipt(
+      supplierName: 'Import Conteneur (FOB + Douane + Transit)',
+      invoiceRef: res.summaryNote.length > 60
+          ? res.summaryNote.substring(0, 60)
+          : res.summaryNote,
+      paymentMode: 'CREDIT_401',
+      lines: brLines,
+      staffName: widget.store.currentStaff?.name ?? 'Gérant',
+    );
+    _toast(
+      '🚢 ${br.id} créé depuis Import Conteneur — ${brLines.length} article(s), Coût rendu ${res.totalLandedMru.toStringAsFixed(0)} MRU (PMP & Stock mis à jour).',
+    );
   }
 
   Future<void> _openNewGoodsReceiptDialog() async {

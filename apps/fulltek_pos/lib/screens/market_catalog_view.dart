@@ -5,6 +5,7 @@ import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
+import '../widgets/pricing_assistants.dart';
 
 /// Full·Tek Market — Étape 1 (Rayons / Familles / Sous-Familles / Marques / TVA)
 /// & Étape 2 (Fiche Article Supermarché Pro MDM en 5 Onglets).
@@ -1591,6 +1592,115 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                           SingleChildScrollView(
                             child: Column(
                               children: [
+                                // Assistants Pro : Prix d'Achat/Conteneur & Prix de Vente (comme dans Resto)
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              const Color(0xFF0EA5E9),
+                                          side: BorderSide(
+                                              color: const Color(0xFF0EA5E9)
+                                                  .withValues(alpha: 0.55)),
+                                        ),
+                                        icon: const Icon(
+                                            Icons.calculate_rounded,
+                                            size: 17),
+                                        label: const Text(
+                                          'Aide Prix Achat / Conteneur',
+                                          style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                        onPressed: () async {
+                                          final computedCost =
+                                              await showPurchasePriceAssistantDialog(
+                                            context: ctx,
+                                            palette: p,
+                                            articleName: nameFrCtrl.text.trim(),
+                                            unitLabel: baseUnit,
+                                            initialUnitCostMru: curBuy,
+                                            currentStock: double.tryParse(
+                                                    stockCtrl.text.trim()) ??
+                                                0,
+                                            currentPmpMru: curPmp,
+                                          );
+                                          if (computedCost != null &&
+                                              computedCost > 0) {
+                                            setD(() {
+                                              buyCtrl.text = computedCost
+                                                  .toStringAsFixed(2);
+                                              if (curPmp <= 0) {
+                                                pmpCtrl.text = computedCost
+                                                    .toStringAsFixed(2);
+                                              }
+                                            });
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              const Color(0xFF10B981),
+                                          side: BorderSide(
+                                              color: const Color(0xFF10B981)
+                                                  .withValues(alpha: 0.55)),
+                                        ),
+                                        icon: const Icon(
+                                            Icons.sell_rounded,
+                                            size: 17),
+                                        label: const Text(
+                                          'Aide Prix Vente (Détail/Gros)',
+                                          style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                        onPressed: () async {
+                                          final res =
+                                              await showSellingPriceAssistantDialog(
+                                            context: ctx,
+                                            palette: p,
+                                            articleName: nameFrCtrl.text.trim(),
+                                            baseCostMru: effCost,
+                                            lastPurchaseCostMru: curBuy > 0
+                                                ? curBuy
+                                                : null,
+                                            defaultTvaPercent: curVat,
+                                            isRestoDish: false,
+                                            allowVipApply: false,
+                                          );
+                                          if (res != null) {
+                                            setD(() {
+                                              retailCtrl.text = res
+                                                  .retailPriceTtc
+                                                  .toStringAsFixed(0);
+                                              if (res.semiWholesalePriceTtc !=
+                                                      null &&
+                                                  res.semiWholesalePriceTtc! >
+                                                      0) {
+                                                semiPriceCtrl.text = res
+                                                    .semiWholesalePriceTtc!
+                                                    .toStringAsFixed(0);
+                                              }
+                                              if (res.wholesalePriceTtc !=
+                                                      null &&
+                                                  res.wholesalePriceTtc! > 0) {
+                                                wholePriceCtrl.text = res
+                                                    .wholesalePriceTtc!
+                                                    .toStringAsFixed(0);
+                                              }
+                                            });
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
                                 Row(
                                   children: [
                                     Expanded(
