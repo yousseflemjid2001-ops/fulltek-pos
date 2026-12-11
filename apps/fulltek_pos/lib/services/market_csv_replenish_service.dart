@@ -1,0 +1,441 @@
+import '../models/market_models.dart';
+import '../state/market_store.dart';
+
+/// Pure-Dart service for Full·Tek Market M5:
+/// 1. Mass Catalog Export / Import CSV (Excel FR/EN compatible with UTF-8 BOM & ; or , auto-detect)
+/// 2. Automatic Min/Max Replenishment Engine & Printable A4 Supplier Purchase Order (BC)
+class MarketCsvReplenishService {
+  static const String csvHeader =
+      'SKU;NOM_FR;NOM_AR;EAN13;PLU;TYPE;UNITE;RAYON;MARQUE;PRIX_ACHAT_HT;PMP_HT;TVA_PCT;PRIX_DETAIL_TTC;PRIX_DEMI_GROS;PRIX_GROS;STOCK_ACTUEL;STOCK_MIN;STOCK_MAX;ALLEE';
+
+  static String _esc(String s) {
+    final clean = s.replaceAll('\r', ' ').replaceAll('\n', ' ').trim();
+    if (clean.contains(';') || clean.contains('"')) {
+      return '"${clean.replaceAll('"', '""')}"';
+    }
+    return clean;
+  }
+
+  /// Exports the entire Market catalog to an Excel-compatible UTF-8 BOM semicolon CSV.
+  static String exportCatalogCsv(MarketStore mkt) {
+    final buf = StringBuffer('\uFEFF');
+    buf.writeln(csvHeader);
+    for (final a in mkt.articles) {
+      final rayon = mkt.nodeById(a.rayonId)?.nameFr ?? '';
+      final brand = mkt.brandById(a.brandId)?.name ?? '';
+      buf.writeln([
+        _esc(a.sku),
+        _esc(a.nameFr),
+        _esc(a.nameAr),
+        _esc(a.primaryBarcode),
+        _esc(a.pluCode),
+        _esc(a.articleType),
+        _esc(a.baseUnit),
+        _esc(rayon),
+        _esc(brand),
+        a.purchasePriceHtMru.toStringAsFixed(2),
+        a.pmpCostMru.toStringAsFixed(2),
+        a.vatPercent.toStringAsFixed(0),
+        a.retailPriceMru.toStringAsFixed(2),
+        a.semiWholesalePriceMru.toStringAsFixed(2),
+        a.wholesalePriceMru.toStringAsFixed(2),
+        a.currentStockBaseUnit.toStringAsFixed(2),
+        a.minStockAlert.toStringAsFixed(2),
+        a.maxStockTarget.toStringAsFixed(2),
+        _esc(a.aisleLocation),
+      ].join(';'));
+    }
+    return buf.toString();
+  }
+
+  /// Generates a ready-to-fill Excel CSV template with 2 sample lines.
+  static String buildImportTemplateCsv() {
+    return '\uFEFF$csvHeader\n'
+        'ART-00100;Huile Végétale 5L;زيت نباتي 5 لتر;6130009000100;;STANDARD;pcs;Épicerie Salée;Tijirit;310;310;0;360;350;340;40;10;60;Allée 1 · A\n'
+        'ART-00101;Bananes Fraîches;موز طازج;;0109;WEIGHED;kg;Fruits, Légumes & Boucherie (Pesés);;90;90;0;130;0;0;25;5;40;Zone Frais\n';
+  }
+
+  /// Parses a single CSV line handling quoted fields and either `;` or `,`.
+  static List<String> _parseCsvLine(String line, String sep) {
+    final out = <String>[];
+    final cur = StringBuffer();
+    bool inQuotes = false;
+    for (int i = 0; i < line.length; i++) {
+      final ch = line[i];
+      if (ch == '"') {
+        if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+          cur.write('"');
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch == sep && !inQuotes) {
+        out.add(cur.toString().trim());
+        cur.clear();
+      } else {
+        cur.write(ch);
+      }
+    }
+    out.add(cur.toString().trim());
+    return out;
+  }
+
+  static double _parseNum(String raw, [double fallback = 0.0]) {
+    final clean = raw.replaceAll(' ', '').replaceAll(',', '.');
+    return double.tryParse(clean) ?? fallback;
+  }
+
+  /// Mass-imports articles from CSV text (Excel `;` or standard `,`), upserting by SKU or EAN-13.
+  static ({int created, int updated, int skipped, List<String> errors})
+      importCatalogCsv(MarketStore mkt, String rawCsv) {
+    final cleaned = rawCsv.replaceFirst('\uFEFF', '').trim();
+    if (cleaned.isEmpty) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['Fichier CSV vide.']
+      );
+    }
+    final lines = cleaned
+        .split(RegExp(r'\r?\n'))
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    if (lines.length < 2) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['Aucune ligne article trouvée sous l’en-tête.']
+      );
+    }
+
+    final headerLine = lines.first;
+    final sep = ';'.allMatches(headerLine).length >=
+            ','.allMatches(headerLine).length
+        ? ';'
+        : ',';
+    final headers = _parseCsvLine(headerLine, sep)
+        .map((h) => h.toUpperCase().trim())
+        .toList();
+
+    int col(List<String> aliases) {
+      for (final a in aliases) {
+        final idx = headers.indexOf(a);
+        if (idx != -1) return idx;
+      }
+      return -1;
+    }
+
+    final cSku = col(['SKU', 'CODE', 'REF']);
+    final cNameFr = col(['NOM_FR', 'NOM', 'DESIGNATION', 'NAME']);
+    final cNameAr = col(['NOM_AR', 'NAME_AR']);
+    final cEan = col(['EAN13', 'EAN', 'CODE_BARRE', 'BARCODE']);
+    final cPlu = col(['PLU', 'PLU_CODE']);
+    final cType = col(['TYPE', 'ARTICLE_TYPE']);
+    final cUnit = col(['UNITE', 'UNIT', 'BASE_UNIT']);
+    final cRayon = col(['RAYON', 'CATEGORIE', 'CATEGORY']);
+    final cBrand = col(['MARQUE', 'BRAND']);
+    final cBuy = col(['PRIX_ACHAT_HT', 'ACHAT', 'COST']);
+    final cPmp = col(['PMP_HT', 'PMP']);
+    final cVat = col(['TVA_PCT', 'TVA', 'VAT']);
+    final cRetail = col(['PRIX_DETAIL_TTC', 'PRIX_VENTE', 'PRIX', 'PRICE']);
+    final cSemi = col(['PRIX_DEMI_GROS', 'DEMI_GROS']);
+    final cWhole = col(['PRIX_GROS', 'GROS']);
+    final cStock = col(['STOCK_ACTUEL', 'STOCK']);
+    final cMin = col(['STOCK_MIN', 'MIN']);
+    final cMax = col(['STOCK_MAX', 'MAX']);
+    final cAisle = col(['ALLEE', 'EMPLACEMENT', 'AISLE']);
+
+    if (cNameFr == -1) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['Colonne obligatoire NOM_FR (ou NOM) introuvable dans l’en-tête.']
+      );
+    }
+
+    String cell(List<String> row, int idx) =>
+        (idx >= 0 && idx < row.length) ? row[idx].trim() : '';
+
+    int created = 0;
+    int updated = 0;
+    int skipped = 0;
+    final errors = <String>[];
+
+    for (int i = 1; i < lines.length; i++) {
+      final row = _parseCsvLine(lines[i], sep);
+      final nameFr = cell(row, cNameFr);
+      if (nameFr.isEmpty) {
+        skipped++;
+        continue;
+      }
+      final skuRaw = cell(row, cSku);
+      final ean = cell(row, cEan);
+      final retail = _parseNum(cell(row, cRetail), 0);
+      if (retail <= 0) {
+        errors.add('Ligne ${i + 1} ($nameFr) : prix de vente manquant ou <= 0.');
+        skipped++;
+        continue;
+      }
+
+      // Resolve or create Rayon
+      String? rayonId;
+      final rayonName = cell(row, cRayon);
+      if (rayonName.isNotEmpty) {
+        final existingR = mkt.rayons
+            .where((r) => r.nameFr.toLowerCase() == rayonName.toLowerCase())
+            .firstOrNull;
+        if (existingR != null) {
+          rayonId = existingR.id;
+        } else {
+          rayonId = mkt
+              .upsertTaxonomyNode(nameFr: rayonName, level: 1, parentId: null)
+              .id;
+        }
+      }
+
+      // Resolve or create Brand
+      String? brandId;
+      final brandName = cell(row, cBrand);
+      if (brandName.isNotEmpty) {
+        final existingB = mkt.brands
+            .where((b) => b.name.toLowerCase() == brandName.toLowerCase())
+            .firstOrNull;
+        if (existingB != null) {
+          brandId = existingB.id;
+        } else {
+          brandId = mkt.upsertBrand(name: brandName).id;
+        }
+      }
+
+      // Match existing article by SKU or EAN-13
+      MarketArticle? existing;
+      if (skuRaw.isNotEmpty) {
+        existing = mkt.articles
+            .where((a) => a.sku.toLowerCase() == skuRaw.toLowerCase())
+            .firstOrNull;
+      }
+      if (existing == null && ean.isNotEmpty) {
+        existing = mkt.articles
+            .where((a) => a.primaryBarcode.trim() == ean)
+            .firstOrNull;
+      }
+
+      final buyHt = _parseNum(cell(row, cBuy), existing?.purchasePriceHtMru ?? 0);
+      final pmpHt = _parseNum(cell(row, cPmp), buyHt);
+      final vat = _parseNum(cell(row, cVat), existing?.vatPercent ?? 0);
+      final semi =
+          _parseNum(cell(row, cSemi), existing?.semiWholesalePriceMru ?? 0);
+      final whole =
+          _parseNum(cell(row, cWhole), existing?.wholesalePriceMru ?? 0);
+      final stock =
+          _parseNum(cell(row, cStock), existing?.currentStockBaseUnit ?? 0);
+      final minSt = _parseNum(cell(row, cMin), existing?.minStockAlert ?? 5);
+      final maxSt = _parseNum(cell(row, cMax), existing?.maxStockTarget ?? 50);
+      final typeRaw = cell(row, cType).toUpperCase();
+      final artType = (typeRaw == 'WEIGHED' || typeRaw == 'SERVICE')
+          ? typeRaw
+          : (existing?.articleType ?? 'STANDARD');
+      final unit = cell(row, cUnit).isNotEmpty
+          ? cell(row, cUnit)
+          : (artType == 'WEIGHED' ? 'kg' : (existing?.baseUnit ?? 'pcs'));
+
+      if (existing != null) {
+        mkt.upsertArticle(
+          existing.copyWith(
+            nameFr: nameFr,
+            nameAr: cell(row, cNameAr).isNotEmpty
+                ? cell(row, cNameAr)
+                : existing.nameAr,
+            primaryBarcode: ean.isNotEmpty ? ean : existing.primaryBarcode,
+            pluCode: cell(row, cPlu).isNotEmpty
+                ? cell(row, cPlu)
+                : existing.pluCode,
+            articleType: artType,
+            baseUnit: unit,
+            rayonId: rayonId ?? existing.rayonId,
+            brandId: brandId ?? existing.brandId,
+            purchasePriceHtMru: buyHt,
+            pmpCostMru: pmpHt > 0 ? pmpHt : buyHt,
+            vatPercent: vat,
+            retailPriceMru: retail,
+            semiWholesalePriceMru: semi,
+            wholesalePriceMru: whole,
+            currentStockBaseUnit: stock,
+            minStockAlert: minSt,
+            maxStockTarget: maxSt,
+            aisleLocation: cell(row, cAisle).isNotEmpty
+                ? cell(row, cAisle)
+                : existing.aisleLocation,
+          ),
+        );
+        updated++;
+      } else {
+        final newSku = skuRaw.isNotEmpty ? skuRaw : mkt.nextSku;
+        mkt.upsertArticle(
+          MarketArticle(
+            id: 'mkt-csv-${DateTime.now().microsecondsSinceEpoch}-$i',
+            sku: newSku,
+            nameFr: nameFr,
+            nameAr: cell(row, cNameAr),
+            shortTicketLabel:
+                nameFr.length > 22 ? nameFr.substring(0, 22) : nameFr,
+            rayonId: rayonId,
+            brandId: brandId,
+            articleType: artType,
+            primaryBarcode: ean,
+            pluCode: cell(row, cPlu),
+            baseUnit: unit,
+            purchasePriceHtMru: buyHt,
+            pmpCostMru: pmpHt > 0 ? pmpHt : buyHt,
+            vatPercent: vat,
+            retailPriceMru: retail,
+            semiWholesalePriceMru: semi,
+            wholesalePriceMru: whole,
+            currentStockBaseUnit: stock,
+            minStockAlert: minSt,
+            maxStockTarget: maxSt,
+            aisleLocation: cell(row, cAisle),
+          ),
+        );
+        created++;
+      }
+    }
+
+    return (
+      created: created,
+      updated: updated,
+      skipped: skipped,
+      errors: errors,
+    );
+  }
+
+  /// Computes Min/Max automatic replenishment suggestions sorted by urgency.
+  static List<
+      ({
+        MarketArticle article,
+        double suggestedQtyBase,
+        double estimatedCostHtMru,
+        String supplierName,
+        String urgency, // 'RUPTURE' | 'CRITIQUE' | 'REASSORT'
+      })> computeReplenishmentSuggestions(
+    MarketStore mkt, {
+    bool includeBelowMax = false,
+  }) {
+    final list = <({
+      MarketArticle article,
+      double suggestedQtyBase,
+      double estimatedCostHtMru,
+      String supplierName,
+      String urgency,
+    })>[];
+
+    for (final a in mkt.articles) {
+      if (!a.trackStock || a.status == 'BLOCKED') continue;
+      final isRupture = a.currentStockBaseUnit <= 0.001;
+      final isLow = a.currentStockBaseUnit <= a.minStockAlert;
+      final target = a.maxStockTarget > a.minStockAlert
+          ? a.maxStockTarget
+          : (a.minStockAlert * 3).clamp(10.0, 10000.0);
+      final isBelowMax = a.currentStockBaseUnit < target - 0.5;
+
+      if (!isLow && !(includeBelowMax && isBelowMax)) continue;
+
+      final needed = (target - a.currentStockBaseUnit).ceilToDouble();
+      final qty = needed < 1 ? 1.0 : needed;
+      final cost = qty * a.effectiveCostMru;
+      final sup = a.suppliers.isNotEmpty &&
+              a.suppliers.first.supplierName.trim().isNotEmpty
+          ? a.suppliers.first.supplierName.trim()
+          : 'Fournisseur Principal';
+      final urgency =
+          isRupture ? 'RUPTURE' : (isLow ? 'CRITIQUE' : 'REASSORT');
+
+      list.add((
+        article: a,
+        suggestedQtyBase: qty,
+        estimatedCostHtMru: cost,
+        supplierName: sup,
+        urgency: urgency,
+      ));
+    }
+
+    int rank(String u) => u == 'RUPTURE' ? 0 : (u == 'CRITIQUE' ? 1 : 2);
+    list.sort((a, b) {
+      final r = rank(a.urgency).compareTo(rank(b.urgency));
+      if (r != 0) return r;
+      return b.estimatedCostHtMru.compareTo(a.estimatedCostHtMru);
+    });
+    return list;
+  }
+
+  static String _escHtml(String s) => s
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+
+  /// Generates a clean A4 Supplier Purchase Order (Bon de Commande Fournisseur BC).
+  static String buildPurchaseOrderHtml({
+    required String poNumber,
+    required String storeName,
+    required String supplierName,
+    required List<({MarketArticle article, double qtyBase})> lines,
+  }) {
+    final now = DateTime.now();
+    final dateStr =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+    double totalHt = 0;
+    final rows = StringBuffer();
+    for (int i = 0; i < lines.length; i++) {
+      final a = lines[i].article;
+      final q = lines[i].qtyBase;
+      final unitCost = a.effectiveCostMru;
+      final lineTotal = q * unitCost;
+      totalHt += lineTotal;
+      rows.write('''
+<tr>
+  <td>${i + 1}</td>
+  <td><b>${_escHtml(a.sku)}</b><br><small>${_escHtml(a.primaryBarcode)}</small></td>
+  <td>${_escHtml(a.nameFr)}</td>
+  <td style="text-align:center">${q.toStringAsFixed(q % 1 == 0 ? 0 : 1)} ${_escHtml(a.baseUnit)}</td>
+  <td style="text-align:right">${unitCost.toStringAsFixed(1)} MRU</td>
+  <td style="text-align:right"><b>${lineTotal.toStringAsFixed(0)} MRU</b></td>
+</tr>
+''');
+    }
+
+    return '''
+<style>
+  body { font-family: Arial, sans-serif; color: #0f172a; padding: 18px; }
+  .hdr { display:flex; justify-content:space-between; border-bottom:3px solid #10b981; padding-bottom:10px; margin-bottom:16px; }
+  h1 { margin:0; font-size:20px; color:#0f172a; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th { background:#f1f5f9; text-align:left; padding:8px; border-bottom:2px solid #cbd5e1; }
+  td { padding:7px 8px; border-bottom:1px solid #e2e8f0; }
+  .tot { margin-top:16px; text-align:right; font-size:16px; font-weight:900; color:#059669; }
+</style>
+<div class="hdr">
+  <div>
+    <h1>BON DE COMMANDE FOURNISSEUR · ${_escHtml(poNumber)}</h1>
+    <div>Émetteur : <b>${_escHtml(storeName)}</b> · Date : $dateStr</div>
+  </div>
+  <div style="text-align:right">
+    <div>Fournisseur : <b>${_escHtml(supplierName)}</b></div>
+    <div>Généré par Réassort Auto Min/Max · Full·Tek Market</div>
+  </div>
+</div>
+<table>
+  <thead>
+    <tr>
+      <th>#</th><th>SKU / EAN</th><th>Désignation</th><th style="text-align:center">Qté Commandée</th><th style="text-align:right">Coût Est. HT</th><th style="text-align:right">Total HT</th>
+    </tr>
+  </thead>
+  <tbody>$rows</tbody>
+</table>
+<div class="tot">Total Estimé HT : ${totalHt.toStringAsFixed(0)} MRU</div>
+''';
+  }
+}

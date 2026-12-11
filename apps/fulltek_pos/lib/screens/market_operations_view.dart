@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/market_models.dart';
 import '../services/export_helper.dart';
+import '../services/market_csv_replenish_service.dart';
 import '../services/market_label_scale_service.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
@@ -32,6 +33,11 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
   final Map<String, int> _labelCopies = {}; // articleId -> copies (>=1 selected)
   String _scaleBrand = 'DIBAL'; // DIBAL | RONGTA | ACLAS
   int _scalePrefix = 22;
+
+  // M5 State — Replenishment Min/Max
+  bool _replenishIncludeBelowMax = false;
+  final Map<String, double> _replenishSelectedQty = {}; // articleId -> qtyBase
+  int _poSeq = 1001;
 
   MarketStore get _mkt => widget.store.market;
 
@@ -151,6 +157,12 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                         icon: Icons.campaign_rounded,
                         label: 'Promos & Inventaire',
                       ),
+                      _tabChip(
+                        p: p,
+                        index: 5,
+                        icon: Icons.sync_alt_rounded,
+                        label: 'Import/Export & Réassort',
+                      ),
                     ],
                   ),
                 ],
@@ -163,7 +175,8 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                 1 => _buildLotsFefoTab(p),
                 2 => _buildAnalyticsAndStockCardTab(p),
                 3 => _buildLabelsAndScalesTab(p),
-                _ => _buildPromosAndInventoryTab(p),
+                4 => _buildPromosAndInventoryTab(p),
+                _ => _buildImportAndReplenishTab(p),
               },
             ),
           ],
@@ -3251,5 +3264,572 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     noteCtrl.dispose();
     scanCtrl.dispose();
     countedCtrl.dispose();
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 6 — M5 : IMPORT / EXPORT EXCEL CSV & RÉAPPROVISIONNEMENT AUTO MIN/MAX
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildImportAndReplenishTab(PosPalette p) {
+    final suggestions = MarketCsvReplenishService.computeReplenishmentSuggestions(
+      _mkt,
+      includeBelowMax: _replenishIncludeBelowMax,
+    );
+    final rupturesCount =
+        suggestions.where((s) => s.urgency == 'RUPTURE').length;
+    final lowCount =
+        suggestions.where((s) => s.urgency == 'CRITIQUE').length;
+
+    final selectedLines = <({MarketArticle article, double qtyBase})>[];
+    double selectedEstHt = 0;
+    for (final s in suggestions) {
+      final q = _replenishSelectedQty[s.article.id];
+      if (q != null && q > 0) {
+        selectedLines.add((article: s.article, qtyBase: q));
+        selectedEstHt += q * s.article.effectiveCostMru;
+      }
+    }
+
+    final storeName = widget.store.tenantName.trim().isNotEmpty
+        ? widget.store.tenantName.trim()
+        : 'Full·Tek Market';
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // LEFT: Import / Export Catalogue Excel CSV en Masse
+        Expanded(
+          flex: 4,
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: const Icon(Icons.table_view_rounded,
+                          color: Color(0xFF10B981), size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Import / Export Catalogue Excel (CSV)',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13.5,
+                                color: p.textPrimary),
+                          ),
+                          Text(
+                            '${_mkt.articles.length} articles · UTF-8 BOM compatible Excel FR',
+                            style:
+                                TextStyle(fontSize: 11, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                  ),
+                  onPressed: () {
+                    final csv =
+                        MarketCsvReplenishService.exportCatalogCsv(_mkt);
+                    final ok = downloadTextFile(
+                        'fulltek_market_catalogue.csv', csv);
+                    _toast(
+                      ok
+                          ? '✅ Catalogue exporté (${_mkt.articles.length} articles) pour Excel.'
+                          : 'Téléchargement non disponible sur cette plateforme.',
+                      isError: !ok,
+                    );
+                  },
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Exporter Catalogue Complet (.CSV Excel)',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () {
+                    final tpl =
+                        MarketCsvReplenishService.buildImportTemplateCsv();
+                    final ok = downloadTextFile(
+                        'modele_import_fulltek_market.csv', tpl);
+                    _toast(
+                      ok
+                          ? '✅ Modèle CSV vierge téléchargé (2 exemples inclus).'
+                          : 'Téléchargement non disponible sur cette plateforme.',
+                      isError: !ok,
+                    );
+                  },
+                  icon: const Icon(Icons.description_outlined, size: 18),
+                  label: const Text('Télécharger Modèle Vierge (.CSV)'),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF0EA5E9),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                  ),
+                  onPressed: _openCsvImportDialog,
+                  icon: const Icon(Icons.upload_file_rounded, size: 18),
+                  label: const Text('Importer / Mettre à jour Articles (CSV)',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Text(
+                    'Colonnes reconnues automatiquement :\n'
+                    'SKU, NOM_FR, NOM_AR, EAN13, PLU, TYPE, UNITE, RAYON, MARQUE, PRIX_ACHAT_HT, PMP_HT, TVA_PCT, PRIX_DETAIL_TTC, PRIX_DEMI_GROS, PRIX_GROS, STOCK_ACTUEL, STOCK_MIN, STOCK_MAX, ALLEE.\n\n'
+                    '• Si le SKU ou l’EAN-13 existe déjà → mise à jour automatique sans doublon.\n'
+                    '• Si le Rayon ou la Marque n’existe pas → création automatique.',
+                    style: TextStyle(
+                        fontSize: 11.5, color: p.textMuted, height: 1.4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        // RIGHT: Réapprovisionnement Automatique Min/Max & Bon de Commande Fournisseur
+        Expanded(
+          flex: 7,
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(11)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.auto_graph_rounded,
+                              size: 18, color: Color(0xFFF59E0B)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Réapprovisionnement Auto Min/Max (${suggestions.length} à commander)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                  color: p.textPrimary),
+                            ),
+                          ),
+                          if (rupturesCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              margin: const EdgeInsets.only(right: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFDC2626)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '$rupturesCount RUPTURE',
+                                style: const TextStyle(
+                                    color: Color(0xFFDC2626),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                          if (lowCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '$lowCount SEUIL MIN',
+                                style: const TextStyle(
+                                    color: Color(0xFFD97706),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Sous Seuil Min'),
+                            selected: !_replenishIncludeBelowMax,
+                            onSelected: (_) => setState(
+                                () => _replenishIncludeBelowMax = false),
+                          ),
+                          const SizedBox(width: 6),
+                          ChoiceChip(
+                            label: const Text('Tous sous Stock Max'),
+                            selected: _replenishIncludeBelowMax,
+                            onSelected: (_) => setState(
+                                () => _replenishIncludeBelowMax = true),
+                          ),
+                          const Spacer(),
+                          TextButton(
+                            onPressed: () {
+                              setState(() {
+                                for (final s in suggestions) {
+                                  _replenishSelectedQty[s.article.id] =
+                                      s.suggestedQtyBase;
+                                }
+                              });
+                            },
+                            child: const Text('Tout sélectionner'),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                setState(() => _replenishSelectedQty.clear()),
+                            child: const Text('Vider'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: suggestions.isEmpty
+                      ? Center(
+                          child: Text(
+                            '✅ Tous vos articles sont au-dessus de leur seuil minimum !\nActivez « Tous sous Stock Max » pour anticiper un réassort.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: p.textMuted, fontSize: 12),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: suggestions.length,
+                          separatorBuilder: (_, __) =>
+                              Divider(height: 1, color: p.border),
+                          itemBuilder: (_, idx) {
+                            final s = suggestions[idx];
+                            final a = s.article;
+                            final curQty = _replenishSelectedQty[a.id];
+                            final checked = curQty != null && curQty > 0;
+                            final qtyToOrder = curQty ?? s.suggestedQtyBase;
+                            final urgColor = s.urgency == 'RUPTURE'
+                                ? const Color(0xFFDC2626)
+                                : (s.urgency == 'CRITIQUE'
+                                    ? const Color(0xFFF59E0B)
+                                    : const Color(0xFF0EA5E9));
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: checked,
+                                    activeColor: const Color(0xFF10B981),
+                                    onChanged: (v) {
+                                      setState(() {
+                                        if (v == true) {
+                                          _replenishSelectedQty[a.id] =
+                                              s.suggestedQtyBase;
+                                        } else {
+                                          _replenishSelectedQty.remove(a.id);
+                                        }
+                                      });
+                                    },
+                                  ),
+                                  Container(
+                                    width: 72,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 3),
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: urgColor.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      s.urgency,
+                                      style: TextStyle(
+                                          color: urgColor,
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w900),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${a.sku} · ${a.nameFr}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12.5,
+                                              color: p.textPrimary),
+                                        ),
+                                        Text(
+                                          'Stock : ${_fmtQty(a.currentStockBaseUnit)} (Min ${_fmtQty(a.minStockAlert)} / Max ${_fmtQty(a.maxStockTarget)}) · ${s.supplierName}',
+                                          style: TextStyle(
+                                              fontSize: 11, color: p.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                            Icons.remove_circle_outline,
+                                            size: 18),
+                                        onPressed: () {
+                                          setState(() {
+                                            final next = qtyToOrder - 1;
+                                            if (next <= 0) {
+                                              _replenishSelectedQty
+                                                  .remove(a.id);
+                                            } else {
+                                              _replenishSelectedQty[a.id] =
+                                                  next;
+                                            }
+                                          });
+                                        },
+                                      ),
+                                      Text(
+                                        '${_fmtQty(qtyToOrder)} ${a.baseUnit}',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 12,
+                                            color: p.textPrimary),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                            Icons.add_circle_outline,
+                                            size: 18),
+                                        onPressed: () => setState(() =>
+                                            _replenishSelectedQty[a.id] =
+                                                qtyToOrder + 1),
+                                      ),
+                                    ],
+                                  ),
+                                  SizedBox(
+                                    width: 82,
+                                    child: Text(
+                                      '${(qtyToOrder * a.effectiveCostMru).toStringAsFixed(0)} MRU',
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12,
+                                          color: p.textPrimary),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                // Bottom Action Bar
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(11)),
+                    border: Border(top: BorderSide(color: p.border)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${selectedLines.length} art. · Coût Est. HT : ${selectedEstHt.toStringAsFixed(0)} MRU',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                              color: p.textPrimary),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: selectedLines.isEmpty
+                            ? null
+                            : () {
+                                final poNo = 'BC-${_poSeq++}';
+                                final html = MarketCsvReplenishService
+                                    .buildPurchaseOrderHtml(
+                                  poNumber: poNo,
+                                  storeName: storeName,
+                                  supplierName: 'Fournisseur Principal',
+                                  lines: selectedLines,
+                                );
+                                final ok = printReportA4Html(
+                                    'Bon de Commande $poNo', html);
+                                _toast(
+                                  ok
+                                      ? '🖨️ Bon de Commande $poNo prêt à imprimer.'
+                                      : 'Impression navigateur non disponible.',
+                                  isError: !ok,
+                                );
+                              },
+                        icon: const Icon(Icons.print_rounded, size: 17),
+                        label: const Text('Imprimer BC A4'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF10B981),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: selectedLines.isEmpty
+                            ? null
+                            : () {
+                                final br = _mkt.recordGoodsReceipt(
+                                  supplierName: 'Réassort Auto Fournisseur',
+                                  invoiceRef: 'AUTO-MINMAX',
+                                  paymentMode: 'CREDIT_401',
+                                  lines: selectedLines
+                                      .map((l) => MarketGoodsReceiptLine(
+                                            articleId: l.article.id,
+                                            articleName: l.article.nameFr,
+                                            uomLabel: l.article.baseUnit,
+                                            conversionFactor: 1.0,
+                                            qtyUom: l.qtyBase,
+                                            unitCostUomHtMru:
+                                                l.article.effectiveCostMru,
+                                          ))
+                                      .toList(),
+                                  staffName:
+                                      widget.store.currentStaff?.name ?? 'Gérant',
+                                );
+                                setState(() => _replenishSelectedQty.clear());
+                                _toast(
+                                    '✅ ${br.id} créé en 1 clic — Stock & PMP mis à jour (${br.totalHtMru.toStringAsFixed(0)} MRU HT).');
+                              },
+                        icon: const Icon(Icons.bolt_rounded, size: 17),
+                        label: const Text('Réceptionner → BR'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openCsvImportDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    final csvCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: const Text('📥 Importer Catalogue CSV (Excel)'),
+        content: SizedBox(
+          width: 680,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Collez ci-dessous le contenu de votre fichier CSV (séparateur ; ou ,) avec la ligne d’en-tête :',
+                style: TextStyle(fontSize: 12, color: p.textMuted),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: csvCtrl,
+                maxLines: 12,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                decoration: const InputDecoration(
+                  hintText:
+                      'SKU;NOM_FR;EAN13;PRIX_ACHAT_HT;PRIX_DETAIL_TTC;STOCK_ACTUEL\nART-00200;Sucre 1kg;6130009000200;35;45;100',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              csvCtrl.text = MarketCsvReplenishService.buildImportTemplateCsv()
+                  .replaceFirst('\uFEFF', '');
+            },
+            child: const Text('Insérer Exemple'),
+          ),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF10B981),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              final res = MarketCsvReplenishService.importCatalogCsv(
+                _mkt,
+                csvCtrl.text,
+              );
+              Navigator.of(ctx).pop();
+              if (res.created == 0 && res.updated == 0) {
+                _toast(
+                    res.errors.isNotEmpty
+                        ? res.errors.first
+                        : 'Aucun article importé.',
+                    isError: true);
+              } else {
+                _toast(
+                    '✅ Import terminé : ${res.created} créé(s), ${res.updated} mis à jour${res.skipped > 0 ? ', ${res.skipped} ignoré(s)' : ''}.');
+              }
+            },
+            icon: const Icon(Icons.check_rounded, size: 17),
+            label: const Text('Importer maintenant'),
+          ),
+        ],
+      ),
+    );
+    csvCtrl.dispose();
   }
 }

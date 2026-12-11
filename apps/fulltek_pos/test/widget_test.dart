@@ -9,6 +9,7 @@ import 'package:fulltek_pos/models/backoffice_models.dart';
 import 'package:fulltek_pos/models/market_models.dart';
 import 'package:fulltek_pos/models/pos_models.dart';
 import 'package:fulltek_pos/services/http_bridge.dart';
+import 'package:fulltek_pos/services/market_csv_replenish_service.dart';
 import 'package:fulltek_pos/services/market_label_scale_service.dart';
 import 'package:fulltek_pos/services/receipt_formatter.dart';
 import 'package:fulltek_pos/state/pos_store.dart';
@@ -2234,6 +2235,61 @@ END:VCALENDAR''';
       expect(mv.type, 'LOSS');
       expect(mv.qtyDeltaBase, closeTo(-4.0, 0.01));
       expect(mv.refDoc, inv.id);
+    });
+
+    test(
+        'Full-Tek Market M5: Export/Import Catalogue CSV (Upsert sans doublon) & Réapprovisionnement Auto Min/Max + BC A4',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+      final countBefore = mkt.articles.length;
+
+      // 1. Export full catalog CSV (UTF-8 BOM + header + articles)
+      final exported = MarketCsvReplenishService.exportCatalogCsv(mkt);
+      expect(exported.startsWith('\uFEFF'), isTrue);
+      expect(exported, contains('ART-00001'));
+
+      // 2. Import CSV: 1 update existing (ART-00001 price 25 -> 28) + 1 new article (ART-00999)
+      const csvInput =
+          'SKU;NOM_FR;EAN13;PRIX_ACHAT_HT;PRIX_DETAIL_TTC;STOCK_ACTUEL;STOCK_MIN;STOCK_MAX;RAYON;MARQUE\n'
+          'ART-00001;Eau Minérale Tijirit 1.5L;6130001000012;16;28;0;10;60;Boissons & Eaux;Tijirit\n'
+          'ART-00999;Café Moulu Nouakchott 250g;6130009999991;80;110;2;5;30;Épicerie Sucrée & Thé;Nouakchott Roasters\n';
+      final res = MarketCsvReplenishService.importCatalogCsv(mkt, csvInput);
+      expect(res.updated, 1);
+      expect(res.created, 1);
+      expect(res.skipped, 0);
+      expect(mkt.articles.length, countBefore + 1);
+
+      final updatedEau = mkt.articles.firstWhere((a) => a.sku == 'ART-00001');
+      expect(updatedEau.retailPriceMru, closeTo(28.0, 0.01));
+      expect(updatedEau.currentStockBaseUnit, closeTo(0.0, 0.01));
+
+      // 3. Auto-Replenishment Min/Max flags ART-00001 as RUPTURE (suggested 60) & ART-00999 as CRITIQUE (suggested 28)
+      final suggestions =
+          MarketCsvReplenishService.computeReplenishmentSuggestions(mkt);
+      final eauSug =
+          suggestions.firstWhere((s) => s.article.sku == 'ART-00001');
+      expect(eauSug.urgency, 'RUPTURE');
+      expect(eauSug.suggestedQtyBase, closeTo(60.0, 0.01));
+
+      final cafeSug =
+          suggestions.firstWhere((s) => s.article.sku == 'ART-00999');
+      expect(cafeSug.urgency, 'CRITIQUE');
+      expect(cafeSug.suggestedQtyBase, closeTo(28.0, 0.01));
+
+      // 4. Printable A4 Purchase Order HTML
+      final poHtml = MarketCsvReplenishService.buildPurchaseOrderHtml(
+        poNumber: 'BC-1001',
+        storeName: 'Supermarché Nouakchott',
+        supplierName: 'MauriGrossiste',
+        lines: [
+          (article: eauSug.article, qtyBase: eauSug.suggestedQtyBase),
+          (article: cafeSug.article, qtyBase: cafeSug.suggestedQtyBase),
+        ],
+      );
+      expect(poHtml, contains('BON DE COMMANDE FOURNISSEUR'));
+      expect(poHtml, contains('BC-1001'));
+      expect(poHtml, contains('ART-00999'));
     });
   });
 }
