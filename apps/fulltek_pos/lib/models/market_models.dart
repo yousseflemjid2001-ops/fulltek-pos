@@ -1672,3 +1672,74 @@ class MarketInventorySession {
             .toList(),
       );
 }
+
+/// Self-Checkout Kiosk Ticket (Borne Libre-Service Market: BRN-1001...) recalled at Caisse Market.
+class MarketKioskTicketLine {
+  final String articleId;
+  final String articleName;
+  final String? packagingBarcode;
+  final double qty;
+  final double unitPriceMru;
+
+  const MarketKioskTicketLine({
+    required this.articleId,
+    required this.articleName,
+    this.packagingBarcode,
+    required this.qty,
+    required this.unitPriceMru,
+  });
+
+  double get lineTotalMru => qty * unitPriceMru;
+
+  Map<String, dynamic> toJson() => {
+        'articleId': articleId,
+        'articleName': articleName,
+        'packagingBarcode': packagingBarcode,
+        'qty': qty,
+        'unitPriceMru': unitPriceMru,
+      };
+
+  factory MarketKioskTicketLine.fromJson(Map<String, dynamic> j) =>
+      MarketKioskTicketLine(
+        articleId: '${j['articleId'] ?? ''}',
+        articleName: '${j['articleName'] ?? ''}',
+        packagingBarcode: j['packagingBarcode'] == null
+            ? null
+            : '${j['packagingBarcode']}',
+        qty: ((j['qty'] ?? 1) as num).toDouble(),
+        unitPriceMru: ((j['unitPriceMru'] ?? 0) as num).toDouble(),
+      );
+}
+
+class MarketKioskTicket {
+  final String id; // ex: BRN-1001
+  final DateTime createdAt;
+  final List<MarketKioskTicketLine> lines;
+
+  const MarketKioskTicket({
+    required this.id,
+    required this.createdAt,
+    required this.lines,
+  });
+
+  double get totalMru =>
+      lines.fold<double>(0.0, (s, l) => s + l.lineTotalMru);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'createdAt': createdAt.toIso8601String(),
+        'lines': lines.map((l) => l.toJson()).toList(),
+      };
+
+  factory MarketKioskTicket.fromJson(Map<String, dynamic> j) =>
+      MarketKioskTicket(
+        id: '${j['id'] ?? ''}',
+        createdAt:
+            DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
+        lines: ((j['lines'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) =>
+                MarketKioskTicketLine.fromJson(Map<String, dynamic>.from(m)))
+            .toList(),
+      );
+}

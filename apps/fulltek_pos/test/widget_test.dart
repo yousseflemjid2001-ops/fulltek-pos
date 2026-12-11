@@ -2349,5 +2349,56 @@ END:VCALENDAR''';
       expect(lots.first.remainingQtyBase, closeTo(48.0, 0.01));
       expect(lots.first.isExpiringSoon(15), isTrue);
     });
+
+    test(
+        'Full-Tek Market: Import Clients (411 + Soldes), Import Fournisseurs (401) & Borne Self-Scan (BRN-XXXX -> Caisse)',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+
+      // 1. Import Clients CSV with initial balance & prepaid credit
+      final cRes = MarketCsvReplenishService.importClientsCsv(
+        store,
+        MarketCsvReplenishService.buildClientsTemplateCsv(),
+      );
+      expect(cRes.created, 2);
+      final mohamed = store.karniCustomers
+          .firstWhere((c) => c.name == 'Mohamed Ould Ahmed');
+      expect(mohamed.balanceDueMru, closeTo(12500.0, 0.01));
+      final mariem =
+          store.karniCustomers.firstWhere((c) => c.name == 'Mariem Mint Sidi');
+      expect(mariem.accountType, 'PREPAID');
+      expect(mariem.prepaidBalanceMru, closeTo(25000.0, 0.01));
+
+      // 2. Import Suppliers CSV (401)
+      final sRes = MarketCsvReplenishService.importSuppliersCsv(
+        store,
+        MarketCsvReplenishService.buildSuppliersTemplateCsv(),
+      );
+      expect(sRes.created, 2);
+      expect(
+        store.restoSuppliers.any((s) => s.name == 'MauriGrossiste Import'),
+        isTrue,
+      );
+
+      // 3. Self-Checkout Borne Ticket BRN-1001 creation & 1-scan recall at Caisse
+      final eau = mkt.articles.firstWhere((a) => a.sku == 'ART-00001');
+      final brn = mkt.createKioskTicket([
+        MarketKioskTicketLine(
+          articleId: eau.id,
+          articleName: eau.nameFr,
+          qty: 4,
+          unitPriceMru: eau.retailPriceMru,
+        ),
+      ]);
+      expect(brn.id, startsWith('BRN-'));
+      expect(brn.totalMru, closeTo(eau.retailPriceMru * 4, 0.01));
+      expect(mkt.kioskTickets.length, 1);
+
+      final recalled = mkt.consumeKioskTicketByCode(brn.id);
+      expect(recalled, isNotNull);
+      expect(recalled!.lines.first.qty, 4);
+      expect(mkt.kioskTickets, isEmpty);
+    });
   });
 }

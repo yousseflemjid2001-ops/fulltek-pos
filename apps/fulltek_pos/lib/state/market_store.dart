@@ -16,6 +16,8 @@ class MarketStore extends ChangeNotifier {
   final List<MarketSaleLineRecord> saleRecords = [];
   final List<MarketPromotion> promotions = [];
   final List<MarketInventorySession> inventorySessions = [];
+  final List<MarketKioskTicket> kioskTickets = [];
+  int _kioskSeq = 1001;
 
   MarketStore() {
     _seedDefaults();
@@ -1147,5 +1149,34 @@ class MarketStore extends ChangeNotifier {
     _save();
     notifyListeners();
     return session;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // BORNE LIBRE-SERVICE MARKET (SCAN & GO -> TICKET BRN-XXXX -> CAISSE)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  MarketKioskTicket createKioskTicket(List<MarketKioskTicketLine> lines) {
+    final tk = MarketKioskTicket(
+      id: 'BRN-${_kioskSeq++}',
+      createdAt: DateTime.now(),
+      lines: List<MarketKioskTicketLine>.from(lines),
+    );
+    kioskTickets.insert(0, tk);
+    notifyListeners();
+    return tk;
+  }
+
+  MarketKioskTicket? consumeKioskTicketByCode(String rawCode) {
+    final code = rawCode.trim().toUpperCase();
+    final idx = kioskTickets.indexWhere((t) => t.id.toUpperCase() == code);
+    if (idx == -1) return null;
+    final tk = kioskTickets.removeAt(idx);
+    notifyListeners();
+    return tk;
+  }
+
+  void removeKioskTicket(String id) {
+    kioskTickets.removeWhere((t) => t.id == id);
+    notifyListeners();
   }
 }

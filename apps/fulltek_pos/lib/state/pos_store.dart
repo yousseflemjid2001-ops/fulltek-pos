@@ -7631,6 +7631,120 @@ class PosStore extends ChangeNotifier {
     return created;
   }
 
+  /// Mass-import helper (CSV/Excel migration) preserving initial balance (411) & prepaid credit.
+  ({bool created, KarniCustomer customer}) upsertImportedKarniCustomer({
+    required String name,
+    String phone = '',
+    String accountRef = '',
+    String cardCode = '',
+    String accountType = 'POSTPAID',
+    double balanceDueMru = 0,
+    double prepaidBalanceMru = 0,
+    double creditLimitMru = 50000,
+    int paymentTermDays = 30,
+  }) {
+    final cleanName = name.trim();
+    final cleanPhone = phone.trim();
+    final cleanRef = accountRef.trim();
+    final now = DateTime.now();
+
+    final idx = karniCustomers.indexWhere((c) =>
+        (cleanRef.isNotEmpty &&
+            c.accountRef.toLowerCase() == cleanRef.toLowerCase()) ||
+        (cleanPhone.isNotEmpty && c.phone.trim() == cleanPhone) ||
+        c.name.toLowerCase() == cleanName.toLowerCase());
+
+    if (idx != -1) {
+      final cur = karniCustomers[idx];
+      final updated = KarniCustomer(
+        id: cur.id,
+        accountRef: cleanRef.isNotEmpty ? cleanRef : cur.accountRef,
+        name: cleanName,
+        phone: cleanPhone.isNotEmpty ? cleanPhone : cur.phone,
+        cardCode: cardCode.trim().isNotEmpty ? cardCode.trim() : cur.cardCode,
+        accountType:
+            accountType.toUpperCase() == 'PREPAID' ? 'PREPAID' : 'POSTPAID',
+        prepaidBalanceMru: prepaidBalanceMru.clamp(0.0, 1e12),
+        paymentTermDays: paymentTermDays.clamp(0, 365),
+        creditLimitMru:
+            creditLimitMru > 0 ? creditLimitMru : cur.creditLimitMru,
+        balanceDueMru: balanceDueMru.clamp(0.0, 1e12),
+        lastActivity: now,
+        linkedEmployeeId: cur.linkedEmployeeId,
+      );
+      karniCustomers[idx] = updated;
+      _saveKarniCustomers();
+      _syncKarniCustomerToCloud(updated);
+      notifyListeners();
+      return (created: false, customer: updated);
+    }
+
+    final created = KarniCustomer(
+      id: 'karni-imp-${now.microsecondsSinceEpoch}-${karniCustomers.length}',
+      accountRef: cleanRef.isNotEmpty ? cleanRef : nextCustomerAccountRef,
+      name: cleanName,
+      phone: cleanPhone,
+      cardCode: cardCode.trim(),
+      accountType:
+          accountType.toUpperCase() == 'PREPAID' ? 'PREPAID' : 'POSTPAID',
+      prepaidBalanceMru: prepaidBalanceMru.clamp(0.0, 1e12),
+      paymentTermDays: paymentTermDays.clamp(0, 365),
+      creditLimitMru: creditLimitMru > 0 ? creditLimitMru : 50000,
+      balanceDueMru: balanceDueMru.clamp(0.0, 1e12),
+      lastActivity: now,
+    );
+    karniCustomers.insert(0, created);
+    _saveKarniCustomers();
+    _syncKarniCustomerToCloud(created);
+    notifyListeners();
+    return (created: true, customer: created);
+  }
+
+  /// Mass-import helper for Suppliers (401) from CSV/Excel.
+  ({bool created, RestoSupplier supplier}) upsertImportedSupplier({
+    required String name,
+    String phone = '',
+    String category = '',
+    String nif = '',
+    String address = '',
+    String notes = '',
+  }) {
+    final cleanName = name.trim();
+    final idx = restoSuppliers
+        .indexWhere((s) => s.name.toLowerCase() == cleanName.toLowerCase());
+    if (idx != -1) {
+      final cur = restoSuppliers[idx];
+      final updated = RestoSupplier(
+        id: cur.id,
+        name: cleanName,
+        phone: phone.trim().isNotEmpty ? phone.trim() : cur.phone,
+        category: category.trim().isNotEmpty ? category.trim() : cur.category,
+        nif: nif.trim().isNotEmpty ? nif.trim() : cur.nif,
+        address: address.trim().isNotEmpty ? address.trim() : cur.address,
+        notes: notes.trim().isNotEmpty ? notes.trim() : cur.notes,
+      );
+      restoSuppliers[idx] = updated;
+      _saveRestoSuppliers();
+      notifyListeners();
+      return (created: false, supplier: updated);
+    }
+    final created = RestoSupplier(
+      id: (DateTime.now().microsecondsSinceEpoch % 1000000) +
+          restoSuppliers.length +
+          1,
+      name: cleanName,
+      phone: phone.trim(),
+      category: category.trim(),
+      nif: nif.trim(),
+      address: address.trim(),
+      notes: notes.trim(),
+    );
+    restoSuppliers.insert(0, created);
+    _saveRestoSuppliers();
+    notifyListeners();
+    return (created: true, supplier: created);
+  }
+
   void rechargePrepaidCustomer(String customerId, double depositMru) {
     if (depositMru <= 0) return;
     final idx = karniCustomers.indexWhere((c) => c.id == customerId);

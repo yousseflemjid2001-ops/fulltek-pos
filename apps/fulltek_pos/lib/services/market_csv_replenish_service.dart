@@ -1,5 +1,6 @@
 import '../models/market_models.dart';
 import '../state/market_store.dart';
+import '../state/pos_store.dart';
 
 /// Pure-Dart service for Full·Tek Market M5:
 /// 1. Mass Catalog Export / Import CSV (Excel FR/EN compatible with UTF-8 BOM & ; or , auto-detect)
@@ -437,5 +438,225 @@ class MarketCsvReplenishService {
 </table>
 <div class="tot">Total Estimé HT : ${totalHt.toStringAsFixed(0)} MRU</div>
 ''';
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // IMPORT / EXPORT CLIENTS (411 + SOLDES) & FOURNISSEURS (401) EXCEL CSV
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  static const String clientsCsvHeader =
+      'COMPTE_411;NOM_CLIENT;TELEPHONE;TYPE_COMPTE;SOLDE_DU_MRU;SOLDE_PREPAYE_MRU;PLAFOND_CREDIT_MRU;DELAI_JOURS;CARTE_VIP';
+
+  static String exportClientsCsv(PosStore store) {
+    final buf = StringBuffer('\uFEFF');
+    buf.writeln(clientsCsvHeader);
+    for (final c in store.karniCustomers) {
+      buf.writeln([
+        _esc(c.accountRef),
+        _esc(c.name),
+        _esc(c.phone),
+        _esc(c.accountType),
+        c.balanceDueMru.toStringAsFixed(0),
+        c.prepaidBalanceMru.toStringAsFixed(0),
+        c.creditLimitMru.toStringAsFixed(0),
+        '${c.paymentTermDays}',
+        _esc(c.cardCode),
+      ].join(';'));
+    }
+    return buf.toString();
+  }
+
+  static String buildClientsTemplateCsv() =>
+      '\uFEFF$clientsCsvHeader\n'
+      '411001;Mohamed Ould Ahmed;36112233;POSTPAID;12500;0;50000;30;VIP-1001\n'
+      '411002;Mariem Mint Sidi;46223344;PREPAID;0;25000;0;0;\n';
+
+  static ({int created, int updated, int skipped, List<String> errors})
+      importClientsCsv(PosStore store, String rawCsv) {
+    final cleaned = rawCsv.replaceFirst('\uFEFF', '').trim();
+    if (cleaned.isEmpty) {
+      return (created: 0, updated: 0, skipped: 0, errors: ['CSV Clients vide.']);
+    }
+    final lines = cleaned
+        .split(RegExp(r'\r?\n'))
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    if (lines.length < 2) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['Aucune ligne client trouvée sous l’en-tête.']
+      );
+    }
+    final sep = ';'.allMatches(lines.first).length >=
+            ','.allMatches(lines.first).length
+        ? ';'
+        : ',';
+    final headers = _parseCsvLine(lines.first, sep)
+        .map((h) => h.toUpperCase().trim())
+        .toList();
+    int col(List<String> aliases) {
+      for (final a in aliases) {
+        final i = headers.indexOf(a);
+        if (i != -1) return i;
+      }
+      return -1;
+    }
+
+    final cRef = col(['COMPTE_411', 'COMPTE', 'REF', 'CODE']);
+    final cName = col(['NOM_CLIENT', 'NOM', 'CLIENT', 'NAME']);
+    final cPhone = col(['TELEPHONE', 'TEL', 'PHONE']);
+    final cType = col(['TYPE_COMPTE', 'TYPE']);
+    final cDue = col(['SOLDE_DU_MRU', 'SOLDE_DU', 'SOLDE', 'CREDIT']);
+    final cPrepaid = col(['SOLDE_PREPAYE_MRU', 'PREPAYE', 'AVANCE']);
+    final cLimit = col(['PLAFOND_CREDIT_MRU', 'PLAFOND', 'LIMIT']);
+    final cDays = col(['DELAI_JOURS', 'DELAI']);
+    final cVip = col(['CARTE_VIP', 'VIP', 'CARD']);
+
+    if (cName == -1) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['Colonne obligatoire NOM_CLIENT (ou NOM) introuvable.']
+      );
+    }
+
+    String cell(List<String> r, int idx) =>
+        (idx >= 0 && idx < r.length) ? r[idx].trim() : '';
+
+    int created = 0, updated = 0, skipped = 0;
+    for (int i = 1; i < lines.length; i++) {
+      final r = _parseCsvLine(lines[i], sep);
+      final name = cell(r, cName);
+      if (name.isEmpty) {
+        skipped++;
+        continue;
+      }
+      final res = store.upsertImportedKarniCustomer(
+        name: name,
+        phone: cell(r, cPhone),
+        accountRef: cell(r, cRef),
+        cardCode: cell(r, cVip),
+        accountType: cell(r, cType).isNotEmpty ? cell(r, cType) : 'POSTPAID',
+        balanceDueMru: _parseNum(cell(r, cDue), 0),
+        prepaidBalanceMru: _parseNum(cell(r, cPrepaid), 0),
+        creditLimitMru: _parseNum(cell(r, cLimit), 50000),
+        paymentTermDays: _parseNum(cell(r, cDays), 30).round(),
+      );
+      if (res.created) {
+        created++;
+      } else {
+        updated++;
+      }
+    }
+    return (created: created, updated: updated, skipped: skipped, errors: []);
+  }
+
+  static const String suppliersCsvHeader =
+      'NOM_FOURNISSEUR;TELEPHONE;CATEGORIE;NIF;ADRESSE;NOTES_SOLDE_401';
+
+  static String exportSuppliersCsv(PosStore store) {
+    final buf = StringBuffer('\uFEFF');
+    buf.writeln(suppliersCsvHeader);
+    for (final s in store.restoSuppliers) {
+      buf.writeln([
+        _esc(s.name),
+        _esc(s.phone),
+        _esc(s.category),
+        _esc(s.nif),
+        _esc(s.address),
+        _esc(s.notes),
+      ].join(';'));
+    }
+    return buf.toString();
+  }
+
+  static String buildSuppliersTemplateCsv() =>
+      '\uFEFF$suppliersCsvHeader\n'
+      'MauriGrossiste Import;45250011;Boissons & Épicerie;NIF-0019283;Tevragh Zeina Nouakchott;Solde initial 401: 85000 MRU\n'
+      'Top Lait Distribution;45259988;Produits Laitiers;NIF-0044112;Zone Industrielle;Livraison 48h\n';
+
+  static ({int created, int updated, int skipped, List<String> errors})
+      importSuppliersCsv(PosStore store, String rawCsv) {
+    final cleaned = rawCsv.replaceFirst('\uFEFF', '').trim();
+    if (cleaned.isEmpty) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['CSV Fournisseurs vide.']
+      );
+    }
+    final lines = cleaned
+        .split(RegExp(r'\r?\n'))
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    if (lines.length < 2) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['Aucune ligne fournisseur trouvée sous l’en-tête.']
+      );
+    }
+    final sep = ';'.allMatches(lines.first).length >=
+            ','.allMatches(lines.first).length
+        ? ';'
+        : ',';
+    final headers = _parseCsvLine(lines.first, sep)
+        .map((h) => h.toUpperCase().trim())
+        .toList();
+    int col(List<String> aliases) {
+      for (final a in aliases) {
+        final i = headers.indexOf(a);
+        if (i != -1) return i;
+      }
+      return -1;
+    }
+
+    final cName = col(['NOM_FOURNISSEUR', 'NOM', 'FOURNISSEUR', 'NAME']);
+    final cPhone = col(['TELEPHONE', 'TEL', 'PHONE']);
+    final cCat = col(['CATEGORIE', 'CATEGORY', 'RAYON']);
+    final cNif = col(['NIF', 'RC', 'TAX_ID']);
+    final cAddr = col(['ADRESSE', 'ADDRESS']);
+    final cNotes = col(['NOTES_SOLDE_401', 'NOTES', 'SOLDE', 'OBSERVATION']);
+
+    if (cName == -1) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['Colonne obligatoire NOM_FOURNISSEUR (ou NOM) introuvable.']
+      );
+    }
+
+    String cell(List<String> r, int idx) =>
+        (idx >= 0 && idx < r.length) ? r[idx].trim() : '';
+
+    int created = 0, updated = 0, skipped = 0;
+    for (int i = 1; i < lines.length; i++) {
+      final r = _parseCsvLine(lines[i], sep);
+      final name = cell(r, cName);
+      if (name.isEmpty) {
+        skipped++;
+        continue;
+      }
+      final res = store.upsertImportedSupplier(
+        name: name,
+        phone: cell(r, cPhone),
+        category: cell(r, cCat),
+        nif: cell(r, cNif),
+        address: cell(r, cAddr),
+        notes: cell(r, cNotes),
+      );
+      if (res.created) {
+        created++;
+      } else {
+        updated++;
+      }
+    }
+    return (created: created, updated: updated, skipped: skipped, errors: []);
   }
 }

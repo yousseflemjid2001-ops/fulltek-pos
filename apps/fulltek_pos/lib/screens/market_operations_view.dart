@@ -3492,12 +3492,101 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
-                  onPressed: _openCsvImportDialog,
+                  onPressed: () => _openCsvImportDialog(entity: 'ARTICLES'),
                   icon: const Icon(Icons.upload_file_rounded, size: 18),
                   label: const Text('Importer / Mettre à jour Articles (CSV)',
                       style: TextStyle(fontWeight: FontWeight.w800)),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
+                Divider(height: 1, color: p.border),
+                const SizedBox(height: 10),
+                Text(
+                  'Migration Clients (411 + Soldes) & Fournisseurs (401)',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                      color: p.textPrimary),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          final csv = MarketCsvReplenishService.exportClientsCsv(
+                              widget.store);
+                          final ok = downloadTextFile(
+                              'fulltek_clients_411.csv', csv);
+                          _toast(
+                            ok
+                                ? '✅ ${widget.store.karniCustomers.length} clients exportés (.CSV).'
+                                : 'Téléchargement non disponible.',
+                            isError: !ok,
+                          );
+                        },
+                        icon: const Icon(Icons.people_outline_rounded, size: 16),
+                        label: const Text('Export Clients',
+                            style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF7C3AED),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () =>
+                            _openCsvImportDialog(entity: 'CLIENTS'),
+                        icon: const Icon(Icons.person_add_alt_1_rounded,
+                            size: 16),
+                        label: const Text('Import Clients 411',
+                            style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          final csv =
+                              MarketCsvReplenishService.exportSuppliersCsv(
+                                  widget.store);
+                          final ok = downloadTextFile(
+                              'fulltek_fournisseurs_401.csv', csv);
+                          _toast(
+                            ok
+                                ? '✅ ${widget.store.restoSuppliers.length} fournisseurs exportés (.CSV).'
+                                : 'Téléchargement non disponible.',
+                            isError: !ok,
+                          );
+                        },
+                        icon: const Icon(Icons.local_shipping_outlined,
+                            size: 16),
+                        label: const Text('Export Fourn.',
+                            style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFD97706),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () =>
+                            _openCsvImportDialog(entity: 'SUPPLIERS'),
+                        icon: const Icon(Icons.add_business_rounded, size: 16),
+                        label: const Text('Import Fourn. 401',
+                            style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
@@ -3858,14 +3947,28 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     );
   }
 
-  Future<void> _openCsvImportDialog() async {
+  Future<void> _openCsvImportDialog({String entity = 'ARTICLES'}) async {
     final p = FullTekThemes.paletteOf(context);
     final csvCtrl = TextEditingController();
+    final title = switch (entity) {
+      'CLIENTS' => '👥 Importer Clients & Soldes Initiaux (Compte 411 CSV)',
+      'SUPPLIERS' => '🏭 Importer Fournisseurs (Compte 401 CSV)',
+      _ => '📥 Importer Catalogue Articles CSV (Excel)',
+    };
+    final hint = switch (entity) {
+      'CLIENTS' =>
+        'COMPTE_411;NOM_CLIENT;TELEPHONE;TYPE_COMPTE;SOLDE_DU_MRU;PLAFOND_CREDIT_MRU\n411001;Mohamed Ould Ahmed;36112233;POSTPAID;12500;50000',
+      'SUPPLIERS' =>
+        'NOM_FOURNISSEUR;TELEPHONE;CATEGORIE;NIF;ADRESSE;NOTES_SOLDE_401\nMauriGrossiste;45250011;Boissons;NIF-001;Nouakchott;Solde 401: 85000 MRU',
+      _ =>
+        'SKU;NOM_FR;EAN13;PRIX_ACHAT_HT;PRIX_DETAIL_TTC;STOCK_ACTUEL\nART-00200;Sucre 1kg;6130009000200;35;45;100',
+    };
+
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: p.surface,
-        title: const Text('📥 Importer Catalogue CSV (Excel)'),
+        title: Text(title),
         content: SizedBox(
           width: 680,
           child: Column(
@@ -3881,10 +3984,9 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                 controller: csvCtrl,
                 maxLines: 12,
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-                decoration: const InputDecoration(
-                  hintText:
-                      'SKU;NOM_FR;EAN13;PRIX_ACHAT_HT;PRIX_DETAIL_TTC;STOCK_ACTUEL\nART-00200;Sucre 1kg;6130009000200;35;45;100',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  hintText: hint,
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -3893,8 +3995,15 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
         actions: [
           TextButton(
             onPressed: () {
-              csvCtrl.text = MarketCsvReplenishService.buildImportTemplateCsv()
-                  .replaceFirst('\uFEFF', '');
+              csvCtrl.text = switch (entity) {
+                'CLIENTS' => MarketCsvReplenishService.buildClientsTemplateCsv()
+                    .replaceFirst('\uFEFF', ''),
+                'SUPPLIERS' =>
+                  MarketCsvReplenishService.buildSuppliersTemplateCsv()
+                      .replaceFirst('\uFEFF', ''),
+                _ => MarketCsvReplenishService.buildImportTemplateCsv()
+                    .replaceFirst('\uFEFF', ''),
+              };
             },
             child: const Text('Insérer Exemple'),
           ),
@@ -3907,16 +4016,20 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
               foregroundColor: Colors.white,
             ),
             onPressed: () {
-              final res = MarketCsvReplenishService.importCatalogCsv(
-                _mkt,
-                csvCtrl.text,
-              );
+              final res = switch (entity) {
+                'CLIENTS' => MarketCsvReplenishService.importClientsCsv(
+                    widget.store, csvCtrl.text),
+                'SUPPLIERS' => MarketCsvReplenishService.importSuppliersCsv(
+                    widget.store, csvCtrl.text),
+                _ => MarketCsvReplenishService.importCatalogCsv(
+                    _mkt, csvCtrl.text),
+              };
               Navigator.of(ctx).pop();
               if (res.created == 0 && res.updated == 0) {
                 _toast(
                     res.errors.isNotEmpty
                         ? res.errors.first
-                        : 'Aucun article importé.',
+                        : 'Aucune ligne importée.',
                     isError: true);
               } else {
                 _toast(

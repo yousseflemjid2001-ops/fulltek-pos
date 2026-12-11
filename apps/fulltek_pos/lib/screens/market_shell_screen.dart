@@ -5,6 +5,7 @@ import '../widgets/fulltek_logo.dart';
 import 'back_office_view.dart';
 import 'closing_z_view.dart';
 import 'market_catalog_view.dart';
+import 'market_kiosk_view.dart';
 import 'market_operations_view.dart';
 import 'market_pos_view.dart';
 
@@ -35,6 +36,9 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
       return isAr ? 'الأقسام والمنتجات' : 'Rayons & Articles Pro';
     }
     if (_section == 'closing') return isAr ? 'إغلاق X / Z' : 'Clôture X / Z';
+    if (_section == 'kiosk') {
+      return isAr ? 'الخدمة الذاتية (بورن)' : 'Borne Client (Scan & Go)';
+    }
     if (_section == 'backoffice') return isAr ? 'الإدارة ERP' : 'Back-Office ERP';
     return switch (_opsTabIndex) {
       0 => 'Réceptions & Achats (BR)',
@@ -77,6 +81,15 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
         active: _section == 'pos',
         badge: 0,
         onTap: () => _navigateTo('pos'),
+      ),
+      (
+        icon: Icons.tablet_mac_rounded,
+        color: const Color(0xFF06B6D4),
+        title: isAr ? 'الخدمة الذاتية (Borne)' : 'Borne Client (Scan & Go)',
+        subtitle: 'Self-Scan rush / Ramadan → Ticket BRN vers Caisse',
+        active: _section == 'kiosk',
+        badge: mkt.kioskTickets.length,
+        onTap: () => _navigateTo('kiosk'),
       ),
       (
         icon: Icons.storefront_rounded,
@@ -557,6 +570,10 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                   ),
                 ),
               'closing' => ClosingZView(store: store),
+              'kiosk' => MarketKioskView(
+                  store: store,
+                  onExitKiosk: () => _navigateTo('pos'),
+                ),
               _ => BackOfficeScreen(store: store),
             },
           ),
