@@ -10959,6 +10959,51 @@ TOTAL TEST :                     250 MRU
   /// directement dans `_completedOrders` sous le nom du caissier connecté afin qu'elle remonte
   /// automatiquement dans le Rapport X, la Clôture Z globale, le Détail par Caissier,
   /// le Tableau de Bord et la Synchronisation Cloud.
+  /// Prepares a synthetic activeOrder so Market POS can reuse the exact same
+  /// Customer Account (411) & Employee Account (421 <-> 411) transfer + Privilege Discount engine as Resto.
+  PosOrder prepareSyntheticActiveOrder({
+    required String ticketNumber,
+    required String itemLabel,
+    required double amountMru,
+    double discountPercent = 0.0,
+  }) {
+    final now = DateTime.now();
+    final cashier = _currentStaff?.name ?? 'Caissier';
+    final syntheticItem = MenuItem(
+      id: 'mkt-ord-${now.millisecondsSinceEpoch}',
+      sku: ticketNumber,
+      categoryId: 'cat-market',
+      nameFr: itemLabel,
+      nameAr: itemLabel,
+      nameEn: itemLabel,
+      priceMru: amountMru,
+      kitchenStation: 'CAISSE',
+      icon: '🛒',
+    );
+    final line = OrderItem(
+      lineId: 'mkt-line-${now.millisecondsSinceEpoch}',
+      item: syntheticItem,
+      quantity: 1,
+      sentToKitchen: true,
+    );
+    final order = PosOrder(
+      id: 'MKT-${now.millisecondsSinceEpoch}',
+      ticketNumber: ticketNumber,
+      serviceMode: ServiceMode.takeaway,
+      status: 'open',
+      staffName: cashier,
+      serverName: cashier,
+      cashierName: cashier,
+      createdAt: now,
+      items: [line],
+      discountPercent: discountPercent.clamp(0.0, 100.0),
+    );
+    _openOrdersById[order.id] = order;
+    _activeOrderId = order.id;
+    notifyListeners();
+    return order;
+  }
+
   PosOrder recordDirectServiceSale({
     required String serviceTag, // 'PARKING' | 'ATTRACTIONS'
     required String ticketId,

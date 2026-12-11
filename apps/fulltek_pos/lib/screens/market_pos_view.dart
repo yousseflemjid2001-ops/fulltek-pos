@@ -786,6 +786,576 @@ class _MarketPosViewState extends State<MarketPosView> {
     );
   }
 
+  Future<void> _openMarketAccountTransferDialog() async {
+    if (_cart.isEmpty) {
+      _toast('Panier vide — scannez un article.', isError: true);
+      return;
+    }
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    int modeTab = 0; // 0: Compte Client (411), 1: Compte Employé (421 <-> 411)
+    String? selectedClientId =
+        store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
+    String? selectedEmpId = store.payrollEmployees.isNotEmpty
+        ? store.payrollEmployees.first.id
+        : null;
+    final searchCtrl = TextEditingController();
+    final pinCtrl = TextEditingController();
+    bool installmentMode = false;
+    int installmentMonths = 2;
+    String? err;
+
+    void finalizeMarketStockAndClear(
+      String ticketNo,
+      String methodLabel,
+      double finalChargedMru,
+    ) {
+      final ratio = _netTotal > 0 ? (finalChargedMru / _netTotal) : 1.0;
+      final discountFactor =
+          _discountPercent > 0 ? (1.0 - _discountPercent / 100.0) : 1.0;
+      _mkt.deductStockForSaleLines(
+        ticketNumber: ticketNo,
+        paymentMethod: methodLabel,
+        staffName: store.currentStaff?.name ?? 'Caisse',
+        lines: _cart.map((l) {
+          final promoHit = l.packaging == null
+              ? _mkt.bestPromoForLine(
+                  article: l.article,
+                  qty: l.qty,
+                  unitPriceMru: l.effectiveUnitPriceMru,
+                )
+              : null;
+          final netAfterPromo =
+              (l.lineTotalTtc - (promoHit?.discountMru ?? 0.0))
+                  .clamp(0.0, 1e12);
+          final finalLineTotal = netAfterPromo * discountFactor * ratio;
+          final finalUnit = l.qty > 0 ? finalLineTotal / l.qty : 0.0;
+          return (
+            articleId: l.article.id,
+            qtySold: l.qty,
+            baseUnitsQty: l.baseUnitsToDeduct,
+            unitPriceTtcMru: finalUnit,
+            lineTotalTtcMru: finalLineTotal,
+          );
+        }).toList(),
+      );
+      setState(() {
+        _cart.clear();
+        _selectedLineId = null;
+        _discountPercent = 0;
+        _tenderedCashMru = 0;
+      });
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final q = searchCtrl.text.trim().toLowerCase();
+          final clients = store.karniCustomers.where((c) {
+            if (q.isEmpty) return true;
+            return c.name.toLowerCase().contains(q) ||
+                c.phone.toLowerCase().contains(q) ||
+                c.accountRef.toLowerCase().contains(q);
+          }).toList();
+          final emps = store.payrollEmployees.where((e) {
+            if (q.isEmpty) return true;
+            return e.name.toLowerCase().contains(q) ||
+                e.roleLabel.toLowerCase().contains(q);
+          }).toList();
+
+          final selClient = selectedClientId != null
+              ? store.karniCustomers
+                  .where((c) => c.id == selectedClientId)
+                  .firstOrNull
+              : null;
+          final selEmp = selectedEmpId != null
+              ? store.payrollEmployees
+                  .where((e) => e.id == selectedEmpId)
+                  .firstOrNull
+              : null;
+
+          final clientVip =
+              selClient != null ? store.privilegeCardForCustomer(selClient) : null;
+          final clientVipPct = (clientVip != null &&
+                  clientVip.discountPercent > 0 &&
+                  _discountPercent <= 0.01)
+              ? clientVip.discountPercent
+              : 0.0;
+          final clientNetPreview =
+              (_netTotal * (1 - clientVipPct / 100.0)).clamp(0.0, 1e12);
+
+          final empVip =
+              selEmp != null ? store.privilegeCardForEmployee(selEmp) : null;
+          final empVipPct = (empVip != null &&
+                  empVip.discountPercent > 0 &&
+                  (_discountPercent <= 0.01 ||
+                      empVip.discountPercent > _discountPercent))
+              ? empVip.discountPercent
+              : 0.0;
+          final empNetPreview =
+              (_netTotal * (1 - empVipPct / 100.0)).clamp(0.0, 1e12);
+          final empExceedsMonth = selEmp != null &&
+              !installmentMode &&
+              empNetPreview > selEmp.remainingMonthlyAvailableMru + 0.01;
+
+          return Dialog(
+            backgroundColor: p.surface,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 740, maxHeight: 580),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.swap_horiz_rounded,
+                            color: Color(0xFF7C3AED), size: 24),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Transfert Compte Client (411) & Employé (421 ↔ 411)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15.5,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                'Remise Privilège appliquée automatiquement · Ticket : ${_netTotal.toStringAsFixed(0)} MRU',
+                                style: TextStyle(
+                                    fontSize: 11.5, color: p.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: Icon(Icons.close_rounded, color: p.textMuted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    // Switch Tabs: Client (411) vs Employé (421)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            selected: modeTab == 0,
+                            label: Center(
+                              child: Text(
+                                '👤 Compte Client (${store.karniCustomers.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            onSelected: (_) => setDlg(() {
+                              modeTab = 0;
+                              err = null;
+                            }),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            selected: modeTab == 1,
+                            label: Center(
+                              child: Text(
+                                '👷 Compte Employé (${store.payrollEmployees.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            onSelected: (_) => setDlg(() {
+                              modeTab = 1;
+                              err = null;
+                            }),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: searchCtrl,
+                      onChanged: (_) => setDlg(() {}),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search_rounded, size: 18),
+                        hintText: 'Rechercher par nom, téléphone ou code...',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: modeTab == 0
+                          ? (clients.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'Aucun compte client. Créez-en dans Back-Office ERP → Clients & Karni.',
+                                    style: TextStyle(
+                                        color: p.textMuted, fontSize: 12),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  itemCount: clients.length,
+                                  separatorBuilder: (_, __) =>
+                                      Divider(height: 1, color: p.border),
+                                  itemBuilder: (_, i) {
+                                    final c = clients[i];
+                                    final vip = store.privilegeCardForCustomer(c);
+                                    final isSel = selectedClientId == c.id;
+                                    return ListTile(
+                                      dense: true,
+                                      selected: isSel,
+                                      selectedTileColor:
+                                          p.primary.withValues(alpha: 0.12),
+                                      onTap: () => setDlg(() {
+                                        selectedClientId = c.id;
+                                        err = null;
+                                      }),
+                                      leading: Icon(
+                                        isSel
+                                            ? Icons.radio_button_checked_rounded
+                                            : Icons.radio_button_off_rounded,
+                                        color:
+                                            isSel ? p.primary : p.textMuted,
+                                      ),
+                                      title: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              c.name,
+                                              style: TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  color: p.textPrimary),
+                                            ),
+                                          ),
+                                          if (vip != null &&
+                                              vip.discountPercent > 0)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.amber
+                                                    .withValues(alpha: 0.2),
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                '⭐ VIP -${vip.discountPercent.toStringAsFixed(0)}%',
+                                                style: const TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: Color(0xFFD97706)),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      subtitle: Text(
+                                        '${c.accountRef} · ${c.phone} · Solde : ${c.formattedSignedBalance}',
+                                        style: TextStyle(
+                                            fontSize: 11, color: p.textMuted),
+                                      ),
+                                    );
+                                  },
+                                ))
+                          : (emps.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'Aucun employé configuré dans Back-Office ERP → Finance (Paie).',
+                                    style: TextStyle(
+                                        color: p.textMuted, fontSize: 12),
+                                  ),
+                                )
+                              : Column(
+                                  children: [
+                                    Expanded(
+                                      child: ListView.separated(
+                                        itemCount: emps.length,
+                                        separatorBuilder: (_, __) =>
+                                            Divider(height: 1, color: p.border),
+                                        itemBuilder: (_, i) {
+                                          final e = emps[i];
+                                          final vip =
+                                              store.privilegeCardForEmployee(e);
+                                          final isSel = selectedEmpId == e.id;
+                                          return ListTile(
+                                            dense: true,
+                                            selected: isSel,
+                                            selectedTileColor: p.primary
+                                                .withValues(alpha: 0.12),
+                                            onTap: () => setDlg(() {
+                                              selectedEmpId = e.id;
+                                              err = null;
+                                            }),
+                                            leading: Icon(
+                                              isSel
+                                                  ? Icons
+                                                      .radio_button_checked_rounded
+                                                  : Icons
+                                                      .radio_button_off_rounded,
+                                              color: isSel
+                                                  ? p.primary
+                                                  : p.textMuted,
+                                            ),
+                                            title: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    '${e.name} (${e.roleLabel})',
+                                                    style: TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: p.textPrimary),
+                                                  ),
+                                                ),
+                                                if (vip != null &&
+                                                    vip.discountPercent > 0)
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.amber
+                                                          .withValues(
+                                                              alpha: 0.2),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                    ),
+                                                    child: Text(
+                                                      '⭐ -${vip.discountPercent.toStringAsFixed(0)}%',
+                                                      style: const TextStyle(
+                                                          fontSize: 10,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          color: Color(
+                                                              0xFFD97706)),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                            subtitle: Text(
+                                              'Dispo mois : ${e.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU',
+                                              style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: p.textMuted),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        ChoiceChip(
+                                          label: const Text('Retenue Mois'),
+                                          selected: !installmentMode,
+                                          onSelected: (_) => setDlg(
+                                              () => installmentMode = false),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        ChoiceChip(
+                                          label: const Text('Échelonnement'),
+                                          selected: installmentMode,
+                                          onSelected: (_) => setDlg(
+                                              () => installmentMode = true),
+                                        ),
+                                        if (installmentMode) ...[
+                                          const SizedBox(width: 8),
+                                          DropdownButton<int>(
+                                            value: installmentMonths,
+                                            isDense: true,
+                                            items: [2, 3, 4, 6]
+                                                .map((m) => DropdownMenuItem(
+                                                      value: m,
+                                                      child: Text('$m mois'),
+                                                    ))
+                                                .toList(),
+                                            onChanged: (v) {
+                                              if (v != null) {
+                                                setDlg(() =>
+                                                    installmentMonths = v);
+                                              }
+                                            },
+                                          ),
+                                        ],
+                                        if (installmentMode ||
+                                            empExceedsMonth) ...[
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: TextField(
+                                              controller: pinCtrl,
+                                              obscureText: true,
+                                              keyboardType:
+                                                  TextInputType.number,
+                                              decoration: const InputDecoration(
+                                                labelText: 'PIN Gérant',
+                                                isDense: true,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                )),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        err!,
+                        style: TextStyle(
+                            color: p.danger,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Annuler'),
+                        ),
+                        const SizedBox(width: 8),
+                        if (modeTab == 0)
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF10B981),
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: selClient == null
+                                ? null
+                                : () {
+                                    final checkErr =
+                                        store.validateCustomerAccountCharge(
+                                            selClient, clientNetPreview);
+                                    if (checkErr != null) {
+                                      setDlg(() => err = checkErr);
+                                      return;
+                                    }
+                                    final ticketNo = 'MKT-${_ticketSeq++}';
+                                    final summary = _cart.map((l) {
+                                      final b =
+                                          l.displayBreakdown(forTicket: true);
+                                      return '${b.qtyLabel} ${b.designation}';
+                                    }).take(3).join(' + ');
+                                    store.prepareSyntheticActiveOrder(
+                                      ticketNumber: ticketNo,
+                                      itemLabel: summary,
+                                      amountMru: _netTotal,
+                                    );
+                                    store.autoApplyPrivilegeForCustomer(
+                                        selClient);
+                                    final finalNet =
+                                        store.activeOrder?.netTotal ??
+                                            clientNetPreview;
+                                    final closed = store.completeCheckout([
+                                      PaymentEntry(
+                                        method: PaymentMethod.karni,
+                                        amountMru: finalNet,
+                                        karniCustomerId: selClient.id,
+                                      ),
+                                    ]);
+                                    if (closed == null) {
+                                      setDlg(() => err =
+                                          store.lastCheckoutError ??
+                                              'Erreur transfert compte.');
+                                      return;
+                                    }
+                                    finalizeMarketStockAndClear(
+                                      ticketNo,
+                                      'Compte ${selClient.name}',
+                                      closed.netTotal,
+                                    );
+                                    Navigator.of(ctx).pop();
+                                    _toast(
+                                      '✅ $ticketNo (${closed.netTotal.toStringAsFixed(0)} MRU) transféré sur ${selClient.name}${clientVipPct > 0 ? ' (Remise VIP -${clientVipPct.toStringAsFixed(0)}%)' : ''}.',
+                                    );
+                                  },
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            label: Text(
+                              clientVipPct > 0
+                                  ? 'Imputer (${clientNetPreview.toStringAsFixed(0)} MRU · -${clientVipPct.toStringAsFixed(0)}%)'
+                                  : 'Imputer sur Compte (${clientNetPreview.toStringAsFixed(0)} MRU)',
+                            ),
+                          )
+                        else
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF7C3AED),
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: selEmp == null
+                                ? null
+                                : () {
+                                    final ticketNo = 'MKT-${_ticketSeq++}';
+                                    final summary = _cart.map((l) {
+                                      final b =
+                                          l.displayBreakdown(forTicket: true);
+                                      return '${b.qtyLabel} ${b.designation}';
+                                    }).take(3).join(' + ');
+                                    store.prepareSyntheticActiveOrder(
+                                      ticketNumber: ticketNo,
+                                      itemLabel: summary,
+                                      amountMru: _netTotal,
+                                    );
+                                    final r =
+                                        store.checkoutOrderOnEmployeeAccount(
+                                      employeeId: selEmp.id,
+                                      installmentMode: installmentMode,
+                                      installmentMonths: installmentMonths,
+                                      managerPin: pinCtrl.text.trim(),
+                                    );
+                                    if (r.error != null || r.order == null) {
+                                      setDlg(() => err = r.error ??
+                                          'Erreur transfert employé.');
+                                      return;
+                                    }
+                                    finalizeMarketStockAndClear(
+                                      ticketNo,
+                                      'Employé ${selEmp.name}',
+                                      r.order!.netTotal,
+                                    );
+                                    Navigator.of(ctx).pop();
+                                    _toast(
+                                      '✅ $ticketNo (${r.order!.netTotal.toStringAsFixed(0)} MRU) imputé sur salaire ${selEmp.name}${empVipPct > 0 ? ' (-${empVipPct.toStringAsFixed(0)}%)' : ''}.',
+                                    );
+                                  },
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            label: Text(
+                              empVipPct > 0
+                                  ? 'Imputer Salaire (${empNetPreview.toStringAsFixed(0)} MRU · -${empVipPct.toStringAsFixed(0)}%)'
+                                  : 'Imputer Salaire (${empNetPreview.toStringAsFixed(0)} MRU)',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
+    pinCtrl.dispose();
+    _scanFocus.requestFocus();
+  }
+
   Future<void> _openDiscountDialog() async {
     final p = FullTekThemes.paletteOf(context);
     final ctrl = TextEditingController(
@@ -1711,6 +2281,22 @@ class _MarketPosViewState extends State<MarketPosView> {
                         ),
                       ),
                       const SizedBox(width: 6),
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.swap_horiz_rounded,
+                          label: 'Transfert Client/Emp',
+                          color: const Color(0xFF7C3AED),
+                          onTap: _cart.isEmpty
+                              ? null
+                              : _openMarketAccountTransferDialog,
+                          compact: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.remove_shopping_cart_rounded,

@@ -1562,7 +1562,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                         child: ListTile(
                                           dense: true,
                                           title: Text(
-                                            '${pk.label} (×${pk.conversionFactor.toStringAsFixed(0)} $baseUnit) — ${pk.sellingPriceMru.toStringAsFixed(0)} MRU',
+                                            '${pk.label}${pk.labelAr.isNotEmpty ? ' · ${pk.labelAr}' : ''} (×${pk.conversionFactor.toStringAsFixed(0)} $baseUnit) — ${pk.sellingPriceMru.toStringAsFixed(0)} MRU',
                                             style: const TextStyle(
                                                 fontWeight: FontWeight.w800,
                                                 fontSize: 12),
@@ -2298,6 +2298,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
 
   Future<MarketPackagingUnit?> _openAddPackagingDialog(PosPalette p) async {
     final lblCtrl = TextEditingController(text: 'Pack de 6');
+    final lblArCtrl = TextEditingController();
     final facCtrl = TextEditingController(text: '6');
     final eanCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
@@ -2309,14 +2310,22 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
         backgroundColor: p.surface,
         title: const Text('📦 Nouveau Conditionnement (Pack / Carton)'),
         content: SizedBox(
-          width: 380,
+          width: 400,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: lblCtrl,
                 decoration: const InputDecoration(
-                    labelText: 'Libellé (ex: Pack de 6, Carton 24) *',
+                    labelText: 'Libellé FR (ex: Pack de 6, Carton 12 Tijirit) *',
+                    isDense: true),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: lblArCtrl,
+                textDirection: TextDirection.rtl,
+                decoration: const InputDecoration(
+                    labelText: 'الاسم بالعربية (مثال: كرتونة تيجيريت 12)',
                     isDense: true),
               ),
               const SizedBox(height: 8),
@@ -2363,6 +2372,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
               result = MarketPackagingUnit(
                 id: 'pk-${DateTime.now().millisecondsSinceEpoch}',
                 label: lblCtrl.text.trim(),
+                labelAr: lblArCtrl.text.trim(),
                 conversionFactor: fac,
                 barcode: eanCtrl.text.trim(),
                 sellingPriceMru: pr,
@@ -2375,6 +2385,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
       ),
     );
     lblCtrl.dispose();
+    lblArCtrl.dispose();
     facCtrl.dispose();
     eanCtrl.dispose();
     priceCtrl.dispose();

@@ -137,6 +137,7 @@ class MarketBrand {
 class MarketPackagingUnit {
   final String id;
   final String label; // ex: 'Pack de 6', 'Carton de 24'
+  final String labelAr; // ex: 'كرتونة تيجيريت 12'
   final double conversionFactor; // ex: 6.0, 24.0 (in base units)
   final String barcode; // dedicated EAN-13 / ITF-14
   final double sellingPriceMru;
@@ -145,6 +146,7 @@ class MarketPackagingUnit {
   const MarketPackagingUnit({
     required this.id,
     required this.label,
+    this.labelAr = '',
     required this.conversionFactor,
     this.barcode = '',
     required this.sellingPriceMru,
@@ -153,6 +155,7 @@ class MarketPackagingUnit {
 
   MarketPackagingUnit copyWith({
     String? label,
+    String? labelAr,
     double? conversionFactor,
     String? barcode,
     double? sellingPriceMru,
@@ -161,6 +164,7 @@ class MarketPackagingUnit {
       MarketPackagingUnit(
         id: id,
         label: label ?? this.label,
+        labelAr: labelAr ?? this.labelAr,
         conversionFactor: conversionFactor ?? this.conversionFactor,
         barcode: barcode ?? this.barcode,
         sellingPriceMru: sellingPriceMru ?? this.sellingPriceMru,
@@ -170,6 +174,7 @@ class MarketPackagingUnit {
   Map<String, dynamic> toJson() => {
         'id': id,
         'label': label,
+        'labelAr': labelAr,
         'conversionFactor': conversionFactor,
         'barcode': barcode,
         'sellingPriceMru': sellingPriceMru,
@@ -180,6 +185,7 @@ class MarketPackagingUnit {
       MarketPackagingUnit(
         id: '${j['id'] ?? ''}',
         label: '${j['label'] ?? ''}',
+        labelAr: '${j['labelAr'] ?? ''}',
         conversionFactor:
             max(0.001, ((j['conversionFactor'] ?? 1) as num).toDouble()),
         barcode: '${j['barcode'] ?? ''}',
