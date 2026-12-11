@@ -313,6 +313,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           ),
           if (!isMarketMode)
             (
+              id: 'merchandise_direct',
+              categoryKey: 'stock',
+              label: tr('Marchandises & Familles', 'البضائع والعائلات', 'Merchandise & Families'),
+              icon: Icons.category_rounded,
+              permission: PosPermission.boRecipesFoodCost,
+              view: _buildRecipesAndFoodCost(store, p),
+            ),
+          if (!isMarketMode)
+            (
               id: 'recipes_foodcost',
               categoryKey: 'stock',
               label: tr('Fiches Techniques & Marges', 'البطاقات التقنية والهوامش', 'Recipes, Merchandise & Margins'),
@@ -623,7 +632,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                       ),
                                     ),
                                     onTap: () {
-                                      setState(() => _sectionIndex = idx);
+                                      setState(() {
+                                        _sectionIndex = idx;
+                                        if (s.id == 'merchandise_direct') {
+                                          _recipesSubTab = 2;
+                                        } else if (s.id == 'recipes_foodcost' &&
+                                            _recipesSubTab == 2) {
+                                          _recipesSubTab = 0;
+                                        }
+                                      });
                                       if (!wide) Navigator.of(context).pop();
                                     },
                                   ),

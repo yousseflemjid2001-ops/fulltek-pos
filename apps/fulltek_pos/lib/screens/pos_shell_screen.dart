@@ -1412,7 +1412,9 @@ class _PosShellScreenState extends State<PosShellScreen> {
           badge: false,
           view: MenuStockView(store: store),
         ),
-      if (!isKitchenOnly)
+      if (!isKitchenOnly &&
+          (Uri.base.host.toLowerCase().contains('hotel.') ||
+              store.tenantModule == 'hotel'))
         (
           id: 'hotel_pms',
           navKey: const Key('nav_tab_hotel_pms'),
