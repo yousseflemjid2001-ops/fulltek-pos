@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'screens/account_login_screen.dart';
 import 'screens/hotel_shell_screen.dart';
+import 'screens/market_shell_screen.dart';
 import 'screens/pin_login_screen.dart';
 import 'screens/pos_shell_screen.dart';
 import 'state/pos_store.dart';
@@ -90,6 +91,8 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
         final i18n = _store.i18n;
         final isHotelMode = Uri.base.host.toLowerCase().contains('hotel.') ||
             _store.tenantModule == 'hotel';
+        final isMarketMode = Uri.base.host.toLowerCase().contains('market.') ||
+            _store.tenantModule == 'market';
         final rawBase = _store.themeSpec.toThemeData();
         final baseTheme = rawBase.copyWith(
           textTheme: rawBase.textTheme.apply(
@@ -107,7 +110,11 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
                   : (_store.lang == 'en'
                       ? 'Full·Tek Hotel — Cloud PMS, Rooms & ERP'
                       : 'Full·Tek Hotel — PMS Cloud, Chambres & ERP'))
-              : i18n.t('app_title'),
+              : (isMarketMode
+                  ? (_store.lang == 'ar'
+                      ? 'Full·Tek Market — نظام السوبرماركت والباركود'
+                      : 'Full·Tek Market — POS Supermarché, Codes-Barres & ERP')
+                  : i18n.t('app_title')),
           theme: isHotelMode
               ? HotelDialogShell.hotelThemeFrom(baseTheme)
               : baseTheme,
@@ -156,12 +163,13 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
           },
           home: !_store.accountLoggedIn
               ? AccountLoginScreen(store: _store)
-              : ((Uri.base.host.toLowerCase().contains('hotel.') ||
-                      _store.tenantModule == 'hotel')
+              : (isHotelMode
                   ? HotelShellScreen(store: _store)
-                  : (_store.currentStaff == null
-                      ? PinLoginScreen(store: _store)
-                      : PosShellScreen(store: _store))),
+                  : (isMarketMode
+                      ? MarketShellScreen(store: _store)
+                      : (_store.currentStaff == null
+                          ? PinLoginScreen(store: _store)
+                          : PosShellScreen(store: _store)))),
         );
       },
     );

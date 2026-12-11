@@ -33,6 +33,7 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
   late final Animation<double> _pillsFade;
 
   bool get _isHotelDomain => Uri.base.host.toLowerCase().contains('hotel.');
+  bool get _isMarketDomain => Uri.base.host.toLowerCase().contains('market.');
 
   @override
   void initState() {
@@ -100,6 +101,7 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
     final i18n = store.i18n;
     final p = FullTekThemes.paletteOf(context);
     final isHotel = _isHotelDomain;
+    final isMarket = _isMarketDomain;
     final lang = store.lang;
 
     const gold = Color(0xFFD4AF37);
@@ -111,7 +113,13 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
             : (lang == 'en'
                 ? 'Hotel Workspace Sign-In'
                 : 'Connexion à mon Hôtel'))
-        : i18n.t('account_title');
+        : (isMarket
+            ? (lang == 'ar'
+                ? 'تسجيل الدخول إلى السوبرماركت'
+                : (lang == 'en'
+                    ? 'Supermarket Workspace Sign-In'
+                    : 'Connexion à mon Supermarché'))
+            : i18n.t('account_title'));
 
     final hintText = isHotel
         ? (lang == 'ar'
@@ -119,13 +127,25 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
             : (lang == 'en'
                 ? 'Manage Rooms, Rack, Digital Check-In, Folios, POS & USALI Accounting.'
                 : 'Accédez à votre espace Full·Tek Hotel (Rack Chambres, Folios, Room Charge POS & Night Audit).'))
-        : i18n.t('account_hint');
+        : (isMarket
+            ? (lang == 'ar'
+                ? 'إدارة الأقسام، الباركود، الميزان، المخزون، الصلاحية والمحاسبة.'
+                : (lang == 'en'
+                    ? 'Manage Aisles, Barcodes, Scales, Inventory, Promotions & ERP.'
+                    : 'Accédez à votre espace Full·Tek Market (Rayons, Fiches Articles EAN-13, Balances, Stock & ERP).'))
+            : i18n.t('account_hint'));
 
     final ctaText = isHotel
         ? (lang == 'ar'
             ? 'دخول إلى مساحة الفندق'
             : (lang == 'en' ? 'Open Hotel Workspace' : 'Ouvrir mon espace Hôtel'))
-        : i18n.t('account_login');
+        : (isMarket
+            ? (lang == 'ar'
+                ? 'دخول إلى مساحة السوبرماركت'
+                : (lang == 'en'
+                    ? 'Open Market Workspace'
+                    : 'Ouvrir mon espace Market'))
+            : i18n.t('account_login'));
 
     return Scaffold(
       body: Stack(
