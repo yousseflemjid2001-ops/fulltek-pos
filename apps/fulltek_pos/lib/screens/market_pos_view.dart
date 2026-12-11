@@ -418,51 +418,368 @@ class _MarketPosViewState extends State<MarketPosView> {
     final p = FullTekThemes.paletteOf(context);
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.surface,
-        title: Text('⏸️ Tickets en attente (${_parked.length})'),
-        content: SizedBox(
-          width: 420,
-          child: _parked.isEmpty
-              ? const Text('Aucun ticket en attente.')
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: _parked.map((tk) {
-                    return Card(
-                      color: p.surfaceAlt,
-                      child: ListTile(
-                        title: Text(
-                          '${tk.id} · ${tk.lines.length} ligne(s) — ${tk.total.toStringAsFixed(0)} MRU',
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        subtitle: Text(
-                          tk.lines.map((l) => l.article.nameFr).take(3).join(', '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: FilledButton(
-                          onPressed: () {
-                            setState(() {
-                              _cart
-                                ..clear()
-                                ..addAll(tk.lines);
-                              _discountPercent = tk.discountPercent;
-                              _parked.remove(tk);
-                            });
-                            Navigator.of(ctx).pop();
-                          },
-                          child: const Text('Reprendre'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Dialog(
+          backgroundColor: p.surface,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 860, maxHeight: 580),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.pause_circle_filled_rounded,
+                          color: Color(0xFFF59E0B), size: 26),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Tickets en attente (${_parked.length})',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 17,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              'Sélectionnez un client en attente pour reprendre son ticket, ajouter/modifier des articles et encaisser',
+                              style:
+                                  TextStyle(fontSize: 11.5, color: p.textMuted),
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  }).toList(),
-                ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: Icon(Icons.close_rounded, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 18),
+                  Expanded(
+                    child: _parked.isEmpty
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.receipt_long_outlined,
+                                    size: 52,
+                                    color: p.textMuted.withValues(alpha: 0.45)),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'Aucun ticket en attente.',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                      color: p.textPrimary),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Utilisez le bouton « Mise en Attente » lorsqu’un client retourne en rayon.',
+                                  style: TextStyle(
+                                      color: p.textMuted, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          )
+                        : GridView.builder(
+                            gridDelegate:
+                                const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 280,
+                              mainAxisExtent: 158,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 12,
+                            ),
+                            itemCount: _parked.length,
+                            itemBuilder: (_, idx) {
+                              final tk = _parked[idx];
+                              final hh = tk.parkedAt.hour
+                                  .toString()
+                                  .padLeft(2, '0');
+                              final mm = tk.parkedAt.minute
+                                  .toString()
+                                  .padLeft(2, '0');
+                              return Material(
+                                color: p.surfaceAlt,
+                                borderRadius: BorderRadius.circular(14),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () {
+                                    setState(() {
+                                      _cart
+                                        ..clear()
+                                        ..addAll(tk.lines);
+                                      _selectedLineId = _cart.isNotEmpty
+                                          ? _cart.first.lineId
+                                          : null;
+                                      _discountPercent = tk.discountPercent;
+                                      _parked.remove(tk);
+                                    });
+                                    Navigator.of(ctx).pop();
+                                    _scanFocus.requestFocus();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: const Color(0xFFF59E0B)
+                                              .withValues(alpha: 0.55),
+                                          width: 1.5),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 3),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFF59E0B)
+                                                    .withValues(alpha: 0.18),
+                                                borderRadius:
+                                                    BorderRadius.circular(7),
+                                              ),
+                                              child: Text(
+                                                tk.id,
+                                                style: const TextStyle(
+                                                  color: Color(0xFFD97706),
+                                                  fontWeight: FontWeight.w900,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              '$hh:$mm · ${tk.lines.length} art.',
+                                              style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: p.textMuted),
+                                            ),
+                                            const Spacer(),
+                                            IconButton(
+                                              tooltip: 'Supprimer',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              constraints:
+                                                  const BoxConstraints(),
+                                              padding: EdgeInsets.zero,
+                                              icon: Icon(
+                                                  Icons.delete_outline_rounded,
+                                                  size: 18,
+                                                  color: p.danger),
+                                              onPressed: () {
+                                                setState(
+                                                    () => _parked.remove(tk));
+                                                setDlg(() {});
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Expanded(
+                                          child: Text(
+                                            tk.lines
+                                                .map((l) => l.displayLabel)
+                                                .take(3)
+                                                .join(' · '),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: p.textPrimary,
+                                                fontWeight: FontWeight.w600),
+                                          ),
+                                        ),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              '${tk.total.toStringAsFixed(0)} MRU',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 16,
+                                                color: p.primary,
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 5),
+                                              decoration: BoxDecoration(
+                                                color: p.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: Text(
+                                                'Reprendre',
+                                                style: TextStyle(
+                                                  color: p.onPrimary,
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w900,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Fermer'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Fermer')),
-        ],
+      ),
+    );
+  }
+
+  Future<void> _openOtherPaymentMethodsDialog() async {
+    if (_cart.isEmpty) {
+      _toast('Panier vide — scannez un article.', isError: true);
+      return;
+    }
+    final p = FullTekThemes.paletteOf(context);
+    final wallets = widget.store.activeWallets;
+    final extraModes = <({String label, IconData icon, Color color})>[
+      for (final w in wallets)
+        (
+          label: w,
+          icon: Icons.account_balance_wallet_rounded,
+          color: const Color(0xFF0EA5E9),
+        ),
+      (
+        label: 'Carte Bancaire (TPE)',
+        icon: Icons.credit_card_rounded,
+        color: const Color(0xFF6366F1),
+      ),
+      (
+        label: 'Chèque',
+        icon: Icons.fact_check_rounded,
+        color: const Color(0xFF14B8A6),
+      ),
+      (
+        label: 'Virement Bancaire',
+        icon: Icons.account_balance_rounded,
+        color: const Color(0xFF2563EB),
+      ),
+      (
+        label: 'Crédit Client (Karni)',
+        icon: Icons.person_outline_rounded,
+        color: const Color(0xFFF59E0B),
+      ),
+    ];
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760, maxHeight: 540),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.payments_rounded, color: p.primary, size: 24),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tous les Modes de Règlement (${extraModes.length})',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'Net à encaisser : ${_netTotal.toStringAsFixed(0)} MRU · Choisissez un portefeuille ou mode de paiement',
+                            style:
+                                TextStyle(fontSize: 12, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: Icon(Icons.close_rounded, color: p.textMuted),
+                    ),
+                  ],
+                ),
+                const Divider(height: 16),
+                Expanded(
+                  child: GridView.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 230,
+                      mainAxisExtent: 58,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                    ),
+                    itemCount: extraModes.length,
+                    itemBuilder: (_, i) {
+                      final m = extraModes[i];
+                      return FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.surfaceAlt,
+                          foregroundColor: p.textPrimary,
+                          side: BorderSide(color: p.border),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11)),
+                          alignment: Alignment.centerLeft,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _completeMarketCheckout(m.label);
+                        },
+                        icon: Icon(m.icon, size: 19, color: m.color),
+                        label: Text(
+                          m.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 12.5),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1639,11 +1956,11 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: 'Click / Carte',
+                          label: '+ Autres (${widget.store.activeWallets.length}+)',
                           color: const Color(0xFF8B5CF6),
                           onTap: _cart.isEmpty
                               ? null
-                              : () => _completeMarketCheckout('Click'),
+                              : _openOtherPaymentMethodsDialog,
                         ),
                       ),
                     ],
