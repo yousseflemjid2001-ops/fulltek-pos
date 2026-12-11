@@ -241,25 +241,43 @@ class _MarketPosViewState extends State<MarketPosView> {
     });
   }
 
+  /// Consumes a pre-typed keypad number (e.g. "1.3" for weight or "4" for qty)
+  /// so cashier can tap "1.3" -> tap Pommes, or tap "4" -> scan barcode for instant speed!
+  double? _consumeKeypadPrefixQty() {
+    if (_keypadBuffer.trim().isEmpty) return null;
+    final v = double.tryParse(_keypadBuffer.trim().replaceAll(',', '.'));
+    if (v == null || v <= 0 || v >= 100000) return null;
+    setState(() => _keypadBuffer = '');
+    return v;
+  }
+
   void _handleScanSubmit(String raw) {
     final code = raw.trim();
     if (code.isEmpty) return;
     final res = _mkt.decodeAndResolveScan(code);
     if (res != null) {
+      final hasExplicitMult = code.contains('*') || code.contains('x') || code.contains('X');
+      final preQty = (!hasExplicitMult && !res.fromScaleBarcode)
+          ? _consumeKeypadPrefixQty()
+          : null;
+      final finalQty = preQty != null ? (res.qty * preQty) : res.qty;
       _addLine(
         article: res.article,
         packaging: res.packaging,
-        qty: res.qty,
+        qty: finalQty,
         overrideUnitPriceMru: res.overrideUnitPriceMru,
       );
       _scanCtrl.clear();
       _scanFocus.requestFocus();
       if (res.fromScaleBarcode) {
         _toast(
-            '⚖️ Balance décodée : ${res.article.nameFr} (${res.qty.toStringAsFixed(3)} kg)');
+            '⚖️ Balance décodée : ${res.article.nameFr} (${finalQty.toStringAsFixed(3)} kg)');
       } else if (res.packaging != null) {
         _toast(
-            '📦 ${res.article.nameFr} · ${res.packaging!.label} (${res.packaging!.sellingPriceMru.toStringAsFixed(0)} MRU)');
+            '📦 ${finalQty.toStringAsFixed(0)}× ${res.article.nameFr} · ${res.packaging!.label}');
+      } else if (preQty != null) {
+        _toast(
+            '⚡ ${finalQty.toStringAsFixed(finalQty % 1 == 0 ? 0 : 3)}× ${res.article.nameFr} ajouté');
       }
       return;
     }
@@ -274,6 +292,19 @@ class _MarketPosViewState extends State<MarketPosView> {
   Future<void> _onTapArticle(MarketArticle art) async {
     if (art.status == 'BLOCKED') {
       _toast('🚫 Article bloqué à la vente.', isError: true);
+      return;
+    }
+    // High-speed cashier shortcut: if qty/weight is pre-entered on keypad (e.g. "1.3" or "4"),
+    // add directly without opening any intermediate popup!
+    final preQty = _consumeKeypadPrefixQty();
+    if (preQty != null) {
+      _addLine(article: art, qty: preQty);
+      _toast(
+        art.isWeighed
+            ? '⚖️ ${preQty.toStringAsFixed(3)} ${art.baseUnit} ${art.nameFr} ajouté'
+            : '⚡ ${preQty.toStringAsFixed(preQty % 1 == 0 ? 0 : 2)}× ${art.nameFr} ajouté',
+      );
+      _scanFocus.requestFocus();
       return;
     }
     if (art.isWeighed) {
@@ -2508,7 +2539,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       children: [
                         Text(
                           _keypadBuffer.isEmpty
-                              ? 'Saisie tactile (Qté / Cash / Code)'
+                              ? 'Tapez Qté/Poids (ex: 1.3 ou 4) puis scannez / touchez'
                               : _keypadBuffer,
                           style: TextStyle(
                             fontFamily: 'monospace',
