@@ -11,6 +11,8 @@ class _MarketCartLine {
   final MarketPackagingUnit? packaging;
   double qty; // units, packs, or kg
   final double? overrideUnitPriceMru;
+  double lineDiscountPercent;
+  double lineDiscountFixedMru;
 
   _MarketCartLine({
     required this.lineId,
@@ -18,6 +20,8 @@ class _MarketCartLine {
     this.packaging,
     required this.qty,
     this.overrideUnitPriceMru,
+    this.lineDiscountPercent = 0.0,
+    this.lineDiscountFixedMru = 0.0,
   });
 
   double get conversionFactor => packaging?.conversionFactor ?? 1.0;
@@ -72,7 +76,20 @@ class _MarketCartLine {
   /// Automatic designation printed on 80mm Thermal Receipt.
   String get ticketLabel => displayBreakdown(forTicket: true).designation;
 
-  double get lineTotalTtc => effectiveUnitPriceMru * qty;
+  double get lineGrossTtc => effectiveUnitPriceMru * qty;
+
+  double get lineDiscountMru {
+    if (!article.allowDiscount) return 0.0;
+    if (lineDiscountFixedMru > 0.001) {
+      return lineDiscountFixedMru.clamp(0.0, lineGrossTtc);
+    }
+    if (lineDiscountPercent > 0.001) {
+      return (lineGrossTtc * (lineDiscountPercent.clamp(0.0, 100.0) / 100.0));
+    }
+    return 0.0;
+  }
+
+  double get lineTotalTtc => (lineGrossTtc - lineDiscountMru).clamp(0.0, 1e12);
 
   double get lineTotalHt => article.vatPercent > 0
       ? lineTotalTtc / (1 + article.vatPercent / 100.0)
@@ -120,6 +137,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   String? _selectedLineId;
   String _keypadBuffer = '';
   double _discountPercent = 0.0;
+  double _discountFixedMru = 0.0;
   double _tenderedCashMru = 0.0;
   int _ticketSeq = 1001;
 
@@ -161,7 +179,12 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   double get _afterPromoTtc => (_grossTtc - _autoPromoMru).clamp(0.0, 1e12);
 
-  double get _discountMru => _afterPromoTtc * (_discountPercent / 100.0);
+  double get _discountMru {
+    if (_discountFixedMru > 0.001) {
+      return _discountFixedMru.clamp(0.0, _afterPromoTtc);
+    }
+    return _afterPromoTtc * (_discountPercent / 100.0);
+  }
 
   double get _netTotal => (_afterPromoTtc - _discountMru).clamp(0.0, 1e12);
 
@@ -196,7 +219,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       final idx = _cart.indexWhere((l) =>
           l.article.id == article.id &&
           l.packaging?.id == packaging?.id &&
-          !article.isWeighed);
+          l.overrideUnitPriceMru == overrideUnitPriceMru);
       if (idx != -1) {
         _cart[idx].qty += qty;
         _selectedLineId = _cart[idx].lineId;
@@ -411,6 +434,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       );
       _cart.clear();
       _discountPercent = 0;
+      _discountFixedMru = 0;
       _tenderedCashMru = 0;
     });
     _toast('⏸️ Ticket mis en attente (F6).');
@@ -1358,58 +1382,197 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   Future<void> _openDiscountDialog() async {
     final p = FullTekThemes.paletteOf(context);
+    final selLine = _selectedLine;
+    bool isLineScope = false; // false = Globale Ticket, true = Article sélectionné
+    bool isFixedMru = _discountFixedMru > 0.001;
     final ctrl = TextEditingController(
-        text: _discountPercent > 0 ? _discountPercent.toStringAsFixed(0) : '');
+      text: isFixedMru
+          ? _discountFixedMru.toStringAsFixed(0)
+          : (_discountPercent > 0 ? _discountPercent.toStringAsFixed(0) : ''),
+    );
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.surface,
-        title: const Text('🏷️ Remise Ticket (%)'),
-        content: SizedBox(
-          width: 320,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                    labelText: 'Remise (%)', suffixText: '%', isDense: true),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final presets = isFixedMru ? [0, 10, 20, 50, 100, 200] : [0, 5, 10, 15, 20];
+          void applyValue(double raw) {
+            final v = raw < 0 ? 0.0 : raw;
+            setState(() {
+              if (isLineScope && selLine != null) {
+                if (!selLine.article.allowDiscount) {
+                  _toast('Remise non autorisée sur ${selLine.article.nameFr}.',
+                      isError: true);
+                  return;
+                }
+                if (isFixedMru) {
+                  selLine.lineDiscountFixedMru =
+                      v.clamp(0.0, selLine.lineGrossTtc);
+                  selLine.lineDiscountPercent = 0.0;
+                } else {
+                  selLine.lineDiscountPercent = v.clamp(0.0, 100.0);
+                  selLine.lineDiscountFixedMru = 0.0;
+                }
+              } else {
+                if (isFixedMru) {
+                  _discountFixedMru = v.clamp(0.0, _afterPromoTtc);
+                  _discountPercent = 0.0;
+                } else {
+                  _discountPercent = v.clamp(0.0, 100.0);
+                  _discountFixedMru = 0.0;
+                }
+              }
+            });
+            Navigator.of(ctx).pop();
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: const Text('🏷️ Remise (Globale ou par Article)'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Scope Toggle: Globale vs Article
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          selected: !isLineScope,
+                          label: const Center(
+                            child: Text('Ticket Global',
+                                style: TextStyle(fontWeight: FontWeight.w800)),
+                          ),
+                          onSelected: (_) => setDlg(() {
+                            isLineScope = false;
+                            isFixedMru = _discountFixedMru > 0.001;
+                            ctrl.text = isFixedMru
+                                ? _discountFixedMru.toStringAsFixed(0)
+                                : (_discountPercent > 0
+                                    ? _discountPercent.toStringAsFixed(0)
+                                    : '');
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          selected: isLineScope,
+                          label: Center(
+                            child: Text(
+                              selLine != null
+                                  ? 'Article : ${selLine.article.nameFr}'
+                                  : 'Par Article',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          onSelected: selLine == null
+                              ? null
+                              : (_) => setDlg(() {
+                                    isLineScope = true;
+                                    isFixedMru =
+                                        selLine.lineDiscountFixedMru > 0.001;
+                                    ctrl.text = isFixedMru
+                                        ? selLine.lineDiscountFixedMru
+                                            .toStringAsFixed(0)
+                                        : (selLine.lineDiscountPercent > 0
+                                            ? selLine.lineDiscountPercent
+                                                .toStringAsFixed(0)
+                                            : '');
+                                  }),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // Mode Toggle: % vs Montant MRU
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          selected: !isFixedMru,
+                          label: const Center(
+                            child: Text('Pourcentage (%)',
+                                style: TextStyle(fontWeight: FontWeight.w700)),
+                          ),
+                          onSelected: (_) => setDlg(() {
+                            isFixedMru = false;
+                            ctrl.clear();
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          selected: isFixedMru,
+                          label: const Center(
+                            child: Text('Montant Fixe (MRU)',
+                                style: TextStyle(fontWeight: FontWeight.w700)),
+                          ),
+                          onSelected: (_) => setDlg(() {
+                            isFixedMru = true;
+                            ctrl.clear();
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: isFixedMru
+                          ? 'Montant de la remise (MRU)'
+                          : 'Pourcentage de remise (%)',
+                      suffixText: isFixedMru ? 'MRU' : '%',
+                      isDense: true,
+                    ),
+                    onSubmitted: (txt) => applyValue(
+                        double.tryParse(txt.replaceAll(',', '.').trim()) ?? 0),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: presets
+                        .map((val) => ActionChip(
+                              label: Text(isFixedMru ? '$val MRU' : '$val%'),
+                              onPressed: () => applyValue(val.toDouble()),
+                            ))
+                        .toList(),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                children: [0, 5, 10, 15, 20]
-                    .map((pct) => ChoiceChip(
-                          label: Text('$pct%'),
-                          selected: _discountPercent == pct.toDouble(),
-                          onSelected: (_) {
-                            setState(() => _discountPercent = pct.toDouble());
-                            Navigator.of(ctx).pop();
-                          },
-                        ))
-                    .toList(),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton(
+                onPressed: () => applyValue(
+                    double.tryParse(ctrl.text.replaceAll(',', '.').trim()) ??
+                        0),
+                child: const Text('Appliquer'),
               ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler')),
-          FilledButton(
-            onPressed: () {
-              final v = double.tryParse(ctrl.text.trim()) ?? 0;
-              setState(() => _discountPercent = v.clamp(0.0, 100.0));
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Appliquer'),
-          ),
-        ],
+          );
+        },
       ),
     );
     ctrl.dispose();
+    _scanFocus.requestFocus();
   }
 
   Future<void> _completeMarketCheckout(String paymentMethodLabel) async {
@@ -1503,6 +1666,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     setState(() {
       _cart.clear();
       _discountPercent = 0;
+      _discountFixedMru = 0;
       _tenderedCashMru = 0;
     });
 
@@ -2030,16 +2194,20 @@ class _MarketPosViewState extends State<MarketPosView> {
                                             Builder(builder: (_) {
                                               final b = l.displayBreakdown(
                                                   forTicket: false);
+                                              final lineDisc = l.lineDiscountMru;
                                               return Text(
                                                 '${b.qtyLabel} ${b.displayedUnitPriceMru.toStringAsFixed(0)} MRU'
                                                 '${b.qtyLabel != '${l.qty.toStringAsFixed(0)}x' && !l.article.isWeighed ? ' (Stock: -${l.baseUnitsToDeduct.toStringAsFixed(0)} ${l.article.baseUnit})' : ''}'
+                                                '${lineDisc > 0.01 ? ' · 🏷️ -${lineDisc.toStringAsFixed(0)} MRU' : ''}'
                                                 '${promoHit != null ? '  · 🎁 -${promoHit.discountMru.toStringAsFixed(0)} MRU' : ''}',
                                                 style: TextStyle(
                                                   fontSize: 11,
-                                                  color: promoHit != null
+                                                  color: (promoHit != null ||
+                                                          lineDisc > 0.01)
                                                       ? const Color(0xFF10B981)
                                                       : p.textMuted,
-                                                  fontWeight: promoHit != null
+                                                  fontWeight: (promoHit != null ||
+                                                          lineDisc > 0.01)
                                                       ? FontWeight.w800
                                                       : FontWeight.w500,
                                                 ),
@@ -2141,7 +2309,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                  'Remise (-${_discountPercent.toStringAsFixed(0)}%)',
+                                  _discountFixedMru > 0.01
+                                      ? 'Remise Globale (Montant)'
+                                      : 'Remise Globale (-${_discountPercent.toStringAsFixed(0)}%)',
                                   style: TextStyle(
                                       fontSize: 11.5, color: p.warning)),
                               Text('-${_discountMru.toStringAsFixed(0)} MRU',
