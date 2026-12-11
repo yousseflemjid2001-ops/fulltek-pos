@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../models/market_models.dart';
+import '../services/web_file_picker.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/dish_image.dart';
 
 /// Full·Tek Market — Étape 1 (Rayons / Familles / Sous-Familles / Marques / TVA)
 /// & Étape 2 (Fiche Article Supermarché Pro MDM en 5 Onglets).
@@ -993,6 +995,8 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final nameArCtrl = TextEditingController(text: existing?.nameAr ?? '');
     final shortCtrl =
         TextEditingController(text: existing?.shortTicketLabel ?? '');
+    final photoCtrl =
+        TextEditingController(text: existing?.photoUrl ?? '');
     String? rayonId = existing?.rayonId ??
         (_mkt.rayons.isNotEmpty ? _mkt.rayons.first.id : null);
     String? familleId = existing?.familleId;
@@ -1354,6 +1358,57 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                         onChanged: (v) =>
                                             setD(() => sousFamilleId = v),
                                       ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 48,
+                                      height: 44,
+                                      child: DishImage(
+                                        imageUrl: photoCtrl.text.trim(),
+                                        fallbackIcon: '📦',
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: photoCtrl,
+                                        onChanged: (_) => setD(() {}),
+                                        decoration: InputDecoration(
+                                          labelText:
+                                              'Photo produit (URL ou PC)',
+                                          isDense: true,
+                                          suffixIcon: photoCtrl.text.isNotEmpty
+                                              ? IconButton(
+                                                  icon: const Icon(Icons.clear,
+                                                      size: 16),
+                                                  onPressed: () => setD(
+                                                      () => photoCtrl.clear()),
+                                                )
+                                              : null,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    OutlinedButton.icon(
+                                      icon: const Icon(
+                                          Icons.folder_open_rounded,
+                                          size: 16),
+                                      label: const Text('Parcourir',
+                                          style: TextStyle(fontSize: 11.5)),
+                                      onPressed: () async {
+                                        final picked =
+                                            await pickLogoImageDataUrl();
+                                        if (picked != null &&
+                                            picked.isNotEmpty &&
+                                            picked != '__TOO_LARGE__') {
+                                          setD(() => photoCtrl.text = picked);
+                                        }
+                                      },
                                     ),
                                   ],
                                 ),
@@ -1945,6 +2000,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                       sousFamilleId: sousFamilleId,
                       brandId: brandId,
                       articleType: articleType,
+                      photoUrl: photoCtrl.text.trim(),
                       status: status,
                       primaryBarcode: eanCtrl.text.trim(),
                       aliasBarcodes: aliases,
@@ -1995,6 +2051,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     nameFrCtrl.dispose();
     nameArCtrl.dispose();
     shortCtrl.dispose();
+    photoCtrl.dispose();
     eanCtrl.dispose();
     aliasCtrl.dispose();
     pluCtrl.dispose();

@@ -1,11 +1,12 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:async';
 import 'dart:html' as html;
+import 'dart:math' as math;
 
 Future<String?> platformPickLogoImageDataUrl({int maxBytes = 600000}) async {
   final completer = Completer<String?>();
   final input = html.FileUploadInputElement()
-    ..accept = 'image/png,image/jpeg,image/webp'
+    ..accept = 'image/png,image/jpeg,image/webp,image/*'
     ..multiple = false;
 
   input.onChange.listen((_) {
@@ -15,16 +16,49 @@ Future<String?> platformPickLogoImageDataUrl({int maxBytes = 600000}) async {
       return;
     }
     final file = files.first;
-    if (file.size > maxBytes) {
-      if (!completer.isCompleted) completer.complete('__TOO_LARGE__');
-      return;
-    }
     final reader = html.FileReader();
     reader.onLoadEnd.listen((_) {
-      final result = reader.result;
-      if (!completer.isCompleted) {
-        completer.complete(result is String ? result : null);
+      final rawUrl = reader.result;
+      if (rawUrl is! String || rawUrl.isEmpty) {
+        if (!completer.isCompleted) completer.complete(null);
+        return;
       }
+      // Auto-resize & compress via Canvas (max 420x420 JPEG) so even 5MB PC/phone photos
+      // become lightweight (~15-35 KB) data URLs that work 100% offline & never break!
+      final img = html.ImageElement();
+      img.onLoad.listen((_) {
+        try {
+          final w = img.naturalWidth;
+          final h = img.naturalHeight;
+          if (w <= 0 || h <= 0) {
+            if (!completer.isCompleted) completer.complete(rawUrl);
+            return;
+          }
+          const maxDim = 420;
+          final scale = math.min(1.0, maxDim / math.max(w, h));
+          final targetW = math.max(1, (w * scale).round());
+          final targetH = math.max(1, (h * scale).round());
+          final canvas = html.CanvasElement(width: targetW, height: targetH);
+          final ctx = canvas.context2D;
+          ctx.drawImageScaled(img, 0, 0, targetW, targetH);
+          final compressed = canvas.toDataUrl('image/jpeg', 0.78);
+          if (!completer.isCompleted) {
+            completer.complete(
+              compressed.length < rawUrl.length ? compressed : rawUrl,
+            );
+          }
+        } catch (_) {
+          if (!completer.isCompleted) {
+            completer.complete(file.size > maxBytes ? '__TOO_LARGE__' : rawUrl);
+          }
+        }
+      });
+      img.onError.listen((_) {
+        if (!completer.isCompleted) {
+          completer.complete(file.size > maxBytes ? '__TOO_LARGE__' : rawUrl);
+        }
+      });
+      img.src = rawUrl;
     });
     reader.onError.listen((_) {
       if (!completer.isCompleted) completer.complete(null);

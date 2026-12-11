@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
 import '../services/stock_families_store.dart';
+import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
@@ -179,20 +180,56 @@ class _MenuStockViewState extends State<MenuStockView> {
                         const InputDecoration(labelText: 'Nom (Arabe / عربي)'),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    key: const Key('category_image_input'),
-                    controller: imgCtrl,
-                    onChanged: (_) => setD(() {}),
-                    decoration: InputDecoration(
-                      labelText: 'Image de la catégorie (URL ou Galerie)',
-                      prefixIcon: const Icon(Icons.image_outlined, size: 18),
-                      suffixIcon: imgCtrl.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 16),
-                              onPressed: () => setD(() => imgCtrl.clear()),
-                            )
-                          : null,
-                    ),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 48,
+                        height: 44,
+                        child: DishImage(
+                          imageUrl: imgCtrl.text.trim(),
+                          fallbackIcon: iconCtrl.text.trim(),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          key: const Key('category_image_input'),
+                          controller: imgCtrl,
+                          onChanged: (_) => setD(() {}),
+                          decoration: InputDecoration(
+                            labelText: 'Image (URL, PC ou Galerie)',
+                            prefixIcon:
+                                const Icon(Icons.image_outlined, size: 18),
+                            suffixIcon: imgCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 16),
+                                    onPressed: () =>
+                                        setD(() => imgCtrl.clear()),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 12),
+                        ),
+                        icon: const Icon(Icons.folder_open_rounded, size: 16),
+                        label: const Text('Parcourir',
+                            style: TextStyle(fontSize: 11.5)),
+                        onPressed: () async {
+                          final picked = await pickLogoImageDataUrl();
+                          if (picked != null &&
+                              picked.isNotEmpty &&
+                              picked != '__TOO_LARGE__') {
+                            setD(() => imgCtrl.text = picked);
+                          }
+                        },
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   const Text(
@@ -801,11 +838,36 @@ class _MenuStockViewState extends State<MenuStockView> {
                         child: TextField(
                           controller: imageCtrl,
                           onChanged: (_) => setD(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Photo de l’article (URL ou asset)',
-                            hintText: 'https://... ou assets/images/menu/...',
+                          decoration: InputDecoration(
+                            labelText: 'Photo de l’article (URL, PC ou asset)',
+                            hintText: 'https://... ou Parcourir PC',
+                            suffixIcon: imageCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 16),
+                                    onPressed: () =>
+                                        setD(() => imageCtrl.clear()),
+                                  )
+                                : null,
                           ),
                         ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 12),
+                        ),
+                        icon: const Icon(Icons.folder_open_rounded, size: 16),
+                        label: const Text('Parcourir',
+                            style: TextStyle(fontSize: 11.5)),
+                        onPressed: () async {
+                          final picked = await pickLogoImageDataUrl();
+                          if (picked != null &&
+                              picked.isNotEmpty &&
+                              picked != '__TOO_LARGE__') {
+                            setD(() => imageCtrl.text = picked);
+                          }
+                        },
                       ),
                     ],
                   ),

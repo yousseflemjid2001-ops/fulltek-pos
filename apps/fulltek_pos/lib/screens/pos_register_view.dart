@@ -5,6 +5,7 @@ import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/receipt_formatter.dart';
+import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
@@ -3897,18 +3898,53 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: imgCtrl,
-                    onChanged: (_) => setD(() {}),
-                    decoration: InputDecoration(
-                      labelText: 'Image de la catégorie (URL ou Galerie)',
-                      suffixIcon: imgCtrl.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 16),
-                              onPressed: () => setD(() => imgCtrl.clear()),
-                            )
-                          : null,
-                    ),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 48,
+                        height: 44,
+                        child: DishImage(
+                          imageUrl: imgCtrl.text.trim(),
+                          fallbackIcon: iconCtrl.text.trim(),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: imgCtrl,
+                          onChanged: (_) => setD(() {}),
+                          decoration: InputDecoration(
+                            labelText: 'Image (URL, PC ou Galerie)',
+                            suffixIcon: imgCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 16),
+                                    onPressed: () =>
+                                        setD(() => imgCtrl.clear()),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 12),
+                        ),
+                        icon: const Icon(Icons.folder_open_rounded, size: 16),
+                        label: const Text('Parcourir',
+                            style: TextStyle(fontSize: 11.5)),
+                        onPressed: () async {
+                          final picked = await pickLogoImageDataUrl();
+                          if (picked != null &&
+                              picked.isNotEmpty &&
+                              picked != '__TOO_LARGE__') {
+                            setD(() => imgCtrl.text = picked);
+                          }
+                        },
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   Wrap(

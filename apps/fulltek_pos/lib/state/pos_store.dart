@@ -2175,7 +2175,7 @@ class PosStore extends ChangeNotifier {
 
   String _compactImgUrl(String? raw) {
     final s = (raw ?? '').trim();
-    if (s.startsWith('data:image') && s.length > 4096) return '';
+    if (s.startsWith('data:image') && s.length > 65536) return '';
     return s;
   }
 
