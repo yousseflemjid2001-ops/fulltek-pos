@@ -209,8 +209,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
 
         final isAr = store.lang == 'ar';
         final isEn = store.lang == 'en';
-        final isMarketMode = Uri.base.host.toLowerCase().contains('market.') ||
-            Uri.base.queryParameters['mode']?.toLowerCase() == 'market';
+        final isMarketMode = Uri.base.host.toLowerCase().contains('market.');
         String tr(String fr, String ar, String en) =>
             isAr ? ar : (isEn ? en : fr);
 

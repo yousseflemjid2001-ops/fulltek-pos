@@ -39,6 +39,8 @@
         icons[i].setAttribute('href', 'favicon-hotel.svg');
         if (icons[i].getAttribute('rel') === 'icon') icons[i].setAttribute('type', 'image/svg+xml');
       }
+    } else if (window.location && window.location.hostname && window.location.hostname.toLowerCase().indexOf('market.') !== -1) {
+      document.title = 'Full·Tek Market — POS Supermarché, Codes-Barres & ERP';
     }
   </script>
   <link rel="manifest" href="manifest.json">
@@ -136,6 +138,18 @@
         }
         if (bar) bar.style.background = 'linear-gradient(90deg, #D4AF37, #0D9488)';
         if (msg) msg.textContent = 'Chargement de votre espace Full·Tek Hotel...';
+      } else if (window.location && window.location.hostname && window.location.hostname.toLowerCase().indexOf('market.') !== -1) {
+        var pillM = document.getElementById('ft-splash-pill');
+        var sublogoM = document.getElementById('ft-splash-sublogo');
+        var msgM = document.getElementById('ft-splash-msg');
+        var barM = document.getElementById('ft-splash-bar');
+        if (pillM) pillM.setAttribute('fill', '#10B981');
+        if (sublogoM) {
+          sublogoM.setAttribute('fill', '#10B981');
+          sublogoM.textContent = 'MARKET POS';
+        }
+        if (barM) barM.style.background = 'linear-gradient(90deg, #10B981, #0EA5E9)';
+        if (msgM) msgM.textContent = 'Chargement de votre espace Full·Tek Market...';
       }
     })();
   </script>

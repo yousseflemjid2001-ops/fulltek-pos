@@ -88,8 +88,7 @@ class _FullTekLogoState extends State<FullTekLogo>
         Theme.of(context).brightness == Brightness.dark;
     final inkColor = isDark ? Colors.white : FullTekBrand.petrol;
     final isHotelHost = Uri.base.host.toLowerCase().contains('hotel.');
-    final isMarketHost = Uri.base.host.toLowerCase().contains('market.') ||
-        Uri.base.queryParameters['mode']?.toLowerCase() == 'market';
+    final isMarketHost = Uri.base.host.toLowerCase().contains('market.');
     final effectiveVariant = widget.variant.trim().toLowerCase() == 'resto'
         ? (isHotelHost
             ? 'Hotel'
