@@ -2330,6 +2330,18 @@ END:VCALENDAR''';
       expect(art.unitPriceForQty(12), 21.0);
       expect(art.displayLabelForQty(12), 'Carton Eau Minérale Tijirit 1.5L');
 
+      // Verify Ticket prints "1x Carton ... 252 MRU" while stock deducts 12 base units!
+      final b12 = art.displayBreakdownForQty(12, forTicket: true);
+      expect(b12.qtyLabel, '1x');
+      expect(b12.designation, 'Carton Eau Minérale Tijirit 1.5L');
+      expect(b12.displayedUnitPriceMru, closeTo(252.0, 0.01));
+      expect(b12.baseUnitsToDeduct, closeTo(12.0, 0.01));
+
+      final b24 = art.displayBreakdownForQty(24, forTicket: true);
+      expect(b24.qtyLabel, '2x');
+      expect(b24.displayedUnitPriceMru, closeTo(252.0, 0.01));
+      expect(b24.baseUnitsToDeduct, closeTo(24.0, 0.01));
+
       // 2. Verify FEFO lot automatically created from Article Creation DLC
       final lots = mkt.lotsForArticle(art.id);
       expect(lots, isNotEmpty);

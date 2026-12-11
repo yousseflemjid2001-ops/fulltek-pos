@@ -45,22 +45,32 @@ class _MarketCartLine {
     return '';
   }
 
-  /// Automatic designation shown in Caisse (switches to Pack / Carton when qty reaches threshold).
-  String get displayLabel {
-    if (packaging != null) return '${packaging!.label} ${article.nameFr}';
-    return article.displayLabelForQty(qty, forTicket: false);
-  }
-
-  /// Automatic designation printed on 80mm Thermal Receipt.
-  String get ticketLabel {
+  /// Customer-facing qty & unit price breakdown (e.g. "1x Carton ... 252 MRU" while deducting 12 base units from stock).
+  ({String qtyLabel, String designation, double displayedUnitPriceMru})
+      displayBreakdown({bool forTicket = false}) {
     if (packaging != null) {
-      final base = article.shortTicketLabel.isNotEmpty
+      final base = forTicket && article.shortTicketLabel.isNotEmpty
           ? article.shortTicketLabel
           : article.nameFr;
-      return '${packaging!.label} $base';
+      return (
+        qtyLabel: '${qty.toStringAsFixed(0)}x',
+        designation: '${packaging!.label} $base',
+        displayedUnitPriceMru: effectiveUnitPriceMru,
+      );
     }
-    return article.displayLabelForQty(qty, forTicket: true);
+    final b = article.displayBreakdownForQty(qty, forTicket: forTicket);
+    return (
+      qtyLabel: b.qtyLabel,
+      designation: b.designation,
+      displayedUnitPriceMru: b.displayedUnitPriceMru,
+    );
   }
+
+  /// Automatic designation shown in Caisse (switches to Pack / Carton when qty reaches threshold).
+  String get displayLabel => displayBreakdown(forTicket: false).designation;
+
+  /// Automatic designation printed on 80mm Thermal Receipt.
+  String get ticketLabel => displayBreakdown(forTicket: true).designation;
 
   double get lineTotalTtc => effectiveUnitPriceMru * qty;
 
@@ -559,11 +569,10 @@ class _MarketPosViewState extends State<MarketPosView> {
     );
 
     // 2. Record sale in PosStore so X/Z, Sales Journal, Accounting & Cloud Sync stay 100% unified
-    final summaryLabel = _cart
-        .map((l) =>
-            '${l.article.isWeighed ? '${l.qty.toStringAsFixed(2)}kg' : '${l.qty.toStringAsFixed(0)}×'} ${l.ticketLabel}')
-        .take(3)
-        .join(' + ');
+    final summaryLabel = _cart.map((l) {
+      final b = l.displayBreakdown(forTicket: true);
+      return '${b.qtyLabel} ${b.designation}';
+    }).take(3).join(' + ');
     widget.store.recordDirectServiceSale(
       serviceTag: 'MARKET',
       ticketId: ticketNo,
@@ -573,12 +582,10 @@ class _MarketPosViewState extends State<MarketPosView> {
       quantity: _cart.length,
     );
 
-    // 3. Build 80mm Supermarket Thermal Receipt (uses auto Pack/Carton designation!)
+    // 3. Build 80mm Supermarket Thermal Receipt ("1x Carton ... 252 MRU", stock deducts 12/24 base units!)
     final linesTxt = _cart.map((l) {
-      final qtyStr = l.article.isWeighed
-          ? '${l.qty.toStringAsFixed(3)}kg'
-          : '${l.qty.toStringAsFixed(0)}x';
-      return '$qtyStr ${l.ticketLabel}  ${l.lineTotalTtc.toStringAsFixed(0)} MRU';
+      final b = l.displayBreakdown(forTicket: true);
+      return '${b.qtyLabel} ${b.designation}  ${l.lineTotalTtc.toStringAsFixed(0)} MRU';
     }).join('\n');
 
     final receiptText = [
@@ -1140,19 +1147,24 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                 ],
                                               ],
                                             ),
-                                            Text(
-                                              '${l.article.isWeighed ? '${l.qty.toStringAsFixed(3)} ${l.article.baseUnit}' : '${l.qty.toStringAsFixed(0)} ×'} ${l.effectiveUnitPriceMru.toStringAsFixed(0)} MRU'
-                                              '${promoHit != null ? '  · 🎁 -${promoHit.discountMru.toStringAsFixed(0)} MRU' : ''}',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: promoHit != null
-                                                    ? const Color(0xFF10B981)
-                                                    : p.textMuted,
-                                                fontWeight: promoHit != null
-                                                    ? FontWeight.w800
-                                                    : FontWeight.w500,
-                                              ),
-                                            ),
+                                            Builder(builder: (_) {
+                                              final b = l.displayBreakdown(
+                                                  forTicket: false);
+                                              return Text(
+                                                '${b.qtyLabel} ${b.displayedUnitPriceMru.toStringAsFixed(0)} MRU'
+                                                '${b.qtyLabel != '${l.qty.toStringAsFixed(0)}x' && !l.article.isWeighed ? ' (Stock: -${l.baseUnitsToDeduct.toStringAsFixed(0)} ${l.article.baseUnit})' : ''}'
+                                                '${promoHit != null ? '  · 🎁 -${promoHit.discountMru.toStringAsFixed(0)} MRU' : ''}',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: promoHit != null
+                                                      ? const Color(0xFF10B981)
+                                                      : p.textMuted,
+                                                  fontWeight: promoHit != null
+                                                      ? FontWeight.w800
+                                                      : FontWeight.w500,
+                                                ),
+                                              );
+                                            }),
                                           ],
                                         ),
                                       ),

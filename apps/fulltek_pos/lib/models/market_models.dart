@@ -398,6 +398,76 @@ class MarketArticle {
         : nameFr;
   }
 
+  /// Returns the customer-facing ticket breakdown when Detail qty converts into Pack / Carton:
+  /// e.g. qty=12 (Carton of 12 @ 21 MRU/u) -> qtyLabel: "1x", designation: "Carton ...",
+  /// displayedUnitPriceMru: 252 MRU (Carton price), while stock still deducts 12 base units!
+  ({
+    String qtyLabel,
+    String designation,
+    double displayedUnitPriceMru,
+    double baseUnitsToDeduct,
+  }) displayBreakdownForQty(double qty, {bool forTicket = false}) {
+    final unitP = unitPriceForQty(qty);
+    // 1. Gros / Carton tier
+    if (wholesalePriceMru > 0 &&
+        wholesaleMinQty > 0 &&
+        qty >= wholesaleMinQty) {
+      final label = wholesaleLabel.trim().isNotEmpty
+          ? wholesaleLabel.trim()
+          : 'Carton $nameFr';
+      final cartons = qty / wholesaleMinQty;
+      if ((cartons - cartons.roundToDouble()).abs() < 0.001) {
+        return (
+          qtyLabel: '${cartons.round()}x',
+          designation: label,
+          displayedUnitPriceMru: unitP * wholesaleMinQty,
+          baseUnitsToDeduct: qty,
+        );
+      }
+      return (
+        qtyLabel: '${qty.toStringAsFixed(0)}x',
+        designation: label,
+        displayedUnitPriceMru: unitP,
+        baseUnitsToDeduct: qty,
+      );
+    }
+    // 2. Demi-Gros / Pack tier
+    if (semiWholesalePriceMru > 0 &&
+        semiWholesaleMinQty > 0 &&
+        qty >= semiWholesaleMinQty) {
+      final label = semiWholesaleLabel.trim().isNotEmpty
+          ? semiWholesaleLabel.trim()
+          : 'Pack $nameFr';
+      final packs = qty / semiWholesaleMinQty;
+      if ((packs - packs.roundToDouble()).abs() < 0.001) {
+        return (
+          qtyLabel: '${packs.round()}x',
+          designation: label,
+          displayedUnitPriceMru: unitP * semiWholesaleMinQty,
+          baseUnitsToDeduct: qty,
+        );
+      }
+      return (
+        qtyLabel: '${qty.toStringAsFixed(0)}x',
+        designation: label,
+        displayedUnitPriceMru: unitP,
+        baseUnitsToDeduct: qty,
+      );
+    }
+    // 3. Standard Détail tier
+    final baseLabel = (forTicket && shortTicketLabel.trim().isNotEmpty)
+        ? shortTicketLabel.trim()
+        : nameFr;
+    return (
+      qtyLabel: isWeighed
+          ? '${qty.toStringAsFixed(3)} $baseUnit'
+          : '${qty.toStringAsFixed(0)}x',
+      designation: baseLabel,
+      displayedUnitPriceMru: unitP,
+      baseUnitsToDeduct: qty,
+    );
+  }
+
   MarketArticle copyWith({
     String? sku,
     String? nameFr,
