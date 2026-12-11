@@ -279,8 +279,10 @@ class MarketArticle {
   final double retailPriceMru;
   final double semiWholesalePriceMru;
   final double semiWholesaleMinQty;
+  final String semiWholesaleLabel; // ex: 'Pack Eau Minérale Tijirit 1.5L'
   final double wholesalePriceMru;
   final double wholesaleMinQty;
+  final String wholesaleLabel; // ex: 'Carton Eau Minérale Tijirit 1.5L'
   final bool allowOpenPrice;
   final bool allowDiscount;
 
@@ -293,6 +295,7 @@ class MarketArticle {
   final String storageZone; // 'AMBIENT' | 'CHILLED' | 'FROZEN'
   final bool isPerishable;
   final int expiryAlertDays;
+  final DateTime? defaultExpiryDate; // Initial DLC entered at article creation
 
   // Tab 5 — Suppliers
   final List<MarketSupplierLink> suppliers;
@@ -321,8 +324,10 @@ class MarketArticle {
     required this.retailPriceMru,
     this.semiWholesalePriceMru = 0.0,
     this.semiWholesaleMinQty = 6.0,
+    this.semiWholesaleLabel = '',
     this.wholesalePriceMru = 0.0,
     this.wholesaleMinQty = 24.0,
+    this.wholesaleLabel = '',
     this.allowOpenPrice = false,
     this.allowDiscount = true,
     this.trackStock = true,
@@ -333,6 +338,7 @@ class MarketArticle {
     this.storageZone = 'AMBIENT',
     this.isPerishable = false,
     this.expiryAlertDays = 15,
+    this.defaultExpiryDate,
     this.suppliers = const [],
   });
 
@@ -370,6 +376,28 @@ class MarketArticle {
     return retailPriceMru;
   }
 
+  /// Returns the automatic designation for Caisse & 80mm Ticket based on quantity tier:
+  /// Détail -> Demi-Gros (Pack) -> Gros (Carton).
+  String displayLabelForQty(double qty, {bool forTicket = false}) {
+    if (wholesalePriceMru > 0 &&
+        wholesaleMinQty > 0 &&
+        qty >= wholesaleMinQty) {
+      return wholesaleLabel.trim().isNotEmpty
+          ? wholesaleLabel.trim()
+          : 'Carton $nameFr';
+    }
+    if (semiWholesalePriceMru > 0 &&
+        semiWholesaleMinQty > 0 &&
+        qty >= semiWholesaleMinQty) {
+      return semiWholesaleLabel.trim().isNotEmpty
+          ? semiWholesaleLabel.trim()
+          : 'Pack $nameFr';
+    }
+    return (forTicket && shortTicketLabel.trim().isNotEmpty)
+        ? shortTicketLabel.trim()
+        : nameFr;
+  }
+
   MarketArticle copyWith({
     String? sku,
     String? nameFr,
@@ -397,8 +425,10 @@ class MarketArticle {
     double? retailPriceMru,
     double? semiWholesalePriceMru,
     double? semiWholesaleMinQty,
+    String? semiWholesaleLabel,
     double? wholesalePriceMru,
     double? wholesaleMinQty,
+    String? wholesaleLabel,
     bool? allowOpenPrice,
     bool? allowDiscount,
     bool? trackStock,
@@ -409,6 +439,8 @@ class MarketArticle {
     String? storageZone,
     bool? isPerishable,
     int? expiryAlertDays,
+    DateTime? defaultExpiryDate,
+    bool clearDefaultExpiryDate = false,
     List<MarketSupplierLink>? suppliers,
   }) {
     return MarketArticle(
@@ -437,8 +469,10 @@ class MarketArticle {
       semiWholesalePriceMru:
           semiWholesalePriceMru ?? this.semiWholesalePriceMru,
       semiWholesaleMinQty: semiWholesaleMinQty ?? this.semiWholesaleMinQty,
+      semiWholesaleLabel: semiWholesaleLabel ?? this.semiWholesaleLabel,
       wholesalePriceMru: wholesalePriceMru ?? this.wholesalePriceMru,
       wholesaleMinQty: wholesaleMinQty ?? this.wholesaleMinQty,
+      wholesaleLabel: wholesaleLabel ?? this.wholesaleLabel,
       allowOpenPrice: allowOpenPrice ?? this.allowOpenPrice,
       allowDiscount: allowDiscount ?? this.allowDiscount,
       trackStock: trackStock ?? this.trackStock,
@@ -449,6 +483,9 @@ class MarketArticle {
       storageZone: storageZone ?? this.storageZone,
       isPerishable: isPerishable ?? this.isPerishable,
       expiryAlertDays: expiryAlertDays ?? this.expiryAlertDays,
+      defaultExpiryDate: clearDefaultExpiryDate
+          ? null
+          : (defaultExpiryDate ?? this.defaultExpiryDate),
       suppliers: suppliers ?? this.suppliers,
     );
   }
@@ -477,8 +514,10 @@ class MarketArticle {
         'retailPriceMru': retailPriceMru,
         'semiWholesalePriceMru': semiWholesalePriceMru,
         'semiWholesaleMinQty': semiWholesaleMinQty,
+        'semiWholesaleLabel': semiWholesaleLabel,
         'wholesalePriceMru': wholesalePriceMru,
         'wholesaleMinQty': wholesaleMinQty,
+        'wholesaleLabel': wholesaleLabel,
         'allowOpenPrice': allowOpenPrice,
         'allowDiscount': allowDiscount,
         'trackStock': trackStock,
@@ -489,6 +528,7 @@ class MarketArticle {
         'storageZone': storageZone,
         'isPerishable': isPerishable,
         'expiryAlertDays': expiryAlertDays,
+        'defaultExpiryDate': defaultExpiryDate?.toIso8601String(),
         'suppliers': suppliers.map((s) => s.toJson()).toList(),
       };
 
@@ -535,9 +575,11 @@ class MarketArticle {
             ((j['semiWholesalePriceMru'] ?? 0) as num).toDouble(),
         semiWholesaleMinQty:
             ((j['semiWholesaleMinQty'] ?? 6) as num).toDouble(),
+        semiWholesaleLabel: '${j['semiWholesaleLabel'] ?? ''}',
         wholesalePriceMru:
             ((j['wholesalePriceMru'] ?? 0) as num).toDouble(),
         wholesaleMinQty: ((j['wholesaleMinQty'] ?? 24) as num).toDouble(),
+        wholesaleLabel: '${j['wholesaleLabel'] ?? ''}',
         allowOpenPrice: j['allowOpenPrice'] == true,
         allowDiscount: j['allowDiscount'] != false,
         trackStock: j['trackStock'] != false,
@@ -549,6 +591,9 @@ class MarketArticle {
         storageZone: '${j['storageZone'] ?? 'AMBIENT'}',
         isPerishable: j['isPerishable'] == true,
         expiryAlertDays: ((j['expiryAlertDays'] ?? 15) as num).toInt(),
+        defaultExpiryDate: j['defaultExpiryDate'] != null
+            ? DateTime.tryParse('${j['defaultExpiryDate']}')
+            : null,
         suppliers: ((j['suppliers'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) =>

@@ -2291,5 +2291,51 @@ END:VCALENDAR''';
       expect(poHtml, contains('BC-1001'));
       expect(poHtml, contains('ART-00999'));
     });
+
+    test(
+        'Full-Tek Market: Bascule Auto Désignation (Détail -> Pack -> Carton) sur Ticket & Date Expiration DLC à la création Article',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+
+      // 1. Create article with custom Pack/Carton labels & direct DLC date
+      final dlc = DateTime.now().add(const Duration(days: 12));
+      final art = mkt.upsertArticle(
+        MarketArticle(
+          id: 'mkt-test-carton-dlc',
+          sku: 'ART-00777',
+          nameFr: 'Bouteille Eau Minérale Tijirit 1.5L',
+          retailPriceMru: 25.0,
+          semiWholesalePriceMru: 23.0,
+          semiWholesaleMinQty: 6.0,
+          semiWholesaleLabel: 'Pack Eau Minérale Tijirit 1.5L',
+          wholesalePriceMru: 21.0,
+          wholesaleMinQty: 12.0,
+          wholesaleLabel: 'Carton Eau Minérale Tijirit 1.5L',
+          currentStockBaseUnit: 48.0,
+          isPerishable: true,
+          expiryAlertDays: 15,
+          defaultExpiryDate: dlc,
+        ),
+        initialLotNumber: 'LOT-TIJ-777',
+      );
+
+      // Verify automatic price AND designation switch at qty 1, 6, 12
+      expect(art.unitPriceForQty(1), 25.0);
+      expect(art.displayLabelForQty(1), 'Bouteille Eau Minérale Tijirit 1.5L');
+
+      expect(art.unitPriceForQty(6), 23.0);
+      expect(art.displayLabelForQty(6), 'Pack Eau Minérale Tijirit 1.5L');
+
+      expect(art.unitPriceForQty(12), 21.0);
+      expect(art.displayLabelForQty(12), 'Carton Eau Minérale Tijirit 1.5L');
+
+      // 2. Verify FEFO lot automatically created from Article Creation DLC
+      final lots = mkt.lotsForArticle(art.id);
+      expect(lots, isNotEmpty);
+      expect(lots.first.lotNumber, 'LOT-TIJ-777');
+      expect(lots.first.remainingQtyBase, closeTo(48.0, 0.01));
+      expect(lots.first.isExpiringSoon(15), isTrue);
+    });
   });
 }

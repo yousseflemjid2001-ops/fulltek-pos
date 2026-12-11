@@ -387,13 +387,62 @@ class MarketStore extends ChangeNotifier {
     return 'ART-${(maxSeq + 1).toString().padLeft(5, '0')}';
   }
 
-  MarketArticle upsertArticle(MarketArticle article) {
+  MarketArticle upsertArticle(MarketArticle article, {String initialLotNumber = ''}) {
     final idx = articles.indexWhere((a) => a.id == article.id);
     if (idx != -1) {
       articles[idx] = article;
     } else {
       articles.insert(0, article);
     }
+
+    // If an expiration date (DLC) was entered directly in Article Creation/Edition,
+    // automatically create or update its tracked FEFO lot!
+    if (article.defaultExpiryDate != null) {
+      final initLotId = 'lot-art-${article.id}';
+      final lotIdx = lots.indexWhere((l) => l.id == initLotId);
+      final lotQty = article.currentStockBaseUnit > 0
+          ? article.currentStockBaseUnit
+          : 1.0;
+      final lotNo = initialLotNumber.trim().isNotEmpty
+          ? initialLotNumber.trim()
+          : 'LOT-${article.sku}';
+      if (lotIdx != -1) {
+        final oldLot = lots[lotIdx];
+        lots[lotIdx] = MarketStockLot(
+          id: oldLot.id,
+          articleId: oldLot.articleId,
+          lotNumber: initialLotNumber.trim().isNotEmpty
+              ? initialLotNumber.trim()
+              : oldLot.lotNumber,
+          expiryDate: article.defaultExpiryDate,
+          initialQtyBase: oldLot.initialQtyBase,
+          remainingQtyBase: lotQty,
+          unitCostHtMru: article.effectiveCostMru,
+          receivedAt: oldLot.receivedAt,
+          supplierName: oldLot.supplierName,
+          receiptRef: oldLot.receiptRef,
+        );
+      } else {
+        lots.insert(
+          0,
+          MarketStockLot(
+            id: initLotId,
+            articleId: article.id,
+            lotNumber: lotNo,
+            expiryDate: article.defaultExpiryDate,
+            initialQtyBase: lotQty,
+            remainingQtyBase: lotQty,
+            unitCostHtMru: article.effectiveCostMru,
+            receivedAt: DateTime.now(),
+            supplierName: article.suppliers.isNotEmpty
+                ? article.suppliers.first.supplierName
+                : 'Stock Initial',
+            receiptRef: 'FICHE-ART',
+          ),
+        );
+      }
+    }
+
     _save();
     notifyListeners();
     return article;

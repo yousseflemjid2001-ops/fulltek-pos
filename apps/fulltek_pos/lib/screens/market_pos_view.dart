@@ -35,14 +35,31 @@ class _MarketCartLine {
     if (article.wholesalePriceMru > 0 &&
         article.wholesaleMinQty > 0 &&
         qty >= article.wholesaleMinQty) {
-      return 'GROS';
+      return 'CARTON / GROS';
     }
     if (article.semiWholesalePriceMru > 0 &&
         article.semiWholesaleMinQty > 0 &&
         qty >= article.semiWholesaleMinQty) {
-      return '1/2 GROS';
+      return 'PACK / 1/2 GROS';
     }
     return '';
+  }
+
+  /// Automatic designation shown in Caisse (switches to Pack / Carton when qty reaches threshold).
+  String get displayLabel {
+    if (packaging != null) return '${packaging!.label} ${article.nameFr}';
+    return article.displayLabelForQty(qty, forTicket: false);
+  }
+
+  /// Automatic designation printed on 80mm Thermal Receipt.
+  String get ticketLabel {
+    if (packaging != null) {
+      final base = article.shortTicketLabel.isNotEmpty
+          ? article.shortTicketLabel
+          : article.nameFr;
+      return '${packaging!.label} $base';
+    }
+    return article.displayLabelForQty(qty, forTicket: true);
   }
 
   double get lineTotalTtc => effectiveUnitPriceMru * qty;
@@ -544,7 +561,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     // 2. Record sale in PosStore so X/Z, Sales Journal, Accounting & Cloud Sync stay 100% unified
     final summaryLabel = _cart
         .map((l) =>
-            '${l.article.isWeighed ? '${l.qty.toStringAsFixed(2)}kg' : '${l.qty.toStringAsFixed(0)}×'} ${l.article.shortTicketLabel.isNotEmpty ? l.article.shortTicketLabel : l.article.nameFr}')
+            '${l.article.isWeighed ? '${l.qty.toStringAsFixed(2)}kg' : '${l.qty.toStringAsFixed(0)}×'} ${l.ticketLabel}')
         .take(3)
         .join(' + ');
     widget.store.recordDirectServiceSale(
@@ -556,17 +573,12 @@ class _MarketPosViewState extends State<MarketPosView> {
       quantity: _cart.length,
     );
 
-    // 3. Build 80mm Supermarket Thermal Receipt
+    // 3. Build 80mm Supermarket Thermal Receipt (uses auto Pack/Carton designation!)
     final linesTxt = _cart.map((l) {
       final qtyStr = l.article.isWeighed
           ? '${l.qty.toStringAsFixed(3)}kg'
           : '${l.qty.toStringAsFixed(0)}x';
-      final lbl = l.packaging != null
-          ? '${l.article.shortTicketLabel} (${l.packaging!.label})'
-          : (l.article.shortTicketLabel.isNotEmpty
-              ? l.article.shortTicketLabel
-              : l.article.nameFr);
-      return '$qtyStr $lbl  ${l.lineTotalTtc.toStringAsFixed(0)} MRU';
+      return '$qtyStr ${l.ticketLabel}  ${l.lineTotalTtc.toStringAsFixed(0)} MRU';
     }).join('\n');
 
     final receiptText = [
@@ -1089,7 +1101,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                               children: [
                                                 Flexible(
                                                   child: Text(
-                                                    l.article.nameFr,
+                                                    l.displayLabel,
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,

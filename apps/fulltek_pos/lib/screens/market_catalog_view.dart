@@ -1052,6 +1052,10 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
             : '0');
     final wholeQtyCtrl = TextEditingController(
         text: (existing?.wholesaleMinQty ?? 24).toStringAsFixed(0));
+    final semiLabelCtrl =
+        TextEditingController(text: existing?.semiWholesaleLabel ?? '');
+    final wholeLabelCtrl =
+        TextEditingController(text: existing?.wholesaleLabel ?? '');
     bool allowOpenPrice = existing?.allowOpenPrice ?? false;
     bool allowDiscount = existing?.allowDiscount ?? true;
 
@@ -1069,6 +1073,12 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     bool isPerishable = existing?.isPerishable ?? false;
     final expiryDaysCtrl = TextEditingController(
         text: '${existing?.expiryAlertDays ?? 15}');
+    final existingLots =
+        existing != null ? _mkt.lotsForArticle(existing.id) : const [];
+    DateTime? selectedExpiryDate = existing?.defaultExpiryDate ??
+        (existingLots.isNotEmpty ? existingLots.first.expiryDate : null);
+    final initialLotCtrl = TextEditingController(
+        text: existingLots.isNotEmpty ? existingLots.first.lotNumber : '');
 
     // Tab 5 (Suppliers)
     final suppliers = List<MarketSupplierLink>.from(
@@ -1726,6 +1736,35 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                 Row(
                                   children: [
                                     Expanded(
+                                      child: TextField(
+                                        controller: semiLabelCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText:
+                                              'Libellé Ticket Demi-Gros (ex: Pack Eau Tijirit)',
+                                          hintText: 'Auto : Pack <Nom> si vide',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: wholeLabelCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText:
+                                              'Libellé Ticket Gros / Carton (ex: Carton Eau Tijirit)',
+                                          hintText:
+                                              'Auto : Carton <Nom> si vide',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
                                       child: CheckboxListTile(
                                         dense: true,
                                         contentPadding: EdgeInsets.zero,
@@ -1852,7 +1891,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   dense: true,
                                   contentPadding: EdgeInsets.zero,
                                   title: const Text(
-                                      'Article périssable (Suivi DLC / Lot obligatoire à la réception)',
+                                      'Article périssable (Suivi Date d’Expiration DLC & Lot FEFO)',
                                       style: TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 12.5)),
@@ -1860,7 +1899,65 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   onChanged: (v) => setD(
                                       () => isPerishable = v ?? false),
                                 ),
-                                if (isPerishable)
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 2,
+                                      child: OutlinedButton.icon(
+                                        onPressed: () async {
+                                          final picked = await showDatePicker(
+                                            context: ctx,
+                                            initialDate: selectedExpiryDate ??
+                                                DateTime.now().add(
+                                                    const Duration(days: 60)),
+                                            firstDate: DateTime.now().subtract(
+                                                const Duration(days: 30)),
+                                            lastDate: DateTime.now().add(
+                                                const Duration(days: 3650)),
+                                          );
+                                          if (picked != null) {
+                                            setD(() {
+                                              selectedExpiryDate = picked;
+                                              isPerishable = true;
+                                            });
+                                          }
+                                        },
+                                        icon: const Icon(Icons.event_rounded,
+                                            size: 17),
+                                        label: Text(
+                                          selectedExpiryDate == null
+                                              ? 'Choisir Date d’Expiration (DLC)'
+                                              : 'DLC : ${selectedExpiryDate!.day.toString().padLeft(2, '0')}/${selectedExpiryDate!.month.toString().padLeft(2, '0')}/${selectedExpiryDate!.year}',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12),
+                                        ),
+                                      ),
+                                    ),
+                                    if (selectedExpiryDate != null)
+                                      IconButton(
+                                        tooltip: 'Effacer DLC',
+                                        icon: Icon(Icons.close_rounded,
+                                            size: 17, color: p.danger),
+                                        onPressed: () => setD(
+                                            () => selectedExpiryDate = null),
+                                      ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      flex: 2,
+                                      child: TextField(
+                                        controller: initialLotCtrl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'N° Lot (Optionnel)',
+                                          hintText: 'Auto si vide',
+                                          isDense: true,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (isPerishable) ...[
+                                  const SizedBox(height: 8),
                                   TextField(
                                     controller: expiryDaysCtrl,
                                     keyboardType: TextInputType.number,
@@ -1871,6 +1968,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                       isDense: true,
                                     ),
                                   ),
+                                ],
                               ],
                             ),
                           ),
@@ -2025,10 +2123,12 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                           double.tryParse(semiPriceCtrl.text.trim()) ?? 0,
                       semiWholesaleMinQty:
                           double.tryParse(semiQtyCtrl.text.trim()) ?? 6,
+                      semiWholesaleLabel: semiLabelCtrl.text.trim(),
                       wholesalePriceMru:
                           double.tryParse(wholePriceCtrl.text.trim()) ?? 0,
                       wholesaleMinQty:
                           double.tryParse(wholeQtyCtrl.text.trim()) ?? 24,
+                      wholesaleLabel: wholeLabelCtrl.text.trim(),
                       allowOpenPrice: allowOpenPrice,
                       allowDiscount: allowDiscount,
                       trackStock: trackStock,
@@ -2040,12 +2140,16 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                           double.tryParse(maxStockCtrl.text.trim()) ?? 50,
                       aisleLocation: aisleCtrl.text.trim(),
                       storageZone: storageZone,
-                      isPerishable: isPerishable,
+                      isPerishable: isPerishable || selectedExpiryDate != null,
                       expiryAlertDays:
                           int.tryParse(expiryDaysCtrl.text.trim()) ?? 15,
+                      defaultExpiryDate: selectedExpiryDate,
                       suppliers: suppliers,
                     );
-                    _mkt.upsertArticle(art);
+                    _mkt.upsertArticle(
+                      art,
+                      initialLotNumber: initialLotCtrl.text.trim(),
+                    );
                     Navigator.of(ctx).pop();
                     _toast('✅ Fiche Article ${art.sku} enregistrée.');
                   },
@@ -2070,13 +2174,16 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     retailCtrl.dispose();
     semiPriceCtrl.dispose();
     semiQtyCtrl.dispose();
+    semiLabelCtrl.dispose();
     wholePriceCtrl.dispose();
     wholeQtyCtrl.dispose();
+    wholeLabelCtrl.dispose();
     stockCtrl.dispose();
     minStockCtrl.dispose();
     maxStockCtrl.dispose();
     aisleCtrl.dispose();
     expiryDaysCtrl.dispose();
+    initialLotCtrl.dispose();
   }
 
   Future<MarketPackagingUnit?> _openAddPackagingDialog(PosPalette p) async {
