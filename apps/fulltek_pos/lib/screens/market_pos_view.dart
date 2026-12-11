@@ -2606,44 +2606,57 @@ class _MarketPosViewState extends State<MarketPosView> {
                     'Fonctions Caisse Supermarché',
                     style: TextStyle(
                       fontWeight: FontWeight.w900,
-                      fontSize: 13,
+                      fontSize: 12.5,
                       color: p.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.numbers_rounded,
-                          label: 'Quantité (Qté)',
+                          label: 'Quantité',
                           color: const Color(0xFF0EA5E9),
                           onTap: _openQuantityDialog,
+                          compact: true,
                         ),
                       ),
-                      const SizedBox(width: 7),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.qr_code_scanner_rounded,
-                          label: 'Code-Barres / Nom',
+                          label: 'Code / Nom',
                           color: p.primary,
                           onTap: _openArticleSearchDialog,
+                          compact: true,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.percent_rounded,
+                          label: 'Remise',
+                          color: const Color(0xFF0284C7),
+                          onTap: _cart.isEmpty ? null : _openDiscountDialog,
+                          compact: true,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 7),
+                  const SizedBox(height: 5),
                   Row(
                     children: [
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.pause_circle_filled_rounded,
-                          label: 'Mise en Attente',
+                          label: 'Attente',
                           color: const Color(0xFFF59E0B),
                           onTap: _cart.isEmpty ? null : _parkCurrentTicket,
+                          compact: true,
                         ),
                       ),
-                      const SizedBox(width: 7),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.history_rounded,
@@ -2651,27 +2664,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                               'Rappel (${_parked.length + _mkt.kioskTickets.length})',
                           color: const Color(0xFF8B5CF6),
                           onTap: _openParkedTicketsDialog,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.percent_rounded,
-                          label: 'Remise (%)',
-                          color: const Color(0xFF0284C7),
-                          onTap: _cart.isEmpty ? null : _openDiscountDialog,
                           compact: true,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.swap_horiz_rounded,
-                          label: 'Transfert Client/Emp',
+                          label: 'Client / Emp',
                           color: const Color(0xFF7C3AED),
                           onTap: _cart.isEmpty
                               ? null
@@ -2681,7 +2681,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   Row(
                     children: [
                       Expanded(
@@ -2691,9 +2691,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFFEA580C),
                           onTap: _cart.isEmpty ? null : _deleteSelectedLine,
                           compact: true,
+                          height: 34,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.delete_sweep_rounded,
@@ -2705,14 +2706,16 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     _cart.clear();
                                     _selectedLineId = null;
                                     _discountPercent = 0;
+                                    _discountFixedMru = 0;
                                     _tenderedCashMru = 0;
                                   }),
                           compact: true,
+                          height: 34,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 6),
@@ -2813,14 +2816,17 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                           alpha: 0.35)
                                                       : p.border),
                                             ),
-                                            child: Text(
-                                              k,
-                                              style: TextStyle(
-                                                fontSize: 17,
-                                                fontWeight: FontWeight.w900,
-                                                color: isClear
-                                                    ? p.danger
-                                                    : p.textPrimary,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                k,
+                                                style: TextStyle(
+                                                  fontSize: 17,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: isClear
+                                                      ? p.danger
+                                                      : p.textPrimary,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -3160,9 +3166,10 @@ class _MarketPosViewState extends State<MarketPosView> {
     required Color color,
     required VoidCallback? onTap,
     bool compact = false,
+    double? height,
   }) {
     return SizedBox(
-      height: compact ? 42 : 50,
+      height: height ?? (compact ? 40 : 46),
       child: FilledButton.icon(
         style: FilledButton.styleFrom(
           backgroundColor: color,
@@ -3173,7 +3180,7 @@ class _MarketPosViewState extends State<MarketPosView> {
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
         onPressed: onTap,
-        icon: Icon(icon, size: compact ? 16 : 19),
+        icon: Icon(icon, size: compact ? 15 : 18),
         label: Text(
           label,
           maxLines: 1,
@@ -3193,7 +3200,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     required VoidCallback? onTap,
   }) {
     return SizedBox(
-      height: 44,
+      height: 38,
       child: FilledButton(
         style: FilledButton.styleFrom(
           backgroundColor: color,
