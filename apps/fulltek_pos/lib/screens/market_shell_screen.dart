@@ -5,6 +5,7 @@ import '../widgets/fulltek_logo.dart';
 import 'back_office_view.dart';
 import 'closing_z_view.dart';
 import 'market_catalog_view.dart';
+import 'market_operations_view.dart';
 import 'market_pos_view.dart';
 
 /// Dedicated Full·Tek Market Workspace Shell for `market.full-tek.com`.
@@ -78,6 +79,15 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                         ),
                         const SizedBox(width: 6),
                         _navPill(
+                          active: _section == 'ops',
+                          icon: Icons.local_shipping_rounded,
+                          label: isAr
+                              ? 'الاستلام، الصلاحية والإحصاء'
+                              : 'Réceptions, DLC & Stats',
+                          onTap: () => setState(() => _section = 'ops'),
+                        ),
+                        const SizedBox(width: 6),
+                        _navPill(
                           active: _section == 'closing',
                           icon: Icons.receipt_long_rounded,
                           label: isAr ? 'إغلاق X / Z' : 'Clôture X / Z',
@@ -134,6 +144,10 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
               'catalog' => Padding(
                   padding: const EdgeInsets.all(14),
                   child: MarketCatalogView(store: store),
+                ),
+              'ops' => Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: MarketOperationsView(store: store),
                 ),
               'closing' => ClosingZView(store: store),
               _ => BackOfficeScreen(store: store),

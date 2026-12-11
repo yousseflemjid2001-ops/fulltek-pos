@@ -493,12 +493,20 @@ class _MarketPosViewState extends State<MarketPosView> {
             : total;
     final changeDue = (tendered - total).clamp(0.0, 1e12);
 
-    // 1. Deduct base-unit stock (respecting Multi-UoM conversionFactor)
-    _mkt.deductStockForLines(
-      _cart
+    // 1. M1 + M2: Deduct base-unit stock in FEFO order, log Stock Card movement & record line-level sales/margin analytics
+    final discountFactor =
+        _discountPercent > 0 ? (1.0 - _discountPercent / 100.0) : 1.0;
+    _mkt.deductStockForSaleLines(
+      ticketNumber: ticketNo,
+      paymentMethod: paymentMethodLabel,
+      staffName: widget.store.currentStaff?.name ?? 'Caisse',
+      lines: _cart
           .map((l) => (
                 articleId: l.article.id,
+                qtySold: l.qty,
                 baseUnitsQty: l.baseUnitsToDeduct,
+                unitPriceTtcMru: l.effectiveUnitPriceMru * discountFactor,
+                lineTotalTtcMru: l.lineTotalTtc * discountFactor,
               ))
           .toList(),
     );

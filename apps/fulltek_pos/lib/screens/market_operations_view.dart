@@ -1,0 +1,1762 @@
+import 'package:flutter/material.dart';
+import '../models/market_models.dart';
+import '../state/market_store.dart';
+import '../state/pos_store.dart';
+import '../theme/fulltek_themes.dart';
+
+/// Full·Tek Market M1 + M2 Operations Hub:
+/// - Tab 1: Réceptions & Achats (BR) — Scan EAN-13, Multi-UoM, Auto-PMP, Lots/DLC, 401
+/// - Tab 2: Alertes Lots & DLC (FEFO) — Expirés, Expirent bientôt, Rotation FEFO
+/// - Tab 3: Ventes par Article, Marges & Carte de Stock (Journal des Mouvements)
+class MarketOperationsView extends StatefulWidget {
+  final PosStore store;
+  const MarketOperationsView({super.key, required this.store});
+
+  @override
+  State<MarketOperationsView> createState() => _MarketOperationsViewState();
+}
+
+class _MarketOperationsViewState extends State<MarketOperationsView> {
+  int _tabIndex = 0; // 0: BR, 1: FEFO DLC, 2: Stats & Carte de Stock
+  String _stockCardArticleFilter = 'ALL';
+  String _stockCardTypeFilter = 'ALL'; // ALL | RECEPTION | SALE | ADJUSTMENT
+
+  MarketStore get _mkt => widget.store.market;
+
+  void _toast(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor:
+            isError ? const Color(0xFFDC2626) : const Color(0xFF059669),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  String _fmtDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  String _fmtDateTime(DateTime d) =>
+      '${_fmtDate(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  String _fmtQty(double q) =>
+      q % 1 == 0 ? q.toStringAsFixed(0) : q.toStringAsFixed(2);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = FullTekThemes.paletteOf(context);
+    return AnimatedBuilder(
+      animation: _mkt,
+      builder: (context, _) {
+        final expired = _mkt.expiredLotsCount;
+        final soon = _mkt.expiringSoonLotsCount;
+        final alertTotal = expired + soon;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header + Segmented Tabs
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.border),
+              ),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.local_shipping_rounded,
+                            color: Color(0xFF10B981), size: 22),
+                      ),
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Réceptions (BR), Lots FEFO & Statistiques Articles',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'PMP automatique · Traçabilité DLC/FEFO · Carte de Stock & Marges réalisées',
+                            style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _tabChip(
+                        p: p,
+                        index: 0,
+                        icon: Icons.inventory_rounded,
+                        label: 'Réceptions BR (${_mkt.receipts.length})',
+                      ),
+                      _tabChip(
+                        p: p,
+                        index: 1,
+                        icon: Icons.event_available_rounded,
+                        label: 'Lots & DLC (${_mkt.activeLotsSortedFefo.length})',
+                        badgeCount: alertTotal,
+                        badgeDanger: expired > 0,
+                      ),
+                      _tabChip(
+                        p: p,
+                        index: 2,
+                        icon: Icons.bar_chart_rounded,
+                        label: 'Ventes, Marges & Carte Stock',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: switch (_tabIndex) {
+                0 => _buildReceiptsTab(p),
+                1 => _buildLotsFefoTab(p),
+                _ => _buildAnalyticsAndStockCardTab(p),
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _tabChip({
+    required PosPalette p,
+    required int index,
+    required IconData icon,
+    required String label,
+    int badgeCount = 0,
+    bool badgeDanger = false,
+  }) {
+    final active = _tabIndex == index;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => setState(() => _tabIndex = index),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF10B981) : p.surfaceAlt,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: active ? const Color(0xFF059669) : p.border,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: active ? Colors.white : p.textPrimary),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: active ? Colors.white : p.textPrimary,
+              ),
+            ),
+            if (badgeCount > 0) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: badgeDanger
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFFF59E0B),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  '$badgeCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 1 — RÉCEPTIONS & ACHATS FOURNISSEURS (BR)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildReceiptsTab(PosPalette p) {
+    final totalBrMru =
+        _mkt.receipts.fold<double>(0.0, (s, r) => s + r.totalHtMru);
+    final credit401Mru = _mkt.receipts
+        .where((r) => r.paymentMode == 'CREDIT_401')
+        .fold<double>(0.0, (s, r) => s + r.totalHtMru);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Top KPI + CTA Row
+        Row(
+          children: [
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.receipt_long_rounded,
+                color: const Color(0xFF10B981),
+                label: 'Bons de Réception (BR)',
+                value: '${_mkt.receipts.length}',
+                sub: 'Total achats HT : ${totalBrMru.toStringAsFixed(0)} MRU',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.account_balance_wallet_rounded,
+                color: const Color(0xFFF59E0B),
+                label: 'Encours Crédit Fournisseur (401)',
+                value: '${credit401Mru.toStringAsFixed(0)} MRU',
+                sub: 'Réceptions à crédit enregistrées',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.autorenew_rounded,
+                color: const Color(0xFF0EA5E9),
+                label: 'Valorisation PMP Auto',
+                value: '${_mkt.articles.length} articles',
+                sub: 'Recalcul PMP à chaque réception',
+              ),
+            ),
+            const SizedBox(width: 12),
+            SizedBox(
+              height: 54,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: _openNewGoodsReceiptDialog,
+                icon: const Icon(Icons.add_box_rounded, size: 20),
+                label: const Text(
+                  'Nouveau Bon de Réception (BR)',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // Receipts List
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: _mkt.receipts.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.local_shipping_outlined,
+                            size: 46, color: p.textMuted.withValues(alpha: 0.5)),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Aucun Bon de Réception enregistré.',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: p.textPrimary,
+                              fontSize: 14),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Cliquez sur « Nouveau Bon de Réception (BR) » pour réceptionner une livraison fournisseur,\nmettre à jour le stock, recalculer le PMP et créer les lots DLC.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: p.textMuted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(10),
+                    itemCount: _mkt.receipts.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (_, idx) {
+                      final br = _mkt.receipts[idx];
+                      final isCredit = br.paymentMode == 'CREDIT_401';
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: ExpansionTile(
+                          tilePadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 4),
+                          leading: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              br.id,
+                              style: const TextStyle(
+                                color: Color(0xFF059669),
+                                fontWeight: FontWeight.w900,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  br.supplierName,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13.5,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: (isCredit
+                                          ? const Color(0xFFF59E0B)
+                                          : const Color(0xFF10B981))
+                                      .withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  _paymentModeLabel(br.paymentMode),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: isCredit
+                                        ? const Color(0xFFD97706)
+                                        : const Color(0xFF059669),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(
+                                '${br.totalHtMru.toStringAsFixed(0)} MRU HT',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 14,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            '${_fmtDateTime(br.receivedAt)} · ${br.lines.length} ligne(s)${br.invoiceRef.isNotEmpty ? ' · Fact/BL : ${br.invoiceRef}' : ''} · Par ${br.staffName}',
+                            style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                          ),
+                          children: [
+                            Divider(height: 1, color: p.border),
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                children: br.lines.map((l) {
+                                  return Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 4),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 3,
+                                          child: Text(
+                                            l.articleName,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 12.5,
+                                              color: p.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 2,
+                                          child: Text(
+                                            '${_fmtQty(l.qtyUom)} ${l.uomLabel} (+${_fmtQty(l.addedBaseUnits)} base)',
+                                            style: TextStyle(
+                                                fontSize: 12,
+                                                color: p.textMuted),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 2,
+                                          child: Text(
+                                            'Coût : ${l.unitCostUomHtMru.toStringAsFixed(1)} MRU/${l.uomLabel}',
+                                            style: TextStyle(
+                                                fontSize: 12,
+                                                color: p.textMuted),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          flex: 2,
+                                          child: Text(
+                                            l.expiryDate != null
+                                                ? 'Lot ${l.lotNumber.isEmpty ? 'AUTO' : l.lotNumber} · DLC ${_fmtDate(l.expiryDate!)}'
+                                                : (l.lotNumber.isNotEmpty
+                                                    ? 'Lot ${l.lotNumber}'
+                                                    : 'Sans DLC'),
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: l.expiryDate != null
+                                                  ? const Color(0xFF0EA5E9)
+                                                  : p.textMuted,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: 110,
+                                          child: Text(
+                                            '${l.lineTotalHtMru.toStringAsFixed(0)} MRU',
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12.5,
+                                              color: p.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _paymentModeLabel(String mode) {
+    return switch (mode) {
+      'CREDIT_401' => 'Crédit Fournisseur 401',
+      'CASH' => 'Espèces',
+      'BANKILY' => 'Bankily / Wallet',
+      'VIREMENT' => 'Virement Bancaire',
+      _ => mode,
+    };
+  }
+
+  Future<void> _openNewGoodsReceiptDialog() async {
+    if (_mkt.articles.isEmpty) {
+      _toast('Créez au moins un article dans le catalogue avant de réceptionner.',
+          isError: true);
+      return;
+    }
+
+    final p = FullTekThemes.paletteOf(context);
+    final supplierCtrl = TextEditingController();
+    final invoiceCtrl = TextEditingController();
+    final scanCtrl = TextEditingController();
+    String paymentMode = 'CREDIT_401';
+
+    MarketArticle selectedArticle = _mkt.articles.first;
+    // Packaging options: null = Base Unit, or a MarketPackagingUnit
+    MarketPackagingUnit? selectedPack;
+    final qtyCtrl = TextEditingController(text: '1');
+    final costCtrl = TextEditingController(
+        text: selectedArticle.purchasePriceHtMru.toStringAsFixed(1));
+    final lotCtrl = TextEditingController();
+    DateTime? selectedExpiry;
+
+    final draftLines = <MarketGoodsReceiptLine>[];
+
+    void syncDefaultCostForSelection(MarketArticle art, MarketPackagingUnit? pk) {
+      final baseCost = art.effectiveCostMru;
+      final factor = pk?.conversionFactor ?? 1.0;
+      costCtrl.text = (baseCost * factor).toStringAsFixed(1);
+    }
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDlg) {
+            final totalDraftHt = draftLines.fold<double>(
+                0.0, (s, l) => s + l.lineTotalHtMru);
+
+            void addDraftLine() {
+              final q = double.tryParse(qtyCtrl.text.replaceAll(',', '.')) ?? 0;
+              final c = double.tryParse(costCtrl.text.replaceAll(',', '.')) ?? 0;
+              if (q <= 0) return;
+              final uomLabel = selectedPack?.label ?? selectedArticle.baseUnit;
+              final factor = selectedPack?.conversionFactor ?? 1.0;
+              setDlg(() {
+                draftLines.add(
+                  MarketGoodsReceiptLine(
+                    articleId: selectedArticle.id,
+                    articleName: selectedArticle.nameFr,
+                    uomLabel: uomLabel,
+                    conversionFactor: factor,
+                    qtyUom: q,
+                    unitCostUomHtMru: c < 0 ? 0 : c,
+                    lotNumber: lotCtrl.text.trim(),
+                    expiryDate: selectedExpiry,
+                  ),
+                );
+                qtyCtrl.text = '1';
+                lotCtrl.clear();
+                selectedExpiry = null;
+              });
+            }
+
+            return AlertDialog(
+              backgroundColor: p.surface,
+              title: Row(
+                children: [
+                  const Icon(Icons.local_shipping_rounded,
+                      color: Color(0xFF10B981)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Nouveau Bon de Réception (${_mkt.nextReceiptNumber})',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w900, color: p.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 820,
+                height: 540,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Supplier + Invoice + Payment Mode
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: supplierCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Fournisseur (Compte 401) *',
+                              hintText: 'Ex: MauriGrossiste / Importateur',
+                              prefixIcon: Icon(Icons.business_rounded, size: 18),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: invoiceCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'N° Facture / BL',
+                              hintText: 'Ex: FAC-2026-089',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: paymentMode,
+                            isDense: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Règlement',
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'CREDIT_401',
+                                  child: Text('Crédit 401')),
+                              DropdownMenuItem(
+                                  value: 'CASH', child: Text('Espèces')),
+                              DropdownMenuItem(
+                                  value: 'BANKILY', child: Text('Bankily')),
+                              DropdownMenuItem(
+                                  value: 'VIREMENT', child: Text('Virement')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setDlg(() => paymentMode = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    // Quick Scan EAN-13 + Line Builder Box
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: scanCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Scan EAN-13 / Pack / SKU',
+                                    prefixIcon: Icon(Icons.qr_code_scanner,
+                                        size: 18),
+                                    isDense: true,
+                                  ),
+                                  onSubmitted: (val) {
+                                    final hit = _mkt.decodeAndResolveScan(val);
+                                    if (hit != null) {
+                                      setDlg(() {
+                                        selectedArticle = hit.article;
+                                        selectedPack = hit.packaging;
+                                        syncDefaultCostForSelection(
+                                            selectedArticle, selectedPack);
+                                        scanCtrl.clear();
+                                      });
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 3,
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: selectedArticle.id,
+                                  isExpanded: true,
+                                  isDense: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Article',
+                                    isDense: true,
+                                  ),
+                                  items: _mkt.articles
+                                      .map((a) => DropdownMenuItem(
+                                            value: a.id,
+                                            child: Text(
+                                              '${a.sku} · ${a.nameFr}',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ))
+                                      .toList(),
+                                  onChanged: (id) {
+                                    if (id == null) return;
+                                    final found = _mkt.articles
+                                        .where((a) => a.id == id)
+                                        .firstOrNull;
+                                    if (found != null) {
+                                      setDlg(() {
+                                        selectedArticle = found;
+                                        selectedPack = null;
+                                        syncDefaultCostForSelection(found, null);
+                                      });
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: selectedPack?.barcode ?? '__BASE__',
+                                  isExpanded: true,
+                                  isDense: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Conditionnement',
+                                    isDense: true,
+                                  ),
+                                  items: [
+                                    DropdownMenuItem(
+                                      value: '__BASE__',
+                                      child: Text(
+                                          'Unité (${selectedArticle.baseUnit}) ×1'),
+                                    ),
+                                    ...selectedArticle.packagings.map(
+                                      (pk) => DropdownMenuItem(
+                                        value: pk.barcode,
+                                        child: Text(
+                                          '${pk.label} (×${_fmtQty(pk.conversionFactor)})',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: (code) {
+                                    setDlg(() {
+                                      if (code == '__BASE__' || code == null) {
+                                        selectedPack = null;
+                                      } else {
+                                        selectedPack = selectedArticle.packagings
+                                            .where((pk) => pk.barcode == code)
+                                            .firstOrNull;
+                                      }
+                                      syncDefaultCostForSelection(
+                                          selectedArticle, selectedPack);
+                                    });
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 95,
+                                child: TextField(
+                                  controller: qtyCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Qté',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: costCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Coût Achat HT (MRU)',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
+                                child: TextField(
+                                  controller: lotCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'N° Lot (Optionnel)',
+                                    hintText: 'Auto si vide',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  final picked = await showDatePicker(
+                                    context: ctx,
+                                    initialDate: selectedExpiry ??
+                                        DateTime.now()
+                                            .add(const Duration(days: 60)),
+                                    firstDate: DateTime.now()
+                                        .subtract(const Duration(days: 30)),
+                                    lastDate: DateTime.now()
+                                        .add(const Duration(days: 3650)),
+                                  );
+                                  if (picked != null) {
+                                    setDlg(() => selectedExpiry = picked);
+                                  }
+                                },
+                                icon: const Icon(Icons.event_rounded, size: 16),
+                                label: Text(
+                                  selectedExpiry == null
+                                      ? 'Date DLC'
+                                      : _fmtDate(selectedExpiry!),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0EA5E9),
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: addDraftLine,
+                                icon: const Icon(Icons.add_rounded, size: 17),
+                                label: const Text('Ajouter'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    // Draft Lines List
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: draftLines.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'Ajoutez une ou plusieurs lignes de marchandises à réceptionner.',
+                                  style: TextStyle(
+                                      color: p.textMuted, fontSize: 12.5),
+                                ),
+                              )
+                            : ListView.separated(
+                                itemCount: draftLines.length,
+                                separatorBuilder: (_, __) =>
+                                    Divider(height: 1, color: p.border),
+                                itemBuilder: (_, i) {
+                                  final l = draftLines[i];
+                                  return ListTile(
+                                    dense: true,
+                                    title: Text(
+                                      l.articleName,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12.5),
+                                    ),
+                                    subtitle: Text(
+                                      '${_fmtQty(l.qtyUom)} ${l.uomLabel} (+${_fmtQty(l.addedBaseUnits)} unités base) × ${l.unitCostUomHtMru.toStringAsFixed(1)} MRU'
+                                      '${l.expiryDate != null ? ' · DLC ${_fmtDate(l.expiryDate!)}' : ''}',
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '${l.lineTotalHtMru.toStringAsFixed(0)} MRU',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 12.5),
+                                        ),
+                                        IconButton(
+                                          icon: Icon(Icons.close_rounded,
+                                              size: 16, color: p.danger),
+                                          onPressed: () => setDlg(
+                                              () => draftLines.removeAt(i)),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '${draftLines.length} ligne(s) · Recalcul PMP & Lots FEFO automatique',
+                          style: TextStyle(fontSize: 12, color: p.textMuted),
+                        ),
+                        Text(
+                          'Total BR HT : ${totalDraftHt.toStringAsFixed(0)} MRU',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF10B981),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler'),
+                ),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: draftLines.isEmpty
+                      ? null
+                      : () {
+                          final br = _mkt.recordGoodsReceipt(
+                            supplierName: supplierCtrl.text.trim().isEmpty
+                                ? 'Fournisseur Général'
+                                : supplierCtrl.text.trim(),
+                            invoiceRef: invoiceCtrl.text.trim(),
+                            paymentMode: paymentMode,
+                            lines: List<MarketGoodsReceiptLine>.from(draftLines),
+                            staffName:
+                                widget.store.currentStaff?.name ?? 'Gérant',
+                          );
+                          Navigator.of(ctx).pop();
+                          _toast(
+                              '✅ ${br.id} validé — Stock, PMP et Lots mis à jour (${br.totalHtMru.toStringAsFixed(0)} MRU HT).');
+                        },
+                  icon: const Icon(Icons.check_circle_rounded, size: 18),
+                  label: const Text('Valider Réception & Mettre à jour Stock'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    supplierCtrl.dispose();
+    invoiceCtrl.dispose();
+    scanCtrl.dispose();
+    qtyCtrl.dispose();
+    costCtrl.dispose();
+    lotCtrl.dispose();
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 2 — ALERTES LOTS & DLC (ROTATION FEFO)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildLotsFefoTab(PosPalette p) {
+    final activeLots = _mkt.activeLotsSortedFefo;
+    final expiredCount = _mkt.expiredLotsCount;
+    final soonCount = _mkt.expiringSoonLotsCount;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.dangerous_rounded,
+                color: const Color(0xFFDC2626),
+                label: 'Lots Expirés (À retirer)',
+                value: '$expiredCount',
+                sub: 'DLC dépassée — blocage recommandé',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.warning_amber_rounded,
+                color: const Color(0xFFF59E0B),
+                label: 'Expirent Sous Peu (DLC)',
+                value: '$soonCount',
+                sub: 'Dans la fenêtre d’alerte article',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.verified_rounded,
+                color: const Color(0xFF10B981),
+                label: 'Lots Actifs en Stock (FEFO)',
+                value: '${activeLots.length}',
+                sub: 'Triés par date d’expiration la plus proche',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              children: [
+                // Table Header
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(11)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                          flex: 3,
+                          child: Text('Article',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      Expanded(
+                          flex: 2,
+                          child: Text('N° Lot · Réf BR',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      Expanded(
+                          flex: 2,
+                          child: Text('Fournisseur',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      Expanded(
+                          flex: 1,
+                          child: Text('Restant',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                      Expanded(
+                          flex: 2,
+                          child: Text('Date DLC · Statut FEFO',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.textPrimary))),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: activeLots.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Aucun lot actif en stock.',
+                            style: TextStyle(color: p.textMuted),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: activeLots.length,
+                          separatorBuilder: (_, __) =>
+                              Divider(height: 1, color: p.border),
+                          itemBuilder: (_, idx) {
+                            final lot = activeLots[idx];
+                            final art = _mkt.articles
+                                .where((a) => a.id == lot.articleId)
+                                .firstOrNull;
+                            final alertDays = art?.expiryAlertDays ?? 15;
+                            final isExp = lot.isExpired;
+                            final isSoon = lot.isExpiringSoon(alertDays);
+                            final statusColor = isExp
+                                ? const Color(0xFFDC2626)
+                                : (isSoon
+                                    ? const Color(0xFFF59E0B)
+                                    : const Color(0xFF10B981));
+                            final days = lot.daysUntilExpiry;
+                            final badgeText = lot.expiryDate == null
+                                ? 'Sans DLC'
+                                : (isExp
+                                    ? 'EXPIRÉ (${days ?? 0}j)'
+                                    : 'J-${days ?? 0} · ${_fmtDate(lot.expiryDate!)}');
+
+                            return Container(
+                              color: idx.isOdd
+                                  ? p.surfaceAlt.withValues(alpha: 0.35)
+                                  : Colors.transparent,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          art?.nameFr ?? lot.articleId,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12.5,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                        if (art != null)
+                                          Text(
+                                            '${art.sku} · Coût ${lot.unitCostHtMru.toStringAsFixed(1)} MRU',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: p.textMuted),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Text(
+                                      '${lot.lotNumber}${lot.receiptRef.isNotEmpty ? ' · ${lot.receiptRef}' : ''}',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12,
+                                          color: p.textPrimary),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Text(
+                                      lot.supplierName.isEmpty
+                                          ? '—'
+                                          : lot.supplierName,
+                                      style: TextStyle(
+                                          fontSize: 12, color: p.textMuted),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 1,
+                                    child: Center(
+                                      child: Text(
+                                        '${_fmtQty(lot.remainingQtyBase)} / ${_fmtQty(lot.initialQtyBase)}',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 12,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 9, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: statusColor.withValues(
+                                              alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border: Border.all(
+                                              color: statusColor.withValues(
+                                                  alpha: 0.35)),
+                                        ),
+                                        child: Text(
+                                          badgeText,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            color: statusColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 3 — VENTES PAR ARTICLE, MARGES RÉALISÉES & CARTE DE STOCK
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildAnalyticsAndStockCardTab(PosPalette p) {
+    final totalRev = _mkt.totalSalesRevenueMru;
+    final totalMargin = _mkt.totalSalesMarginMru;
+    final marginPct = totalRev > 0 ? (totalMargin / totalRev) * 100.0 : 0.0;
+    final topArticles = _mkt.topSellingArticles();
+    final byRayon = _mkt.salesByRayon();
+
+    final filteredMovements = _mkt.movements.where((m) {
+      if (_stockCardArticleFilter != 'ALL' &&
+          m.articleId != _stockCardArticleFilter) {
+        return false;
+      }
+      if (_stockCardTypeFilter != 'ALL' && m.type != _stockCardTypeFilter) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // KPI Strip
+        Row(
+          children: [
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.point_of_sale_rounded,
+                color: const Color(0xFF10B981),
+                label: 'CA Articles Vendus (TTC)',
+                value: '${totalRev.toStringAsFixed(0)} MRU',
+                sub: '${_mkt.saleRecords.length} ligne(s) vendue(s) en caisse',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.trending_up_rounded,
+                color: const Color(0xFF0EA5E9),
+                label: 'Marge Réalisée (PMP)',
+                value: '${totalMargin.toStringAsFixed(0)} MRU',
+                sub: 'Taux moyen : ${marginPct.toStringAsFixed(1)} %',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _kpiCard(
+                p,
+                icon: Icons.swap_vert_rounded,
+                color: const Color(0xFF8B5CF6),
+                label: 'Mouvements Carte de Stock',
+                value: '${_mkt.movements.length}',
+                sub: 'Entrées BR + Sorties Caisse FEFO',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // Two-panel body: Left = Top Ventes + CA par Rayon, Right = Carte de Stock
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // LEFT: Top Ventes & CA par Rayon
+              Expanded(
+                flex: 5,
+                child: Column(
+                  children: [
+                    // Top Selling Articles
+                    Expanded(
+                      flex: 6,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: p.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: p.surfaceAlt,
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(11)),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.emoji_events_rounded,
+                                      size: 16, color: Color(0xFFF59E0B)),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Top Ventes & Marges par Article',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 12.5,
+                                        color: p.textPrimary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: topArticles.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'Aucune vente caisse enregistrée.\nEncaissez un panier dans Caisse Market pour voir le Top Ventes.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            color: p.textMuted, fontSize: 12),
+                                      ),
+                                    )
+                                  : ListView.separated(
+                                      itemCount: topArticles.length,
+                                      separatorBuilder: (_, __) =>
+                                          Divider(height: 1, color: p.border),
+                                      itemBuilder: (_, i) {
+                                        final t = topArticles[i];
+                                        final pct = t.revenueMru > 0
+                                            ? (t.marginMru / t.revenueMru) * 100
+                                            : 0.0;
+                                        return Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 8),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 24,
+                                                height: 24,
+                                                alignment: Alignment.center,
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF10B981)
+                                                      .withValues(alpha: 0.14),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  '${i + 1}',
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w900,
+                                                    fontSize: 11,
+                                                    color: Color(0xFF059669),
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      t.name,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        fontSize: 12,
+                                                        color: p.textPrimary,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '${t.sku} · Qté : ${_fmtQty(t.qtyBase)} · Coût PMP : ${t.costMru.toStringAsFixed(0)} MRU',
+                                                      style: TextStyle(
+                                                          fontSize: 10.5,
+                                                          color: p.textMuted),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.end,
+                                                children: [
+                                                  Text(
+                                                    '${t.revenueMru.toStringAsFixed(0)} MRU',
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      fontSize: 12.5,
+                                                      color: p.textPrimary,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    'Marge +${t.marginMru.toStringAsFixed(0)} (${pct.toStringAsFixed(0)}%)',
+                                                    style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: t.marginMru >= 0
+                                                          ? const Color(
+                                                              0xFF10B981)
+                                                          : p.danger,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    // CA par Rayon
+                    Expanded(
+                      flex: 4,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: p.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: p.surfaceAlt,
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(11)),
+                              ),
+                              child: Text(
+                                'CA & Marge par Rayon',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 12.5,
+                                    color: p.textPrimary),
+                              ),
+                            ),
+                            Expanded(
+                              child: byRayon.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'En attente de ventes...',
+                                        style: TextStyle(
+                                            color: p.textMuted, fontSize: 12),
+                                      ),
+                                    )
+                                  : ListView.separated(
+                                      itemCount: byRayon.length,
+                                      separatorBuilder: (_, __) =>
+                                          Divider(height: 1, color: p.border),
+                                      itemBuilder: (_, i) {
+                                        final r = byRayon[i];
+                                        return Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 7),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  r.rayonName,
+                                                  style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize: 12,
+                                                      color: p.textPrimary),
+                                                ),
+                                              ),
+                                              Text(
+                                                '${r.revenueMru.toStringAsFixed(0)} MRU',
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w900,
+                                                    fontSize: 12,
+                                                    color: p.textPrimary),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(
+                                                '+${r.marginMru.toStringAsFixed(0)}',
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 11.5,
+                                                    color: Color(0xFF10B981)),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              // RIGHT: Carte de Stock (Journal des Mouvements)
+              Expanded(
+                flex: 7,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt,
+                          borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(11)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.history_rounded,
+                                size: 17, color: Color(0xFF0EA5E9)),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Carte de Stock (${filteredMovements.length})',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12.5,
+                                  color: p.textPrimary),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<String>(
+                                  value: _stockCardArticleFilter,
+                                  isDense: true,
+                                  isExpanded: true,
+                                  style: TextStyle(
+                                      fontSize: 11.5, color: p.textPrimary),
+                                  items: [
+                                    const DropdownMenuItem(
+                                        value: 'ALL',
+                                        child: Text('Tous les articles')),
+                                    ..._mkt.articles.map((a) => DropdownMenuItem(
+                                          value: a.id,
+                                          child: Text(
+                                            '${a.sku} · ${a.nameFr}',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        )),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(
+                                          () => _stockCardArticleFilter = v);
+                                    }
+                                  },
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            DropdownButtonHideUnderline(
+                              child: DropdownButton<String>(
+                                value: _stockCardTypeFilter,
+                                isDense: true,
+                                style: TextStyle(
+                                    fontSize: 11.5, color: p.textPrimary),
+                                items: const [
+                                  DropdownMenuItem(
+                                      value: 'ALL', child: Text('Tous types')),
+                                  DropdownMenuItem(
+                                      value: 'RECEPTION',
+                                      child: Text('Réceptions (+)')),
+                                  DropdownMenuItem(
+                                      value: 'SALE', child: Text('Ventes (-)')),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() => _stockCardTypeFilter = v);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: filteredMovements.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'Aucun mouvement sur cette sélection.',
+                                  style: TextStyle(
+                                      color: p.textMuted, fontSize: 12),
+                                ),
+                              )
+                            : ListView.separated(
+                                itemCount: filteredMovements.length,
+                                separatorBuilder: (_, __) =>
+                                    Divider(height: 1, color: p.border),
+                                itemBuilder: (_, i) {
+                                  final mv = filteredMovements[i];
+                                  final isIn = mv.qtyDeltaBase >= 0;
+                                  final c = isIn
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFFEF4444);
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 78,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 3),
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: c.withValues(alpha: 0.14),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            mv.type == 'RECEPTION'
+                                                ? 'ENTRÉE'
+                                                : (mv.type == 'SALE'
+                                                    ? 'VENTE'
+                                                    : mv.type),
+                                            style: TextStyle(
+                                              color: c,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                mv.articleName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 12,
+                                                  color: p.textPrimary,
+                                                ),
+                                              ),
+                                              Text(
+                                                '${_fmtDateTime(mv.createdAt)} · ${mv.refDoc}${mv.lotNumber.isNotEmpty ? ' · ${mv.lotNumber}' : ''} · ${mv.note}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    color: p.textMuted),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              '${isIn ? '+' : ''}${_fmtQty(mv.qtyDeltaBase)}',
+                                              style: TextStyle(
+                                                color: c,
+                                                fontWeight: FontWeight.w900,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                            Text(
+                                              'Stock : ${_fmtQty(mv.stockAfterBase)} · PMP ${mv.unitCostMru.toStringAsFixed(1)}',
+                                              style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  color: p.textMuted),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kpiCard(
+    PosPalette p, {
+    required IconData icon,
+    required Color color,
+    required String label,
+    required String value,
+    required String sub,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: p.textMuted),
+                ),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: p.textPrimary),
+                ),
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

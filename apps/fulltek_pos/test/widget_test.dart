@@ -6,6 +6,7 @@ import 'package:fulltek_pos/models/hotel_models.dart';
 import 'package:fulltek_pos/services/hotel_police_service.dart';
 import 'package:fulltek_pos/services/hotel_store.dart';
 import 'package:fulltek_pos/models/backoffice_models.dart';
+import 'package:fulltek_pos/models/market_models.dart';
 import 'package:fulltek_pos/models/pos_models.dart';
 import 'package:fulltek_pos/services/http_bridge.dart';
 import 'package:fulltek_pos/services/receipt_formatter.dart';
@@ -1992,6 +1993,94 @@ END:VCALENDAR''';
       expect(scaleScan!.fromScaleBarcode, isTrue);
       expect(scaleScan.article.pluCode, '0105');
       expect(scaleScan.qty, closeTo(1.250, 0.001));
+    });
+
+    test(
+        'Full-Tek Market M1 + M2: Bon de Réception (BR), PMP Auto, Lots FEFO (DLC), Carte de Stock & Top Ventes/Marges',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+
+      // Pick perishable article mkt-002 (Lait Top Lait 1L)
+      final artBefore = mkt.articles.firstWhere((a) => a.id == 'mkt-002');
+      final stockBefore = artBefore.currentStockBaseUnit;
+      final oldPmp = artBefore.effectiveCostMru;
+
+      // 1. M1: Record Goods Receipt of 2 Cartons de 12 (+24 base units) at 480 MRU/Carton (= 40 MRU/unit)
+      final earlierDlc = DateTime.now().add(const Duration(days: 3));
+      final br = mkt.recordGoodsReceipt(
+        supplierName: 'MauriLait Grossiste',
+        invoiceRef: 'FAC-401-99',
+        paymentMode: 'CREDIT_401',
+        lines: [
+          MarketGoodsReceiptLine(
+            articleId: artBefore.id,
+            articleName: artBefore.nameFr,
+            uomLabel: 'Carton 12',
+            conversionFactor: 12.0,
+            qtyUom: 2.0,
+            unitCostUomHtMru: 480.0,
+            lotNumber: 'LOT-URGENT-FEFO',
+            expiryDate: earlierDlc,
+          ),
+        ],
+        staffName: 'Gérant Test',
+      );
+      expect(br.id, startsWith('BR-'));
+      expect(br.totalHtMru, closeTo(960.0, 0.01));
+
+      final artAfterBr = mkt.articles.firstWhere((a) => a.id == 'mkt-002');
+      final expectedStock = stockBefore + 24.0;
+      final expectedPmp =
+          ((stockBefore * oldPmp) + (24.0 * 40.0)) / expectedStock;
+      expect(artAfterBr.currentStockBaseUnit, closeTo(expectedStock, 0.01));
+      expect(artAfterBr.pmpCostMru, closeTo(expectedPmp, 0.05));
+
+      // Verify Stock Card RECEPTION movement created
+      final mvsAfterBr = mkt.movementsForArticle(artBefore.id);
+      expect(mvsAfterBr.first.type, 'RECEPTION');
+      expect(mvsAfterBr.first.qtyDeltaBase, closeTo(24.0, 0.01));
+      expect(mvsAfterBr.first.refDoc, br.id);
+
+      // 2. M1 FEFO + M2 Analytics: Sell 5 units -> must deduct from earliest-expiring lot first
+      final lotsBeforeSale = mkt.lotsForArticle(artBefore.id);
+      final earliestLotId = lotsBeforeSale.first.id;
+      final earliestLotRemBefore = lotsBeforeSale.first.remainingQtyBase;
+
+      mkt.deductStockForSaleLines(
+        ticketNumber: 'MKT-9001',
+        paymentMethod: 'Espèces',
+        staffName: 'Caissier 1',
+        lines: [
+          (
+            articleId: artBefore.id,
+            qtySold: 5.0,
+            baseUnitsQty: 5.0,
+            unitPriceTtcMru: artAfterBr.retailPriceMru,
+            lineTotalTtcMru: artAfterBr.retailPriceMru * 5.0,
+          ),
+        ],
+      );
+
+      final updatedEarliestLot =
+          mkt.lots.firstWhere((l) => l.id == earliestLotId);
+      expect(
+        updatedEarliestLot.remainingQtyBase,
+        closeTo(earliestLotRemBefore - 5.0, 0.01),
+      );
+
+      // Verify Stock Card SALE movement + Top Ventes + CA par Rayon
+      final mvsAfterSale = mkt.movementsForArticle(artBefore.id);
+      expect(mvsAfterSale.first.type, 'SALE');
+      expect(mvsAfterSale.first.qtyDeltaBase, closeTo(-5.0, 0.01));
+      expect(mvsAfterSale.first.refDoc, 'MKT-9001');
+
+      final top = mkt.topSellingArticles();
+      expect(top, isNotEmpty);
+      expect(top.first.articleId, artBefore.id);
+      expect(top.first.qtyBase, closeTo(5.0, 0.01));
+      expect(mkt.totalSalesRevenueMru, closeTo(artAfterBr.retailPriceMru * 5.0, 0.01));
+      expect(mkt.salesByRayon(), isNotEmpty);
     });
   });
 }

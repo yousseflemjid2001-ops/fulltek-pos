@@ -10,6 +10,10 @@ class MarketStore extends ChangeNotifier {
   final List<MarketTaxonomyNode> taxonomy = [];
   final List<MarketBrand> brands = [];
   final List<MarketArticle> articles = [];
+  final List<MarketStockLot> lots = [];
+  final List<MarketStockMovement> movements = [];
+  final List<MarketGoodsReceipt> receipts = [];
+  final List<MarketSaleLineRecord> saleRecords = [];
 
   MarketStore() {
     _seedDefaults();
@@ -34,6 +38,50 @@ class MarketStore extends ChangeNotifier {
     articles
       ..clear()
       ..addAll(defaultMarketArticles());
+    final now = DateTime.now();
+    lots
+      ..clear()
+      ..addAll([
+        MarketStockLot(
+          id: 'lot-init-lait-1',
+          articleId: 'mkt-002',
+          lotNumber: 'LOT-TL-26A',
+          expiryDate: now.add(const Duration(days: 6)),
+          initialQtyBase: 24,
+          remainingQtyBase: 24,
+          unitCostHtMru: 45,
+          receivedAt: now.subtract(const Duration(days: 10)),
+          supplierName: 'Top Lait Distribution',
+          receiptRef: 'BR-INIT',
+        ),
+        MarketStockLot(
+          id: 'lot-init-lait-2',
+          articleId: 'mkt-002',
+          lotNumber: 'LOT-TL-26B',
+          expiryDate: now.add(const Duration(days: 45)),
+          initialQtyBase: 24,
+          remainingQtyBase: 24,
+          unitCostHtMru: 45,
+          receivedAt: now.subtract(const Duration(days: 2)),
+          supplierName: 'Top Lait Distribution',
+          receiptRef: 'BR-INIT',
+        ),
+        MarketStockLot(
+          id: 'lot-init-pommes-1',
+          articleId: 'mkt-004',
+          lotNumber: 'LOT-FR-04',
+          expiryDate: now.add(const Duration(days: 3)),
+          initialQtyBase: 28,
+          remainingQtyBase: 28,
+          unitCostHtMru: 110,
+          receivedAt: now.subtract(const Duration(days: 1)),
+          supplierName: 'Marché Central Nouakchott',
+          receiptRef: 'BR-INIT',
+        ),
+      ]);
+    movements.clear();
+    receipts.clear();
+    saleRecords.clear();
   }
 
   void _load() {
@@ -69,6 +117,42 @@ class MarketStore extends ChangeNotifier {
                   .map((e) =>
                       MarketArticle.fromJson(Map<String, dynamic>.from(e))));
           }
+          final lList = m['lots'];
+          if (lList is List) {
+            lots
+              ..clear()
+              ..addAll(lList
+                  .whereType<Map>()
+                  .map((e) =>
+                      MarketStockLot.fromJson(Map<String, dynamic>.from(e))));
+          }
+          final mvList = m['movements'];
+          if (mvList is List) {
+            movements
+              ..clear()
+              ..addAll(mvList
+                  .whereType<Map>()
+                  .map((e) => MarketStockMovement.fromJson(
+                      Map<String, dynamic>.from(e))));
+          }
+          final rcList = m['receipts'];
+          if (rcList is List) {
+            receipts
+              ..clear()
+              ..addAll(rcList
+                  .whereType<Map>()
+                  .map((e) => MarketGoodsReceipt.fromJson(
+                      Map<String, dynamic>.from(e))));
+          }
+          final srList = m['saleRecords'];
+          if (srList is List) {
+            saleRecords
+              ..clear()
+              ..addAll(srList
+                  .whereType<Map>()
+                  .map((e) => MarketSaleLineRecord.fromJson(
+                      Map<String, dynamic>.from(e))));
+          }
         }
       }
     } catch (_) {
@@ -85,6 +169,10 @@ class MarketStore extends ChangeNotifier {
           'taxonomy': taxonomy.map((e) => e.toJson()).toList(),
           'brands': brands.map((e) => e.toJson()).toList(),
           'articles': articles.map((e) => e.toJson()).toList(),
+          'lots': lots.map((e) => e.toJson()).toList(),
+          'movements': movements.take(500).map((e) => e.toJson()).toList(),
+          'receipts': receipts.take(200).map((e) => e.toJson()).toList(),
+          'saleRecords': saleRecords.take(1000).map((e) => e.toJson()).toList(),
         }),
       );
     } catch (_) {}
@@ -413,22 +501,354 @@ class MarketStore extends ChangeNotifier {
   /// Deducts base-unit stock for a completed Market sale (respects Multi-UoM conversionFactor).
   void deductStockForLines(
       List<({String articleId, double baseUnitsQty})> lines) {
-    bool changed = false;
+    deductStockForSaleLines(
+      ticketNumber: 'MKT',
+      paymentMethod: 'Espèces',
+      staffName: 'Caisse',
+      lines: lines
+          .map((l) => (
+                articleId: l.articleId,
+                qtySold: l.baseUnitsQty,
+                baseUnitsQty: l.baseUnitsQty,
+                unitPriceTtcMru: 0.0,
+                lineTotalTtcMru: 0.0,
+              ))
+          .toList(),
+      recordSalesAnalytics: false,
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // M1: GOODS RECEIPT (BR), AUTO-PMP & FEFO LOTS / DLC
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  String get nextReceiptNumber =>
+      'BR-${(1001 + receipts.length).toString()}';
+
+  /// Records a Supplier Goods Receipt (Bon de Réception):
+  /// - Updates base-unit stock & recalculates Weighted Average Cost (PMP) automatically
+  /// - Creates a tracked Lot with DLC (expiry date) for FEFO rotation
+  /// - Logs a RECEPTION entry on each article's Stock Card (Carte de Stock)
+  MarketGoodsReceipt recordGoodsReceipt({
+    String supplierId = '',
+    required String supplierName,
+    String invoiceRef = '',
+    String paymentMode = 'CREDIT_401',
+    required List<MarketGoodsReceiptLine> lines,
+    String staffName = 'Gérant',
+  }) {
+    final now = DateTime.now();
+    final brId = nextReceiptNumber;
+    final receipt = MarketGoodsReceipt(
+      id: brId,
+      supplierId: supplierId,
+      supplierName: supplierName.trim().isEmpty ? 'Fournisseur Divers' : supplierName.trim(),
+      invoiceRef: invoiceRef.trim(),
+      paymentMode: paymentMode,
+      lines: lines,
+      staffName: staffName,
+      receivedAt: now,
+    );
+
     for (final line in lines) {
       final idx = articles.indexWhere((a) => a.id == line.articleId);
       if (idx == -1) continue;
       final art = articles[idx];
-      if (!art.trackStock) continue;
+      final addedBase = line.addedBaseUnits;
+      if (addedBase <= 0) continue;
+
+      final oldStock = art.currentStockBaseUnit < 0 ? 0.0 : art.currentStockBaseUnit;
+      final oldPmp = art.effectiveCostMru;
+      final unitCostBase = line.unitCostBaseHtMru;
+      final newStock = oldStock + addedBase;
+      final newPmp = newStock > 0
+          ? ((oldStock * oldPmp) + (addedBase * unitCostBase)) / newStock
+          : unitCostBase;
+
       articles[idx] = art.copyWith(
-        currentStockBaseUnit:
-            (art.currentStockBaseUnit - line.baseUnitsQty).clamp(0.0, 1e9),
+        currentStockBaseUnit: newStock,
+        purchasePriceHtMru: unitCostBase,
+        pmpCostMru: newPmp,
       );
-      changed = true;
+
+      final lotNo = line.lotNumber.trim().isNotEmpty
+          ? line.lotNumber.trim()
+          : 'LOT-${brId.replaceAll('BR-', '')}-${idx + 1}';
+
+      if (line.expiryDate != null || line.lotNumber.trim().isNotEmpty || art.isPerishable) {
+        lots.insert(
+          0,
+          MarketStockLot(
+            id: 'lot-${now.microsecondsSinceEpoch}-${idx + 1}',
+            articleId: art.id,
+            lotNumber: lotNo,
+            expiryDate: line.expiryDate,
+            initialQtyBase: addedBase,
+            remainingQtyBase: addedBase,
+            unitCostHtMru: unitCostBase,
+            receivedAt: now,
+            supplierName: receipt.supplierName,
+            receiptRef: brId,
+          ),
+        );
+      }
+
+      movements.insert(
+        0,
+        MarketStockMovement(
+          id: 'mv-${now.microsecondsSinceEpoch}-${idx + 1}',
+          articleId: art.id,
+          articleName: art.nameFr,
+          type: 'RECEPTION',
+          qtyDeltaBase: addedBase,
+          stockAfterBase: newStock,
+          unitCostMru: unitCostBase,
+          refDoc: brId,
+          lotNumber: lotNo,
+          note:
+              '${receipt.supplierName}${receipt.invoiceRef.isNotEmpty ? ' · BL/Fact ${receipt.invoiceRef}' : ''} (${line.qtyUom.toStringAsFixed(0)} ${line.uomLabel})',
+          staffName: staffName,
+          createdAt: now,
+        ),
+      );
     }
+
+    receipts.insert(0, receipt);
+    _save();
+    notifyListeners();
+    return receipt;
+  }
+
+  /// M1 + M2: Deducts stock in FEFO order (earliest expiry lot first),
+  /// writes Stock Card (SALE) movements, and logs line-level sales & realized margin.
+  void deductStockForSaleLines({
+    required String ticketNumber,
+    required String paymentMethod,
+    required String staffName,
+    required List<
+            ({
+              String articleId,
+              double qtySold,
+              double baseUnitsQty,
+              double unitPriceTtcMru,
+              double lineTotalTtcMru,
+            })>
+        lines,
+    bool recordSalesAnalytics = true,
+  }) {
+    final now = DateTime.now();
+    bool changed = false;
+
+    for (int i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final idx = articles.indexWhere((a) => a.id == line.articleId);
+      if (idx == -1) continue;
+      final art = articles[idx];
+      final costPerBase = art.effectiveCostMru;
+      String consumedLotRef = '';
+
+      if (art.trackStock && line.baseUnitsQty > 0) {
+        // 1. FEFO Lot deduction (First Expired, First Out)
+        double remToDeduct = line.baseUnitsQty;
+        final activeLotsIdx = <int>[];
+        for (int li = 0; li < lots.length; li++) {
+          if (lots[li].articleId == art.id && lots[li].remainingQtyBase > 0.0001) {
+            activeLotsIdx.add(li);
+          }
+        }
+        activeLotsIdx.sort((a, b) {
+          final ea = lots[a].expiryDate;
+          final eb = lots[b].expiryDate;
+          if (ea == null && eb == null) {
+            return lots[a].receivedAt.compareTo(lots[b].receivedAt);
+          }
+          if (ea == null) return 1;
+          if (eb == null) return -1;
+          return ea.compareTo(eb);
+        });
+        for (final li in activeLotsIdx) {
+          if (remToDeduct <= 0.0001) break;
+          final lot = lots[li];
+          final take =
+              lot.remainingQtyBase >= remToDeduct ? remToDeduct : lot.remainingQtyBase;
+          lots[li] = lot.copyWith(remainingQtyBase: lot.remainingQtyBase - take);
+          remToDeduct -= take;
+          if (consumedLotRef.isEmpty) consumedLotRef = lot.lotNumber;
+        }
+
+        // 2. Update article stock
+        final newStock =
+            (art.currentStockBaseUnit - line.baseUnitsQty).clamp(0.0, 1e9);
+        articles[idx] = art.copyWith(currentStockBaseUnit: newStock);
+
+        // 3. Write Stock Card movement (SALE)
+        movements.insert(
+          0,
+          MarketStockMovement(
+            id: 'mv-${now.microsecondsSinceEpoch}-$i',
+            articleId: art.id,
+            articleName: art.nameFr,
+            type: 'SALE',
+            qtyDeltaBase: -line.baseUnitsQty,
+            stockAfterBase: newStock,
+            unitCostMru: costPerBase,
+            refDoc: ticketNumber,
+            lotNumber: consumedLotRef,
+            note: 'Vente Caisse ($paymentMethod)',
+            staffName: staffName,
+            createdAt: now,
+          ),
+        );
+        changed = true;
+      }
+
+      // 4. Record line-level sales analytics (Top Ventes & Realized Margin)
+      if (recordSalesAnalytics && line.lineTotalTtcMru > 0) {
+        saleRecords.insert(
+          0,
+          MarketSaleLineRecord(
+            id: 'msl-${now.microsecondsSinceEpoch}-$i',
+            ticketNumber: ticketNumber,
+            articleId: art.id,
+            sku: art.sku,
+            articleName: art.nameFr,
+            rayonId: art.rayonId,
+            brandId: art.brandId,
+            qtySold: line.qtySold,
+            baseUnitsDeducted: line.baseUnitsQty,
+            unitPriceTtcMru: line.unitPriceTtcMru,
+            lineTotalTtcMru: line.lineTotalTtcMru,
+            lineCostMru: line.baseUnitsQty * costPerBase,
+            paymentMethod: paymentMethod,
+            soldAt: now,
+          ),
+        );
+        changed = true;
+      }
+    }
+
     if (changed) {
       _save();
       notifyListeners();
     }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // M2: STOCK CARD, FEFO DLC ALERTS & LINE-LEVEL SALES ANALYTICS
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  List<MarketStockMovement> movementsForArticle(String articleId) =>
+      movements.where((m) => m.articleId == articleId).toList();
+
+  List<MarketStockLot> lotsForArticle(String articleId) {
+    final res = lots
+        .where((l) => l.articleId == articleId && l.remainingQtyBase > 0.0001)
+        .toList();
+    res.sort((a, b) {
+      if (a.expiryDate == null && b.expiryDate == null) return 0;
+      if (a.expiryDate == null) return 1;
+      if (b.expiryDate == null) return -1;
+      return a.expiryDate!.compareTo(b.expiryDate!);
+    });
+    return res;
+  }
+
+  List<MarketStockLot> get activeLotsSortedFefo {
+    final res = lots.where((l) => l.remainingQtyBase > 0.0001).toList();
+    res.sort((a, b) {
+      if (a.expiryDate == null && b.expiryDate == null) {
+        return b.receivedAt.compareTo(a.receivedAt);
+      }
+      if (a.expiryDate == null) return 1;
+      if (b.expiryDate == null) return -1;
+      return a.expiryDate!.compareTo(b.expiryDate!);
+    });
+    return res;
+  }
+
+  int get expiredLotsCount =>
+      activeLotsSortedFefo.where((l) => l.isExpired).length;
+
+  int get expiringSoonLotsCount => activeLotsSortedFefo.where((l) {
+        final art = articles.where((a) => a.id == l.articleId).firstOrNull;
+        return l.isExpiringSoon(art?.expiryAlertDays ?? 15);
+      }).length;
+
+  double get totalSalesRevenueMru =>
+      saleRecords.fold<double>(0.0, (s, r) => s + r.lineTotalTtcMru);
+
+  double get totalSalesMarginMru =>
+      saleRecords.fold<double>(0.0, (s, r) => s + r.lineMarginMru);
+
+  List<
+      ({
+        String articleId,
+        String sku,
+        String name,
+        double qtyBase,
+        double revenueMru,
+        double costMru,
+        double marginMru,
+      })> topSellingArticles() {
+    final byId = <String,
+        ({
+          String articleId,
+          String sku,
+          String name,
+          double qtyBase,
+          double revenueMru,
+          double costMru,
+          double marginMru,
+        })>{};
+    for (final r in saleRecords) {
+      final cur = byId[r.articleId];
+      if (cur == null) {
+        byId[r.articleId] = (
+          articleId: r.articleId,
+          sku: r.sku,
+          name: r.articleName,
+          qtyBase: r.baseUnitsDeducted,
+          revenueMru: r.lineTotalTtcMru,
+          costMru: r.lineCostMru,
+          marginMru: r.lineMarginMru,
+        );
+      } else {
+        byId[r.articleId] = (
+          articleId: cur.articleId,
+          sku: cur.sku,
+          name: cur.name,
+          qtyBase: cur.qtyBase + r.baseUnitsDeducted,
+          revenueMru: cur.revenueMru + r.lineTotalTtcMru,
+          costMru: cur.costMru + r.lineCostMru,
+          marginMru: cur.marginMru + r.lineMarginMru,
+        );
+      }
+    }
+    final list = byId.values.toList()
+      ..sort((a, b) => b.revenueMru.compareTo(a.revenueMru));
+    return list;
+  }
+
+  List<({String rayonName, double revenueMru, double marginMru})>
+      salesByRayon() {
+    final map = <String, ({double rev, double mar})>{};
+    for (final r in saleRecords) {
+      final rayName = nodeById(r.rayonId)?.nameFr ?? 'Non classé';
+      final cur = map[rayName];
+      map[rayName] = (
+        rev: (cur?.rev ?? 0) + r.lineTotalTtcMru,
+        mar: (cur?.mar ?? 0) + r.lineMarginMru,
+      );
+    }
+    final list = map.entries
+        .map((e) => (
+              rayonName: e.key,
+              revenueMru: e.value.rev,
+              marginMru: e.value.mar,
+            ))
+        .toList()
+      ..sort((a, b) => b.revenueMru.compareTo(a.revenueMru));
+    return list;
   }
 
   int get weighedArticlesCount => articles.where((a) => a.isWeighed).length;

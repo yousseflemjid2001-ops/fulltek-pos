@@ -304,7 +304,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   fontWeight: FontWeight.w900,
                                   fontSize: 12,
                                   color: p.textPrimary))),
-                      const SizedBox(width: 82),
+                      const SizedBox(width: 118),
                     ],
                   ),
                 ),
@@ -495,10 +495,19 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                     ),
                                   ),
                                   SizedBox(
-                                    width: 82,
+                                    width: 118,
                                     child: Row(
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
+                                        IconButton(
+                                          tooltip: 'Carte de Stock & Lots FEFO',
+                                          icon: const Icon(
+                                              Icons.history_rounded,
+                                              size: 18,
+                                              color: Color(0xFF0EA5E9)),
+                                          onPressed: () =>
+                                              _openArticleStockCardDialog(a),
+                                        ),
                                         IconButton(
                                           tooltip: 'Modifier Fiche Pro',
                                           icon: Icon(Icons.edit_rounded,
@@ -2312,6 +2321,216 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
         txt,
         style: TextStyle(
             fontSize: 9, fontWeight: FontWeight.w900, color: color),
+      ),
+    );
+  }
+
+  Future<void> _openArticleStockCardDialog(MarketArticle art) async {
+    final p = FullTekThemes.paletteOf(context);
+    final lots = _mkt.lotsForArticle(art.id);
+    final mvs = _mkt.movementsForArticle(art.id);
+
+    String fmtD(DateTime d) =>
+        '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+    String fmtDt(DateTime d) =>
+        '${fmtD(d)} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Row(
+          children: [
+            const Icon(Icons.history_rounded, color: Color(0xFF0EA5E9)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Carte de Stock & Lots — ${art.nameFr}',
+                style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                    color: p.textPrimary),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 720,
+          height: 460,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Summary Strip
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: p.border),
+                ),
+                child: Wrap(
+                  spacing: 16,
+                  runSpacing: 6,
+                  children: [
+                    Text('SKU : ${art.sku}',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                            color: p.textPrimary)),
+                    Text(
+                        'Stock Actuel : ${art.currentStockBaseUnit.toStringAsFixed(1)} ${art.baseUnit}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12,
+                            color: Color(0xFF10B981))),
+                    Text(
+                        'PMP : ${art.effectiveCostMru.toStringAsFixed(2)} MRU HT',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                            color: p.textPrimary)),
+                    Text('Lots Actifs : ${lots.length}',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            color: p.textMuted)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              // Active FEFO Lots
+              if (lots.isNotEmpty) ...[
+                Text('Lots Actifs (Rotation FEFO)',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 12,
+                        color: p.textPrimary)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: lots.map((l) {
+                    final isExp = l.isExpired;
+                    final isSoon = l.isExpiringSoon(art.expiryAlertDays);
+                    final col = isExp
+                        ? const Color(0xFFDC2626)
+                        : (isSoon
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF10B981));
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: col.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: col.withValues(alpha: 0.35)),
+                      ),
+                      child: Text(
+                        '${l.lotNumber} · Reste ${l.remainingQtyBase.toStringAsFixed(0)} ${art.baseUnit}'
+                        '${l.expiryDate != null ? ' · DLC ${fmtD(l.expiryDate!)}' : ''}',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: col),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+              ],
+              Text('Journal des Mouvements (${mvs.length})',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                      color: p.textPrimary)),
+              const SizedBox(height: 6),
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: mvs.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Aucun mouvement enregistré pour cet article.\nRéceptionnez un BR ou encaissez une vente pour tracer le stock.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: p.textMuted, fontSize: 12),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: mvs.length,
+                          separatorBuilder: (_, __) =>
+                              Divider(height: 1, color: p.border),
+                          itemBuilder: (_, i) {
+                            final m = mvs[i];
+                            final isIn = m.qtyDeltaBase >= 0;
+                            final col = isIn
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFEF4444);
+                            return ListTile(
+                              dense: true,
+                              leading: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: col.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  m.type == 'RECEPTION'
+                                      ? 'ENTRÉE'
+                                      : (m.type == 'SALE' ? 'VENTE' : m.type),
+                                  style: TextStyle(
+                                      color: col,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                              title: Text(
+                                '${m.refDoc}${m.lotNumber.isNotEmpty ? ' · ${m.lotNumber}' : ''} — ${m.note}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 12),
+                              ),
+                              subtitle: Text(
+                                '${fmtDt(m.createdAt)} · Par ${m.staffName}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              trailing: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '${isIn ? '+' : ''}${m.qtyDeltaBase.toStringAsFixed(m.qtyDeltaBase % 1 == 0 ? 0 : 2)}',
+                                    style: TextStyle(
+                                        color: col,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 13),
+                                  ),
+                                  Text(
+                                    'Solde : ${m.stockAfterBase.toStringAsFixed(1)}',
+                                    style: TextStyle(
+                                        fontSize: 10.5, color: p.textMuted),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fermer'),
+          ),
+        ],
       ),
     );
   }

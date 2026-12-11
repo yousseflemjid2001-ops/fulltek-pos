@@ -974,3 +974,337 @@ List<MarketArticle> defaultMarketArticles() => [
         storageZone: 'AMBIENT',
       ),
     ];
+
+// ═══════════════════════════════════════════════════════════════════════════
+// M1 & M2 MODELS: LOTS/DLC (FEFO), GOODS RECEIPTS, STOCK CARD & ARTICLE SALES
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Batch / Lot tracking with expiry date (DLC) for FEFO (First Expired, First Out).
+class MarketStockLot {
+  final String id;
+  final String articleId;
+  final String lotNumber;
+  final DateTime? expiryDate;
+  final double initialQtyBase;
+  final double remainingQtyBase;
+  final double unitCostHtMru;
+  final DateTime receivedAt;
+  final String supplierName;
+  final String receiptRef;
+
+  const MarketStockLot({
+    required this.id,
+    required this.articleId,
+    required this.lotNumber,
+    this.expiryDate,
+    required this.initialQtyBase,
+    required this.remainingQtyBase,
+    required this.unitCostHtMru,
+    required this.receivedAt,
+    this.supplierName = '',
+    this.receiptRef = '',
+  });
+
+  int? get daysUntilExpiry {
+    if (expiryDate == null) return null;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final exp = DateTime(expiryDate!.year, expiryDate!.month, expiryDate!.day);
+    return exp.difference(today).inDays;
+  }
+
+  bool get isExpired {
+    final d = daysUntilExpiry;
+    return d != null && d < 0;
+  }
+
+  bool isExpiringSoon(int alertDays) {
+    final d = daysUntilExpiry;
+    return d != null && d >= 0 && d <= alertDays;
+  }
+
+  MarketStockLot copyWith({double? remainingQtyBase}) => MarketStockLot(
+        id: id,
+        articleId: articleId,
+        lotNumber: lotNumber,
+        expiryDate: expiryDate,
+        initialQtyBase: initialQtyBase,
+        remainingQtyBase: remainingQtyBase ?? this.remainingQtyBase,
+        unitCostHtMru: unitCostHtMru,
+        receivedAt: receivedAt,
+        supplierName: supplierName,
+        receiptRef: receiptRef,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'articleId': articleId,
+        'lotNumber': lotNumber,
+        'expiryDate': expiryDate?.toIso8601String(),
+        'initialQtyBase': initialQtyBase,
+        'remainingQtyBase': remainingQtyBase,
+        'unitCostHtMru': unitCostHtMru,
+        'receivedAt': receivedAt.toIso8601String(),
+        'supplierName': supplierName,
+        'receiptRef': receiptRef,
+      };
+
+  factory MarketStockLot.fromJson(Map<String, dynamic> j) => MarketStockLot(
+        id: '${j['id'] ?? ''}',
+        articleId: '${j['articleId'] ?? ''}',
+        lotNumber: '${j['lotNumber'] ?? ''}',
+        expiryDate: j['expiryDate'] != null
+            ? DateTime.tryParse('${j['expiryDate']}')
+            : null,
+        initialQtyBase: ((j['initialQtyBase'] ?? 0) as num).toDouble(),
+        remainingQtyBase: ((j['remainingQtyBase'] ?? 0) as num).toDouble(),
+        unitCostHtMru: ((j['unitCostHtMru'] ?? 0) as num).toDouble(),
+        receivedAt:
+            DateTime.tryParse('${j['receivedAt'] ?? ''}') ?? DateTime.now(),
+        supplierName: '${j['supplierName'] ?? ''}',
+        receiptRef: '${j['receiptRef'] ?? ''}',
+      );
+}
+
+/// Stock Card movement log entry (Carte de Stock par Article).
+class MarketStockMovement {
+  final String id;
+  final String articleId;
+  final String articleName;
+  final String type; // 'RECEPTION' | 'SALE' | 'ADJUSTMENT' | 'LOSS' | 'RETURN'
+  final double qtyDeltaBase; // +in / -out
+  final double stockAfterBase;
+  final double unitCostMru;
+  final String refDoc;
+  final String lotNumber;
+  final String note;
+  final String staffName;
+  final DateTime createdAt;
+
+  const MarketStockMovement({
+    required this.id,
+    required this.articleId,
+    required this.articleName,
+    required this.type,
+    required this.qtyDeltaBase,
+    required this.stockAfterBase,
+    required this.unitCostMru,
+    this.refDoc = '',
+    this.lotNumber = '',
+    this.note = '',
+    this.staffName = '',
+    required this.createdAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'articleId': articleId,
+        'articleName': articleName,
+        'type': type,
+        'qtyDeltaBase': qtyDeltaBase,
+        'stockAfterBase': stockAfterBase,
+        'unitCostMru': unitCostMru,
+        'refDoc': refDoc,
+        'lotNumber': lotNumber,
+        'note': note,
+        'staffName': staffName,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory MarketStockMovement.fromJson(Map<String, dynamic> j) =>
+      MarketStockMovement(
+        id: '${j['id'] ?? ''}',
+        articleId: '${j['articleId'] ?? ''}',
+        articleName: '${j['articleName'] ?? ''}',
+        type: '${j['type'] ?? 'ADJUSTMENT'}',
+        qtyDeltaBase: ((j['qtyDeltaBase'] ?? 0) as num).toDouble(),
+        stockAfterBase: ((j['stockAfterBase'] ?? 0) as num).toDouble(),
+        unitCostMru: ((j['unitCostMru'] ?? 0) as num).toDouble(),
+        refDoc: '${j['refDoc'] ?? ''}',
+        lotNumber: '${j['lotNumber'] ?? ''}',
+        note: '${j['note'] ?? ''}',
+        staffName: '${j['staffName'] ?? ''}',
+        createdAt:
+            DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
+      );
+}
+
+/// Line inside a Supplier Goods Receipt (Bon de Réception BR).
+class MarketGoodsReceiptLine {
+  final String articleId;
+  final String articleName;
+  final String uomLabel;
+  final double conversionFactor;
+  final double qtyUom;
+  final double unitCostUomHtMru;
+  final String lotNumber;
+  final DateTime? expiryDate;
+
+  const MarketGoodsReceiptLine({
+    required this.articleId,
+    required this.articleName,
+    required this.uomLabel,
+    this.conversionFactor = 1.0,
+    required this.qtyUom,
+    required this.unitCostUomHtMru,
+    this.lotNumber = '',
+    this.expiryDate,
+  });
+
+  double get addedBaseUnits => qtyUom * conversionFactor;
+  double get lineTotalHtMru => qtyUom * unitCostUomHtMru;
+  double get unitCostBaseHtMru =>
+      conversionFactor > 0 ? unitCostUomHtMru / conversionFactor : unitCostUomHtMru;
+
+  Map<String, dynamic> toJson() => {
+        'articleId': articleId,
+        'articleName': articleName,
+        'uomLabel': uomLabel,
+        'conversionFactor': conversionFactor,
+        'qtyUom': qtyUom,
+        'unitCostUomHtMru': unitCostUomHtMru,
+        'lotNumber': lotNumber,
+        'expiryDate': expiryDate?.toIso8601String(),
+      };
+
+  factory MarketGoodsReceiptLine.fromJson(Map<String, dynamic> j) =>
+      MarketGoodsReceiptLine(
+        articleId: '${j['articleId'] ?? ''}',
+        articleName: '${j['articleName'] ?? ''}',
+        uomLabel: '${j['uomLabel'] ?? 'pcs'}',
+        conversionFactor:
+            max(0.001, ((j['conversionFactor'] ?? 1) as num).toDouble()),
+        qtyUom: ((j['qtyUom'] ?? 0) as num).toDouble(),
+        unitCostUomHtMru: ((j['unitCostUomHtMru'] ?? 0) as num).toDouble(),
+        lotNumber: '${j['lotNumber'] ?? ''}',
+        expiryDate: j['expiryDate'] != null
+            ? DateTime.tryParse('${j['expiryDate']}')
+            : null,
+      );
+}
+
+/// Supplier Goods Receipt (Bon de Réception Marchandises — feeds Stock, PMP, Lots & 401).
+class MarketGoodsReceipt {
+  final String id; // ex: BR-1001
+  final String supplierId;
+  final String supplierName;
+  final String invoiceRef;
+  final String paymentMode; // 'CREDIT_401' | 'CASH' | 'BANKILY' | 'VIREMENT'
+  final List<MarketGoodsReceiptLine> lines;
+  final String staffName;
+  final DateTime receivedAt;
+
+  const MarketGoodsReceipt({
+    required this.id,
+    this.supplierId = '',
+    required this.supplierName,
+    this.invoiceRef = '',
+    this.paymentMode = 'CREDIT_401',
+    required this.lines,
+    this.staffName = '',
+    required this.receivedAt,
+  });
+
+  double get totalHtMru =>
+      lines.fold<double>(0.0, (s, l) => s + l.lineTotalHtMru);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'supplierId': supplierId,
+        'supplierName': supplierName,
+        'invoiceRef': invoiceRef,
+        'paymentMode': paymentMode,
+        'lines': lines.map((l) => l.toJson()).toList(),
+        'staffName': staffName,
+        'receivedAt': receivedAt.toIso8601String(),
+      };
+
+  factory MarketGoodsReceipt.fromJson(Map<String, dynamic> j) =>
+      MarketGoodsReceipt(
+        id: '${j['id'] ?? ''}',
+        supplierId: '${j['supplierId'] ?? ''}',
+        supplierName: '${j['supplierName'] ?? ''}',
+        invoiceRef: '${j['invoiceRef'] ?? ''}',
+        paymentMode: '${j['paymentMode'] ?? 'CREDIT_401'}',
+        lines: ((j['lines'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) =>
+                MarketGoodsReceiptLine.fromJson(Map<String, dynamic>.from(m)))
+            .toList(),
+        staffName: '${j['staffName'] ?? ''}',
+        receivedAt:
+            DateTime.tryParse('${j['receivedAt'] ?? ''}') ?? DateTime.now(),
+      );
+}
+
+/// Line-level Supermarket Sale record for Top Selling Articles, Realized Margin & Rayon Analytics.
+class MarketSaleLineRecord {
+  final String id;
+  final String ticketNumber;
+  final String articleId;
+  final String sku;
+  final String articleName;
+  final String? rayonId;
+  final String? brandId;
+  final double qtySold;
+  final double baseUnitsDeducted;
+  final double unitPriceTtcMru;
+  final double lineTotalTtcMru;
+  final double lineCostMru;
+  final String paymentMethod;
+  final DateTime soldAt;
+
+  const MarketSaleLineRecord({
+    required this.id,
+    required this.ticketNumber,
+    required this.articleId,
+    required this.sku,
+    required this.articleName,
+    this.rayonId,
+    this.brandId,
+    required this.qtySold,
+    required this.baseUnitsDeducted,
+    required this.unitPriceTtcMru,
+    required this.lineTotalTtcMru,
+    required this.lineCostMru,
+    required this.paymentMethod,
+    required this.soldAt,
+  });
+
+  double get lineMarginMru => lineTotalTtcMru - lineCostMru;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'ticketNumber': ticketNumber,
+        'articleId': articleId,
+        'sku': sku,
+        'articleName': articleName,
+        'rayonId': rayonId,
+        'brandId': brandId,
+        'qtySold': qtySold,
+        'baseUnitsDeducted': baseUnitsDeducted,
+        'unitPriceTtcMru': unitPriceTtcMru,
+        'lineTotalTtcMru': lineTotalTtcMru,
+        'lineCostMru': lineCostMru,
+        'paymentMethod': paymentMethod,
+        'soldAt': soldAt.toIso8601String(),
+      };
+
+  factory MarketSaleLineRecord.fromJson(Map<String, dynamic> j) =>
+      MarketSaleLineRecord(
+        id: '${j['id'] ?? ''}',
+        ticketNumber: '${j['ticketNumber'] ?? ''}',
+        articleId: '${j['articleId'] ?? ''}',
+        sku: '${j['sku'] ?? ''}',
+        articleName: '${j['articleName'] ?? ''}',
+        rayonId: j['rayonId'] == null ? null : '${j['rayonId']}',
+        brandId: j['brandId'] == null ? null : '${j['brandId']}',
+        qtySold: ((j['qtySold'] ?? 0) as num).toDouble(),
+        baseUnitsDeducted: ((j['baseUnitsDeducted'] ?? 0) as num).toDouble(),
+        unitPriceTtcMru: ((j['unitPriceTtcMru'] ?? 0) as num).toDouble(),
+        lineTotalTtcMru: ((j['lineTotalTtcMru'] ?? 0) as num).toDouble(),
+        lineCostMru: ((j['lineCostMru'] ?? 0) as num).toDouble(),
+        paymentMethod: '${j['paymentMethod'] ?? 'Espèces'}',
+        soldAt: DateTime.tryParse('${j['soldAt'] ?? ''}') ?? DateTime.now(),
+      );
+}
