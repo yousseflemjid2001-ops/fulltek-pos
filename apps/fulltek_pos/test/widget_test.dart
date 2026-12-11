@@ -2161,5 +2161,79 @@ END:VCALENDAR''';
       expect(decoded.article.pluCode, '0105');
       expect(decoded.qty, closeTo(1.750, 0.001));
     });
+
+    test(
+        'Full-Tek Market M4: Promotions Auto (2+1, -X% Rayon, Prix Choc) & Inventaire au Scan / Démarque (Casse/Périmé)',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+      final eau = mkt.articles.firstWhere((a) => a.id == 'mkt-001'); // 25 MRU
+
+      // 1. Seeded 2+1 promo on Eau Tijirit: qty=3 -> 1 unit free (25 MRU), qty=6 -> 2 units free (50 MRU)
+      final hit3 = mkt.bestPromoForLine(
+        article: eau,
+        qty: 3,
+        unitPriceMru: eau.retailPriceMru,
+      );
+      expect(hit3, isNotNull);
+      expect(hit3!.discountMru, closeTo(25.0, 0.01));
+
+      final hit6 = mkt.bestPromoForLine(
+        article: eau,
+        qty: 6,
+        unitPriceMru: eau.retailPriceMru,
+      );
+      expect(hit6, isNotNull);
+      expect(hit6!.discountMru, closeTo(50.0, 0.01));
+
+      // 2. Rayon-level -20% promo beats 2+1 on qty=2 (where 2+1 gives 0)
+      mkt.upsertPromotion(
+        MarketPromotion(
+          id: 'promo-rayon-boissons',
+          name: 'Promo -20% Boissons',
+          type: 'PERCENT_OFF',
+          targetScope: 'RAYON',
+          targetId: eau.rayonId ?? '',
+          discountPercent: 20.0,
+          active: true,
+        ),
+      );
+      final hit2 = mkt.bestPromoForLine(
+        article: eau,
+        qty: 2,
+        unitPriceMru: eau.retailPriceMru,
+      );
+      expect(hit2, isNotNull);
+      expect(hit2!.promo.id, 'promo-rayon-boissons');
+      expect(hit2.discountMru, closeTo(10.0, 0.01)); // 2 * 25 * 20% = 10 MRU
+
+      // 3. Cycle Count Inventory / Shrinkage (CASSE -4 units)
+      final stockBefore = eau.currentStockBaseUnit;
+      final inv = mkt.recordInventorySession(
+        note: 'Contrôle Rayon Boissons',
+        staffName: 'Gérant Test',
+        lines: [
+          MarketInventoryCountLine(
+            articleId: eau.id,
+            sku: eau.sku,
+            articleName: eau.nameFr,
+            expectedQtyBase: stockBefore,
+            countedQtyBase: stockBefore - 4.0,
+            unitCostMru: eau.effectiveCostMru,
+            reason: 'CASSE',
+          ),
+        ],
+      );
+      expect(inv.id, startsWith('INV-'));
+      expect(inv.totalShrinkageMru, closeTo(4.0 * eau.effectiveCostMru, 0.01));
+
+      final updatedEau = mkt.articles.firstWhere((a) => a.id == eau.id);
+      expect(updatedEau.currentStockBaseUnit, closeTo(stockBefore - 4.0, 0.01));
+
+      final mv = mkt.movementsForArticle(eau.id).first;
+      expect(mv.type, 'LOSS');
+      expect(mv.qtyDeltaBase, closeTo(-4.0, 0.01));
+      expect(mv.refDoc, inv.id);
+    });
   });
 }

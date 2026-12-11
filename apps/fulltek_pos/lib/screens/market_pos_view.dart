@@ -117,15 +117,29 @@ class _MarketPosViewState extends State<MarketPosView> {
   double get _grossTtc =>
       _cart.fold<double>(0.0, (s, l) => s + l.lineTotalTtc);
 
-  double get _discountMru => _grossTtc * (_discountPercent / 100.0);
+  /// M4: Automatic Supermarket Promotions savings across all cart lines.
+  double get _autoPromoMru => _cart.fold<double>(0.0, (s, l) {
+        if (l.packaging != null) return s;
+        final hit = _mkt.bestPromoForLine(
+          article: l.article,
+          qty: l.qty,
+          unitPriceMru: l.effectiveUnitPriceMru,
+        );
+        return s + (hit?.discountMru ?? 0.0);
+      });
 
-  double get _netTotal => (_grossTtc - _discountMru).clamp(0.0, 1e12);
+  double get _afterPromoTtc => (_grossTtc - _autoPromoMru).clamp(0.0, 1e12);
+
+  double get _discountMru => _afterPromoTtc * (_discountPercent / 100.0);
+
+  double get _netTotal => (_afterPromoTtc - _discountMru).clamp(0.0, 1e12);
 
   double get _totalVat16 {
+    final ratio = _grossTtc > 0 ? (_netTotal / _grossTtc) : 1.0;
     final rawVat = _cart
         .where((l) => l.article.vatPercent > 0)
         .fold<double>(0.0, (s, l) => s + l.lineVatMru);
-    return rawVat * (1 - _discountPercent / 100.0);
+    return rawVat * ratio;
   }
 
   double get _totalHt => _netTotal - _totalVat16;
@@ -493,22 +507,33 @@ class _MarketPosViewState extends State<MarketPosView> {
             : total;
     final changeDue = (tendered - total).clamp(0.0, 1e12);
 
-    // 1. M1 + M2: Deduct base-unit stock in FEFO order, log Stock Card movement & record line-level sales/margin analytics
+    // 1. M1 + M2 + M4: Deduct base-unit stock in FEFO order, log Stock Card movement & record line-level sales/margin analytics (net of auto-promos & ticket discount)
     final discountFactor =
         _discountPercent > 0 ? (1.0 - _discountPercent / 100.0) : 1.0;
     _mkt.deductStockForSaleLines(
       ticketNumber: ticketNo,
       paymentMethod: paymentMethodLabel,
       staffName: widget.store.currentStaff?.name ?? 'Caisse',
-      lines: _cart
-          .map((l) => (
-                articleId: l.article.id,
-                qtySold: l.qty,
-                baseUnitsQty: l.baseUnitsToDeduct,
-                unitPriceTtcMru: l.effectiveUnitPriceMru * discountFactor,
-                lineTotalTtcMru: l.lineTotalTtc * discountFactor,
-              ))
-          .toList(),
+      lines: _cart.map((l) {
+        final promoHit = l.packaging == null
+            ? _mkt.bestPromoForLine(
+                article: l.article,
+                qty: l.qty,
+                unitPriceMru: l.effectiveUnitPriceMru,
+              )
+            : null;
+        final lineNetAfterPromo =
+            (l.lineTotalTtc - (promoHit?.discountMru ?? 0.0)).clamp(0.0, 1e12);
+        final finalLineTotal = lineNetAfterPromo * discountFactor;
+        final finalUnit = l.qty > 0 ? finalLineTotal / l.qty : 0.0;
+        return (
+          articleId: l.article.id,
+          qtySold: l.qty,
+          baseUnitsQty: l.baseUnitsToDeduct,
+          unitPriceTtcMru: finalUnit,
+          lineTotalTtcMru: finalLineTotal,
+        );
+      }).toList(),
     );
 
     // 2. Record sale in PosStore so X/Z, Sales Journal, Accounting & Cloud Sync stay 100% unified
@@ -1129,6 +1154,24 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     color: p.textPrimary)),
                           ],
                         ),
+                        if (_autoPromoMru > 0.01) ...[
+                          const SizedBox(height: 3),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text('🎁 Promos Auto (2+1 / Offres)',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF10B981))),
+                              Text('-${_autoPromoMru.toStringAsFixed(0)} MRU',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF10B981))),
+                            ],
+                          ),
+                        ],
                         if (_discountMru > 0.01) ...[
                           const SizedBox(height: 3),
                           Row(

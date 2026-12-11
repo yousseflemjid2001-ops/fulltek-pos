@@ -14,6 +14,8 @@ class MarketStore extends ChangeNotifier {
   final List<MarketStockMovement> movements = [];
   final List<MarketGoodsReceipt> receipts = [];
   final List<MarketSaleLineRecord> saleRecords = [];
+  final List<MarketPromotion> promotions = [];
+  final List<MarketInventorySession> inventorySessions = [];
 
   MarketStore() {
     _seedDefaults();
@@ -82,6 +84,21 @@ class MarketStore extends ChangeNotifier {
     movements.clear();
     receipts.clear();
     saleRecords.clear();
+    promotions
+      ..clear()
+      ..addAll([
+        const MarketPromotion(
+          id: 'promo-init-2plus1',
+          name: 'Offre 2+1 Eau Minérale Tijirit 1.5L',
+          type: 'BUY_X_GET_Y',
+          targetScope: 'ARTICLE',
+          targetId: 'mkt-001',
+          buyQty: 2,
+          freeQty: 1,
+          active: true,
+        ),
+      ]);
+    inventorySessions.clear();
   }
 
   void _load() {
@@ -153,6 +170,24 @@ class MarketStore extends ChangeNotifier {
                   .map((e) => MarketSaleLineRecord.fromJson(
                       Map<String, dynamic>.from(e))));
           }
+          final prList = m['promotions'];
+          if (prList is List) {
+            promotions
+              ..clear()
+              ..addAll(prList
+                  .whereType<Map>()
+                  .map((e) =>
+                      MarketPromotion.fromJson(Map<String, dynamic>.from(e))));
+          }
+          final invList = m['inventorySessions'];
+          if (invList is List) {
+            inventorySessions
+              ..clear()
+              ..addAll(invList
+                  .whereType<Map>()
+                  .map((e) => MarketInventorySession.fromJson(
+                      Map<String, dynamic>.from(e))));
+          }
         }
       }
     } catch (_) {
@@ -173,6 +208,9 @@ class MarketStore extends ChangeNotifier {
           'movements': movements.take(500).map((e) => e.toJson()).toList(),
           'receipts': receipts.take(200).map((e) => e.toJson()).toList(),
           'saleRecords': saleRecords.take(1000).map((e) => e.toJson()).toList(),
+          'promotions': promotions.map((e) => e.toJson()).toList(),
+          'inventorySessions':
+              inventorySessions.take(200).map((e) => e.toJson()).toList(),
         }),
       );
     } catch (_) {}
@@ -857,4 +895,149 @@ class MarketStore extends ChangeNotifier {
   int get lowStockArticlesCount => articles.where((a) => a.isLowStock).length;
   int get sellingAtLossCount =>
       articles.where((a) => a.isSellingAtLoss).length;
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // M4: PROMOTIONS ENGINE (2+1, % OFF, FIXED PRICE) & CYCLE COUNT INVENTORY
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  MarketPromotion upsertPromotion(MarketPromotion promo) {
+    final idx = promotions.indexWhere((p) => p.id == promo.id);
+    if (idx != -1) {
+      promotions[idx] = promo;
+    } else {
+      promotions.insert(0, promo);
+    }
+    _save();
+    notifyListeners();
+    return promo;
+  }
+
+  void togglePromotion(String id) {
+    final idx = promotions.indexWhere((p) => p.id == id);
+    if (idx == -1) return;
+    promotions[idx] = promotions[idx].copyWith(active: !promotions[idx].active);
+    _save();
+    notifyListeners();
+  }
+
+  void deletePromotion(String id) {
+    promotions.removeWhere((p) => p.id == id);
+    _save();
+    notifyListeners();
+  }
+
+  /// Evaluates all active promotions for a cart line and returns the best savings for the customer.
+  ({MarketPromotion promo, double discountMru})? bestPromoForLine({
+    required MarketArticle article,
+    required double qty,
+    required double unitPriceMru,
+    DateTime? now,
+  }) {
+    MarketPromotion? best;
+    double bestAmt = 0.0;
+    for (final p in promotions) {
+      final d = p.computeLineDiscountMru(
+        article: article,
+        qty: qty,
+        unitPriceMru: unitPriceMru,
+        now: now,
+      );
+      if (d > bestAmt + 0.001) {
+        bestAmt = d;
+        best = p;
+      }
+    }
+    if (best == null || bestAmt <= 0.001) return null;
+    return (promo: best, discountMru: bestAmt);
+  }
+
+  String get nextInventoryNumber =>
+      'INV-${(1001 + inventorySessions.length).toString()}';
+
+  double get totalShrinkageValueMru =>
+      inventorySessions.fold<double>(0.0, (s, inv) => s + inv.totalShrinkageMru);
+
+  /// Records a Cycle Count / Shrinkage Inventory Session:
+  /// - Sets each article's base-unit stock to countedQtyBase
+  /// - Logs ADJUSTMENT or LOSS movement on Stock Card for every non-zero variance
+  /// - Adjusts FEFO lots when stock is reduced (casse / périmé / démarque)
+  MarketInventorySession recordInventorySession({
+    required List<MarketInventoryCountLine> lines,
+    String note = '',
+    String staffName = 'Gérant',
+  }) {
+    final now = DateTime.now();
+    final invId = nextInventoryNumber;
+    final session = MarketInventorySession(
+      id: invId,
+      note: note.trim(),
+      staffName: staffName,
+      countedAt: now,
+      lines: lines,
+    );
+
+    for (int i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final idx = articles.indexWhere((a) => a.id == line.articleId);
+      if (idx == -1) continue;
+      final art = articles[idx];
+      final newStock = line.countedQtyBase.clamp(0.0, 1e9);
+      final delta = newStock - art.currentStockBaseUnit;
+      articles[idx] = art.copyWith(currentStockBaseUnit: newStock);
+
+      // If shrinkage (negative delta), consume from earliest FEFO lots
+      if (delta < -0.0001) {
+        double rem = delta.abs();
+        final activeLotsIdx = <int>[];
+        for (int li = 0; li < lots.length; li++) {
+          if (lots[li].articleId == art.id && lots[li].remainingQtyBase > 0.0001) {
+            activeLotsIdx.add(li);
+          }
+        }
+        activeLotsIdx.sort((a, b) {
+          final ea = lots[a].expiryDate;
+          final eb = lots[b].expiryDate;
+          if (ea == null && eb == null) return 0;
+          if (ea == null) return 1;
+          if (eb == null) return -1;
+          return ea.compareTo(eb);
+        });
+        for (final li in activeLotsIdx) {
+          if (rem <= 0.0001) break;
+          final lot = lots[li];
+          final take = lot.remainingQtyBase >= rem ? rem : lot.remainingQtyBase;
+          lots[li] = lot.copyWith(remainingQtyBase: lot.remainingQtyBase - take);
+          rem -= take;
+        }
+      }
+
+      if (delta.abs() > 0.0001) {
+        final mvType = (delta < 0 && line.reason != 'INVENTAIRE')
+            ? 'LOSS'
+            : 'ADJUSTMENT';
+        movements.insert(
+          0,
+          MarketStockMovement(
+            id: 'mv-inv-${now.microsecondsSinceEpoch}-$i',
+            articleId: art.id,
+            articleName: art.nameFr,
+            type: mvType,
+            qtyDeltaBase: delta,
+            stockAfterBase: newStock,
+            unitCostMru: art.effectiveCostMru,
+            refDoc: invId,
+            note:
+                '${line.reason}${note.trim().isNotEmpty ? ' · ${note.trim()}' : ''}',
+            staffName: staffName,
+            createdAt: now,
+          ),
+        );
+      }
+    }
+
+    inventorySessions.insert(0, session);
+    _save();
+    notifyListeners();
+    return session;
+  }
 }

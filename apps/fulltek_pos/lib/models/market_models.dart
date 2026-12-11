@@ -1308,3 +1308,246 @@ class MarketSaleLineRecord {
         soldAt: DateTime.tryParse('${j['soldAt'] ?? ''}') ?? DateTime.now(),
       );
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// M4 — SUPERMARKET PROMOTIONS (2+1, % OFF, FIXED PRICE) & SCAN INVENTORY
+// ═════════════════════════════════════════════════════════════════════════════
+
+/// Supermarket Promotion Engine rule (2+1 / Buy X Get Y, % Off Article/Rayon, Fixed Promo Price).
+class MarketPromotion {
+  final String id;
+  final String name;
+  final String type; // 'BUY_X_GET_Y' | 'PERCENT_OFF' | 'FIXED_PRICE'
+  final String targetScope; // 'ARTICLE' | 'RAYON'
+  final String targetId; // article.id or rayon.id
+  final int buyQty; // e.g. 2 for 2+1
+  final int freeQty; // e.g. 1 for 2+1
+  final double discountPercent; // e.g. 15%
+  final double fixedUnitPriceMru; // e.g. 20 MRU
+  final DateTime? startDate;
+  final DateTime? endDate;
+  final bool active;
+
+  const MarketPromotion({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.targetScope,
+    required this.targetId,
+    this.buyQty = 2,
+    this.freeQty = 1,
+    this.discountPercent = 0.0,
+    this.fixedUnitPriceMru = 0.0,
+    this.startDate,
+    this.endDate,
+    this.active = true,
+  });
+
+  bool isActiveNow([DateTime? now]) {
+    if (!active) return false;
+    final t = now ?? DateTime.now();
+    if (startDate != null && t.isBefore(startDate!)) return false;
+    if (endDate != null &&
+        t.isAfter(DateTime(endDate!.year, endDate!.month, endDate!.day, 23, 59, 59))) {
+      return false;
+    }
+    return true;
+  }
+
+  bool matchesArticle(MarketArticle art) {
+    if (targetScope == 'ARTICLE') return art.id == targetId;
+    if (targetScope == 'RAYON') return art.rayonId == targetId;
+    return false;
+  }
+
+  /// Computes the MRU discount for a cart line under this promotion.
+  double computeLineDiscountMru({
+    required MarketArticle article,
+    required double qty,
+    required double unitPriceMru,
+    DateTime? now,
+  }) {
+    if (!isActiveNow(now) || !matchesArticle(article) || !article.allowDiscount) {
+      return 0.0;
+    }
+    if (qty <= 0 || unitPriceMru <= 0) return 0.0;
+    switch (type) {
+      case 'BUY_X_GET_Y':
+        final group = buyQty + freeQty;
+        if (buyQty <= 0 || freeQty <= 0 || group <= 0) return 0.0;
+        final freeUnits = (qty.floor() ~/ group) * freeQty;
+        return freeUnits * unitPriceMru;
+      case 'PERCENT_OFF':
+        final pct = discountPercent.clamp(0.0, 100.0);
+        return (qty * unitPriceMru) * (pct / 100.0);
+      case 'FIXED_PRICE':
+        if (fixedUnitPriceMru > 0 && fixedUnitPriceMru < unitPriceMru) {
+          return (unitPriceMru - fixedUnitPriceMru) * qty;
+        }
+        return 0.0;
+      default:
+        return 0.0;
+    }
+  }
+
+  String get shortRuleBadge {
+    return switch (type) {
+      'BUY_X_GET_Y' => '$buyQty+$freeQty OFFERT',
+      'PERCENT_OFF' => '-${discountPercent.toStringAsFixed(0)}%',
+      'FIXED_PRICE' => '${fixedUnitPriceMru.toStringAsFixed(0)} MRU',
+      _ => type,
+    };
+  }
+
+  MarketPromotion copyWith({
+    String? name,
+    String? type,
+    String? targetScope,
+    String? targetId,
+    int? buyQty,
+    int? freeQty,
+    double? discountPercent,
+    double? fixedUnitPriceMru,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool? active,
+  }) =>
+      MarketPromotion(
+        id: id,
+        name: name ?? this.name,
+        type: type ?? this.type,
+        targetScope: targetScope ?? this.targetScope,
+        targetId: targetId ?? this.targetId,
+        buyQty: buyQty ?? this.buyQty,
+        freeQty: freeQty ?? this.freeQty,
+        discountPercent: discountPercent ?? this.discountPercent,
+        fixedUnitPriceMru: fixedUnitPriceMru ?? this.fixedUnitPriceMru,
+        startDate: startDate ?? this.startDate,
+        endDate: endDate ?? this.endDate,
+        active: active ?? this.active,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'type': type,
+        'targetScope': targetScope,
+        'targetId': targetId,
+        'buyQty': buyQty,
+        'freeQty': freeQty,
+        'discountPercent': discountPercent,
+        'fixedUnitPriceMru': fixedUnitPriceMru,
+        'startDate': startDate?.toIso8601String(),
+        'endDate': endDate?.toIso8601String(),
+        'active': active,
+      };
+
+  factory MarketPromotion.fromJson(Map<String, dynamic> j) => MarketPromotion(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        type: '${j['type'] ?? 'PERCENT_OFF'}',
+        targetScope: '${j['targetScope'] ?? 'ARTICLE'}',
+        targetId: '${j['targetId'] ?? ''}',
+        buyQty: ((j['buyQty'] ?? 2) as num).toInt(),
+        freeQty: ((j['freeQty'] ?? 1) as num).toInt(),
+        discountPercent: ((j['discountPercent'] ?? 0) as num).toDouble(),
+        fixedUnitPriceMru: ((j['fixedUnitPriceMru'] ?? 0) as num).toDouble(),
+        startDate: j['startDate'] != null
+            ? DateTime.tryParse('${j['startDate']}')
+            : null,
+        endDate:
+            j['endDate'] != null ? DateTime.tryParse('${j['endDate']}') : null,
+        active: j['active'] != false,
+      );
+}
+
+/// Line inside a Market Cycle Count / Shrinkage Inventory session.
+class MarketInventoryCountLine {
+  final String articleId;
+  final String sku;
+  final String articleName;
+  final double expectedQtyBase;
+  final double countedQtyBase;
+  final double unitCostMru;
+  final String reason; // 'INVENTAIRE' | 'CASSE' | 'PERIME' | 'VOL_DEMARQUE'
+
+  const MarketInventoryCountLine({
+    required this.articleId,
+    required this.sku,
+    required this.articleName,
+    required this.expectedQtyBase,
+    required this.countedQtyBase,
+    required this.unitCostMru,
+    this.reason = 'INVENTAIRE',
+  });
+
+  double get varianceQty => countedQtyBase - expectedQtyBase;
+  double get varianceValueMru => varianceQty * unitCostMru;
+
+  Map<String, dynamic> toJson() => {
+        'articleId': articleId,
+        'sku': sku,
+        'articleName': articleName,
+        'expectedQtyBase': expectedQtyBase,
+        'countedQtyBase': countedQtyBase,
+        'unitCostMru': unitCostMru,
+        'reason': reason,
+      };
+
+  factory MarketInventoryCountLine.fromJson(Map<String, dynamic> j) =>
+      MarketInventoryCountLine(
+        articleId: '${j['articleId'] ?? ''}',
+        sku: '${j['sku'] ?? ''}',
+        articleName: '${j['articleName'] ?? ''}',
+        expectedQtyBase: ((j['expectedQtyBase'] ?? 0) as num).toDouble(),
+        countedQtyBase: ((j['countedQtyBase'] ?? 0) as num).toDouble(),
+        unitCostMru: ((j['unitCostMru'] ?? 0) as num).toDouble(),
+        reason: '${j['reason'] ?? 'INVENTAIRE'}',
+      );
+}
+
+/// Validated Inventory / Shrinkage Session (INV-1001...).
+class MarketInventorySession {
+  final String id;
+  final String note;
+  final String staffName;
+  final DateTime countedAt;
+  final List<MarketInventoryCountLine> lines;
+
+  const MarketInventorySession({
+    required this.id,
+    this.note = '',
+    this.staffName = '',
+    required this.countedAt,
+    required this.lines,
+  });
+
+  double get totalVarianceValueMru =>
+      lines.fold<double>(0.0, (s, l) => s + l.varianceValueMru);
+
+  double get totalShrinkageMru => lines
+      .where((l) => l.varianceValueMru < 0)
+      .fold<double>(0.0, (s, l) => s + l.varianceValueMru.abs());
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'note': note,
+        'staffName': staffName,
+        'countedAt': countedAt.toIso8601String(),
+        'lines': lines.map((l) => l.toJson()).toList(),
+      };
+
+  factory MarketInventorySession.fromJson(Map<String, dynamic> j) =>
+      MarketInventorySession(
+        id: '${j['id'] ?? ''}',
+        note: '${j['note'] ?? ''}',
+        staffName: '${j['staffName'] ?? ''}',
+        countedAt:
+            DateTime.tryParse('${j['countedAt'] ?? ''}') ?? DateTime.now(),
+        lines: ((j['lines'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => MarketInventoryCountLine.fromJson(
+                Map<String, dynamic>.from(m)))
+            .toList(),
+      );
+}

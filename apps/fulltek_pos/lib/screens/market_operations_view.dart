@@ -145,6 +145,12 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                         icon: Icons.qr_code_2_rounded,
                         label: 'Étiquettes & Balances PLU',
                       ),
+                      _tabChip(
+                        p: p,
+                        index: 4,
+                        icon: Icons.campaign_rounded,
+                        label: 'Promos & Inventaire',
+                      ),
                     ],
                   ),
                 ],
@@ -156,7 +162,8 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                 0 => _buildReceiptsTab(p),
                 1 => _buildLotsFefoTab(p),
                 2 => _buildAnalyticsAndStockCardTab(p),
-                _ => _buildLabelsAndScalesTab(p),
+                3 => _buildLabelsAndScalesTab(p),
+                _ => _buildPromosAndInventoryTab(p),
               },
             ),
           ],
@@ -2365,5 +2372,884 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
         ),
       ],
     );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TAB 5 — M4 : PROMOTIONS SUPERMARCHÉ (2+1 / -X% / PRIX CHOC) & INVENTAIRE
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Widget _buildPromosAndInventoryTab(PosPalette p) {
+    final activePromosCount =
+        _mkt.promotions.where((pr) => pr.isActiveNow()).length;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // LEFT: Promotions Supermarché
+        Expanded(
+          flex: 5,
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(11)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.campaign_rounded,
+                          size: 18, color: Color(0xFF10B981)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Promotions Auto Caisse ($activePromosCount actives)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                  color: p.textPrimary),
+                            ),
+                            Text(
+                              '2+1 offert · -X% Article ou Rayon · Prix Choc',
+                              style:
+                                  TextStyle(fontSize: 11, color: p.textMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF10B981),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _openNewPromotionDialog,
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Nouvelle Promo'),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: _mkt.promotions.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Aucune promotion configurée.\nCréez une offre 2+1 ou une remise par rayon.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: p.textMuted, fontSize: 12),
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: _mkt.promotions.length,
+                          separatorBuilder: (_, __) =>
+                              Divider(height: 1, color: p.border),
+                          itemBuilder: (_, idx) {
+                            final pr = _mkt.promotions[idx];
+                            final targetName = pr.targetScope == 'RAYON'
+                                ? 'Rayon : ${_mkt.nodeById(pr.targetId)?.nameFr ?? pr.targetId}'
+                                : 'Article : ${_mkt.articles.where((a) => a.id == pr.targetId).firstOrNull?.nameFr ?? pr.targetId}';
+                            final isLive = pr.isActiveNow();
+                            return ListTile(
+                              dense: true,
+                              leading: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: (isLive
+                                          ? const Color(0xFF10B981)
+                                          : Colors.blueGrey)
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Text(
+                                  pr.shortRuleBadge,
+                                  style: TextStyle(
+                                    color: isLive
+                                        ? const Color(0xFF059669)
+                                        : Colors.blueGrey,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 10.5,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                pr.name,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12.5,
+                                    color: p.textPrimary),
+                              ),
+                              subtitle: Text(
+                                '$targetName${pr.endDate != null ? ' · Jusqu’au ${_fmtDate(pr.endDate!)}' : ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 11, color: p.textMuted),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Switch(
+                                    value: pr.active,
+                                    activeThumbColor: const Color(0xFF10B981),
+                                    onChanged: (_) =>
+                                        _mkt.togglePromotion(pr.id),
+                                  ),
+                                  IconButton(
+                                    icon: Icon(Icons.delete_outline_rounded,
+                                        size: 18, color: p.danger),
+                                    onPressed: () {
+                                      _mkt.deletePromotion(pr.id);
+                                      _toast('🗑️ Promotion supprimée.');
+                                    },
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        // RIGHT: Inventaire Tournant au Scan & Démarque (Casse / Périmé / Vol)
+        Expanded(
+          flex: 6,
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(11)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.fact_check_rounded,
+                          size: 18, color: Color(0xFF0EA5E9)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Inventaire au Scan & Démarque (${_mkt.inventorySessions.length})',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                  color: p.textPrimary),
+                            ),
+                            Text(
+                              'Démarque totale cumulée : ${_mkt.totalShrinkageValueMru.toStringAsFixed(0)} MRU (PMP)',
+                              style:
+                                  TextStyle(fontSize: 11, color: p.textMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0EA5E9),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _openNewInventoryDialog,
+                        icon: const Icon(Icons.qr_code_scanner_rounded,
+                            size: 17),
+                        label: const Text('Nouvel Inventaire / Casse'),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: _mkt.inventorySessions.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Aucun inventaire ou déclaration de démarque enregistré.\nCliquez sur « Nouvel Inventaire / Casse » pour compter au scan.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: p.textMuted, fontSize: 12),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(10),
+                          itemCount: _mkt.inventorySessions.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final inv = _mkt.inventorySessions[idx];
+                            final varVal = inv.totalVarianceValueMru;
+                            final isNeg = varVal < -0.01;
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: p.surfaceAlt.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: ExpansionTile(
+                                tilePadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 2),
+                                leading: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0EA5E9)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: Text(
+                                    inv.id,
+                                    style: const TextStyle(
+                                      color: Color(0xFF0284C7),
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ),
+                                title: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        inv.note.isNotEmpty
+                                            ? inv.note
+                                            : 'Inventaire Tournant (${inv.lines.length} art.)',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12.5,
+                                            color: p.textPrimary),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${varVal >= 0 ? '+' : ''}${varVal.toStringAsFixed(0)} MRU',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 13,
+                                        color: isNeg
+                                            ? const Color(0xFFDC2626)
+                                            : const Color(0xFF10B981),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                subtitle: Text(
+                                  '${_fmtDateTime(inv.countedAt)} · ${inv.lines.length} ligne(s) · Par ${inv.staffName}',
+                                  style: TextStyle(
+                                      fontSize: 11, color: p.textMuted),
+                                ),
+                                children: [
+                                  Divider(height: 1, color: p.border),
+                                  Padding(
+                                    padding: const EdgeInsets.all(10),
+                                    child: Column(
+                                      children: inv.lines.map((l) {
+                                        final v = l.varianceQty;
+                                        return Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 3),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                flex: 3,
+                                                child: Text(
+                                                  '${l.sku} · ${l.articleName}',
+                                                  style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      fontSize: 12,
+                                                      color: p.textPrimary),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                flex: 2,
+                                                child: Text(
+                                                  'Théo ${_fmtQty(l.expectedQtyBase)} → Réel ${_fmtQty(l.countedQtyBase)}',
+                                                  style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: p.textMuted),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                flex: 1,
+                                                child: Text(
+                                                  l.reason,
+                                                  style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: p.textMuted),
+                                                ),
+                                              ),
+                                              SizedBox(
+                                                width: 95,
+                                                child: Text(
+                                                  '${v >= 0 ? '+' : ''}${_fmtQty(v)} (${l.varianceValueMru.toStringAsFixed(0)} MRU)',
+                                                  textAlign: TextAlign.right,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: v < 0
+                                                        ? const Color(
+                                                            0xFFDC2626)
+                                                        : const Color(
+                                                            0xFF10B981),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openNewPromotionDialog() async {
+    if (_mkt.articles.isEmpty) return;
+    final p = FullTekThemes.paletteOf(context);
+    final nameCtrl = TextEditingController();
+    String type = 'BUY_X_GET_Y';
+    String scope = 'ARTICLE';
+    String targetId = _mkt.articles.first.id;
+    final buyCtrl = TextEditingController(text: '2');
+    final freeCtrl = TextEditingController(text: '1');
+    final pctCtrl = TextEditingController(text: '15');
+    final fixedCtrl = TextEditingController(text: '20');
+    DateTime? endDate;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: p.surface,
+          title: const Text('🎁 Nouvelle Promotion Supermarché'),
+          content: SizedBox(
+            width: 520,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom de la promotion *',
+                    hintText: 'Ex: Promo Ramadan 2+1 / -15% Boissons',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: type,
+                        isDense: true,
+                        decoration: const InputDecoration(
+                            labelText: 'Type d’offre', isDense: true),
+                        items: const [
+                          DropdownMenuItem(
+                              value: 'BUY_X_GET_Y',
+                              child: Text('Achetés + Offerts (2+1)')),
+                          DropdownMenuItem(
+                              value: 'PERCENT_OFF',
+                              child: Text('Remise Pourcentage (-X%)')),
+                          DropdownMenuItem(
+                              value: 'FIXED_PRICE',
+                              child: Text('Prix Choc Fixe (MRU)')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setDlg(() => type = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: scope,
+                        isDense: true,
+                        decoration: const InputDecoration(
+                            labelText: 'Cible', isDense: true),
+                        items: const [
+                          DropdownMenuItem(
+                              value: 'ARTICLE', child: Text('Un Article')),
+                          DropdownMenuItem(
+                              value: 'RAYON', child: Text('Tout un Rayon')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) {
+                            setDlg(() {
+                              scope = v;
+                              targetId = scope == 'RAYON'
+                                  ? (_mkt.rayons.firstOrNull?.id ?? '')
+                                  : (_mkt.articles.firstOrNull?.id ?? '');
+                            });
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: targetId,
+                  isExpanded: true,
+                  isDense: true,
+                  decoration: InputDecoration(
+                    labelText:
+                        scope == 'RAYON' ? 'Rayon concerné' : 'Article concerné',
+                    isDense: true,
+                  ),
+                  items: scope == 'RAYON'
+                      ? _mkt.rayons
+                          .map((r) => DropdownMenuItem(
+                              value: r.id, child: Text(r.nameFr)))
+                          .toList()
+                      : _mkt.articles
+                          .map((a) => DropdownMenuItem(
+                                value: a.id,
+                                child: Text('${a.sku} · ${a.nameFr}',
+                                    overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => targetId = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                if (type == 'BUY_X_GET_Y')
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: buyCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                              labelText: 'Qté Achetée (ex: 2)', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: freeCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                              labelText: 'Qté Offerte (ex: 1)', isDense: true),
+                        ),
+                      ),
+                    ],
+                  )
+                else if (type == 'PERCENT_OFF')
+                  TextField(
+                    controller: pctCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Remise (%)', suffixText: '%', isDense: true),
+                  )
+                else
+                  TextField(
+                    controller: fixedCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Prix Unitaire Promo (MRU)',
+                        suffixText: 'MRU',
+                        isDense: true),
+                  ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: endDate ??
+                              DateTime.now().add(const Duration(days: 15)),
+                          firstDate: DateTime.now(),
+                          lastDate:
+                              DateTime.now().add(const Duration(days: 730)),
+                        );
+                        if (picked != null) setDlg(() => endDate = picked);
+                      },
+                      icon: const Icon(Icons.event_rounded, size: 16),
+                      label: Text(endDate == null
+                          ? 'Date fin (Optionnel)'
+                          : 'Fin : ${_fmtDate(endDate!)}'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                if (targetId.isEmpty) return;
+                final promo = MarketPromotion(
+                  id: 'promo-${DateTime.now().millisecondsSinceEpoch}',
+                  name: nameCtrl.text.trim().isEmpty
+                      ? 'Offre Spéciale'
+                      : nameCtrl.text.trim(),
+                  type: type,
+                  targetScope: scope,
+                  targetId: targetId,
+                  buyQty: int.tryParse(buyCtrl.text.trim()) ?? 2,
+                  freeQty: int.tryParse(freeCtrl.text.trim()) ?? 1,
+                  discountPercent:
+                      double.tryParse(pctCtrl.text.replaceAll(',', '.')) ?? 0,
+                  fixedUnitPriceMru:
+                      double.tryParse(fixedCtrl.text.replaceAll(',', '.')) ?? 0,
+                  endDate: endDate,
+                  active: true,
+                );
+                _mkt.upsertPromotion(promo);
+                Navigator.of(ctx).pop();
+                _toast('✅ Promotion « ${promo.name} » activée en caisse.');
+              },
+              child: const Text('Activer Promotion'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    buyCtrl.dispose();
+    freeCtrl.dispose();
+    pctCtrl.dispose();
+    fixedCtrl.dispose();
+  }
+
+  Future<void> _openNewInventoryDialog() async {
+    if (_mkt.articles.isEmpty) return;
+    final p = FullTekThemes.paletteOf(context);
+    final noteCtrl = TextEditingController();
+    final scanCtrl = TextEditingController();
+    MarketArticle selectedArt = _mkt.articles.first;
+    final countedCtrl = TextEditingController(
+        text: selectedArt.currentStockBaseUnit.toStringAsFixed(0));
+    String reason = 'INVENTAIRE';
+    final draftLines = <MarketInventoryCountLine>[];
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final totalVarMru =
+              draftLines.fold<double>(0.0, (s, l) => s + l.varianceValueMru);
+
+          void addCountLine() {
+            final counted =
+                double.tryParse(countedCtrl.text.replaceAll(',', '.')) ?? 0;
+            setDlg(() {
+              draftLines.removeWhere((l) => l.articleId == selectedArt.id);
+              draftLines.add(
+                MarketInventoryCountLine(
+                  articleId: selectedArt.id,
+                  sku: selectedArt.sku,
+                  articleName: selectedArt.nameFr,
+                  expectedQtyBase: selectedArt.currentStockBaseUnit,
+                  countedQtyBase: counted < 0 ? 0 : counted,
+                  unitCostMru: selectedArt.effectiveCostMru,
+                  reason: reason,
+                ),
+              );
+            });
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text(
+                '📋 Nouvel Inventaire / Démarque (${_mkt.nextInventoryNumber})'),
+            content: SizedBox(
+              width: 760,
+              height: 490,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Libellé / Zone (ex: Inventaire Rayon Boissons)',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: p.surfaceAlt.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: scanCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Scan EAN-13 / SKU',
+                                  prefixIcon:
+                                      Icon(Icons.qr_code_scanner, size: 18),
+                                  isDense: true,
+                                ),
+                                onSubmitted: (val) {
+                                  final hit = _mkt.decodeAndResolveScan(val);
+                                  if (hit != null) {
+                                    setDlg(() {
+                                      selectedArt = hit.article;
+                                      countedCtrl.text = selectedArt
+                                          .currentStockBaseUnit
+                                          .toStringAsFixed(0);
+                                      scanCtrl.clear();
+                                    });
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 3,
+                              child: DropdownButtonFormField<String>(
+                                initialValue: selectedArt.id,
+                                isExpanded: true,
+                                isDense: true,
+                                decoration: const InputDecoration(
+                                    labelText: 'Article', isDense: true),
+                                items: _mkt.articles
+                                    .map((a) => DropdownMenuItem(
+                                          value: a.id,
+                                          child: Text(
+                                            '${a.sku} · ${a.nameFr} (Théo: ${_fmtQty(a.currentStockBaseUnit)})',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ))
+                                    .toList(),
+                                onChanged: (id) {
+                                  final f = _mkt.articles
+                                      .where((a) => a.id == id)
+                                      .firstOrNull;
+                                  if (f != null) {
+                                    setDlg(() {
+                                      selectedArt = f;
+                                      countedCtrl.text = f.currentStockBaseUnit
+                                          .toStringAsFixed(0);
+                                    });
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 130,
+                              child: TextField(
+                                controller: countedCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                decoration: InputDecoration(
+                                  labelText:
+                                      'Stock Réel (${selectedArt.baseUnit})',
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: reason,
+                                isDense: true,
+                                decoration: const InputDecoration(
+                                    labelText: 'Motif Écart', isDense: true),
+                                items: const [
+                                  DropdownMenuItem(
+                                      value: 'INVENTAIRE',
+                                      child: Text('Inventaire Tournant')),
+                                  DropdownMenuItem(
+                                      value: 'CASSE',
+                                      child: Text('Casse / Avarie')),
+                                  DropdownMenuItem(
+                                      value: 'PERIME',
+                                      child: Text('Périmé (DLC dépassée)')),
+                                  DropdownMenuItem(
+                                      value: 'VOL_DEMARQUE',
+                                      child: Text('Vol / Démarque inconnue')),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) setDlg(() => reason = v);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF0EA5E9),
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: addCountLine,
+                              icon: const Icon(Icons.add_rounded, size: 17),
+                              label: const Text('Ajouter'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: draftLines.isEmpty
+                          ? Center(
+                              child: Text(
+                                'Scannez ou sélectionnez les articles comptés.',
+                                style:
+                                    TextStyle(color: p.textMuted, fontSize: 12),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: draftLines.length,
+                              separatorBuilder: (_, __) =>
+                                  Divider(height: 1, color: p.border),
+                              itemBuilder: (_, i) {
+                                final l = draftLines[i];
+                                final v = l.varianceQty;
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(
+                                    '${l.sku} · ${l.articleName}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5),
+                                  ),
+                                  subtitle: Text(
+                                    'Théorique : ${_fmtQty(l.expectedQtyBase)} → Compté : ${_fmtQty(l.countedQtyBase)} · Motif : ${l.reason}',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${v >= 0 ? '+' : ''}${_fmtQty(v)} (${l.varianceValueMru.toStringAsFixed(0)} MRU)',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 12,
+                                          color: v < 0
+                                              ? const Color(0xFFDC2626)
+                                              : const Color(0xFF10B981),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: Icon(Icons.close_rounded,
+                                            size: 16, color: p.danger),
+                                        onPressed: () => setDlg(
+                                            () => draftLines.removeAt(i)),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('${draftLines.length} article(s) compté(s)',
+                          style: TextStyle(fontSize: 12, color: p.textMuted)),
+                      Text(
+                        'Écart valorisé PMP : ${totalVarMru >= 0 ? '+' : ''}${totalVarMru.toStringAsFixed(0)} MRU',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 14,
+                          color: totalVarMru < 0
+                              ? const Color(0xFFDC2626)
+                              : const Color(0xFF10B981),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: draftLines.isEmpty
+                    ? null
+                    : () {
+                        final inv = _mkt.recordInventorySession(
+                          lines: List<MarketInventoryCountLine>.from(draftLines),
+                          note: noteCtrl.text.trim(),
+                          staffName:
+                              widget.store.currentStaff?.name ?? 'Gérant',
+                        );
+                        Navigator.of(ctx).pop();
+                        _toast(
+                            '✅ ${inv.id} validé — Stock & Carte de Stock ajustés.');
+                      },
+                icon: const Icon(Icons.check_circle_rounded, size: 18),
+                label: const Text('Valider Inventaire & Ajuster Stock'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    noteCtrl.dispose();
+    scanCtrl.dispose();
+    countedCtrl.dispose();
   }
 }
