@@ -187,6 +187,16 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
   final _childNameCtrl = TextEditingController();
   final _parentPhoneCtrl = TextEditingController();
 
+  // Historique Sécurité (Entrées / Sorties)
+  int _pkListTab = 0; // 0 = Garés actuellement, 1 = Historique Entrées/Sorties
+  String _pkHistoryQuery = '';
+  int _kidsListTab = 0; // 0 = En session, 1 = Historique Sécurité Enfants
+  String _kidsHistoryQuery = '';
+
+  String _fmtDateTime(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} '
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
   @override
   void initState() {
     super.initState();
@@ -1187,14 +1197,136 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Véhicules actuellement garés (${active.length}) · Sorties jour (${closedToday.length})',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 14,
-                      color: p.textPrimary),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SegmentedButton<int>(
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact),
+                        segments: [
+                          ButtonSegment(
+                            value: 0,
+                            label: Text('🚗 Garés (${active.length})',
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w800)),
+                          ),
+                          ButtonSegment(
+                            value: 1,
+                            label: Text(
+                                '📋 Historique Entrées/Sorties (${_parkingTickets.length})',
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w800)),
+                          ),
+                        ],
+                        selected: {_pkListTab},
+                        onSelectionChanged: (s) =>
+                            setState(() => _pkListTab = s.first),
+                      ),
+                    ),
+                  ],
                 ),
-                const Divider(height: 16),
+                const Divider(height: 14),
+                if (_pkListTab == 1) ...[
+                  TextField(
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      prefixIcon: Icon(Icons.search_rounded, size: 18),
+                      hintText:
+                          'Rechercher immatriculation, n° ticket, type ou date (ex: 11/12)...',
+                    ),
+                    onChanged: (v) => setState(() => _pkHistoryQuery = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: Builder(
+                      builder: (_) {
+                        final q = _pkHistoryQuery.trim().toLowerCase();
+                        final allSorted = List<_ParkingTicket>.from(
+                            _parkingTickets)
+                          ..sort((a, b) => b.entryAt.compareTo(a.entryAt));
+                        final filtered = allSorted.where((t) {
+                          if (q.isEmpty) return true;
+                          return t.id.toLowerCase().contains(q) ||
+                              t.plate.toLowerCase().contains(q) ||
+                              t.vehicleType.toLowerCase().contains(q) ||
+                              _fmtDateTime(t.entryAt).toLowerCase().contains(q);
+                        }).toList();
+                        if (filtered.isEmpty) {
+                          return Center(
+                            child: Text(
+                              'Aucun passage enregistré dans l\'historique.',
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                          );
+                        }
+                        return ListView.separated(
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 6),
+                          itemBuilder: (_, idx) {
+                            final t = filtered[idx];
+                            final isOut = t.exitAt != null;
+                            final dur = (t.exitAt ?? DateTime.now())
+                                .difference(t.entryAt);
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: p.surfaceAlt,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isOut
+                                        ? Icons.check_circle_rounded
+                                        : Icons.local_parking_rounded,
+                                    color: isOut ? p.success : p.primary,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '#${t.id} · ${t.plate.isEmpty ? t.vehicleType : '${t.plate} (${t.vehicleType})'}',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12.5,
+                                              color: p.textPrimary),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '🟢 Entrée : ${_fmtDateTime(t.entryAt)}   ·   ${isOut ? '🔴 Sortie : ${_fmtDateTime(t.exitAt!)}' : '⏳ EN COURS'}   ·   Durée : ${_fmtDuration(dur)}',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: p.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    '${(t.paidMru ?? 0).toStringAsFixed(0)} MRU\n${t.paymentMethod ?? ''}',
+                                    textAlign: TextAlign.right,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: p.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ] else
                 Expanded(
                   child: active.isEmpty && closedToday.isEmpty
                       ? Center(
@@ -1426,14 +1558,150 @@ class _ParkingKidsViewState extends State<ParkingKidsView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'Enfants en session (${active.length}) · Tickets du jour (${todayAll.length})',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 14,
-                      color: p.textPrimary),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SegmentedButton<int>(
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact),
+                        segments: [
+                          ButtonSegment(
+                            value: 0,
+                            label: Text('⏳ En session (${active.length})',
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w800)),
+                          ),
+                          ButtonSegment(
+                            value: 1,
+                            label: Text(
+                                '📋 Historique Sécurité (${_kidsSessions.length})',
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w800)),
+                          ),
+                        ],
+                        selected: {_kidsListTab},
+                        onSelectionChanged: (s) =>
+                            setState(() => _kidsListTab = s.first),
+                      ),
+                    ),
+                  ],
                 ),
-                const Divider(height: 16),
+                const Divider(height: 14),
+                if (_kidsListTab == 1) ...[
+                  TextField(
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      prefixIcon: Icon(Icons.search_rounded, size: 18),
+                      hintText:
+                          'Rechercher prénom enfant, téléphone parent, n° ticket ou date (ex: 11/12)...',
+                    ),
+                    onChanged: (v) => setState(() => _kidsHistoryQuery = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: Builder(
+                      builder: (_) {
+                        final q = _kidsHistoryQuery.trim().toLowerCase();
+                        final allSorted = List<_KidsSession>.from(_kidsSessions)
+                          ..sort((a, b) => b.startAt.compareTo(a.startAt));
+                        final filtered = allSorted.where((s) {
+                          if (q.isEmpty) return true;
+                          return s.id.toLowerCase().contains(q) ||
+                              s.childName.toLowerCase().contains(q) ||
+                              s.parentPhone.toLowerCase().contains(q) ||
+                              s.attractionName.toLowerCase().contains(q) ||
+                              _fmtDateTime(s.startAt)
+                                  .toLowerCase()
+                                  .contains(q);
+                        }).toList();
+                        if (filtered.isEmpty) {
+                          return Center(
+                            child: Text(
+                              'Aucune session enregistrée dans l\'historique.',
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                          );
+                        }
+                        return ListView.separated(
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 6),
+                          itemBuilder: (_, idx) {
+                            final s = filtered[idx];
+                            final isOut = s.endedAt != null;
+                            final dur = (s.endedAt ?? DateTime.now())
+                                .difference(s.startAt);
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: p.surfaceAlt,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: isOut
+                                      ? p.border
+                                      : p.primary.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isOut
+                                        ? Icons.verified_user_rounded
+                                        : Icons.child_care_rounded,
+                                    color: isOut ? p.success : p.primary,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '#${s.id} · ${s.childName} (×${s.childrenCount}) — ${s.attractionName}',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12.5,
+                                              color: p.textPrimary),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '📞 Parent : ${s.parentPhone.isEmpty ? 'Non renseigné' : s.parentPhone}',
+                                          style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: p.primary),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '🟢 Entrée : ${_fmtDateTime(s.startAt)}   ·   ${isOut ? '🔴 Sortie : ${_fmtDateTime(s.endedAt!)}' : '⏳ EN SESSION'}   ·   Durée : ${_fmtDuration(dur)}',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: p.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    '${s.paidMru.toStringAsFixed(0)} MRU\n${s.paymentMethod}',
+                                    textAlign: TextAlign.right,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ] else
                 Expanded(
                   child: active.isEmpty
                       ? Center(
