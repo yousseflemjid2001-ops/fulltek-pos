@@ -48,6 +48,8 @@ class _MarketCartLine {
         qty >= article.semiWholesaleMinQty) {
       return 'PACK / 1/2 GROS';
     }
+    final pk = article.matchingPackagingForQty(qty);
+    if (pk != null) return pk.label;
     return '';
   }
 
@@ -3727,18 +3729,29 @@ class _MarketPosViewState extends State<MarketPosView> {
                           height: 34,
                         ),
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.assignment_return_rounded,
                           label: 'Annul. [F9]',
-                          color: const Color(0xFFEA580C),
+                          color: const Color(0xFFD97706),
                           onTap: _openCancellationsDialog,
                           compact: true,
                           height: 34,
                         ),
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.remove_shopping_cart_rounded,
+                          label: 'Suppr. Ligne',
+                          color: const Color(0xFFEA580C),
+                          onTap: _cart.isEmpty ? null : _deleteSelectedLine,
+                          compact: true,
+                          height: 34,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.delete_sweep_rounded,

@@ -367,7 +367,25 @@ class MarketArticle {
 
   bool get isWeighed => articleType == 'WEIGHED';
 
-  /// Returns the effective unit selling price for a given quantity (Détail / Demi-Gros / Gros).
+  /// Finds the largest multi-unit packaging (e.g. Carton 24, Carton 12, Pack 6)
+  /// configured in Tab 2 whose conversionFactor <= qty and sellingPriceMru > 0.
+  MarketPackagingUnit? matchingPackagingForQty(double qty) {
+    if (packagings.isEmpty || qty <= 1) return null;
+    MarketPackagingUnit? best;
+    for (final pk in packagings) {
+      if (pk.conversionFactor > 1 &&
+          pk.sellingPriceMru > 0 &&
+          qty + 0.0001 >= pk.conversionFactor) {
+        if (best == null || pk.conversionFactor > best.conversionFactor) {
+          best = pk;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Returns the effective unit selling price for a given quantity:
+  /// Détail -> Demi-Gros -> Gros -> Multi-UoM Packaging (Pack / Carton Tab 2).
   double unitPriceForQty(double qty) {
     if (wholesalePriceMru > 0 &&
         wholesaleMinQty > 0 &&
@@ -379,11 +397,15 @@ class MarketArticle {
         qty >= semiWholesaleMinQty) {
       return semiWholesalePriceMru;
     }
+    final pk = matchingPackagingForQty(qty);
+    if (pk != null) {
+      return pk.sellingPriceMru / pk.conversionFactor;
+    }
     return retailPriceMru;
   }
 
   /// Returns the automatic designation for Caisse & 80mm Ticket based on quantity tier:
-  /// Détail -> Demi-Gros (Pack) -> Gros (Carton).
+  /// Détail -> Demi-Gros (Pack) -> Gros (Carton) -> Multi-UoM Packaging (Tab 2).
   String displayLabelForQty(double qty, {bool forTicket = false}) {
     if (wholesalePriceMru > 0 &&
         wholesaleMinQty > 0 &&
@@ -398,6 +420,10 @@ class MarketArticle {
       return semiWholesaleLabel.trim().isNotEmpty
           ? semiWholesaleLabel.trim()
           : 'Pack $nameFr';
+    }
+    final pk = matchingPackagingForQty(qty);
+    if (pk != null) {
+      return pk.label.trim().isNotEmpty ? pk.label.trim() : nameFr;
     }
     return (forTicket && shortTicketLabel.trim().isNotEmpty)
         ? shortTicketLabel.trim()
@@ -450,6 +476,26 @@ class MarketArticle {
           qtyLabel: '${packs.round()}x',
           designation: label,
           displayedUnitPriceMru: unitP * semiWholesaleMinQty,
+          baseUnitsToDeduct: qty,
+        );
+      }
+      return (
+        qtyLabel: '${qty.toStringAsFixed(0)}x',
+        designation: label,
+        displayedUnitPriceMru: unitP,
+        baseUnitsToDeduct: qty,
+      );
+    }
+    // 2b. Multi-UoM Packaging configured in Tab 2 (e.g. CARTON ROSE 12X0.5L @ 330 MRU)
+    final pk = matchingPackagingForQty(qty);
+    if (pk != null) {
+      final label = pk.label.trim().isNotEmpty ? pk.label.trim() : nameFr;
+      final packs = qty / pk.conversionFactor;
+      if ((packs - packs.roundToDouble()).abs() < 0.001) {
+        return (
+          qtyLabel: '${packs.round()}x',
+          designation: label,
+          displayedUnitPriceMru: pk.sellingPriceMru,
           baseUnitsToDeduct: qty,
         );
       }

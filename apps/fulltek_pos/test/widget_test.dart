@@ -2348,6 +2348,31 @@ END:VCALENDAR''';
       expect(lots.first.lotNumber, 'LOT-TIJ-777');
       expect(lots.first.remainingQtyBase, closeTo(48.0, 0.01));
       expect(lots.first.isExpiringSoon(15), isTrue);
+
+      // 3. Verify Tab-2 Multi-UoM Packaging auto-switch when scanning unit barcode & setting qty=12
+      final laitRose = mkt.upsertArticle(
+        MarketArticle(
+          id: 'mkt-lait-rose-test',
+          sku: 'ART-99002',
+          nameFr: 'LAIT ROSE 0.5L',
+          retailPriceMru: 35.0,
+          packagings: const [
+            MarketPackagingUnit(
+              id: 'pk-carton-rose',
+              label: 'CARTON ROSE 12X0.5L',
+              conversionFactor: 12,
+              sellingPriceMru: 330.0,
+            ),
+          ],
+        ),
+      );
+      expect(laitRose.unitPriceForQty(1), closeTo(35.0, 0.01));
+      expect(laitRose.unitPriceForQty(12) * 12, closeTo(330.0, 0.01));
+      final brk12 = laitRose.displayBreakdownForQty(12, forTicket: true);
+      expect(brk12.qtyLabel, '1x');
+      expect(brk12.designation, 'CARTON ROSE 12X0.5L');
+      expect(brk12.displayedUnitPriceMru, closeTo(330.0, 0.01));
+      expect(brk12.baseUnitsToDeduct, closeTo(12.0, 0.01));
     });
 
     test(
