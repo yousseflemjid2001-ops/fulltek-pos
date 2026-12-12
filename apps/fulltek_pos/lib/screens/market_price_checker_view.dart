@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/market_models.dart';
@@ -90,6 +91,37 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
       }
     });
     _scheduleAutoReset();
+  }
+
+  Widget _buildBrandLogoImage({double maxHeight = 140}) {
+    final logoUrl = widget.store.receiptLogoDataUrl.trim();
+    if (logoUrl.startsWith('data:image/')) {
+      final comma = logoUrl.indexOf(',');
+      if (comma != -1) {
+        try {
+          final bytes = base64Decode(logoUrl.substring(comma + 1));
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight, maxWidth: 420),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
+          );
+        } catch (_) {}
+      }
+    } else if (logoUrl.startsWith('http://') ||
+        logoUrl.startsWith('https://')) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight, maxWidth: 420),
+        child: Image.network(
+          logoUrl,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
   }
 
   @override
@@ -224,32 +256,184 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
                       ),
                     )
                   : art == null
-                      ? Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.qr_code_scanner_rounded,
-                                size: 96,
-                                color: p.primary.withValues(alpha: 0.55)),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Scannez un article pour afficher son prix',
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w900,
-                                color: p.textPrimary,
+                      ? SingleChildScrollView(
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 760),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 34, vertical: 28),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(26),
+                              border: Border.all(
+                                color: p.primary.withValues(alpha: 0.35),
+                                width: 2,
                               ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.08),
+                                  blurRadius: 24,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'امسح الرمز الشريطي للمنتج لمعرفة السعر والعروض',
-                              textDirection: TextDirection.rtl,
-                              style: TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w700,
-                                color: p.textMuted,
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // GRAND EMPLACEMENT LOGO DE L'ÉTABLISSEMENT
+                                Container(
+                                  width: double.infinity,
+                                  constraints:
+                                      const BoxConstraints(minHeight: 150),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 24, vertical: 18),
+                                  decoration: BoxDecoration(
+                                    color: p.surfaceAlt,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: p.primary.withValues(alpha: 0.22),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      if (widget.store.receiptLogoDataUrl
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                        _buildBrandLogoImage(maxHeight: 145),
+                                        const SizedBox(height: 12),
+                                      ] else ...[
+                                        Container(
+                                          width: 88,
+                                          height: 88,
+                                          decoration: BoxDecoration(
+                                            color: p.primary
+                                                .withValues(alpha: 0.14),
+                                            borderRadius:
+                                                BorderRadius.circular(22),
+                                          ),
+                                          child: Icon(
+                                            Icons.storefront_rounded,
+                                            size: 52,
+                                            color: p.primary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                      ],
+                                      Text(
+                                        widget.store.tenantName
+                                                .trim()
+                                                .isNotEmpty
+                                            ? widget.store.tenantName.trim()
+                                            : 'Bienvenue · Full·Tek Market',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 30,
+                                          fontWeight: FontWeight.w900,
+                                          color: p.textPrimary,
+                                          letterSpacing: 0.3,
+                                        ),
+                                      ),
+                                      if (widget.store.storeNameAr
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          widget.store.storeNameAr.trim(),
+                                          textAlign: TextAlign.center,
+                                          textDirection: TextDirection.rtl,
+                                          style: TextStyle(
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w800,
+                                            color: p.primary,
+                                          ),
+                                        ),
+                                      ],
+                                      if (widget.store.storeAddress
+                                              .trim()
+                                              .isNotEmpty ||
+                                          widget.store.storePhone
+                                              .trim()
+                                              .isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          [
+                                            widget.store.storeAddress.trim(),
+                                            widget.store.storePhone.trim(),
+                                          ]
+                                              .where((s) => s.isNotEmpty)
+                                              .join(' · '),
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: p.textMuted,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 22),
+                                // INVITATION AU SCAN (FR + AR)
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 16),
+                                  decoration: BoxDecoration(
+                                    color: p.primary.withValues(alpha: 0.10),
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: p.primary.withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.all(14),
+                                        decoration: BoxDecoration(
+                                          color: p.primary,
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                        ),
+                                        child: const Icon(
+                                          Icons.qr_code_scanner_rounded,
+                                          size: 40,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 18),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Scannez un article pour afficher son prix',
+                                              style: TextStyle(
+                                                fontSize: 21,
+                                                fontWeight: FontWeight.w900,
+                                                color: p.textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              'امسح الرمز الشريطي للمنتج لمعرفة السعر والعروض',
+                                              textDirection: TextDirection.rtl,
+                                              style: TextStyle(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.w700,
+                                                color: p.primary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         )
                       : Container(
                           constraints: const BoxConstraints(maxWidth: 820),
