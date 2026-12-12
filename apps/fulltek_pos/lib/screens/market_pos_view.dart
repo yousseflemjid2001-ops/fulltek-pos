@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
+import '../services/customer_display_bridge.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -150,8 +151,56 @@ class _MarketPosViewState extends State<MarketPosView> {
   int _ticketSeq = 1001;
   String? _lastReceiptText;
   String? _lastReceiptNumber;
+  bool _cfdShowingQr = false;
+  String _lastCfdSig = '';
+  DateTime? _cfdPaidUntil;
 
   MarketStore get _mkt => widget.store.market;
+
+  String _normalizeWalletQrCode(String label) {
+    final up = label.trim().toUpperCase();
+    if (up.contains('BIM')) return 'BIMBANK';
+    if (up.contains('CLICK')) return 'CLICK';
+    if (up.contains('BANKILY')) return 'BANKILY';
+    if (up.contains('SEDAD')) return 'SEDAD';
+    if (up.contains('MASRIVI')) return 'MASRIVI';
+    return up;
+  }
+
+  void _syncMarketCfdCart({bool force = false}) {
+    if (_cfdShowingQr && !force) return;
+    if (_cart.isEmpty &&
+        !force &&
+        _cfdPaidUntil != null &&
+        DateTime.now().isBefore(_cfdPaidUntil!)) {
+      return;
+    }
+    final sig = _cart.isEmpty
+        ? 'empty'
+        : '${_netTotal.toStringAsFixed(2)}:${_cart.map((l) => '${l.lineId}=${l.qty.toStringAsFixed(3)}@${l.lineTotalTtc.toStringAsFixed(0)}').join(',')}';
+    if (!force && sig == _lastCfdSig) return;
+    _lastCfdSig = sig;
+    if (_cart.isEmpty) {
+      publishCustomerDisplayState({
+        'mode': 'idle',
+        'restaurantName': widget.store.tenantName,
+      });
+      return;
+    }
+    publishCustomerDisplayState({
+      'mode': 'cart',
+      'restaurantName': widget.store.tenantName,
+      'totalMru': _netTotal,
+      'items': _cart.map((l) {
+        final b = l.displayBreakdown(forTicket: false);
+        return {
+          'qty': l.qty,
+          'name': b.designation,
+          'total': l.lineTotalTtc,
+        };
+      }).toList(),
+    });
+  }
 
   @override
   void initState() {
@@ -204,23 +253,23 @@ class _MarketPosViewState extends State<MarketPosView> {
 
     if (shift && !alt && !ctrl) {
       if (lk == LogicalKeyboardKey.f1 || pk == PhysicalKeyboardKey.f1) {
-        if (_cart.isNotEmpty) _completeMarketCheckout('Bankily');
+        if (_cart.isNotEmpty) _initiateMarketWalletCheckout('Bankily');
         return true;
       }
       if (lk == LogicalKeyboardKey.f2 || pk == PhysicalKeyboardKey.f2) {
-        if (_cart.isNotEmpty) _completeMarketCheckout('Sedad');
+        if (_cart.isNotEmpty) _initiateMarketWalletCheckout('Sedad');
         return true;
       }
       if (lk == LogicalKeyboardKey.f3 || pk == PhysicalKeyboardKey.f3) {
-        if (_cart.isNotEmpty) _completeMarketCheckout('Masrivi');
+        if (_cart.isNotEmpty) _initiateMarketWalletCheckout('Masrivi');
         return true;
       }
       if (lk == LogicalKeyboardKey.f4 || pk == PhysicalKeyboardKey.f4) {
-        if (_cart.isNotEmpty) _completeMarketCheckout('BIM-Bank');
+        if (_cart.isNotEmpty) _initiateMarketWalletCheckout('BIM-Bank');
         return true;
       }
       if (lk == LogicalKeyboardKey.f5 || pk == PhysicalKeyboardKey.f5) {
-        if (_cart.isNotEmpty) _completeMarketCheckout('Carte / Click');
+        if (_cart.isNotEmpty) _initiateMarketWalletCheckout('Carte / Click');
         return true;
       }
     }
@@ -238,7 +287,7 @@ class _MarketPosViewState extends State<MarketPosView> {
           ch == '&' ||
           ch == 'b') {
         if (_cart.isNotEmpty) {
-          _completeMarketCheckout('Bankily');
+          _initiateMarketWalletCheckout('Bankily');
         } else {
           _toast('Scannez au moins un article avant d’encaisser en Bankily.');
         }
@@ -254,7 +303,7 @@ class _MarketPosViewState extends State<MarketPosView> {
           ch == 'é' ||
           ch == 's') {
         if (_cart.isNotEmpty) {
-          _completeMarketCheckout('Sedad');
+          _initiateMarketWalletCheckout('Sedad');
         } else {
           _toast('Scannez au moins un article avant d’encaisser en Sedad.');
         }
@@ -271,7 +320,7 @@ class _MarketPosViewState extends State<MarketPosView> {
           ch == '"' ||
           ch == 'm') {
         if (_cart.isNotEmpty) {
-          _completeMarketCheckout('Masrivi');
+          _initiateMarketWalletCheckout('Masrivi');
         } else {
           _toast('Scannez au moins un article avant d’encaisser en Masrivi.');
         }
@@ -288,7 +337,7 @@ class _MarketPosViewState extends State<MarketPosView> {
           ch == "'" ||
           ch == 'k') {
         if (_cart.isNotEmpty) {
-          _completeMarketCheckout('BIM-Bank');
+          _initiateMarketWalletCheckout('BIM-Bank');
         } else {
           _toast('Scannez au moins un article avant d’encaisser en BIM-Bank.');
         }
@@ -305,7 +354,7 @@ class _MarketPosViewState extends State<MarketPosView> {
           ch == '(' ||
           ch == 'c') {
         if (_cart.isNotEmpty) {
-          _completeMarketCheckout('Carte / Click');
+          _initiateMarketWalletCheckout('Carte / Click');
         } else {
           _toast('Scannez au moins un article avant d’encaisser par Carte.');
         }
@@ -1256,7 +1305,16 @@ class _MarketPosViewState extends State<MarketPosView> {
                         ),
                         onPressed: () {
                           Navigator.of(ctx).pop();
-                          _completeMarketCheckout(m.label);
+                          final low = m.label.toLowerCase();
+                          final isDirect = low.contains('chèque') ||
+                              low.contains('virement') ||
+                              low.contains('karni') ||
+                              low.contains('crédit');
+                          if (isDirect) {
+                            _completeMarketCheckout(m.label);
+                          } else {
+                            _initiateMarketWalletCheckout(m.label);
+                          }
                         },
                         icon: Icon(m.icon, size: 19, color: m.color),
                         label: Text(
@@ -2043,6 +2101,186 @@ class _MarketPosViewState extends State<MarketPosView> {
     _scanFocus.requestFocus();
   }
 
+  /// Étape 1 Écran Client (Double Affichage) :
+  /// Dès sélection du mode de règlement (Bankily, Sedad, Masrivi, BIM-Bank...),
+  /// affiche immédiatement le QR Code + Montant sur l'écran client arrière AVANT validation.
+  Future<void> _initiateMarketWalletCheckout(String paymentMethodLabel) async {
+    if (_cart.isEmpty) {
+      _toast('Panier vide — scannez un article.', isError: true);
+      return;
+    }
+    final total = _netTotal;
+    final walletCode = _normalizeWalletQrCode(paymentMethodLabel);
+    final cfg = widget.store.walletMerchantQr[walletCode] ?? const <String, String>{};
+    final accNum = (cfg['accountNumber'] ?? '').trim();
+
+    _cfdShowingQr = true;
+    widget.store.broadcastCustomerDisplayWalletQr(
+      walletCode: walletCode,
+      walletLabel: paymentMethodLabel,
+      amountMru: total,
+    );
+
+    if (!mounted) return;
+    final p = FullTekThemes.paletteOf(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.qr_code_2_rounded,
+                  color: Color(0xFF10B981), size: 24),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Règlement $paymentMethodLabel',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    'QR Code affiché sur l’Écran Client (2e écran)',
+                    style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 410,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.45)),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      'MONTANT À SCANNER & PAYER',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: p.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${total.toStringAsFixed(0)} MRU',
+                      style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF10B981),
+                      ),
+                    ),
+                    if (accNum.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Compte marchand : $accNum',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.tv_rounded,
+                        size: 18, color: Color(0xFF0EA5E9)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Le client scanne le QR Code sur l’écran arrière et effectue le paiement. Cliquez sur « Valider » une fois confirmé.',
+                        style: TextStyle(fontSize: 12, color: p.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              widget.store.openCustomerDisplay();
+              Future<void>.delayed(const Duration(milliseconds: 350), () {
+                if (_cfdShowingQr) {
+                  widget.store.broadcastCustomerDisplayWalletQr(
+                    walletCode: walletCode,
+                    walletLabel: paymentMethodLabel,
+                    amountMru: total,
+                  );
+                }
+              });
+            },
+            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+            label: const Text('Écran Client'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton.icon(
+            autofocus: true,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF10B981),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.check_circle_rounded, size: 18),
+            label: const Text('Valider l’encaissement'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await _completeMarketCheckout(paymentMethodLabel);
+    } else {
+      _cfdShowingQr = false;
+      _syncMarketCfdCart(force: true);
+    }
+  }
+
   Future<void> _completeMarketCheckout(String paymentMethodLabel) async {
     if (_cart.isEmpty) {
       _toast('Panier vide — scannez un article.', isError: true);
@@ -2138,7 +2376,15 @@ class _MarketPosViewState extends State<MarketPosView> {
       _discountPercent = 0;
       _discountFixedMru = 0;
       _tenderedCashMru = 0;
+      _cfdShowingQr = false;
+      _cfdPaidUntil = DateTime.now().add(const Duration(seconds: 6));
+      _lastCfdSig = 'paid';
     });
+
+    widget.store.broadcastCustomerDisplayPaid(
+      totalMru: total,
+      changeDueMru: changeDue,
+    );
 
     await widget.store.sendDirectPrintJob(
       stationKey: 'CAISSE',
@@ -3390,6 +3636,7 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   @override
   Widget build(BuildContext context) {
+    _syncMarketCfdCart();
     final p = FullTekThemes.paletteOf(context);
     final activeQuery = _manualSearchCtrl.text.trim().isNotEmpty
         ? _manualSearchCtrl.text.trim()
@@ -4393,7 +4640,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFFF59E0B),
                           onTap: _cart.isEmpty
                               ? null
-                              : () => _completeMarketCheckout('Bankily'),
+                              : () => _initiateMarketWalletCheckout('Bankily'),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -4403,7 +4650,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFF0EA5E9),
                           onTap: _cart.isEmpty
                               ? null
-                              : () => _completeMarketCheckout('Sedad'),
+                              : () => _initiateMarketWalletCheckout('Sedad'),
                         ),
                       ),
                     ],
@@ -4417,7 +4664,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFF2563EB),
                           onTap: _cart.isEmpty
                               ? null
-                              : () => _completeMarketCheckout('Masrivi'),
+                              : () => _initiateMarketWalletCheckout('Masrivi'),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -4427,7 +4674,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFFEF4444),
                           onTap: _cart.isEmpty
                               ? null
-                              : () => _completeMarketCheckout('BIM-Bank'),
+                              : () => _initiateMarketWalletCheckout('BIM-Bank'),
                         ),
                       ),
                       const SizedBox(width: 6),

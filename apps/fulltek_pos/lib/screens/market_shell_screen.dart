@@ -597,6 +597,47 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                   ),
                 ),
                 const SizedBox(width: 6),
+                // 1-Click Écran Client (Double Affichage Arrière + QR Paiement)
+                Tooltip(
+                  message: isAr
+                      ? 'فتح شاشة الزبون الخلفية (السلة + رمز QR للدفع)'
+                      : 'Ouvrir l’Écran Client arrière (Double Affichage Panier + QR Paiement)',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: store.openCustomerDisplay,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFF0EA5E9).withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.tv_rounded,
+                            color: Color(0xFF0EA5E9),
+                            size: 16,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isAr ? 'شاشة الزبون' : 'Écran Client',
+                            style: const TextStyle(
+                              color: Color(0xFF0EA5E9),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 // Compact Language Toggle FR | عربي | EN
                 Container(
                   decoration: BoxDecoration(
