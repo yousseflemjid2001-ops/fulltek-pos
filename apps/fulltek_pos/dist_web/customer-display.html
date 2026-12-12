@@ -352,13 +352,13 @@
     <div class="brand">
       <div class="badge-logo">FT</div>
       <div>
-        <div class="resto-name" id="restoName">Full·Tek Resto POS</div>
-        <div class="resto-sub" id="restoSub">Écran Client · شاشة الزبون</div>
+        <div class="resto-name" id="restoName">Full·Tek POS</div>
+        <div class="resto-sub" id="restoSub">شاشة الزبون · Écran Client</div>
       </div>
     </div>
     <div class="top-actions">
-      <div class="live-dot">● Synchronisé en direct</div>
-      <button class="btn-fs" onclick="toggleFs()">⛶ Plein Écran</button>
+      <div class="live-dot">● متزامن مباشرة · Synchronisé en direct</div>
+      <button class="btn-fs" onclick="toggleFs()">⛶ ملء الشاشة · Plein Écran</button>
     </div>
   </div>
 
@@ -393,7 +393,7 @@
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
     const stage = document.getElementById('stage');
     if (!data || typeof data !== 'object') {
-      data = { mode: 'idle', restaurantName: 'Full·Tek Resto POS' };
+      data = { mode: 'idle', restaurantName: 'Full·Tek POS' };
     }
     if (data.restaurantName) {
       document.getElementById('restoName').textContent = data.restaurantName;
@@ -406,7 +406,7 @@
         ? `<img src="${data.qrImageDataUrl}" alt="QR Code ${esc(data.walletLabel)}" />`
         : (hasSvg
             ? data.fallbackQrSvg
-            : `<div style="text-align:center;padding:20px;color:#475569;font-weight:800;font-size:18px;">Aucun QR configuré<br/><span style="font-size:13px;font-weight:600;">Importez votre image QR dans<br/>Paramétrage → Poste Caisse &amp; Écran</span></div>`);
+            : `<div style="text-align:center;padding:20px;color:#475569;font-weight:800;font-size:17px;">لم يتم ضبط رمز QR بعد<br/><span style="font-size:13px;font-weight:600;">Aucun QR configuré — Paramétrage → Écran Client</span></div>`);
 
       const accNum = (data.accountNumber || '').trim();
       const accHolder = (data.accountHolder || data.restaurantName || '').trim();
@@ -416,25 +416,27 @@
           <div class="wallet-left">
             <div class="wallet-pill">📱 ${esc(data.walletLabel || data.walletCode || 'Wallet')}</div>
             <div>
-              <div class="wallet-amount-lbl">Montant à régler · المبلغ المطلوب</div>
+              <div class="wallet-amount-lbl" dir="rtl" style="font-size:20px;color:#6EE7B7;font-weight:900;">المبلغ المطلوب</div>
+              <div class="wallet-amount-lbl" style="font-size:13px;margin-top:2px;">Montant à régler</div>
               <div class="wallet-amount">${fmtMru(data.amountMru)}</div>
             </div>
             ${accNum ? `
               <div class="account-box">
-                <div class="account-lbl">Numéro de compte / Code Marchand · رقم الحساب</div>
+                <div class="account-lbl" dir="rtl" style="color:#6EE7B7;font-weight:800;">رقم الحساب / رمز التاجر</div>
+                <div class="account-lbl" style="font-size:11px;">Numéro de compte / Code Marchand</div>
                 <div class="account-num">${esc(accNum)}</div>
                 ${accHolder ? `<div class="account-holder">${esc(accHolder)}</div>` : ''}
               </div>
             ` : ''}
             <div class="wallet-hint">
-              Scannez le QR Code avec votre application <strong>${esc(data.walletLabel || '')}</strong>${accNum ? ' ou saisissez le numéro ci-dessus.' : '.'}<br/>
-              <span style="color:#6EE7B7;font-weight:700;">امسح رمز الاستجابة السريعة أو أدخل رقم الحساب للدفع</span>
+              <div dir="rtl" style="color:#6EE7B7;font-weight:800;font-size:17px;margin-bottom:4px;">امسح رمز الاستجابة السريعة${accNum ? ' أو أدخل رقم الحساب' : ''} للدفع عبر ${esc(data.walletLabel || '')}</div>
+              Scannez le QR Code avec <strong>${esc(data.walletLabel || '')}</strong>${accNum ? ' ou saisissez le numéro ci-dessus.' : '.'}
             </div>
           </div>
           <div class="wallet-right">
             <div class="qr-frame">${qrVisual}</div>
+            <div class="qr-caption-ar" dir="rtl">${hasImg ? 'رمز التاجر الرسمي للدفع' : (accNum ? 'رمز رقم الحساب' : 'في انتظار ضبط الرمز')}</div>
             <div class="qr-caption">Paiement ${esc(data.walletLabel || '')}</div>
-            <div class="qr-caption-ar">${hasImg ? 'QR Officiel Marchand · رمز التاجر الرسمي' : (accNum ? 'QR Numéro de Compte' : 'En attente de configuration QR')}</div>
           </div>
         </div>
       `;
@@ -446,10 +448,11 @@
       stage.innerHTML = `
         <div class="paid-box">
           <div class="paid-icon">✅</div>
-          <div class="paid-title">Merci de votre visite !</div>
-          <div class="paid-ar">شكراً لزيارتكم</div>
-          <div style="font-size:22px;color:#ECFDF5;font-weight:700;">Total réglé : ${fmtMru(data.totalMru)}</div>
-          ${ch > 0 ? `<div class="paid-change">💰 Monnaie à rendre : ${fmtMru(ch)}</div>` : ''}
+          <div class="paid-ar" dir="rtl" style="font-size:42px;margin-bottom:6px;">شكراً لزيارتكم</div>
+          <div class="paid-title" style="font-size:28px;color:#E2E8F0;margin-bottom:14px;">Merci de votre visite !</div>
+          <div dir="rtl" style="font-size:22px;color:#ECFDF5;font-weight:800;">المبلغ المدفوع : ${fmtMru(data.totalMru)}</div>
+          <div style="font-size:14px;color:#A7F3D0;font-weight:600;margin-top:2px;">Total réglé : ${fmtMru(data.totalMru)}</div>
+          ${ch > 0 ? `<div class="paid-change"><div dir="rtl">💰 الباقي للزبون : ${fmtMru(ch)}</div><div style="font-size:15px;font-weight:700;margin-top:3px;">Monnaie à rendre : ${fmtMru(ch)}</div></div>` : ''}
         </div>
       `;
       idleTimer = setTimeout(() => renderState({ mode: 'idle', restaurantName: data.restaurantName }), 6500);
@@ -467,13 +470,13 @@
       stage.innerHTML = `
         <div class="cart-layout">
           <div class="panel">
-            <div class="panel-title"><span>Votre commande · طلبكم</span><span>${items.length} article(s)</span></div>
+            <div class="panel-title"><span>طلبكم · Votre commande</span><span>${items.length} منتج · article(s)</span></div>
             <div class="items-list">${rows}</div>
           </div>
           <div class="panel total-card">
-            <div class="total-lbl">TOTAL À PAYER</div>
+            <div class="total-ar" dir="rtl" style="font-size:28px;margin-bottom:4px;">المجموع المطلوب</div>
             <div class="total-val">${fmtMru(data.totalMru)}</div>
-            <div class="total-ar">المجموع المطلوب</div>
+            <div class="total-lbl" style="margin-top:8px;">TOTAL À PAYER</div>
           </div>
         </div>
       `;
@@ -482,9 +485,10 @@
 
     stage.innerHTML = `
       <div class="idle-box">
-        <h1>Bienvenue !</h1>
-        <div class="ar">أهلاً وسهلاً بكم</div>
-        <p>${esc(data.restaurantName || 'Full·Tek Resto POS')} · Votre commande et votre QR de paiement s'afficheront ici automatiquement.</p>
+        <div class="ar" dir="rtl" style="font-size:48px;margin-bottom:10px;">أهلاً وسهلاً بكم</div>
+        <h1 style="font-size:32px;color:#E2E8F0;margin-bottom:14px;">Bienvenue !</h1>
+        <p dir="rtl" style="color:#6EE7B7;font-weight:700;font-size:19px;margin-bottom:6px;">ستظهر هنا فاتورتكم ورمز الدفع QR تلقائياً</p>
+        <p>${esc(data.restaurantName || 'Full·Tek POS')} · Votre commande et votre QR de paiement s'afficheront ici automatiquement.</p>
       </div>
     `;
   }
