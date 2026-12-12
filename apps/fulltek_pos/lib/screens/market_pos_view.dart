@@ -158,6 +158,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     super.initState();
     _mkt.bindTenant(widget.store.tenantCode);
     _mkt.addListener(_onStoreChanged);
+    HardwareKeyboard.instance.addHandler(_onGlobalKey);
     if (_mkt.isKeyboardMode) {
       TouchKeyboardController.instance.setAutoOpen(false);
     }
@@ -165,6 +166,7 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _mkt.removeListener(_onStoreChanged);
     _scanCtrl.dispose();
     _scanFocus.dispose();
@@ -181,44 +183,155 @@ class _MarketPosViewState extends State<MarketPosView> {
     if (mounted) setState(() {});
   }
 
-  /// Intercepte Alt+1..5 (AZERTY + QWERTY + Pavé Numérique) et Alt+B/S/M/K/C
-  /// via PhysicalKeyboardKey pour une fiabilité 100% sur Windows/Chrome AZERTY.
-  KeyEventResult _handleAltPaymentKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (!HardwareKeyboard.instance.isAltPressed) return KeyEventResult.ignored;
-    if (_cart.isEmpty) return KeyEventResult.ignored;
+  /// Gestionnaire clavier GLOBAL (HardwareKeyboard) :
+  /// Fonctionne 100% même sans focus sur un champ, intercepte F1–F12 avant Chrome
+  /// (empêche F5 de recharger / F3 Find / F12 DevTools) et gère Alt+1..5 sur AZERTY + Pavé Numérique.
+  bool _onGlobalKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+
+    final lk = event.logicalKey;
     final pk = event.physicalKey;
-    if (pk == PhysicalKeyboardKey.digit1 ||
-        pk == PhysicalKeyboardKey.numpad1 ||
-        pk == PhysicalKeyboardKey.keyB) {
-      _completeMarketCheckout('Bankily');
-      return KeyEventResult.handled;
+    final alt = HardwareKeyboard.instance.isAltPressed;
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
+
+    if (ctrl && (pk == PhysicalKeyboardKey.keyP || lk == LogicalKeyboardKey.keyP)) {
+      _reprintLastTicket();
+      return true;
     }
-    if (pk == PhysicalKeyboardKey.digit2 ||
-        pk == PhysicalKeyboardKey.numpad2 ||
-        pk == PhysicalKeyboardKey.keyS) {
-      _completeMarketCheckout('Sedad');
-      return KeyEventResult.handled;
+
+    if (alt) {
+      if (pk == PhysicalKeyboardKey.digit1 ||
+          pk == PhysicalKeyboardKey.numpad1 ||
+          pk == PhysicalKeyboardKey.keyB) {
+        if (_cart.isNotEmpty) {
+          _completeMarketCheckout('Bankily');
+        } else {
+          _toast('Scannez au moins un article avant d’encaisser en Bankily.');
+        }
+        return true;
+      }
+      if (pk == PhysicalKeyboardKey.digit2 ||
+          pk == PhysicalKeyboardKey.numpad2 ||
+          pk == PhysicalKeyboardKey.keyS) {
+        if (_cart.isNotEmpty) {
+          _completeMarketCheckout('Sedad');
+        } else {
+          _toast('Scannez au moins un article avant d’encaisser en Sedad.');
+        }
+        return true;
+      }
+      if (pk == PhysicalKeyboardKey.digit3 ||
+          pk == PhysicalKeyboardKey.numpad3 ||
+          pk == PhysicalKeyboardKey.keyM) {
+        if (_cart.isNotEmpty) {
+          _completeMarketCheckout('Masrivi');
+        } else {
+          _toast('Scannez au moins un article avant d’encaisser en Masrivi.');
+        }
+        return true;
+      }
+      if (pk == PhysicalKeyboardKey.digit4 ||
+          pk == PhysicalKeyboardKey.numpad4 ||
+          pk == PhysicalKeyboardKey.keyK) {
+        if (_cart.isNotEmpty) {
+          _completeMarketCheckout('BIM-Bank');
+        } else {
+          _toast('Scannez au moins un article avant d’encaisser en BIM-Bank.');
+        }
+        return true;
+      }
+      if (pk == PhysicalKeyboardKey.digit5 ||
+          pk == PhysicalKeyboardKey.numpad5 ||
+          pk == PhysicalKeyboardKey.keyC) {
+        if (_cart.isNotEmpty) {
+          _completeMarketCheckout('Carte / Click');
+        } else {
+          _toast('Scannez au moins un article avant d’encaisser par Carte.');
+        }
+        return true;
+      }
+      return false;
     }
-    if (pk == PhysicalKeyboardKey.digit3 ||
-        pk == PhysicalKeyboardKey.numpad3 ||
-        pk == PhysicalKeyboardKey.keyM) {
-      _completeMarketCheckout('Masrivi');
-      return KeyEventResult.handled;
+
+    if (lk == LogicalKeyboardKey.f1 || pk == PhysicalKeyboardKey.f1) {
+      _openShortcutsHelpDialog();
+      return true;
     }
-    if (pk == PhysicalKeyboardKey.digit4 ||
-        pk == PhysicalKeyboardKey.numpad4 ||
-        pk == PhysicalKeyboardKey.keyK) {
-      _completeMarketCheckout('BIM-Bank');
-      return KeyEventResult.handled;
+    if (lk == LogicalKeyboardKey.f2 || pk == PhysicalKeyboardKey.f2) {
+      _openArticleSearchDialog();
+      return true;
     }
-    if (pk == PhysicalKeyboardKey.digit5 ||
-        pk == PhysicalKeyboardKey.numpad5 ||
-        pk == PhysicalKeyboardKey.keyC) {
-      _completeMarketCheckout('Carte / Click');
-      return KeyEventResult.handled;
+    if (lk == LogicalKeyboardKey.f3 || pk == PhysicalKeyboardKey.f3) {
+      _openQuickPriceCheckerDialog();
+      return true;
     }
-    return KeyEventResult.ignored;
+    if (lk == LogicalKeyboardKey.f4 || pk == PhysicalKeyboardKey.f4) {
+      if (_cart.isEmpty) {
+        _toast('Ticket vide — scannez un article pour encaisser [F4].');
+        return true;
+      }
+      if (_mkt.isKeyboardMode && !_cashReceivedFocus.hasFocus) {
+        _cashReceivedCtrl.text = _tenderedCashMru > 0
+            ? _tenderedCashMru.toStringAsFixed(0)
+            : '';
+        _cashReceivedFocus.requestFocus();
+      } else {
+        _completeMarketCheckout('Espèces');
+        _cashReceivedCtrl.clear();
+      }
+      return true;
+    }
+    if (lk == LogicalKeyboardKey.f5 || pk == PhysicalKeyboardKey.f5) {
+      _openQuantityDialog();
+      return true;
+    }
+    if (lk == LogicalKeyboardKey.f6 || pk == PhysicalKeyboardKey.f6) {
+      if (_cart.isNotEmpty) {
+        _parkCurrentTicket();
+      } else {
+        _openParkedTicketsDialog();
+      }
+      return true;
+    }
+    if (lk == LogicalKeyboardKey.f7 || pk == PhysicalKeyboardKey.f7) {
+      _openParkedTicketsDialog();
+      return true;
+    }
+    if (lk == LogicalKeyboardKey.f8 || pk == PhysicalKeyboardKey.f8) {
+      if (_cart.isNotEmpty) _openDiscountDialog();
+      return true;
+    }
+    if (lk == LogicalKeyboardKey.f9 || pk == PhysicalKeyboardKey.f9) {
+      _openCancellationsDialog();
+      return true;
+    }
+    if (lk == LogicalKeyboardKey.f10 || pk == PhysicalKeyboardKey.f10) {
+      if (_cart.isNotEmpty) {
+        _openMarketAccountTransferDialog();
+      } else {
+        _toast('Ajoutez d’abord un article pour transférer sur un compte Client/Employé [F10].');
+      }
+      return true;
+    }
+    if (lk == LogicalKeyboardKey.f11 || pk == PhysicalKeyboardKey.f11) {
+      if (_cart.isNotEmpty) _openOtherPaymentMethodsDialog();
+      return true;
+    }
+    if (lk == LogicalKeyboardKey.f12 || pk == PhysicalKeyboardKey.f12) {
+      if (_cart.isNotEmpty) _voidCurrentTicketWithReason();
+      return true;
+    }
+    if ((lk == LogicalKeyboardKey.delete || pk == PhysicalKeyboardKey.delete) &&
+        _cart.isNotEmpty &&
+        _scanCtrl.text.isEmpty &&
+        _manualSearchCtrl.text.isEmpty &&
+        !_cashReceivedFocus.hasFocus) {
+      _deleteSelectedLine();
+      return true;
+    }
+    return false;
   }
 
   double get _grossTtc =>
@@ -3231,73 +3344,9 @@ class _MarketPosViewState extends State<MarketPosView> {
         (_tenderedCashMru > _netTotal) ? (_tenderedCashMru - _netTotal) : 0.0;
     final activeLine = _selectedLine;
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.f1): _openShortcutsHelpDialog,
-        const SingleActivator(LogicalKeyboardKey.f2): _openArticleSearchDialog,
-        const SingleActivator(LogicalKeyboardKey.f3):
-            _openQuickPriceCheckerDialog,
-        const SingleActivator(LogicalKeyboardKey.f4): () {
-          if (_cart.isEmpty) return;
-          if (_mkt.isKeyboardMode && !_cashReceivedFocus.hasFocus) {
-            _cashReceivedCtrl.text = _tenderedCashMru > 0
-                ? _tenderedCashMru.toStringAsFixed(0)
-                : '';
-            _cashReceivedFocus.requestFocus();
-          } else {
-            _completeMarketCheckout('Espèces');
-            _cashReceivedCtrl.clear();
-          }
-        },
-        const SingleActivator(LogicalKeyboardKey.f5): _openQuantityDialog,
-        const SingleActivator(LogicalKeyboardKey.f6): () {
-          if (_cart.isNotEmpty) {
-            _parkCurrentTicket();
-          } else {
-            _openParkedTicketsDialog();
-          }
-        },
-        const SingleActivator(LogicalKeyboardKey.f7): _openParkedTicketsDialog,
-        const SingleActivator(LogicalKeyboardKey.f8): () {
-          if (_cart.isNotEmpty) _openDiscountDialog();
-        },
-        const SingleActivator(LogicalKeyboardKey.f9): _openCancellationsDialog,
-        const SingleActivator(LogicalKeyboardKey.f10): () {
-          if (_cart.isNotEmpty) _openMarketAccountTransferDialog();
-        },
-        const SingleActivator(LogicalKeyboardKey.f11): () {
-          if (_cart.isNotEmpty) _openOtherPaymentMethodsDialog();
-        },
-        const SingleActivator(LogicalKeyboardKey.f12): () {
-          if (_cart.isNotEmpty) _voidCurrentTicketWithReason();
-        },
-        const SingleActivator(LogicalKeyboardKey.delete): () {
-          if (_cart.isNotEmpty) _deleteSelectedLine();
-        },
-        const SingleActivator(LogicalKeyboardKey.digit1, alt: true): () {
-          if (_cart.isNotEmpty) _completeMarketCheckout('Bankily');
-        },
-        const SingleActivator(LogicalKeyboardKey.digit2, alt: true): () {
-          if (_cart.isNotEmpty) _completeMarketCheckout('Sedad');
-        },
-        const SingleActivator(LogicalKeyboardKey.digit3, alt: true): () {
-          if (_cart.isNotEmpty) _completeMarketCheckout('Masrivi');
-        },
-        const SingleActivator(LogicalKeyboardKey.digit4, alt: true): () {
-          if (_cart.isNotEmpty) _completeMarketCheckout('BIM-Bank');
-        },
-        const SingleActivator(LogicalKeyboardKey.digit5, alt: true): () {
-          if (_cart.isNotEmpty) _completeMarketCheckout('Carte / Click');
-        },
-        const SingleActivator(LogicalKeyboardKey.keyP, control: true):
-            _reprintLastTicket,
-      },
-      child: Focus(
-        autofocus: false,
-        onKeyEvent: _handleAltPaymentKey,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // ═════════════════════════════════════════════════════════════════
@@ -3827,7 +3876,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.swap_horiz_rounded,
-                          label: 'Client / Emp',
+                          label: 'Transf. Client/Emp',
                           color: const Color(0xFF7C3AED),
                           onTap: _cart.isEmpty
                               ? null
@@ -4584,8 +4633,6 @@ class _MarketPosViewState extends State<MarketPosView> {
             ),
           ),
         ],
-      ),
-        ),
       ),
     );
   }
