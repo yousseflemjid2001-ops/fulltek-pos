@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/backoffice_models.dart';
+import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/backoffice_drafts.dart';
 import '../services/export_helper.dart';
@@ -9827,8 +9828,34 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     final purScanFocus = FocusNode();
     final purSearchCtrl = TextEditingController();
     String? purScanMsg;
+    final isMarketMode = store.tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    final catalogPool = isMarketMode
+        ? store.market.articles
+            .map((a) => (
+                  id: a.id,
+                  nameFr: a.nameFr,
+                  sku: a.sku,
+                  barcode: a.primaryBarcode,
+                  unit: a.baseUnit,
+                  defaultCostMru: a.effectiveCostMru > 0
+                      ? a.effectiveCostMru
+                      : a.purchasePriceHtMru,
+                ))
+            .toList()
+        : store.ingredients
+            .map((i) => (
+                  id: i.id,
+                  nameFr: i.nameFr,
+                  sku: i.sku,
+                  barcode: i.barcode,
+                  unit: i.unit,
+                  defaultCostMru:
+                      store.lastPurchasePriceByIngId[i.id] ?? i.pmpCostMru,
+                ))
+            .toList();
     String? selectedIngId =
-        store.ingredients.isNotEmpty ? store.ingredients.first.id : null;
+        catalogPool.isNotEmpty ? catalogPool.first.id : null;
     final lines = <RestoPurchaseLine>[
       if (dp != null && dp['lines'] is List)
         ...(dp['lines'] as List).whereType<Map>().map(
@@ -9899,7 +9926,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     final contRes = await showContainerImportAssistantDialog(
                       context: ctx,
                       palette: FullTekThemes.paletteOf(ctx),
-                      catalogIngredients: store.ingredients
+                      catalogIngredients: catalogPool
                           .map((i) => (id: i.id, name: i.nameFr, unit: i.unit))
                           .toList(),
                     );
@@ -9976,14 +10003,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         decoration: const InputDecoration(
                             labelText: 'Nom du fournisseur *'),
                       ),
-                    if (store.ingredients.isNotEmpty) ...[
+                    if (catalogPool.isNotEmpty) ...[
                       const Divider(height: 20),
                       Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'Lignes Matières Premières (Entrée en stock + Recalcul PMP)',
-                              style: TextStyle(
+                              isMarketMode
+                                  ? 'Lignes Articles Supermarché (Entrée en stock + Recalcul PMP)'
+                                  : 'Lignes Matières Premières (Entrée en stock + Recalcul PMP)',
+                              style: const TextStyle(
                                   fontWeight: FontWeight.w800, fontSize: 12.5),
                             ),
                           ),
@@ -10113,7 +10142,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         onSubmitted: (raw) {
                           final q = raw.trim().toLowerCase();
                           if (q.isEmpty) return;
-                          final ing = store.ingredients.where((i) {
+                          final ing = catalogPool.where((i) {
                             final bc = i.barcode.trim().toLowerCase();
                             final sku = i.sku.trim().toLowerCase();
                             return (bc.isNotEmpty && bc == q) ||
@@ -10122,8 +10151,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           if (ing != null) {
                             final qty =
                                 double.tryParse(lineQtyCtrl.text.trim()) ?? 1.0;
-                            final pu = store.lastPurchasePriceByIngId[ing.id] ??
-                                ing.pmpCostMru;
+                            final pu = ing.defaultCostMru;
                             setD(() {
                               selectedIngId = ing.id;
                               lineCostCtrl.text =
@@ -10166,7 +10194,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                       Builder(builder: (_) {
                         final q = purSearchCtrl.text.trim().toLowerCase();
                         if (q.isEmpty) return const SizedBox.shrink();
-                        final matches = store.ingredients.where((i) {
+                        final matches = catalogPool.where((i) {
                           return i.nameFr.toLowerCase().contains(q) ||
                               i.sku.toLowerCase().contains(q) ||
                               i.barcode.toLowerCase().contains(q);
@@ -10201,9 +10229,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 const Divider(height: 1),
                             itemBuilder: (_, idx) {
                               final ing = matches[idx];
-                              final pu =
-                                  store.lastPurchasePriceByIngId[ing.id] ??
-                                      ing.pmpCostMru;
+                              final pu = ing.defaultCostMru;
                               return ListTile(
                                 dense: true,
                                 visualDensity: VisualDensity.compact,
@@ -10236,16 +10262,30 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             flex: 3,
                             child: DropdownButtonFormField<String>(
                               initialValue: selectedIngId,
+                              isExpanded: true,
                               isDense: true,
-                              decoration: const InputDecoration(
-                                  labelText: 'Ingrédient'),
-                              items: store.ingredients
+                              decoration: InputDecoration(
+                                  labelText: isMarketMode
+                                      ? 'Article Market'
+                                      : 'Ingrédient'),
+                              items: catalogPool
                                   .map((i) => DropdownMenuItem(
                                       value: i.id,
-                                      child: Text('${i.nameFr} (${i.unit})')))
+                                      child: Text('${i.nameFr} (${i.unit})',
+                                          overflow: TextOverflow.ellipsis)))
                                   .toList(),
-                              onChanged: (v) =>
-                                  setD(() => selectedIngId = v),
+                              onChanged: (v) {
+                                final hit = catalogPool
+                                    .where((x) => x.id == v)
+                                    .firstOrNull;
+                                setD(() {
+                                  selectedIngId = v;
+                                  if (hit != null && hit.defaultCostMru > 0) {
+                                    lineCostCtrl.text =
+                                        hit.defaultCostMru.toStringAsFixed(0);
+                                  }
+                                });
+                              },
                             ),
                           ),
                           const SizedBox(width: 6),
@@ -10319,7 +10359,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           IconButton.filledTonal(
                             icon: const Icon(Icons.add_rounded),
                             onPressed: () {
-                              final ing = store.ingredients
+                              final ing = catalogPool
                                   .where((i) => i.id == selectedIngId)
                                   .firstOrNull;
                               final q =
@@ -10714,7 +10754,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             double.tryParse(freightCtrl.text.trim()) ?? 0;
                         // Auto-ajoute la ligne saisie si l'utilisateur a oublié de cliquer sur "+"
                         if (lines.isEmpty && selectedIngId != null) {
-                          final ing = store.ingredients
+                          final ing = catalogPool
                               .where((i) => i.id == selectedIngId)
                               .firstOrNull;
                           final q =
@@ -10758,6 +10798,27 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           if (ctx.mounted) setD(() => isSaving = false);
                           _toast(err, isError: true);
                           return;
+                        }
+                        if (isMarketMode && lines.isNotEmpty) {
+                          store.market.recordGoodsReceipt(
+                            supplierId: '${supId ?? ''}',
+                            supplierName: supNameCtrl.text.trim(),
+                            invoiceRef: notesCtrl.text.trim(),
+                            paymentMode: payMethod == creditTermLabel
+                                ? 'CREDIT_401'
+                                : payMethod,
+                            staffName: store.currentStaff?.name ?? 'Gérant',
+                            lines: lines
+                                .map((l) => MarketGoodsReceiptLine(
+                                      articleId: l.ingredientId,
+                                      articleName: l.name,
+                                      uomLabel: l.unit,
+                                      conversionFactor: 1.0,
+                                      qtyUom: l.qty,
+                                      unitCostUomHtMru: l.unitCostMru,
+                                    ))
+                                .toList(),
+                          );
                         }
                         if (resumeDraft != null) {
                           BackOfficeDraftStore.remove(
@@ -11257,13 +11318,54 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                       ],
                     ),
                     const Divider(height: 20),
-                    const Text(
-                      'Lignes de Facturation (Articles du Menu / Prestations)',
-                      style: TextStyle(
+                    Text(
+                      (store.tenantModule == 'market' ||
+                              Uri.base.host.toLowerCase().contains('market.'))
+                          ? 'Lignes de Facturation (Articles Supermarché)'
+                          : 'Lignes de Facturation (Articles du Menu / Prestations)',
+                      style: const TextStyle(
                           fontWeight: FontWeight.w800, fontSize: 12.5),
                     ),
                     const SizedBox(height: 8),
-                    if (store.menuItems.isNotEmpty) ...[
+                    if ((store.tenantModule == 'market' ||
+                            Uri.base.host.toLowerCase().contains('market.')) &&
+                        store.market.articles.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: '',
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          prefixIcon: Icon(Icons.inventory_2_rounded, size: 18),
+                          labelText:
+                              'Choisir un article Market (remplissage auto)',
+                        ),
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: '',
+                            child: Text('— Sélectionner un article Market —'),
+                          ),
+                          ...store.market.articles.map((a) =>
+                              DropdownMenuItem<String>(
+                                value: a.id,
+                                child: Text(
+                                  '${a.nameFr} (${a.sku}) — ${a.retailPriceMru.toStringAsFixed(0)} MRU',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              )),
+                        ],
+                        onChanged: (id) {
+                          if (id == null || id.isEmpty) return;
+                          final a = store.market.articles
+                              .firstWhere((x) => x.id == id);
+                          setD(() {
+                            lineLabelCtrl.text = a.nameFr;
+                            linePriceCtrl.text =
+                                a.retailPriceMru.toStringAsFixed(0);
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                    ] else if (store.menuItems.isNotEmpty) ...[
                       DropdownButtonFormField<String>(
                         initialValue: '',
                         isExpanded: true,
@@ -11302,8 +11404,13 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           flex: 4,
                           child: TextField(
                             controller: lineLabelCtrl,
-                            decoration: const InputDecoration(
-                                labelText: 'Désignation (ex: Buffet VIP)',
+                            decoration: InputDecoration(
+                                labelText: (store.tenantModule == 'market' ||
+                                        Uri.base.host
+                                            .toLowerCase()
+                                            .contains('market.'))
+                                    ? 'Désignation article'
+                                    : 'Désignation (ex: Buffet VIP)',
                                 isDense: true),
                           ),
                         ),
