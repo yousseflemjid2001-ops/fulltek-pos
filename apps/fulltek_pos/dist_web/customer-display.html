@@ -401,20 +401,25 @@
 
     if (data.mode === 'wallet_qr') {
       const hasImg = data.qrImageDataUrl && data.qrImageDataUrl.startsWith('data:image');
-      const hasSvg = data.fallbackQrSvg && data.fallbackQrSvg.includes('<svg');
-      const qrVisual = hasImg
-        ? `<img src="${data.qrImageDataUrl}" alt="QR Code ${esc(data.walletLabel)}" />`
-        : (hasSvg
-            ? data.fallbackQrSvg
-            : `<div style="text-align:center;padding:20px;color:#475569;font-weight:800;font-size:17px;">لم يتم ضبط رمز QR بعد<br/><span style="font-size:13px;font-weight:600;">Aucun QR configuré — Paramétrage → Écran Client</span></div>`);
-
       const accNum = (data.accountNumber || '').trim();
       const accHolder = (data.accountHolder || data.restaurantName || '').trim();
+      const walletTitle = esc(data.walletLabel || data.walletCode || 'Wallet');
+      const qrVisual = hasImg
+        ? `<img src="${data.qrImageDataUrl}" alt="QR Code ${walletTitle}" />`
+        : (accNum
+            ? `<div style="text-align:center;padding:18px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;">
+                 <div dir="rtl" style="font-size:18px;font-weight:900;color:#059669;">رمز التاجر / رقم الحساب</div>
+                 <div style="font-size:12px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:0.6px;">Code Commerçant ${walletTitle}</div>
+                 <div style="font-family:monospace;font-size:44px;font-weight:900;color:#0F172A;letter-spacing:4px;background:#F1F5F9;padding:10px 18px;border-radius:12px;border:2px dashed #10B981;">${esc(accNum)}</div>
+                 <div dir="rtl" style="font-size:13px;font-weight:700;color:#334155;">أدخل هذا الرمز في « رمز التاجر » داخل تطبيق ${walletTitle}</div>
+                 <div style="font-size:11.5px;font-weight:600;color:#64748B;">Saisissez ce code dans « Code commerçant » sur ${walletTitle}</div>
+               </div>`
+            : `<div style="text-align:center;padding:20px;color:#475569;font-weight:800;font-size:17px;">لم يتم ضبط رمز QR بعد<br/><span style="font-size:13px;font-weight:600;">Importez votre QR officiel ${walletTitle} dans Paramétrage → Écran Client</span></div>`);
 
       stage.innerHTML = `
         <div class="wallet-layout">
           <div class="wallet-left">
-            <div class="wallet-pill">📱 ${esc(data.walletLabel || data.walletCode || 'Wallet')}</div>
+            <div class="wallet-pill">📱 ${walletTitle}</div>
             <div>
               <div class="wallet-amount-lbl" dir="rtl" style="font-size:20px;color:#6EE7B7;font-weight:900;">المبلغ المطلوب</div>
               <div class="wallet-amount-lbl" style="font-size:13px;margin-top:2px;">Montant à régler</div>
@@ -429,14 +434,17 @@
               </div>
             ` : ''}
             <div class="wallet-hint">
-              <div dir="rtl" style="color:#6EE7B7;font-weight:800;font-size:17px;margin-bottom:4px;">امسح رمز الاستجابة السريعة${accNum ? ' أو أدخل رقم الحساب' : ''} للدفع عبر ${esc(data.walletLabel || '')}</div>
-              Scannez le QR Code avec <strong>${esc(data.walletLabel || '')}</strong>${accNum ? ' ou saisissez le numéro ci-dessus.' : '.'}
+              ${hasImg
+                ? `<div dir="rtl" style="color:#6EE7B7;font-weight:800;font-size:17px;margin-bottom:4px;">امسح رمز الاستجابة السريعة${accNum ? ' أو أدخل رمز التاجر' : ''} للدفع عبر ${walletTitle}</div>
+                   Scannez le QR Code officiel avec <strong>${walletTitle}</strong>${accNum ? ' ou saisissez le code commerçant ci-dessus.' : '.'}`
+                : `<div dir="rtl" style="color:#6EE7B7;font-weight:800;font-size:17px;margin-bottom:4px;">أدخل رمز التاجر (${esc(accNum)}) في تطبيق ${walletTitle} للدفع</div>
+                   Entrez le <strong>Code commerçant ${esc(accNum)}</strong> dans votre application <strong>${walletTitle}</strong>.`}
             </div>
           </div>
           <div class="wallet-right">
             <div class="qr-frame">${qrVisual}</div>
-            <div class="qr-caption-ar" dir="rtl">${hasImg ? 'رمز التاجر الرسمي للدفع' : (accNum ? 'رمز رقم الحساب' : 'في انتظار ضبط الرمز')}</div>
-            <div class="qr-caption">Paiement ${esc(data.walletLabel || '')}</div>
+            <div class="qr-caption-ar" dir="rtl">${hasImg ? 'رمز التاجر الرسمي للدفع' : (accNum ? 'الدفع برمز التاجر (أو أضف صورة QR الرسمية)' : 'في انتظار ضبط الرمز')}</div>
+            <div class="qr-caption">Paiement ${walletTitle}</div>
           </div>
         </div>
       `;

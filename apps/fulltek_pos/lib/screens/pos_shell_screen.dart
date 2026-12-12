@@ -1820,6 +1820,49 @@ class _PosShellScreenState extends State<PosShellScreen> {
                 child: Icon(Icons.palette_rounded, color: p.primary, size: 22),
               ),
             ),
+            // 1-Click Écran Client (Double Affichage Arrière + QR Paiement)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Tooltip(
+                message: store.lang == 'ar'
+                    ? 'فتح شاشة الزبون الخلفية (السلة + رمز QR للدفع)'
+                    : 'Ouvrir l’Écran Client arrière (2e Écran Panier + QR Paiement)',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: store.openCustomerDisplay,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.tv_rounded,
+                          color: Color(0xFF0EA5E9),
+                          size: 16,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          store.lang == 'ar' ? 'شاشة الزبون' : 'Écran Client',
+                          style: const TextStyle(
+                            color: Color(0xFF0EA5E9),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             // Optional "Réduire Full·Tek" button in top bar on desktop/POS monitors (>= 1360px)
             if (store.showReduceFullscreenButton &&
                 MediaQuery.sizeOf(context).width >= 1360)
