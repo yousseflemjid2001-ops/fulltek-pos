@@ -1758,23 +1758,27 @@ class MarketKioskTicketLine {
 }
 
 class MarketKioskTicket {
-  final String id; // ex: BRN-1001
+  final String id; // ex: BRN-1001 ou ATT-1
   final DateTime createdAt;
   final List<MarketKioskTicketLine> lines;
+  final double discountPercent;
 
   const MarketKioskTicket({
     required this.id,
     required this.createdAt,
     required this.lines,
+    this.discountPercent = 0.0,
   });
 
   double get totalMru =>
-      lines.fold<double>(0.0, (s, l) => s + l.lineTotalMru);
+      lines.fold<double>(0.0, (s, l) => s + l.lineTotalMru) *
+      (1.0 - (discountPercent.clamp(0.0, 100.0) / 100.0));
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'createdAt': createdAt.toIso8601String(),
         'lines': lines.map((l) => l.toJson()).toList(),
+        'discountPercent': discountPercent,
       };
 
   factory MarketKioskTicket.fromJson(Map<String, dynamic> j) =>
@@ -1787,6 +1791,7 @@ class MarketKioskTicket {
             .map((m) =>
                 MarketKioskTicketLine.fromJson(Map<String, dynamic>.from(m)))
             .toList(),
+        discountPercent: ((j['discountPercent'] ?? 0) as num).toDouble(),
       );
 }
 

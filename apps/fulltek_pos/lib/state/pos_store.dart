@@ -610,6 +610,8 @@ class PosStore extends ChangeNotifier {
       'registerIsKioskMode': registerIsKioskMode,
       'registerHandlesKioskCheckout': registerHandlesKioskCheckout,
       'deliveryZones': deliveryZones.map((z) => z.toJson()).toList(),
+      'driverSettlements': driverSettlements.take(300).toList(),
+      'driverPaymentModes': driverPaymentModes,
       'cloudJwtToken': cloudJwtToken,
       'enabledThemeCodes': enabledThemeCodes,
       'enabledPayMethods': enabledPayMethods,
@@ -903,6 +905,19 @@ class PosStore extends ChangeNotifier {
             deliveryZones = loadedZones;
             _selectedDeliveryZone = deliveryZones.first;
           }
+        }
+        if (map['driverSettlements'] is List) {
+          driverSettlements
+            ..clear()
+            ..addAll((map['driverSettlements'] as List)
+                .whereType<Map>()
+                .map((m) => Map<String, dynamic>.from(m)));
+        }
+        if (map['driverPaymentModes'] is Map) {
+          driverPaymentModes
+            ..clear()
+            ..addAll((map['driverPaymentModes'] as Map)
+                .map((k, v) => MapEntry('$k', '$v')));
         }
         cloudJwtToken = map['cloudJwtToken'] as String?;
         if (cloudJwtToken != null &&
@@ -3156,6 +3171,60 @@ class PosStore extends ChangeNotifier {
       return 0;
     }
     return zone.effectiveFeeFor(subtotal, freeAboveMru: freeDeliveryAboveMru);
+  }
+
+  // --- État Quotidien Livreurs & Règlement Fin de Journée ---
+  final List<Map<String, dynamic>> driverSettlements = [];
+  final Map<String, String> driverPaymentModes = {}; // key: driverId/name -> RESTAURANT_PAYS | CUSTOMER_PAYS
+
+  void setDriverPaymentMode(String driverKey, String mode) {
+    driverPaymentModes[driverKey.trim().toLowerCase()] = mode;
+    notifyListeners();
+  }
+
+  String driverPaymentModeFor(String driverKey) =>
+      driverPaymentModes[driverKey.trim().toLowerCase()] ?? 'RESTAURANT_PAYS';
+
+  /// Décaissement global fin de journée pour un livreur :
+  /// Enregistre automatiquement la dépense dans Comptabilité & Trésorerie (Espèces / Bankily / Sedad / etc.).
+  Future<String?> settleDriverDailyAccount({
+    required String driverName,
+    required double amountMru,
+    required String payMethod,
+    required int ordersCount,
+    required String dateIso,
+    String notes = '',
+  }) async {
+    if (amountMru <= 0) return 'Montant invalide (> 0 MRU requis).';
+    final err = await addRestoExpense(
+      category: 'Livraison / Coursiers',
+      label: 'Règlement Livreur $driverName ($ordersCount livr. · $dateIso)',
+      amountMru: amountMru,
+      includeTva: false,
+      payMethod: payMethod,
+      ref: 'LIV-$dateIso',
+      notes: notes.trim().isEmpty
+          ? 'État quotidien livreur réglé via $payMethod'
+          : notes.trim(),
+    );
+    if (err != null) return err;
+    driverSettlements.insert(0, {
+      'id': 'set-${DateTime.now().millisecondsSinceEpoch}',
+      'date': dateIso,
+      'driverName': driverName.trim(),
+      'amountMru': amountMru,
+      'payMethod': payMethod,
+      'ordersCount': ordersCount,
+      'notes': notes.trim(),
+      'paidAt': DateTime.now().toIso8601String(),
+    });
+    logAuditEvent(
+      action: 'REGLEMENT_LIVREUR',
+      comment:
+          '$driverName · ${amountMru.toStringAsFixed(0)} MRU ($payMethod) · $ordersCount livr. ($dateIso)',
+    );
+    notifyListeners();
+    return null;
   }
 
   void setDeliveryFeeEnabled(bool enabled) {

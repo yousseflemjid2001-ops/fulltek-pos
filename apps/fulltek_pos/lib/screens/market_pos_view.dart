@@ -106,24 +106,6 @@ class _MarketCartLine {
   double get lineVatMru => lineTotalTtc - lineTotalHt;
 }
 
-class _ParkedMarketTicket {
-  final String id;
-  final DateTime parkedAt;
-  final List<_MarketCartLine> lines;
-  final double discountPercent;
-
-  _ParkedMarketTicket({
-    required this.id,
-    required this.parkedAt,
-    required this.lines,
-    required this.discountPercent,
-  });
-
-  double get total =>
-      lines.fold<double>(0.0, (s, l) => s + l.lineTotalTtc) *
-      (1 - discountPercent / 100.0);
-}
-
 /// Full·Tek Market — Real Supermarket POS Register (Scanner EAN-13, Balances 20-29,
 /// Multi-Packs, Wholesale Tiers, Park/Recall Tickets, Rendu Monnaie & 80mm Receipt).
 class MarketPosView extends StatefulWidget {
@@ -142,7 +124,6 @@ class _MarketPosViewState extends State<MarketPosView> {
   final _cashReceivedFocus = FocusNode();
 
   final List<_MarketCartLine> _cart = [];
-  final List<_ParkedMarketTicket> _parked = [];
   String _selectedRayonId = 'WEIGHED'; // Priority: WEIGHED | ALL | <rayonId>
   String? _selectedLineId;
   String _keypadBuffer = '';
@@ -805,407 +786,411 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   void _parkCurrentTicket() {
     if (_cart.isEmpty) return;
+    final tk = _mkt.createParkedTicket(
+      _cart
+          .map((l) => MarketKioskTicketLine(
+                articleId: l.article.id,
+                articleName: l.displayLabel,
+                packagingBarcode: l.packaging?.barcode,
+                qty: l.qty,
+                unitPriceMru: l.effectiveUnitPriceMru,
+              ))
+          .toList(),
+      discountPercent: _discountPercent,
+    );
     setState(() {
-      _parked.insert(
-        0,
-        _ParkedMarketTicket(
-          id: 'ATT-${_parked.length + 1}',
-          parkedAt: DateTime.now(),
-          lines: List<_MarketCartLine>.from(_cart),
-          discountPercent: _discountPercent,
-        ),
-      );
       _cart.clear();
       _discountPercent = 0;
       _discountFixedMru = 0;
       _tenderedCashMru = 0;
+      _cashReceivedCtrl.clear();
     });
-    _toast('⏸️ Ticket mis en attente (F6).');
+    _toast('⏸️ Ticket ${tk.id} mis en attente (persisté) [F6].');
   }
 
   Future<void> _openParkedTicketsDialog() async {
     _mkt.syncKioskTicketsFromStorage(notify: false);
     final p = FullTekThemes.paletteOf(context);
+    int selectedIdx = 0;
+    int gridCols = 3;
+
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => Dialog(
-          backgroundColor: p.surface,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 860, maxHeight: 580),
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+        builder: (ctx, setDlg) {
+          final totalCount =
+              _mkt.kioskTickets.length + _mkt.parkedTickets.length;
+          if (totalCount > 0 && selectedIdx >= totalCount) {
+            selectedIdx = totalCount - 1;
+          }
+          if (selectedIdx < 0) selectedIdx = 0;
+
+          void recallAt(int idx) {
+            if (idx < 0 || idx >= totalCount) return;
+            if (idx < _mkt.kioskTickets.length) {
+              final brn = _mkt.kioskTickets[idx];
+              final consumed = _mkt.consumeKioskTicketByCode(brn.id);
+              Navigator.of(ctx).pop();
+              if (consumed != null) {
+                _loadKioskTicketIntoCart(consumed);
+              }
+              _scanFocus.requestFocus();
+            } else {
+              final pk = _mkt.parkedTickets[idx - _mkt.kioskTickets.length];
+              final consumed = _mkt.consumeParkedTicketById(pk.id);
+              Navigator.of(ctx).pop();
+              if (consumed != null) {
+                _loadKioskTicketIntoCart(consumed);
+                if (consumed.discountPercent > 0) {
+                  setState(() => _discountPercent = consumed.discountPercent);
+                }
+              }
+              _scanFocus.requestFocus();
+            }
+          }
+
+          return Focus(
+            autofocus: true,
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              final pk = ev.physicalKey;
+              if (lk == LogicalKeyboardKey.escape ||
+                  pk == PhysicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              if (totalCount == 0) return KeyEventResult.ignored;
+              if (lk == LogicalKeyboardKey.enter ||
+                  lk == LogicalKeyboardKey.numpadEnter ||
+                  pk == PhysicalKeyboardKey.enter ||
+                  pk == PhysicalKeyboardKey.numpadEnter) {
+                recallAt(selectedIdx);
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowRight ||
+                  pk == PhysicalKeyboardKey.arrowRight) {
+                setDlg(() => selectedIdx = (selectedIdx + 1) % totalCount);
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowLeft ||
+                  pk == PhysicalKeyboardKey.arrowLeft) {
+                setDlg(() =>
+                    selectedIdx = (selectedIdx - 1 + totalCount) % totalCount);
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowDown ||
+                  pk == PhysicalKeyboardKey.arrowDown) {
+                setDlg(() {
+                  final next = selectedIdx + gridCols;
+                  selectedIdx = next < totalCount ? next : selectedIdx;
+                });
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowUp ||
+                  pk == PhysicalKeyboardKey.arrowUp) {
+                setDlg(() {
+                  final prev = selectedIdx - gridCols;
+                  selectedIdx = prev >= 0 ? prev : selectedIdx;
+                });
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Dialog(
+              backgroundColor: p.surface,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18)),
+              child: ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: 860, maxHeight: 580),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(Icons.pause_circle_filled_rounded,
-                          color: Color(0xFFF59E0B), size: 26),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Tickets en attente (${_parked.length})',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 17,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              'Sélectionnez un client en attente pour reprendre son ticket, ajouter/modifier des articles et encaisser',
-                              style:
-                                  TextStyle(fontSize: 11.5, color: p.textMuted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        icon: Icon(Icons.close_rounded, color: p.textMuted),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 18),
-                  Expanded(
-                    child: (_parked.isEmpty && _mkt.kioskTickets.isEmpty)
-                        ? Center(
+                      Row(
+                        children: [
+                          const Icon(Icons.pause_circle_filled_rounded,
+                              color: Color(0xFFF59E0B), size: 26),
+                          const SizedBox(width: 10),
+                          Expanded(
                             child: Column(
-                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(Icons.receipt_long_outlined,
-                                    size: 52,
-                                    color: p.textMuted.withValues(alpha: 0.45)),
-                                const SizedBox(height: 10),
                                 Text(
-                                  'Aucun ticket en attente ou Borne.',
+                                  'Tickets en attente & Borne ($totalCount)',
                                   style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                      color: p.textPrimary),
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 17,
+                                    color: p.textPrimary,
+                                  ),
                                 ),
-                                const SizedBox(height: 4),
                                 Text(
-                                  'Utilisez « Mise en Attente » ou la « Borne Client (Scan & Go) ».',
+                                  'Utilisez les flèches ← ↑ ↓ → pour choisir puis Entrée ↵ pour reprendre en caisse',
                                   style: TextStyle(
-                                      color: p.textMuted, fontSize: 12),
+                                      fontSize: 11.5, color: p.textMuted),
                                 ),
                               ],
                             ),
-                          )
-                        : GridView.builder(
-                            gridDelegate:
-                                const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 280,
-                              mainAxisExtent: 158,
-                              crossAxisSpacing: 12,
-                              mainAxisSpacing: 12,
-                            ),
-                            itemCount: _mkt.kioskTickets.length + _parked.length,
-                            itemBuilder: (_, idx) {
-                              if (idx < _mkt.kioskTickets.length) {
-                                final brn = _mkt.kioskTickets[idx];
-                                final hh = brn.createdAt.hour
-                                    .toString()
-                                    .padLeft(2, '0');
-                                final mm = brn.createdAt.minute
-                                    .toString()
-                                    .padLeft(2, '0');
-                                return Material(
-                                  color: p.surfaceAlt,
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(14),
-                                    onTap: () {
-                                      final consumed =
-                                          _mkt.consumeKioskTicketByCode(brn.id);
-                                      Navigator.of(ctx).pop();
-                                      if (consumed != null) {
-                                        _loadKioskTicketIntoCart(consumed);
-                                      }
-                                      _scanFocus.requestFocus();
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                            color: const Color(0xFF06B6D4)
-                                                .withValues(alpha: 0.65),
-                                            width: 1.8),
-                                      ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 3),
-                                                decoration: BoxDecoration(
-                                                  color: const Color(0xFF06B6D4)
-                                                      .withValues(alpha: 0.18),
-                                                  borderRadius:
-                                                      BorderRadius.circular(7),
-                                                ),
-                                                child: Text(
-                                                  'BORNE ${brn.id}',
-                                                  style: const TextStyle(
-                                                    color: Color(0xFF0891B2),
-                                                    fontWeight: FontWeight.w900,
-                                                    fontSize: 11.5,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                '$hh:$mm · ${brn.lines.length} art.',
-                                                style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: p.textMuted),
-                                              ),
-                                              const Spacer(),
-                                              IconButton(
-                                                tooltip: 'Supprimer',
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                constraints:
-                                                    const BoxConstraints(),
-                                                padding: EdgeInsets.zero,
-                                                icon: Icon(
-                                                    Icons
-                                                        .delete_outline_rounded,
-                                                    size: 18,
-                                                    color: p.danger),
-                                                onPressed: () {
-                                                  _mkt.removeKioskTicket(
-                                                      brn.id);
-                                                  setDlg(() {});
-                                                },
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Expanded(
-                                            child: Text(
-                                              brn.lines
-                                                  .map((l) => l.articleName)
-                                                  .take(3)
-                                                  .join(' · '),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  color: p.textPrimary,
-                                                  fontWeight: FontWeight.w600),
-                                            ),
-                                          ),
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Text(
-                                                '${brn.totalMru.toStringAsFixed(0)} MRU',
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w900,
-                                                  fontSize: 16,
-                                                  color: Color(0xFF0891B2),
-                                                ),
-                                              ),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 5),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      const Color(0xFF06B6D4),
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: const Text(
-                                                  'Encaisser',
-                                                  style: TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 11.5,
-                                                    fontWeight: FontWeight.w900,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }
-                              final tk =
-                                  _parked[idx - _mkt.kioskTickets.length];
-                              final hh = tk.parkedAt.hour
-                                  .toString()
-                                  .padLeft(2, '0');
-                              final mm = tk.parkedAt.minute
-                                  .toString()
-                                  .padLeft(2, '0');
-                              return Material(
-                                color: p.surfaceAlt,
-                                borderRadius: BorderRadius.circular(14),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: () {
-                                    setState(() {
-                                      _cart
-                                        ..clear()
-                                        ..addAll(tk.lines);
-                                      _selectedLineId = _cart.isNotEmpty
-                                          ? _cart.first.lineId
-                                          : null;
-                                      _discountPercent = tk.discountPercent;
-                                      _parked.remove(tk);
-                                    });
-                                    Navigator.of(ctx).pop();
-                                    _scanFocus.requestFocus();
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                          color: const Color(0xFFF59E0B)
-                                              .withValues(alpha: 0.55),
-                                          width: 1.5),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFF59E0B)
-                                                    .withValues(alpha: 0.18),
-                                                borderRadius:
-                                                    BorderRadius.circular(7),
-                                              ),
-                                              child: Text(
-                                                tk.id,
-                                                style: const TextStyle(
-                                                  color: Color(0xFFD97706),
-                                                  fontWeight: FontWeight.w900,
-                                                  fontSize: 12,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              '$hh:$mm · ${tk.lines.length} art.',
-                                              style: TextStyle(
-                                                  fontSize: 11,
-                                                  color: p.textMuted),
-                                            ),
-                                            const Spacer(),
-                                            IconButton(
-                                              tooltip: 'Supprimer',
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              constraints:
-                                                  const BoxConstraints(),
-                                              padding: EdgeInsets.zero,
-                                              icon: Icon(
-                                                  Icons.delete_outline_rounded,
-                                                  size: 18,
-                                                  color: p.danger),
-                                              onPressed: () {
-                                                setState(
-                                                    () => _parked.remove(tk));
-                                                setDlg(() {});
-                                              },
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Expanded(
-                                          child: Text(
-                                            tk.lines
-                                                .map((l) => l.displayLabel)
-                                                .take(3)
-                                                .join(' · '),
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                                fontSize: 11.5,
-                                                color: p.textPrimary,
-                                                fontWeight: FontWeight.w600),
-                                          ),
-                                        ),
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Text(
-                                              '${tk.total.toStringAsFixed(0)} MRU',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 16,
-                                                color: p.primary,
-                                              ),
-                                            ),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 10,
-                                                      vertical: 5),
-                                              decoration: BoxDecoration(
-                                                color: p.primary,
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                              ),
-                                              child: Text(
-                                                'Reprendre',
-                                                style: TextStyle(
-                                                  color: p.onPrimary,
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w900,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
                           ),
+                          IconButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: Icon(Icons.close_rounded, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 18),
+                      Expanded(
+                        child: totalCount == 0
+                            ? Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.receipt_long_outlined,
+                                        size: 52,
+                                        color:
+                                            p.textMuted.withValues(alpha: 0.45)),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      'Aucun ticket en attente ou Borne.',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 14,
+                                          color: p.textPrimary),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Utilisez « Mise en Attente [F6] » ou la « Borne Client (Scan & Go) ».',
+                                      style: TextStyle(
+                                          color: p.textMuted, fontSize: 12),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : LayoutBuilder(
+                                builder: (_, constraints) {
+                                  gridCols = (constraints.maxWidth / 270)
+                                      .floor()
+                                      .clamp(1, 3);
+                                  return GridView.builder(
+                                    gridDelegate:
+                                        SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: gridCols,
+                                      mainAxisExtent: 158,
+                                      crossAxisSpacing: 12,
+                                      mainAxisSpacing: 12,
+                                    ),
+                                    itemCount: totalCount,
+                                    itemBuilder: (_, idx) {
+                                      final isFocused = idx == selectedIdx;
+                                      final isKiosk =
+                                          idx < _mkt.kioskTickets.length;
+                                      final tk = isKiosk
+                                          ? _mkt.kioskTickets[idx]
+                                          : _mkt.parkedTickets[
+                                              idx - _mkt.kioskTickets.length];
+                                      final hh = tk.createdAt.hour
+                                          .toString()
+                                          .padLeft(2, '0');
+                                      final mm = tk.createdAt.minute
+                                          .toString()
+                                          .padLeft(2, '0');
+                                      final accent = isKiosk
+                                          ? const Color(0xFF06B6D4)
+                                          : const Color(0xFFF59E0B);
+                                      final accentDark = isKiosk
+                                          ? const Color(0xFF0891B2)
+                                          : const Color(0xFFD97706);
+
+                                      return Material(
+                                        color: isFocused
+                                            ? accent.withValues(alpha: 0.14)
+                                            : p.surfaceAlt,
+                                        borderRadius: BorderRadius.circular(14),
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          onTap: () => recallAt(idx),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
+                                                color: isFocused
+                                                    ? accent
+                                                    : accent.withValues(
+                                                        alpha: 0.45),
+                                                width: isFocused ? 2.6 : 1.4,
+                                              ),
+                                              boxShadow: isFocused
+                                                  ? [
+                                                      BoxShadow(
+                                                        color: accent
+                                                            .withValues(
+                                                                alpha: 0.28),
+                                                        blurRadius: 10,
+                                                        offset:
+                                                            const Offset(0, 3),
+                                                      ),
+                                                    ]
+                                                  : null,
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 3),
+                                                      decoration: BoxDecoration(
+                                                        color: accent.withValues(
+                                                            alpha: 0.18),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(7),
+                                                      ),
+                                                      child: Text(
+                                                        isKiosk
+                                                            ? 'BORNE ${tk.id}'
+                                                            : tk.id,
+                                                        style: TextStyle(
+                                                          color: accentDark,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          fontSize: 11.5,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                      '$hh:$mm · ${tk.lines.length} art.',
+                                                      style: TextStyle(
+                                                          fontSize: 11,
+                                                          color: p.textMuted),
+                                                    ),
+                                                    const Spacer(),
+                                                    IconButton(
+                                                      tooltip: 'Supprimer',
+                                                      visualDensity:
+                                                          VisualDensity.compact,
+                                                      constraints:
+                                                          const BoxConstraints(),
+                                                      padding: EdgeInsets.zero,
+                                                      icon: Icon(
+                                                          Icons
+                                                              .delete_outline_rounded,
+                                                          size: 18,
+                                                          color: p.danger),
+                                                      onPressed: () {
+                                                        if (isKiosk) {
+                                                          _mkt.removeKioskTicket(
+                                                              tk.id);
+                                                        } else {
+                                                          _mkt.removeParkedTicket(
+                                                              tk.id);
+                                                        }
+                                                        setDlg(() {});
+                                                      },
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    tk.lines
+                                                        .map((l) =>
+                                                            l.articleName)
+                                                        .take(3)
+                                                        .join(' · '),
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        color: p.textPrimary,
+                                                        fontWeight:
+                                                            FontWeight.w600),
+                                                  ),
+                                                ),
+                                                Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment
+                                                          .spaceBetween,
+                                                  children: [
+                                                    Text(
+                                                      '${tk.totalMru.toStringAsFixed(0)} MRU',
+                                                      style: TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        fontSize: 16,
+                                                        color: isKiosk
+                                                            ? accentDark
+                                                            : p.primary,
+                                                      ),
+                                                    ),
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 10,
+                                                          vertical: 5),
+                                                      decoration: BoxDecoration(
+                                                        color: isFocused
+                                                            ? const Color(
+                                                                0xFF10B981)
+                                                            : (isKiosk
+                                                                ? accent
+                                                                : p.primary),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                      ),
+                                                      child: Text(
+                                                        isFocused
+                                                            ? 'Reprendre ↵'
+                                                            : (isKiosk
+                                                                ? 'Encaisser'
+                                                                : 'Reprendre'),
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize: 11.5,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Fermer [Échap]'),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: const Text('Fermer'),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -4839,7 +4824,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                         child: _funcBtn(
                           icon: Icons.history_rounded,
                           label:
-                              'Rappel (${_parked.length + _mkt.kioskTickets.length}) [F7]',
+                              'Rappel (${_mkt.parkedTickets.length + _mkt.kioskTickets.length}) [F7]',
                           color: const Color(0xFF8B5CF6),
                           onTap: _openParkedTicketsDialog,
                           compact: true,

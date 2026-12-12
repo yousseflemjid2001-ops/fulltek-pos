@@ -17,8 +17,10 @@ class MarketStore extends ChangeNotifier {
   final List<MarketPromotion> promotions = [];
   final List<MarketInventorySession> inventorySessions = [];
   final List<MarketKioskTicket> kioskTickets = [];
+  final List<MarketKioskTicket> parkedTickets = [];
   final List<MarketVoidLog> voidLogs = [];
   int _kioskSeq = 1001;
+  int _parkedSeq = 1;
   String posInputMode = 'TOUCH'; // 'TOUCH' | 'KEYBOARD' (sans écran tactile)
 
   bool get isKeyboardMode => posInputMode == 'KEYBOARD';
@@ -228,6 +230,18 @@ class MarketStore extends ChangeNotifier {
                   .map((e) => MarketKioskTicket.fromJson(
                       Map<String, dynamic>.from(e))));
           }
+          if (m['parkedSeq'] is num) {
+            _parkedSeq = (m['parkedSeq'] as num).toInt();
+          }
+          final pkList = m['parkedTickets'];
+          if (pkList is List) {
+            parkedTickets
+              ..clear()
+              ..addAll(pkList
+                  .whereType<Map>()
+                  .map((e) => MarketKioskTicket.fromJson(
+                      Map<String, dynamic>.from(e))));
+          }
         }
       }
     } catch (_) {
@@ -256,6 +270,9 @@ class MarketStore extends ChangeNotifier {
           'posInputMode': posInputMode,
           'kioskSeq': _kioskSeq,
           'kioskTickets': kioskTickets.take(100).map((e) => e.toJson()).toList(),
+          'parkedSeq': _parkedSeq,
+          'parkedTickets':
+              parkedTickets.take(100).map((e) => e.toJson()).toList(),
         }),
       );
       _saveKioskTickets();
@@ -1270,6 +1287,41 @@ class MarketStore extends ChangeNotifier {
     syncKioskTicketsFromStorage(notify: false);
     kioskTickets.removeWhere((t) => t.id == id);
     _saveKioskTickets();
+    _save();
+    notifyListeners();
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // MISE EN ATTENTE CAISSE MARKET (PERSISTÉE ENTRE ÉCRANS & RECHARGEMENTS)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  MarketKioskTicket createParkedTicket(
+    List<MarketKioskTicketLine> lines, {
+    double discountPercent = 0.0,
+  }) {
+    final tk = MarketKioskTicket(
+      id: 'ATT-${_parkedSeq++}',
+      createdAt: DateTime.now(),
+      lines: List<MarketKioskTicketLine>.from(lines),
+      discountPercent: discountPercent,
+    );
+    parkedTickets.insert(0, tk);
+    _save();
+    notifyListeners();
+    return tk;
+  }
+
+  MarketKioskTicket? consumeParkedTicketById(String id) {
+    final idx = parkedTickets.indexWhere((t) => t.id == id);
+    if (idx == -1) return null;
+    final tk = parkedTickets.removeAt(idx);
+    _save();
+    notifyListeners();
+    return tk;
+  }
+
+  void removeParkedTicket(String id) {
+    parkedTickets.removeWhere((t) => t.id == id);
     _save();
     notifyListeners();
   }

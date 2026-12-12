@@ -18,6 +18,7 @@ import '../widgets/whatsapp_share_chooser.dart';
 import 'accounting_capital_panel.dart';
 import 'accounting_suite_panel.dart';
 import 'closing_z_view.dart';
+import 'delivery_drivers_view.dart';
 import 'market_catalog_view.dart';
 import 'menu_stock_view.dart';
 import 'multi_depot_panel.dart';
@@ -272,6 +273,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             permission: PosPermission.boKarni,
             view: UnifiedCrmView(store: store),
           ),
+          if (!isMarketMode)
+            (
+              id: 'delivery_drivers',
+              categoryKey: 'ventes',
+              label: tr('Livreurs & État Quotidien', 'السائقون والتسوية اليومية', 'Drivers & Daily Payout'),
+              icon: Icons.delivery_dining_rounded,
+              permission: PosPermission.boSalesJournal,
+              view: DeliveryDriversView(store: store),
+            ),
           if (!isMarketMode)
             (
               id: 'qr_menu',
