@@ -147,6 +147,8 @@ class _MarketPosViewState extends State<MarketPosView> {
   double _discountFixedMru = 0.0;
   double _tenderedCashMru = 0.0;
   int _ticketSeq = 1001;
+  String? _lastReceiptText;
+  String? _lastReceiptNumber;
 
   MarketStore get _mkt => widget.store.market;
 
@@ -1911,6 +1913,8 @@ class _MarketPosViewState extends State<MarketPosView> {
     ].join('\n');
 
     setState(() {
+      _lastReceiptText = receiptText;
+      _lastReceiptNumber = ticketNo;
       _cart.clear();
       _discountPercent = 0;
       _discountFixedMru = 0;
@@ -1960,6 +1964,64 @@ class _MarketPosViewState extends State<MarketPosView> {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Client suivant'),
+          ),
+        ],
+      ),
+    );
+    _scanFocus.requestFocus();
+  }
+
+  /// Réimprime le dernier ticket encaissé (80mm + aperçu) — [Ctrl+P] ou bouton écran principal.
+  Future<void> _reprintLastTicket() async {
+    if (_lastReceiptText == null || _lastReceiptText!.trim().isEmpty) {
+      _toast('Aucun ticket encaissé à réimprimer dans cette session.',
+          isError: true);
+      return;
+    }
+    final duplicateText =
+        '*** DUPLICATA / REIMPRESSION ***\n$_lastReceiptText';
+    await widget.store.sendDirectPrintJob(
+      stationKey: 'CAISSE',
+      text: duplicateText,
+    );
+    if (!mounted) return;
+    final p = FullTekThemes.paletteOf(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Row(
+          children: [
+            Icon(Icons.print_rounded, color: p.primary),
+            const SizedBox(width: 8),
+            Text('Réimpression ${_lastReceiptNumber ?? 'Dernier Ticket'}'),
+          ],
+        ),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: p.surfaceAlt,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.border),
+              ),
+              child: SelectableText(
+                duplicateText,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fermer'),
           ),
         ],
       ),
@@ -3033,6 +3095,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       ('Alt + 3', 'Encaissement rapide Masrivi'),
       ('Alt + 4', 'Encaissement rapide BIM-Bank'),
       ('Alt + 5', 'Encaissement rapide Click / Carte'),
+      ('Ctrl + P', 'Réimprimer le dernier ticket encaissé'),
     ];
     await showDialog<void>(
       context: context,
@@ -3179,6 +3242,8 @@ class _MarketPosViewState extends State<MarketPosView> {
         const SingleActivator(LogicalKeyboardKey.digit5, alt: true): () {
           if (_cart.isNotEmpty) _completeMarketCheckout('Carte / Click');
         },
+        const SingleActivator(LogicalKeyboardKey.keyP, control: true):
+            _reprintLastTicket,
       },
       child: Focus(
         autofocus: false,
@@ -4359,39 +4424,30 @@ class _MarketPosViewState extends State<MarketPosView> {
                           ),
                   ),
                   const SizedBox(height: 8),
-                  // Opérations Trésorerie directes depuis la Caisse Market
+                  // Bouton unique Règlements (Client/Fournisseur/Dépense) + Imprimer Dernier Ticket
                   Row(
                     children: [
                       Expanded(
                         child: _funcBtn(
-                          icon: Icons.person_outline_rounded,
-                          label: 'Règl. Client',
+                          icon: Icons.account_balance_wallet_rounded,
+                          label: 'Règlements',
                           color: const Color(0xFF059669),
                           onTap: () => _openMarketTreasuryDialog(0),
                           compact: true,
-                          height: 34,
+                          height: 36,
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: _funcBtn(
-                          icon: Icons.local_shipping_outlined,
-                          label: 'Règl. Fourn.',
+                          icon: Icons.print_rounded,
+                          label: 'Dernier Ticket',
                           color: const Color(0xFF0284C7),
-                          onTap: () => _openMarketTreasuryDialog(1),
+                          onTap: _lastReceiptText == null
+                              ? null
+                              : _reprintLastTicket,
                           compact: true,
-                          height: 34,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.money_off_rounded,
-                          label: 'Dépense',
-                          color: const Color(0xFFD97706),
-                          onTap: () => _openMarketTreasuryDialog(2),
-                          compact: true,
-                          height: 34,
+                          height: 36,
                         ),
                       ),
                     ],
