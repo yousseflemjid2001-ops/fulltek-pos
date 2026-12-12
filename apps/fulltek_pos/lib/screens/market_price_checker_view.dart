@@ -140,63 +140,118 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Top Bar
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: p.primary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(Icons.price_check_rounded, color: p.primary, size: 28),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.store.tenantName.isNotEmpty
-                          ? '${widget.store.tenantName} · Identificateur des Prix'
-                          : 'Afficheur Identificateur des Prix · عارض الأسعار',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      'Borne Poteau Rayon · Scannez un produit pour vérifier son prix et ses promotions · امسح المنتج لمعرفة السعر',
-                      style: TextStyle(fontSize: 12, color: p.textMuted),
-                    ),
-                  ],
-                ),
-              ),
-              if (!widget.isStandaloneKiosk) ...[
-                OutlinedButton.icon(
-                  onPressed: () {
-                    const poleUrl = 'https://market.full-tek.com/?mode=pricechecker';
-                    Clipboard.setData(const ClipboardData(text: poleUrl));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'URL Borne Poteau copiée : $poleUrl (à ouvrir en plein écran F11 sur vos mini-écrans rayon)',
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.link_rounded, size: 17),
-                  label: const Text('Copier URL Borne Poteau'),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: widget.onExit,
-                  icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                  label: const Text('Retour Caisse'),
+          // En-tête présentable avec Logo Magasin (configurable dans Back-Office ERP)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
                 ),
               ],
-            ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  height: 54,
+                  constraints:
+                      const BoxConstraints(minWidth: 64, maxWidth: 160),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: widget.store.receiptLogoDataUrl.trim().isNotEmpty
+                        ? Colors.white
+                        : p.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: widget.store.receiptLogoDataUrl.trim().isNotEmpty
+                          ? p.border
+                          : p.primary.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Center(
+                    child: widget.store.receiptLogoDataUrl.trim().isNotEmpty
+                        ? _buildBrandLogoImage(maxHeight: 42)
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.storefront_rounded,
+                                  color: p.primary, size: 24),
+                              const SizedBox(width: 6),
+                              Text(
+                                widget.store.tenantName.trim().isNotEmpty
+                                    ? widget.store.tenantName.trim()
+                                    : 'MARKET',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                  color: p.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.store.tenantName.isNotEmpty
+                            ? 'عارض الأسعار · ${widget.store.tenantName} · Identificateur des Prix'
+                            : 'عارض الأسعار · Afficheur Identificateur des Prix',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        'امسح المنتج لمعرفة السعر والعروض · Scannez un produit pour vérifier son prix et ses promotions',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!widget.isStandaloneKiosk) ...[
+                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      const poleUrl =
+                          'https://market.full-tek.com/?mode=pricechecker';
+                      Clipboard.setData(const ClipboardData(text: poleUrl));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'URL Borne Poteau copiée : $poleUrl (à ouvrir en plein écran F11 sur vos mini-écrans rayon)',
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.link_rounded, size: 17),
+                    label: const Text('Copier URL Borne Poteau'),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: widget.onExit,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                    label: const Text('Retour Caisse'),
+                  ),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           // Big Always-Focused Scanner Input
