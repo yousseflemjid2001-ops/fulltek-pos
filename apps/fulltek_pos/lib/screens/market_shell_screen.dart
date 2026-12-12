@@ -26,6 +26,7 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
   /// pos | catalog | ops | closing | backoffice
   String _section = 'pos';
   int _opsTabIndex = 0;
+  String? _backOfficeInitialSectionId;
 
   @override
   void initState() {
@@ -56,10 +57,11 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
     };
   }
 
-  void _navigateTo(String section, {int opsTab = 0}) {
+  void _navigateTo(String section, {int opsTab = 0, String? boSectionId}) {
     setState(() {
       _section = section;
       _opsTabIndex = opsTab;
+      _backOfficeInitialSectionId = boSectionId;
     });
   }
 
@@ -478,7 +480,108 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
+                // 1-Click Clôture X / Z de Caisse
+                Tooltip(
+                  message: isAr
+                      ? 'تقرير X وإغلاق الصندوق Z'
+                      : 'Rapport X & Clôture Z de Caisse',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _navigateTo(
+                        _section == 'closing' ? 'pos' : 'closing'),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _section == 'closing'
+                            ? const Color(0xFF14B8A6)
+                            : const Color(0xFF14B8A6).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFF14B8A6)
+                              .withValues(alpha: _section == 'closing' ? 1.0 : 0.55),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.receipt_long_rounded,
+                            color: _section == 'closing'
+                                ? Colors.white
+                                : const Color(0xFF0D9488),
+                            size: 16,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isAr ? 'إغلاق X / Z' : 'X / Z',
+                            style: TextStyle(
+                              color: _section == 'closing'
+                                  ? Colors.white
+                                  : const Color(0xFF0D9488),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // 1-Click Comptes, Profils & Droits d'accès (RBAC)
+                Tooltip(
+                  message: isAr
+                      ? 'إدارة الحسابات والمستخدمين وصلاحيات الدخول'
+                      : 'Gestion des Comptes, Utilisateurs, Badges & Droits d’accès',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _navigateTo('backoffice',
+                        boSectionId: 'team_fiscal'),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: (_section == 'backoffice' &&
+                                _backOfficeInitialSectionId == 'team_fiscal')
+                            ? const Color(0xFF7C3AED)
+                            : const Color(0xFF7C3AED).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFF7C3AED).withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.manage_accounts_rounded,
+                            color: (_section == 'backoffice' &&
+                                    _backOfficeInitialSectionId == 'team_fiscal')
+                                ? Colors.white
+                                : const Color(0xFF7C3AED),
+                            size: 16,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isAr ? 'الحسابات والصلاحيات' : 'Comptes & Droits',
+                            style: TextStyle(
+                              color: (_section == 'backoffice' &&
+                                      _backOfficeInitialSectionId ==
+                                          'team_fiscal')
+                                  ? Colors.white
+                                  : const Color(0xFF7C3AED),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 // Theme / Colors Switcher (5 Full·Tek themes)
                 PopupMenuButton<FullTekThemeId>(
                   key: const Key('market_theme_menu'),
@@ -693,7 +796,11 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                   store: store,
                   onExit: () => _navigateTo('pos'),
                 ),
-              _ => BackOfficeScreen(store: store),
+              _ => BackOfficeScreen(
+                  store: store,
+                  initialSectionId: _backOfficeInitialSectionId,
+                  onBackToPos: () => _navigateTo('pos'),
+                ),
             },
           ),
         ],

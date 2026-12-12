@@ -47,11 +47,15 @@ import 'unified_crm_view.dart';
 class BackOfficeScreen extends StatefulWidget {
   final PosStore store;
   final StaffMember? operatorStaff;
+  final String? initialSectionId;
+  final VoidCallback? onBackToPos;
 
   const BackOfficeScreen({
     super.key,
     required this.store,
     this.operatorStaff,
+    this.initialSectionId,
+    this.onBackToPos,
   });
 
   @override
@@ -60,6 +64,7 @@ class BackOfficeScreen extends StatefulWidget {
 
 class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _sectionIndex = 0;
+  String? _appliedInitialSectionId;
   String _salesQuery = '';
   int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto, 3 = Mouvements & Retours Stock
   int _financeSubTab = 0; // 0 = Comptes Tiers (411/401), 1 = Paie & Prêts (421)
@@ -463,6 +468,16 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         final effectiveSections =
             sections.isNotEmpty ? sections : [allSections.first];
 
+        if (widget.initialSectionId != null &&
+            widget.initialSectionId != _appliedInitialSectionId) {
+          final targetIdx = effectiveSections
+              .indexWhere((s) => s.id == widget.initialSectionId);
+          _appliedInitialSectionId = widget.initialSectionId;
+          if (targetIdx != -1) {
+            _sectionIndex = targetIdx;
+          }
+        }
+
         final safeIdx = _sectionIndex.clamp(0, effectiveSections.length - 1);
         final activeSec = effectiveSections[safeIdx];
         final activeCatKey = activeSec.categoryKey;
@@ -825,7 +840,13 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10)),
                     ),
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: () {
+                      if (widget.onBackToPos != null) {
+                        widget.onBackToPos!();
+                      } else {
+                        Navigator.of(context).pop();
+                      }
+                    },
                     icon: const Icon(Icons.point_of_sale_rounded, size: 17),
                     label: Text(
                       isAr ? 'العودة إلى الصندوق' : 'Retour à la Caisse',
