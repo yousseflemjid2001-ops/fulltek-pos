@@ -60,7 +60,6 @@ class BackOfficeScreen extends StatefulWidget {
 
 class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _sectionIndex = 0;
-  final Set<String> _collapsedNavCategories = {};
   String _salesQuery = '';
   int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto, 3 = Mouvements & Retours Stock
   int _financeSubTab = 0; // 0 = Comptes Tiers (411/401), 1 = Paie & Prêts (421)
@@ -465,206 +464,251 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             sections.isNotEmpty ? sections : [allSections.first];
 
         final safeIdx = _sectionIndex.clamp(0, effectiveSections.length - 1);
+        final activeSec = effectiveSections[safeIdx];
+        final activeCatKey = activeSec.categoryKey;
+        final activeCat = navCategories.firstWhere(
+          (c) => c.key == activeCatKey,
+          orElse: () => navCategories.first,
+        );
 
-        Widget buildSidebar() {
+        final visibleCats = <({
+          ({String key, String label, IconData icon, Color accent}) cat,
+          List<({int idx, dynamic sec})> items,
+        })>[];
+        for (final cat in navCategories) {
+          final catItems = <({int idx, dynamic sec})>[];
+          for (var i = 0; i < effectiveSections.length; i++) {
+            if (effectiveSections[i].categoryKey == cat.key) {
+              catItems.add((idx: i, sec: effectiveSections[i]));
+            }
+          }
+          if (catItems.isNotEmpty) {
+            visibleCats.add((cat: cat, items: catItems));
+          }
+        }
+
+        void selectSection(int idx, dynamic s) {
+          setState(() {
+            _sectionIndex = idx;
+            if (s.id == 'merchandise_direct') {
+              _recipesSubTab = 2;
+            } else if (s.id == 'recipes_foodcost' && _recipesSubTab == 2) {
+              _recipesSubTab = 0;
+            }
+          });
+        }
+
+        Widget buildCategoryButton(
+          ({String key, String label, IconData icon, Color accent}) cat,
+          List<({int idx, dynamic sec})> items,
+        ) {
+          final isSelected = cat.key == activeCatKey;
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(13),
+              onTap: () {
+                if (!isSelected && items.isNotEmpty) {
+                  selectSection(items.first.idx, items.first.sec);
+                }
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                height: 54,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  gradient: isSelected
+                      ? LinearGradient(
+                          colors: [
+                            cat.accent,
+                            Color.lerp(cat.accent, Colors.black, 0.22)!,
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        )
+                      : null,
+                  color: isSelected ? null : p.surface,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: isSelected ? cat.accent : p.border,
+                    width: isSelected ? 1.5 : 1,
+                  ),
+                  boxShadow: isSelected
+                      ? [
+                          BoxShadow(
+                            color: cat.accent.withValues(alpha: 0.28),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? Colors.white.withValues(alpha: 0.22)
+                            : cat.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(
+                        cat.icon,
+                        size: 19,
+                        color: isSelected ? Colors.white : cat.accent,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            cat.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.2,
+                              color: isSelected ? Colors.white : p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${items.length} ${items.length > 1 ? tr('modules', 'وحدات', 'modules') : tr('module', 'وحدة', 'module')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: isSelected
+                                  ? Colors.white.withValues(alpha: 0.85)
+                                  : p.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        Widget buildTopRibbon() {
+          final activeGroup = visibleCats.firstWhere(
+            (g) => g.cat.key == activeCatKey,
+            orElse: () => visibleCats.first,
+          );
           return Container(
-            width: 262,
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             decoration: BoxDecoration(
-              color: const Color(0xFF0F172A),
-              border: Border(right: BorderSide(color: p.border)),
+              color: p.surfaceAlt,
+              border: Border(bottom: BorderSide(color: p.border)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                if (wide)
+                  Row(
                     children: [
-                      const FullTekLogo(
-                        size: 30,
-                        variant: 'Resto',
-                        animate: false,
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF7C3AED).withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                              color: const Color(0xFF7C3AED)
-                                  .withValues(alpha: 0.5)),
-                        ),
-                        child: const Text(
-                          'BACK-OFFICE ERP PRO',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.8,
-                            color: Color(0xFFC4B5FD),
+                      for (var i = 0; i < visibleCats.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(
+                          child: buildCategoryButton(
+                            visibleCats[i].cat,
+                            visibleCats[i].items,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        store.tenantName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                      if (actor != null)
-                        Text(
-                          '${actor.name} · ${actor.role.label(store.lang)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        ),
+                      ],
                     ],
+                  )
+                else
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < visibleCats.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          SizedBox(
+                            width: 195,
+                            child: buildCategoryButton(
+                              visibleCats[i].cat,
+                              visibleCats[i].items,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                ),
-                const Divider(height: 1, color: Color(0xFF1E293B)),
-                Expanded(
-                  child: ListView(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
                     children: [
-                      for (final cat in navCategories)
-                        ...() {
-                          final catItems = <({int idx, dynamic sec})>[];
-                          for (var i = 0; i < effectiveSections.length; i++) {
-                            if (effectiveSections[i].categoryKey == cat.key) {
-                              catItems.add((idx: i, sec: effectiveSections[i]));
-                            }
-                          }
-                          if (catItems.isEmpty) return const <Widget>[];
-                          final collapsed =
-                              _collapsedNavCategories.contains(cat.key);
-                          final hasActive =
-                              catItems.any((e) => e.idx == safeIdx);
-                          return <Widget>[
-                            InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () => setState(() {
-                                if (collapsed) {
-                                  _collapsedNavCategories.remove(cat.key);
-                                } else {
-                                  _collapsedNavCategories.add(cat.key);
-                                }
-                              }),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(8, 10, 6, 5),
+                      for (var i = 0; i < activeGroup.items.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        () {
+                          final entry = activeGroup.items[i];
+                          final s = entry.sec;
+                          final isSubActive = entry.idx == safeIdx;
+                          return Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              key: Key('bo_nav_${s.id}'),
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => selectSection(entry.idx, s),
+                              child: Container(
+                                height: 35,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12),
+                                decoration: BoxDecoration(
+                                  color: isSubActive
+                                      ? activeCat.accent
+                                      : p.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isSubActive
+                                        ? activeCat.accent
+                                        : p.border,
+                                  ),
+                                ),
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(cat.icon, size: 13.5, color: cat.accent),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        cat.label,
-                                        style: TextStyle(
-                                          fontSize: 10.2,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 0.9,
-                                          color: hasActive
-                                              ? cat.accent
-                                              : const Color(0xFF94A3B8),
-                                        ),
-                                      ),
-                                    ),
                                     Icon(
-                                      collapsed
-                                          ? Icons.chevron_right_rounded
-                                          : Icons.expand_more_rounded,
+                                      s.icon,
                                       size: 16,
-                                      color: const Color(0xFF64748B),
+                                      color: isSubActive
+                                          ? Colors.white
+                                          : activeCat.accent,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      s.label,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: isSubActive
+                                            ? FontWeight.w900
+                                            : FontWeight.w700,
+                                        color: isSubActive
+                                            ? Colors.white
+                                            : p.textPrimary,
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
                             ),
-                            if (!collapsed)
-                              ...catItems.map((entry) {
-                                final s = entry.sec;
-                                final idx = entry.idx;
-                                final active = idx == safeIdx;
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 2),
-                                  child: ListTile(
-                                    key: Key('bo_nav_${s.id}'),
-                                    dense: true,
-                                    visualDensity:
-                                        const VisualDensity(vertical: -1),
-                                    selected: active,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(9),
-                                      side: active
-                                          ? BorderSide(
-                                              color: cat.accent
-                                                  .withValues(alpha: 0.45))
-                                          : BorderSide.none,
-                                    ),
-                                    selectedTileColor:
-                                        cat.accent.withValues(alpha: 0.16),
-                                    leading: Icon(
-                                      s.icon,
-                                      size: 17,
-                                      color: active
-                                          ? cat.accent
-                                          : const Color(0xFF94A3B8),
-                                    ),
-                                    title: Text(
-                                      s.label,
-                                      style: TextStyle(
-                                        fontSize: 12.2,
-                                        fontWeight: active
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
-                                        color: active
-                                            ? Colors.white
-                                            : const Color(0xFFCBD5E1),
-                                      ),
-                                    ),
-                                    onTap: () {
-                                      setState(() {
-                                        _sectionIndex = idx;
-                                        if (s.id == 'merchandise_direct') {
-                                          _recipesSubTab = 2;
-                                        } else if (s.id == 'recipes_foodcost' &&
-                                            _recipesSubTab == 2) {
-                                          _recipesSubTab = 0;
-                                        }
-                                      });
-                                      if (!wide) Navigator.of(context).pop();
-                                    },
-                                  ),
-                                );
-                              }),
-                          ];
+                          );
                         }(),
+                      ],
                     ],
-                  ),
-                ),
-                const Divider(height: 1, color: Color(0xFF1E293B)),
-                Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: OutlinedButton.icon(
-                    key: const Key('bo_back_to_pos_btn'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xFF334155)),
-                      padding: const EdgeInsets.symmetric(vertical: 11),
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.point_of_sale_rounded, size: 17),
-                    label: Text(isAr ? 'العودة إلى الصندوق' : 'Retour à la Caisse'),
                   ),
                 ),
               ],
@@ -677,60 +721,130 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             visualDensity: VisualDensity.compact,
           ),
           child: Scaffold(
-          appBar: AppBar(
-            backgroundColor: p.headerBg,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            shape: Border(bottom: BorderSide(color: p.border)),
-            title: Text(
-              'Back-Office · ${effectiveSections[safeIdx].label}',
-              style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 15.5,
-                  color: p.textPrimary),
-            ),
-            actions: [
-              if (store.isLoadingBackOffice)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              backgroundColor: p.headerBg,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              shape: Border(bottom: BorderSide(color: p.border)),
+              titleSpacing: 14,
+              title: Row(
+                children: [
+                  FullTekLogo(
+                    size: 26,
+                    variant: isMarketMode ? 'Market' : 'Resto',
+                    animate: false,
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: activeCat.accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                          color: activeCat.accent.withValues(alpha: 0.45)),
+                    ),
+                    child: Text(
+                      'BACK-OFFICE ERP',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.6,
+                        color: activeCat.accent,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${store.tenantName} · ${activeSec.label}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (wide && actor != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Text(
+                        '${actor.name} · ${actor.role.label(store.lang)}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: p.textMuted,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              actions: [
+                if (store.isLoadingBackOffice)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: OwnerNotificationBellButton(store: store),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Synchroniser avec le serveur',
+                  onPressed: () {
+                    store.fetchCloudCatalog();
+                    store.fetchBackOfficeData();
+                    store.fetchOwnerNotifications();
+                  },
+                  icon: Icon(Icons.sync_rounded, color: p.textPrimary),
+                ),
+                const SizedBox(width: 6),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: FilledButton.icon(
+                    key: const Key('bo_back_to_pos_btn'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.point_of_sale_rounded, size: 17),
+                    label: Text(
+                      isAr ? 'العودة إلى الصندوق' : 'Retour à la Caisse',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 12.5),
+                    ),
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: OwnerNotificationBellButton(store: store),
-              ),
-              const SizedBox(width: 6),
-              IconButton(
-                tooltip: 'Synchroniser avec le serveur',
-                onPressed: () {
-                  store.fetchCloudCatalog();
-                  store.fetchBackOfficeData();
-                  store.fetchOwnerNotifications();
-                },
-                icon: Icon(Icons.sync_rounded, color: p.textPrimary),
-              ),
-              const SizedBox(width: 6),
-            ],
+                const SizedBox(width: 12),
+              ],
+            ),
+            body: Column(
+              children: [
+                OwnerNotificationBanner(store: store),
+                buildTopRibbon(),
+                Expanded(child: effectiveSections[safeIdx].view),
+              ],
+            ),
           ),
-          drawer: wide ? null : Drawer(child: buildSidebar()),
-          body: Column(
-            children: [
-              OwnerNotificationBanner(store: store),
-              Expanded(
-                child: Row(
-                  children: [
-                    if (wide) buildSidebar(),
-                    Expanded(child: effectiveSections[safeIdx].view),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
         );
       },
     );
