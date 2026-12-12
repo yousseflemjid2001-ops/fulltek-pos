@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -154,6 +155,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   bool _cfdShowingQr = false;
   String _lastCfdSig = '';
   DateTime? _cfdPaidUntil;
+  Timer? _kioskSyncTimer;
 
   MarketStore get _mkt => widget.store.market;
 
@@ -211,10 +213,15 @@ class _MarketPosViewState extends State<MarketPosView> {
     if (_mkt.isKeyboardMode) {
       TouchKeyboardController.instance.setAutoOpen(false);
     }
+    _mkt.syncKioskTicketsFromStorage(notify: false);
+    _kioskSyncTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) _mkt.syncKioskTicketsFromStorage();
+    });
   }
 
   @override
   void dispose() {
+    _kioskSyncTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _mkt.removeListener(_onStoreChanged);
     _scanCtrl.dispose();
@@ -817,6 +824,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   }
 
   Future<void> _openParkedTicketsDialog() async {
+    _mkt.syncKioskTicketsFromStorage(notify: false);
     final p = FullTekThemes.paletteOf(context);
     await showDialog<void>(
       context: context,
@@ -3743,6 +3751,76 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ),
                   ],
+                  if (_mkt.kioskTickets.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Builder(builder: (_) {
+                      final latest = _mkt.kioskTickets.first;
+                      final extra = _mkt.kioskTickets.length - 1;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0EA5E9).withValues(alpha: 0.13),
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(
+                              color: const Color(0xFF0EA5E9)
+                                  .withValues(alpha: 0.5)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.qr_code_scanner_rounded,
+                                size: 17, color: Color(0xFF0284C7)),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                'Borne ${latest.id} · ${latest.lines.length} art. · ${latest.totalMru.toStringAsFixed(0)} MRU${extra > 0 ? ' (+$extra)' : ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (extra > 0) ...[
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 6),
+                                ),
+                                onPressed: _openParkedTicketsDialog,
+                                child: const Text('Liste [F7]',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800)),
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF0284C7),
+                                foregroundColor: Colors.white,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                              ),
+                              onPressed: () {
+                                final tk =
+                                    _mkt.consumeKioskTicketByCode(latest.id);
+                                if (tk != null) _loadKioskTicketIntoCart(tk);
+                              },
+                              child: const Text('Charger',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w900)),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -4773,43 +4851,80 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ),
                   const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 5,
-                    runSpacing: 4,
-                    children: [
-                      ChoiceChip(
-                        showCheckmark: false,
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        label: const Text('⚖️ Pesés / Sans EAN',
-                            style: TextStyle(fontSize: 11)),
-                        selected: _selectedRayonId == 'WEIGHED',
-                        onSelected: (_) =>
-                            setState(() => _selectedRayonId = 'WEIGHED'),
-                      ),
-                      ChoiceChip(
-                        showCheckmark: false,
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        label: Text('Tout (${_mkt.articles.length})',
-                            style: const TextStyle(fontSize: 11)),
-                        selected: _selectedRayonId == 'ALL',
-                        onSelected: (_) =>
-                            setState(() => _selectedRayonId = 'ALL'),
-                      ),
-                      ..._mkt.rayons.map((r) => ChoiceChip(
-                            showCheckmark: false,
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            label: Text(r.nameFr,
-                                style: const TextStyle(fontSize: 11)),
-                            selected: _selectedRayonId == r.id,
-                            onSelected: (_) =>
-                                setState(() => _selectedRayonId = r.id),
-                          )),
-                    ],
-                  ),
+                  Builder(builder: (_) {
+                    final filters = <({String id, String label})>[
+                      (id: 'WEIGHED', label: '⚖️ Pesés / Sans EAN'),
+                      (id: 'ALL', label: 'Tout (${_mkt.articles.length})'),
+                      for (final r in _mkt.rayons) (id: r.id, label: r.nameFr),
+                    ];
+                    final rows = <Widget>[];
+                    for (var i = 0; i < filters.length; i += 2) {
+                      final left = filters[i];
+                      final right =
+                          (i + 1 < filters.length) ? filters[i + 1] : null;
+                      Widget buildCell(({String id, String label}) item) {
+                        final selected = _selectedRayonId == item.id;
+                        return Tooltip(
+                          message: item.label,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () =>
+                                setState(() => _selectedRayonId = item.id),
+                            child: Container(
+                              height: 30,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 7),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? const Color(0xFF10B981)
+                                    : p.surfaceAlt,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: selected
+                                      ? const Color(0xFF059669)
+                                      : p.border,
+                                ),
+                              ),
+                              child: Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: selected
+                                      ? Colors.white
+                                      : p.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+
+                      rows.add(
+                        Padding(
+                          padding: EdgeInsets.only(
+                              bottom: i + 2 < filters.length ? 4 : 0),
+                          child: Row(
+                            children: [
+                              Expanded(child: buildCell(left)),
+                              if (right != null) ...[
+                                const SizedBox(width: 5),
+                                Expanded(child: buildCell(right)),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: rows,
+                    );
+                  }),
                   const SizedBox(height: 8),
                   Expanded(
                     child: filtered.isEmpty

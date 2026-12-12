@@ -36,6 +36,8 @@ class MarketStore extends ChangeNotifier {
   }
 
   String get _storageKey => 'fulltek_market_mdm_v1_$_tenantKey';
+  String get _kioskStorageKey => 'fulltek_market_kiosk_v1_$_tenantKey';
+  String _lastKioskRaw = '';
 
   void bindTenant(String tenantCode) {
     final clean = tenantCode.trim().isEmpty ? 'default' : tenantCode.trim();
@@ -214,11 +216,24 @@ class MarketStore extends ChangeNotifier {
           if (m['posInputMode'] == 'KEYBOARD' || m['posInputMode'] == 'TOUCH') {
             posInputMode = '${m['posInputMode']}';
           }
+          if (m['kioskSeq'] is num) {
+            _kioskSeq = (m['kioskSeq'] as num).toInt();
+          }
+          final ktList = m['kioskTickets'];
+          if (ktList is List) {
+            kioskTickets
+              ..clear()
+              ..addAll(ktList
+                  .whereType<Map>()
+                  .map((e) => MarketKioskTicket.fromJson(
+                      Map<String, dynamic>.from(e))));
+          }
         }
       }
     } catch (_) {
       // keep defaults if localStorage unavailable or corrupted
     }
+    syncKioskTicketsFromStorage(notify: false);
     notifyListeners();
   }
 
@@ -239,9 +254,53 @@ class MarketStore extends ChangeNotifier {
               inventorySessions.take(200).map((e) => e.toJson()).toList(),
           'voidLogs': voidLogs.take(300).map((e) => e.toJson()).toList(),
           'posInputMode': posInputMode,
+          'kioskSeq': _kioskSeq,
+          'kioskTickets': kioskTickets.take(100).map((e) => e.toJson()).toList(),
         }),
       );
+      _saveKioskTickets();
     } catch (_) {}
+  }
+
+  void _saveKioskTickets() {
+    try {
+      final encoded = jsonEncode({
+        'kioskSeq': _kioskSeq,
+        'tickets': kioskTickets.take(100).map((e) => e.toJson()).toList(),
+      });
+      _lastKioskRaw = encoded;
+      localStorageWrite(_kioskStorageKey, encoded);
+    } catch (_) {}
+  }
+
+  /// Synchronise les tickets Borne (Scan & Go) entre onglets (Borne ↔ Caisse) via localStorage.
+  bool syncKioskTicketsFromStorage({bool notify = true}) {
+    try {
+      final raw = localStorageRead(_kioskStorageKey);
+      if (raw == null || raw.trim().isEmpty || raw == _lastKioskRaw) {
+        return false;
+      }
+      _lastKioskRaw = raw;
+      final m = jsonDecode(raw);
+      if (m is Map) {
+        if (m['kioskSeq'] is num) {
+          final seq = (m['kioskSeq'] as num).toInt();
+          if (seq > _kioskSeq) _kioskSeq = seq;
+        }
+        final list = m['tickets'];
+        if (list is List) {
+          kioskTickets
+            ..clear()
+            ..addAll(list
+                .whereType<Map>()
+                .map((e) =>
+                    MarketKioskTicket.fromJson(Map<String, dynamic>.from(e))));
+          if (notify) notifyListeners();
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   // ── Étape 1 : Taxonomy (Rayon L1 -> Famille L2 -> Sous-Famille L3) ─────────
@@ -1182,27 +1241,36 @@ class MarketStore extends ChangeNotifier {
   // ═══════════════════════════════════════════════════════════════════════════
 
   MarketKioskTicket createKioskTicket(List<MarketKioskTicketLine> lines) {
+    syncKioskTicketsFromStorage(notify: false);
     final tk = MarketKioskTicket(
       id: 'BRN-${_kioskSeq++}',
       createdAt: DateTime.now(),
       lines: List<MarketKioskTicketLine>.from(lines),
     );
     kioskTickets.insert(0, tk);
+    _saveKioskTickets();
+    _save();
     notifyListeners();
     return tk;
   }
 
   MarketKioskTicket? consumeKioskTicketByCode(String rawCode) {
+    syncKioskTicketsFromStorage(notify: false);
     final code = rawCode.trim().toUpperCase();
     final idx = kioskTickets.indexWhere((t) => t.id.toUpperCase() == code);
     if (idx == -1) return null;
     final tk = kioskTickets.removeAt(idx);
+    _saveKioskTickets();
+    _save();
     notifyListeners();
     return tk;
   }
 
   void removeKioskTicket(String id) {
+    syncKioskTicketsFromStorage(notify: false);
     kioskTickets.removeWhere((t) => t.id == id);
+    _saveKioskTickets();
+    _save();
     notifyListeners();
   }
 
