@@ -340,7 +340,15 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                     key: const Key('subtab_restaurant_info'),
                     selected: _subTab == 2,
                     onSelected: (_) => setState(() => _subTab = 2),
-                    label: const Text('Infos Restaurant & Ticket'),
+                    label: Text(
+                      (store.tenantModule == 'market' ||
+                              Uri.base.host.toLowerCase().contains('market.'))
+                          ? 'Infos Magasin & Ticket'
+                          : ((store.tenantModule == 'hotel' ||
+                                  Uri.base.host.toLowerCase().contains('hotel.'))
+                              ? 'Infos Hôtel & Ticket'
+                              : 'Infos Restaurant & Ticket'),
+                    ),
                   ),
                 ],
               ),
@@ -936,7 +944,17 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Logo du restaurant (En-tête Ticket 80mm)',
+                                (store.tenantModule == 'market' ||
+                                        Uri.base.host
+                                            .toLowerCase()
+                                            .contains('market.'))
+                                    ? 'Logo du magasin (En-tête Ticket 80mm)'
+                                    : ((store.tenantModule == 'hotel' ||
+                                            Uri.base.host
+                                                .toLowerCase()
+                                                .contains('hotel.'))
+                                        ? 'Logo de l’hôtel (En-tête Ticket 80mm)'
+                                        : 'Logo du restaurant (En-tête Ticket 80mm)'),
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w900,
@@ -1041,26 +1059,38 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                 ),
               );
             }),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             TextField(
               key: const Key('rest_name_input'),
               controller: _restNameCtrl,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Nom du restaurant *',
-                prefixIcon: Icon(Icons.storefront_rounded),
+              decoration: InputDecoration(
+                labelText: (store.tenantModule == 'market' ||
+                        Uri.base.host.toLowerCase().contains('market.'))
+                    ? 'Nom du magasin *'
+                    : ((store.tenantModule == 'hotel' ||
+                            Uri.base.host.toLowerCase().contains('hotel.'))
+                        ? 'Nom de l’hôtel *'
+                        : 'Nom du restaurant *'),
+                prefixIcon: const Icon(Icons.storefront_rounded),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
             TextField(
               controller: _restNameArCtrl,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Nom du restaurant (Arabe / عربي)',
-                prefixIcon: Icon(Icons.translate_rounded),
+              decoration: InputDecoration(
+                labelText: (store.tenantModule == 'market' ||
+                        Uri.base.host.toLowerCase().contains('market.'))
+                    ? 'Nom du magasin (Arabe / عربي)'
+                    : ((store.tenantModule == 'hotel' ||
+                            Uri.base.host.toLowerCase().contains('hotel.'))
+                        ? 'Nom de l’hôtel (Arabe / عربي)'
+                        : 'Nom du restaurant (Arabe / عربي)'),
+                prefixIcon: const Icon(Icons.translate_rounded),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
             Row(
               children: [
                 Expanded(

@@ -7663,8 +7663,9 @@ ${store.tenantName}
               ChoiceChip(
                 selected: _teamSubTab == 1,
                 onSelected: (_) => setState(() => _teamSubTab = 1),
-                label: const Text(
-                    'Identité Fiscale Restaurant (NIF / RC / Factures)'),
+                label: Text(
+                  'Identité Fiscale ${(store.tenantModule == 'market' || Uri.base.host.toLowerCase().contains('market.')) ? 'Magasin' : ((store.tenantModule == 'hotel' || Uri.base.host.toLowerCase().contains('hotel.')) ? 'Hôtel' : 'Restaurant')} (NIF / RC / Factures)',
+                ),
               ),
             ],
           ),
@@ -10575,7 +10576,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         ),
                       );
                     }),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 18),
                     Row(
                       children: [
                         Expanded(
