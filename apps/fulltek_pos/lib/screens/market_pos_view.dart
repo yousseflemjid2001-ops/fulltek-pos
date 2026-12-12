@@ -1289,6 +1289,58 @@ class _MarketPosViewState extends State<MarketPosView> {
                   ],
                 ),
                 const Divider(height: 16),
+                // Accès direct Multi-Règlement (Paiement Mixte : Espèces + Portefeuilles)
+                Material(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _openMultiPaymentDialog();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 11),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.55)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.call_split_rounded,
+                              color: Color(0xFF059669), size: 22),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Multi-Règlement (Paiement Mixte)',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13.5,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'Combiner Espèces + Bankily/Sedad/Masrivi ou plusieurs portefeuilles sur le même ticket',
+                                  style: TextStyle(
+                                      fontSize: 11.5, color: p.textMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.arrow_forward_ios_rounded,
+                              size: 15, color: Color(0xFF059669)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Expanded(
                   child: GridView.builder(
                     gridDelegate:
@@ -2109,6 +2161,508 @@ class _MarketPosViewState extends State<MarketPosView> {
     _scanFocus.requestFocus();
   }
 
+  /// Multi-Règlement Market (Paiement Mixte : Espèces + 1 ou plusieurs portefeuilles)
+  /// Identique au flux Resto, avec affichage automatique du QR sur l'Écran Client pour chaque tranche Wallet.
+  Future<void> _openMultiPaymentDialog() async {
+    if (_cart.isEmpty) {
+      _toast('Panier vide — scannez un article.', isError: true);
+      return;
+    }
+    final p = FullTekThemes.paletteOf(context);
+    final total = _netTotal;
+    final methods = <String>[
+      'Espèces',
+      'Bankily',
+      'Sedad',
+      'Masrivi',
+      'BIM-Bank',
+      for (final w in widget.store.activeWallets)
+        if (!['bankily', 'sedad', 'masrivi', 'bimbank', 'bim-bank']
+            .contains(w.trim().toLowerCase()))
+          w,
+      'Carte Bancaire (TPE)',
+      'Chèque',
+      'Virement Bancaire',
+    ];
+
+    String selectedMethod = 'Espèces';
+    final amountCtrl = TextEditingController(text: total.toStringAsFixed(0));
+    final refCtrl = TextEditingController();
+    final entries = <({String label, double amountMru, String? reference})>[];
+    String? errorMsg;
+
+    bool isWalletMethod(String m) {
+      final low = m.toLowerCase();
+      return !low.contains('esp') &&
+          !low.contains('chèque') &&
+          !low.contains('virement') &&
+          !low.contains('karni');
+    }
+
+    void broadcastForSelected(String m, double amt) {
+      if (isWalletMethod(m) && amt > 0) {
+        _cfdShowingQr = true;
+        widget.store.broadcastCustomerDisplayWalletQr(
+          walletCode: _normalizeWalletQrCode(m),
+          walletLabel: m,
+          amountMru: amt,
+        );
+      } else {
+        _cfdShowingQr = false;
+        _syncMarketCfdCart(force: true);
+      }
+    }
+
+    final result = await showDialog<
+        List<({String label, double amountMru, String? reference})>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final paidSoFar = entries.fold<double>(0.0, (s, e) => s + e.amountMru);
+          final remaining = (total - paidSoFar) > 0 ? (total - paidSoFar) : 0.0;
+          final changeDue = (paidSoFar - total) > 0 ? (paidSoFar - total) : 0.0;
+
+          void addTranche() {
+            final amt =
+                double.tryParse(amountCtrl.text.trim().replaceAll(',', '.')) ??
+                    0.0;
+            if (amt <= 0) {
+              setD(() => errorMsg = 'Montant invalide (> 0 MRU requis).');
+              return;
+            }
+            setD(() {
+              errorMsg = null;
+              entries.add((
+                label: selectedMethod,
+                amountMru: amt,
+                reference: refCtrl.text.trim().isEmpty
+                    ? null
+                    : refCtrl.text.trim(),
+              ));
+              refCtrl.clear();
+              final newPaid =
+                  entries.fold<double>(0.0, (s, e) => s + e.amountMru);
+              final newRem = (total - newPaid) > 0 ? (total - newPaid) : 0.0;
+              amountCtrl.text = newRem > 0 ? newRem.toStringAsFixed(0) : '0';
+              if (newRem > 0 && selectedMethod == 'Espèces') {
+                selectedMethod = 'Bankily';
+                broadcastForSelected(selectedMethod, newRem);
+              } else if (newRem <= 0) {
+                _cfdShowingQr = false;
+                _syncMarketCfdCart(force: true);
+              } else {
+                broadcastForSelected(selectedMethod, newRem);
+              }
+            });
+          }
+
+          return Dialog(
+            backgroundColor: p.surface,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680, maxHeight: 640),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFF10B981).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.call_split_rounded,
+                              color: Color(0xFF10B981), size: 22),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Multi-Règlement Market (Paiement Mixte)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 16,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                'Espèces + Portefeuilles ou plusieurs portefeuilles · QR automatique sur Écran Client',
+                                style: TextStyle(
+                                    fontSize: 11.5, color: p.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            widget.store.openCustomerDisplay();
+                            final curAmt = double.tryParse(amountCtrl.text
+                                    .trim()
+                                    .replaceAll(',', '.')) ??
+                                remaining;
+                            Future<void>.delayed(
+                                const Duration(milliseconds: 350), () {
+                              broadcastForSelected(selectedMethod, curAmt);
+                            });
+                          },
+                          icon: const Icon(Icons.tv_rounded, size: 16),
+                          label: const Text('Écran Client'),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(null),
+                          icon: Icon(Icons.close_rounded, color: p.textMuted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    // 3 compteurs clés : Net / Déjà réglé / Reste (ou Rendu)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: p.surfaceAlt,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: Column(
+                              children: [
+                                Text('TOTAL NET',
+                                    style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.textMuted)),
+                                Text('${total.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                        color: p.textPrimary)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                  color: const Color(0xFF10B981)
+                                      .withValues(alpha: 0.45)),
+                            ),
+                            child: Column(
+                              children: [
+                                const Text('DÉJÀ RÉGLÉ',
+                                    style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF059669))),
+                                Text('${paidSoFar.toStringAsFixed(0)} MRU',
+                                    style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFF059669))),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: (remaining > 0
+                                      ? const Color(0xFFF59E0B)
+                                      : const Color(0xFF0EA5E9))
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: remaining > 0
+                                    ? const Color(0xFFF59E0B)
+                                    : const Color(0xFF0EA5E9),
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Text(
+                                  remaining > 0
+                                      ? 'RESTE À PAYER'
+                                      : 'RENDU MONNAIE',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: remaining > 0
+                                        ? const Color(0xFFD97706)
+                                        : const Color(0xFF0284C7),
+                                  ),
+                                ),
+                                Text(
+                                  '${(remaining > 0 ? remaining : changeDue).toStringAsFixed(0)} MRU',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w900,
+                                    color: remaining > 0
+                                        ? const Color(0xFFD97706)
+                                        : const Color(0xFF0284C7),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text('1. Choisir le mode de cette tranche :',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: p.textMuted)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: methods.map((m) {
+                        final active = selectedMethod == m;
+                        return ChoiceChip(
+                          showCheckmark: false,
+                          selected: active,
+                          selectedColor: p.primary,
+                          backgroundColor: p.surfaceAlt,
+                          side:
+                              BorderSide(color: active ? p.primary : p.border),
+                          label: Text(
+                            m,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: active ? Colors.white : p.textPrimary,
+                            ),
+                          ),
+                          onSelected: (_) {
+                            setD(() => selectedMethod = m);
+                            final curAmt = double.tryParse(amountCtrl.text
+                                    .trim()
+                                    .replaceAll(',', '.')) ??
+                                remaining;
+                            broadcastForSelected(
+                                m, curAmt > 0 ? curAmt : remaining);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: amountCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w900),
+                            onChanged: (val) {
+                              final v = double.tryParse(
+                                      val.trim().replaceAll(',', '.')) ??
+                                  0.0;
+                              if (isWalletMethod(selectedMethod) && v > 0) {
+                                broadcastForSelected(selectedMethod, v);
+                              }
+                            },
+                            onSubmitted: (_) => addTranche(),
+                            decoration: InputDecoration(
+                              labelText: 'Montant tranche (MRU)',
+                              filled: true,
+                              fillColor: p.surfaceAlt,
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: refCtrl,
+                            decoration: InputDecoration(
+                              labelText: 'Réf. / Tél (optionnel)',
+                              filled: true,
+                              fillColor: p.surfaceAlt,
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          height: 48,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: p.primary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                            onPressed: addTranche,
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Ajouter',
+                                style: TextStyle(fontWeight: FontWeight.w900)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (errorMsg != null) ...[
+                      const SizedBox(height: 6),
+                      Text(errorMsg!,
+                          style: const TextStyle(
+                              color: Color(0xFFDC2626),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800)),
+                    ],
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: entries.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'Ajoutez une première tranche (ex: 500 MRU Espèces puis le reste en Bankily / Sedad).',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: 12, color: p.textMuted),
+                                ),
+                              )
+                            : ListView.separated(
+                                itemCount: entries.length,
+                                separatorBuilder: (_, __) =>
+                                    const Divider(height: 8),
+                                itemBuilder: (_, i) {
+                                  final e = entries[i];
+                                  return Row(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 12,
+                                        backgroundColor: p.primary
+                                            .withValues(alpha: 0.16),
+                                        child: Text('${i + 1}',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w900,
+                                                color: p.primary)),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '${e.label}${e.reference != null ? ' (${e.reference})' : ''}',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              color: p.textPrimary),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${e.amountMru.toStringAsFixed(0)} MRU',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 14,
+                                            color: Color(0xFF059669)),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () {
+                                          setD(() {
+                                            entries.removeAt(i);
+                                            final np = entries.fold<double>(
+                                                0.0, (s, x) => s + x.amountMru);
+                                            final nr = (total - np) > 0
+                                                ? (total - np)
+                                                : 0.0;
+                                            amountCtrl.text =
+                                                nr.toStringAsFixed(0);
+                                          });
+                                        },
+                                        icon: const Icon(Icons.close_rounded,
+                                            size: 16,
+                                            color: Color(0xFFDC2626)),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(null),
+                          child: const Text('Annuler'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF10B981),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 12),
+                          ),
+                          onPressed: (entries.isNotEmpty && remaining <= 0.01)
+                              ? () => Navigator.of(ctx).pop(entries)
+                              : null,
+                          icon: const Icon(Icons.check_circle_rounded, size: 18),
+                          label: Text(
+                            remaining > 0.01
+                                ? 'Il reste ${remaining.toStringAsFixed(0)} MRU'
+                                : 'Valider l’encaissement Mixte',
+                            style: const TextStyle(fontWeight: FontWeight.w900),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    amountCtrl.dispose();
+    refCtrl.dispose();
+
+    if (result != null && result.isNotEmpty) {
+      final summaryMode = result
+          .map((e) => '${e.label} (${e.amountMru.toStringAsFixed(0)})')
+          .join(' + ');
+      await _completeMarketCheckout(
+        summaryMode,
+        splitPayments: result,
+      );
+    } else {
+      _cfdShowingQr = false;
+      _syncMarketCfdCart(force: true);
+    }
+  }
+
   /// Étape 1 Écran Client (Double Affichage) :
   /// Dès sélection du mode de règlement (Bankily, Sedad, Masrivi, BIM-Bank...),
   /// affiche immédiatement le QR Code + Montant sur l'écran client arrière AVANT validation.
@@ -2289,7 +2843,10 @@ class _MarketPosViewState extends State<MarketPosView> {
     }
   }
 
-  Future<void> _completeMarketCheckout(String paymentMethodLabel) async {
+  Future<void> _completeMarketCheckout(
+    String paymentMethodLabel, {
+    List<({String label, double amountMru, String? reference})>? splitPayments,
+  }) async {
     if (_cart.isEmpty) {
       _toast('Panier vide — scannez un article.', isError: true);
       return;
@@ -2299,10 +2856,14 @@ class _MarketPosViewState extends State<MarketPosView> {
     final vat16 = _totalVat16;
     final ht = _totalHt;
     final discountAmt = _discountMru;
-    final tendered =
-        paymentMethodLabel == 'Espèces' && _tenderedCashMru >= total
+    final splitPaidTotal = splitPayments == null
+        ? 0.0
+        : splitPayments.fold<double>(0.0, (s, e) => s + e.amountMru);
+    final tendered = splitPayments != null && splitPayments.isNotEmpty
+        ? splitPaidTotal
+        : (paymentMethodLabel == 'Espèces' && _tenderedCashMru >= total
             ? _tenderedCashMru
-            : total;
+            : total);
     final changeDue = (tendered - total).clamp(0.0, 1e12);
 
     // 1. M1 + M2 + M4: Deduct base-unit stock in FEFO order, log Stock Card movement & record line-level sales/margin analytics (net of auto-promos & ticket discount)
@@ -2346,6 +2907,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       amountMru: total,
       paymentMethodLabel: paymentMethodLabel,
       quantity: _cart.length,
+      splitPayments: splitPayments,
     );
 
     // 3. Build 80mm Supermarket Thermal Receipt ("1x Carton ... 252 MRU", stock deducts 12/24 base units!)
@@ -2369,7 +2931,13 @@ class _MarketPosViewState extends State<MarketPosView> {
       'Total HT       : ${ht.toStringAsFixed(0)} MRU',
       'TVA (16%)      : ${vat16.toStringAsFixed(0)} MRU',
       'NET A PAYER    : ${total.toStringAsFixed(0)} MRU',
-      if (paymentMethodLabel == 'Espèces') ...[
+      if (splitPayments != null && splitPayments.isNotEmpty) ...[
+        '--- DETAIL MULTI-REGLEMENT ---',
+        for (final sp in splitPayments)
+          '${sp.label.padRight(14)} : ${sp.amountMru.toStringAsFixed(0)} MRU',
+        if (changeDue > 0.01)
+          'Rendu Monnaie  : ${changeDue.toStringAsFixed(0)} MRU',
+      ] else if (paymentMethodLabel == 'Espèces') ...[
         'Recu Especes   : ${tendered.toStringAsFixed(0)} MRU',
         'Rendu Monnaie  : ${changeDue.toStringAsFixed(0)} MRU',
       ],
@@ -4806,7 +5374,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: '+ Autres [F11]',
+                          label: 'Mixte / Autres [F11]',
                           color: const Color(0xFF8B5CF6),
                           onTap: _cart.isEmpty
                               ? null

@@ -11119,36 +11119,43 @@ TOTAL TEST :                     250 MRU
   }
 
   PosOrder recordDirectServiceSale({
-    required String serviceTag, // 'PARKING' | 'ATTRACTIONS'
+    required String serviceTag, // 'PARKING' | 'ATTRACTIONS' | 'MARKET'
     required String ticketId,
     required String itemLabel,
     required double amountMru,
     required String paymentMethodLabel,
     int quantity = 1,
+    List<({String label, double amountMru, String? reference})>? splitPayments,
   }) {
     final now = DateTime.now();
     final cashier = _currentStaff?.name ?? 'Caissier';
     final isFree =
         amountMru <= 0.01 || paymentMethodLabel.toLowerCase().contains('offert');
     final cleanLabel = paymentMethodLabel.trim();
-    final lowLabel = cleanLabel.toLowerCase();
-    final PaymentMethod pm = (lowLabel.isEmpty ||
-            lowLabel.contains('esp') ||
-            lowLabel.contains('cash'))
-        ? PaymentMethod.cash
-        : lowLabel.contains('bankily')
-            ? PaymentMethod.bankily
-            : (lowLabel.contains('masrivi') || lowLabel.contains('masrvi'))
-                ? PaymentMethod.masrivi
-                : lowLabel.contains('sedad')
-                    ? PaymentMethod.sedad
-                    : (lowLabel.contains('bimbank') ||
-                            lowLabel.contains('bim-bank') ||
-                            lowLabel.contains('bim bank'))
-                        ? PaymentMethod.bimbank
-                        : lowLabel.contains('click')
-                            ? PaymentMethod.click
-                            : PaymentMethod.otherWallet;
+
+    PaymentMethod resolveMethod(String rawLabel) {
+      final low = rawLabel.trim().toLowerCase();
+      if (low.isEmpty || low.contains('esp') || low.contains('cash')) {
+        return PaymentMethod.cash;
+      }
+      if (low.contains('bankily')) return PaymentMethod.bankily;
+      if (low.contains('masrivi') || low.contains('masrvi')) {
+        return PaymentMethod.masrivi;
+      }
+      if (low.contains('sedad')) return PaymentMethod.sedad;
+      if (low.contains('bimbank') ||
+          low.contains('bim-bank') ||
+          low.contains('bim bank')) {
+        return PaymentMethod.bimbank;
+      }
+      if (low.contains('click')) return PaymentMethod.click;
+      if (low.contains('karni') || low.contains('crédit')) {
+        return PaymentMethod.karni;
+      }
+      return PaymentMethod.otherWallet;
+    }
+
+    final pm = resolveMethod(cleanLabel);
 
     final unitPrice = quantity > 0 ? (amountMru / quantity) : amountMru;
     final catId = serviceTag == 'PARKING' ? 'cat-parking' : 'cat-attractions';
@@ -11170,15 +11177,30 @@ TOTAL TEST :                     250 MRU
       isComp: isFree,
       sentToKitchen: true,
     );
-    final payments = isFree
-        ? const <PaymentEntry>[]
-        : <PaymentEntry>[
-            PaymentEntry(
-              method: pm,
-              amountMru: amountMru,
-              walletLabel: pm == PaymentMethod.cash ? null : cleanLabel,
-            ),
-          ];
+    final List<PaymentEntry> payments;
+    if (isFree) {
+      payments = const <PaymentEntry>[];
+    } else if (splitPayments != null && splitPayments.isNotEmpty) {
+      payments = splitPayments.map((sp) {
+        final spm = resolveMethod(sp.label);
+        return PaymentEntry(
+          method: spm,
+          amountMru: sp.amountMru,
+          walletLabel: spm == PaymentMethod.cash ? null : sp.label.trim(),
+          reference: (sp.reference ?? '').trim().isEmpty
+              ? null
+              : sp.reference!.trim(),
+        );
+      }).toList();
+    } else {
+      payments = <PaymentEntry>[
+        PaymentEntry(
+          method: pm,
+          amountMru: amountMru,
+          walletLabel: pm == PaymentMethod.cash ? null : cleanLabel,
+        ),
+      ];
+    }
 
     final closed = PosOrder(
       id: 'SRV-${now.millisecondsSinceEpoch}',
