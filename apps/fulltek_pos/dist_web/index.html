@@ -49,7 +49,11 @@
           e.preventDefault();
           return;
         }
-        if (e.altKey && (code === 'KeyB' || code === 'KeyS' || code === 'KeyM' || code === 'KeyK' || code === 'KeyC' || /^Digit[1-5]$/.test(code) || /^Numpad[1-5]$/.test(code))) {
+        if (e.altKey && (
+            code === 'KeyB' || code === 'KeyS' || code === 'KeyM' || code === 'KeyK' || code === 'KeyC' ||
+            /^Digit[1-5]$/.test(code) || /^Numpad[1-5]$/.test(code) ||
+            /^[bsmkc1-5&é"'\(]$/i.test(k)
+        )) {
           e.preventDefault();
           return;
         }

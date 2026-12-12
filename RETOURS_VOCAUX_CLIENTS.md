@@ -26,3 +26,25 @@ Ce document centralise les notes vocales clients et les exigences métier associ
      - **Mot de passe / PIN**
      - **Badge magnétique** (identifiant / lecture badge RFID/MSR)
      - **Attribution d'un profil** défini précédemment.
+
+
+---
+
+## Vocal #2 — Market (`market.full-tek.com`) : Borne Client Scan & Go (Terminal Portable POS-Q1/Q2 & Panier)
+**Date :** 2026-12-12  
+**Périmètre :** Partie Market (`market.full-tek.com`) — *À traiter après finalisation de la caisse principale.*
+
+### Transcription fidèle (résumé traduit du vocal)
+> Les bornes dont on a parlé à l'intérieur des supermarchés ressemblent parfois à un petit terminal portable Android (type `POS-Q1/Q2`) avec une petite imprimante intégrée qui n'est pas une imprimante 80×80, elle est un peu plus petite (58 mm).
+> Pour le fonctionnement de la borne, il manque encore beaucoup de choses : supprimer un article, diminuer la quantité, gérer la quantité directement quand on scanne (indispensable), tous les fonctionnements classiques de la caisse. Mais on laisse ça de côté pour l'instant : une fois qu'on termine la caisse principale, on les ajoute après.
+
+### Exigences extraites (Backlog Borne Market — après caisse principale)
+1. **Support matériel Terminal Portable Android (`POS-Q1/Q2`)** :
+   - **Impression thermique 58 mm** (format plus étroit que le 80×80 standard) : adapter le layout du ticket borne et la taille du code-barres EAN pour garantir une lecture fiable en caisse.
+   - **Interface tactile compacte / mobile-first** adaptée à l'écran vertical d'un terminal portable Android.
+2. **Fonctionnalités panier de la Borne Scan & Go** :
+   - **Suppression d'article** dans le panier.
+   - **Modification des quantités** (`+` / `-` et saisie directe de la quantité au moment du scan).
+   - **Alignement avec les actions essentielles de la caisse principale** (ajout rapide, mise à jour en temps réel, vidage, validation ticket EAN).
+3. **Priorité** :
+   - En attente : **terminer d'abord la caisse principale Market**, puis intégrer ces évolutions sur la Borne Client (`Scan & Go`).

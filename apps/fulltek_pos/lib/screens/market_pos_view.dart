@@ -226,9 +226,17 @@ class _MarketPosViewState extends State<MarketPosView> {
     }
 
     if (alt) {
+      final ch = (event.character ?? '').toLowerCase();
       if (pk == PhysicalKeyboardKey.digit1 ||
           pk == PhysicalKeyboardKey.numpad1 ||
-          pk == PhysicalKeyboardKey.keyB) {
+          lk == LogicalKeyboardKey.digit1 ||
+          lk == LogicalKeyboardKey.numpad1 ||
+          lk == LogicalKeyboardKey.ampersand ||
+          pk == PhysicalKeyboardKey.keyB ||
+          lk == LogicalKeyboardKey.keyB ||
+          ch == '1' ||
+          ch == '&' ||
+          ch == 'b') {
         if (_cart.isNotEmpty) {
           _completeMarketCheckout('Bankily');
         } else {
@@ -238,7 +246,13 @@ class _MarketPosViewState extends State<MarketPosView> {
       }
       if (pk == PhysicalKeyboardKey.digit2 ||
           pk == PhysicalKeyboardKey.numpad2 ||
-          pk == PhysicalKeyboardKey.keyS) {
+          lk == LogicalKeyboardKey.digit2 ||
+          lk == LogicalKeyboardKey.numpad2 ||
+          pk == PhysicalKeyboardKey.keyS ||
+          lk == LogicalKeyboardKey.keyS ||
+          ch == '2' ||
+          ch == 'é' ||
+          ch == 's') {
         if (_cart.isNotEmpty) {
           _completeMarketCheckout('Sedad');
         } else {
@@ -248,7 +262,14 @@ class _MarketPosViewState extends State<MarketPosView> {
       }
       if (pk == PhysicalKeyboardKey.digit3 ||
           pk == PhysicalKeyboardKey.numpad3 ||
-          pk == PhysicalKeyboardKey.keyM) {
+          lk == LogicalKeyboardKey.digit3 ||
+          lk == LogicalKeyboardKey.numpad3 ||
+          lk == LogicalKeyboardKey.quote ||
+          pk == PhysicalKeyboardKey.keyM ||
+          lk == LogicalKeyboardKey.keyM ||
+          ch == '3' ||
+          ch == '"' ||
+          ch == 'm') {
         if (_cart.isNotEmpty) {
           _completeMarketCheckout('Masrivi');
         } else {
@@ -258,7 +279,14 @@ class _MarketPosViewState extends State<MarketPosView> {
       }
       if (pk == PhysicalKeyboardKey.digit4 ||
           pk == PhysicalKeyboardKey.numpad4 ||
-          pk == PhysicalKeyboardKey.keyK) {
+          lk == LogicalKeyboardKey.digit4 ||
+          lk == LogicalKeyboardKey.numpad4 ||
+          lk == LogicalKeyboardKey.quoteSingle ||
+          pk == PhysicalKeyboardKey.keyK ||
+          lk == LogicalKeyboardKey.keyK ||
+          ch == '4' ||
+          ch == "'" ||
+          ch == 'k') {
         if (_cart.isNotEmpty) {
           _completeMarketCheckout('BIM-Bank');
         } else {
@@ -268,7 +296,14 @@ class _MarketPosViewState extends State<MarketPosView> {
       }
       if (pk == PhysicalKeyboardKey.digit5 ||
           pk == PhysicalKeyboardKey.numpad5 ||
-          pk == PhysicalKeyboardKey.keyC) {
+          lk == LogicalKeyboardKey.digit5 ||
+          lk == LogicalKeyboardKey.numpad5 ||
+          lk == LogicalKeyboardKey.parenthesisLeft ||
+          pk == PhysicalKeyboardKey.keyC ||
+          lk == LogicalKeyboardKey.keyC ||
+          ch == '5' ||
+          ch == '(' ||
+          ch == 'c') {
         if (_cart.isNotEmpty) {
           _completeMarketCheckout('Carte / Click');
         } else {
@@ -3277,11 +3312,11 @@ class _MarketPosViewState extends State<MarketPosView> {
       ('F11', 'Autres Modes de Règlement (16+ Portefeuilles)'),
       ('F12', 'Annuler / Vider le Ticket en cours (avec motif)'),
       ('Suppr', 'Supprimer la ligne sélectionnée (journalisé)'),
-      ('Alt + 1', 'Encaissement rapide Bankily'),
-      ('Alt + 2', 'Encaissement rapide Sedad'),
-      ('Alt + 3', 'Encaissement rapide Masrivi'),
-      ('Alt + 4', 'Encaissement rapide BIM-Bank'),
-      ('Alt + 5', 'Encaissement rapide Click / Carte'),
+      ('Alt+1 / B', 'Encaissement rapide Bankily (ou Shift+F1)'),
+      ('Alt+2 / S', 'Encaissement rapide Sedad (ou Shift+F2)'),
+      ('Alt+3 / M', 'Encaissement rapide Masrivi (ou Shift+F3)'),
+      ('Alt+4 / K', 'Encaissement rapide BIM-Bank (ou Shift+F4)'),
+      ('Alt+5 / C', 'Encaissement rapide Click / Carte (ou Shift+F5)'),
       ('Ctrl + P', 'Réimprimer le dernier ticket encaissé'),
     ];
     await showDialog<void>(
@@ -4354,7 +4389,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: 'Bankily [Alt+B]',
+                          label: 'Bankily [Alt+1/B]',
                           color: const Color(0xFFF59E0B),
                           onTap: _cart.isEmpty
                               ? null
@@ -4364,7 +4399,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: 'Sedad [Alt+S]',
+                          label: 'Sedad [Alt+2/S]',
                           color: const Color(0xFF0EA5E9),
                           onTap: _cart.isEmpty
                               ? null
@@ -4378,7 +4413,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                     children: [
                       Expanded(
                         child: _payBtn(
-                          label: 'Masrivi [Alt+M]',
+                          label: 'Masrivi [Alt+3/M]',
                           color: const Color(0xFF2563EB),
                           onTap: _cart.isEmpty
                               ? null
@@ -4388,7 +4423,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: 'Bimbank [Alt+K]',
+                          label: 'Bimbank [Alt+4/K]',
                           color: const Color(0xFFEF4444),
                           onTap: _cart.isEmpty
                               ? null
@@ -5162,11 +5197,13 @@ class _MarketPosViewState extends State<MarketPosView> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
         onPressed: onTap,
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+          ),
         ),
       ),
     );
