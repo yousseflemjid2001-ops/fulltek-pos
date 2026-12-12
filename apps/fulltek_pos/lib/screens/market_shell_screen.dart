@@ -536,6 +536,63 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                   ),
                 ),
                 const SizedBox(width: 6),
+                // 1-Click Mode Caisse: Tactile vs Clavier PC (sans écran tactile)
+                Tooltip(
+                  message: store.market.isKeyboardMode
+                      ? 'Mode Clavier PC actif (sans écran tactile) — cliquer pour passer en Mode Tactile'
+                      : 'Mode Tactile actif — cliquer pour passer en Mode Clavier PC (supérettes sans tactile)',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () {
+                      final next =
+                          store.market.isKeyboardMode ? 'TOUCH' : 'KEYBOARD';
+                      store.market.setPosInputMode(next);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: store.market.isKeyboardMode
+                            ? const Color(0xFF10B981).withValues(alpha: 0.16)
+                            : p.surfaceAlt.withValues(alpha: 0.75),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: store.market.isKeyboardMode
+                              ? const Color(0xFF10B981)
+                              : p.border,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            store.market.isKeyboardMode
+                                ? Icons.keyboard_rounded
+                                : Icons.touch_app_rounded,
+                            color: store.market.isKeyboardMode
+                                ? const Color(0xFF10B981)
+                                : p.textPrimary,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            store.market.isKeyboardMode
+                                ? (isAr ? 'لوحة مفاتيح' : 'Mode Clavier')
+                                : (isAr ? 'شاشة لمس' : 'Mode Tactile'),
+                            style: TextStyle(
+                              color: store.market.isKeyboardMode
+                                  ? const Color(0xFF10B981)
+                                  : p.textPrimary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 // Compact Language Toggle FR | عربي | EN
                 Container(
                   decoration: BoxDecoration(

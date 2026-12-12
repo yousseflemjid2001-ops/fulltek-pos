@@ -131,12 +131,15 @@ class _MarketPosViewState extends State<MarketPosView> {
   final _scanCtrl = TextEditingController();
   final _scanFocus = FocusNode();
   final _manualSearchCtrl = TextEditingController();
+  final _cashReceivedCtrl = TextEditingController();
+  final _cashReceivedFocus = FocusNode();
 
   final List<_MarketCartLine> _cart = [];
   final List<_ParkedMarketTicket> _parked = [];
   String _selectedRayonId = 'WEIGHED'; // Priority: WEIGHED | ALL | <rayonId>
   String? _selectedLineId;
   String _keypadBuffer = '';
+  double? _pendingScanMultiplier;
   double _discountPercent = 0.0;
   double _discountFixedMru = 0.0;
   double _tenderedCashMru = 0.0;
@@ -157,6 +160,8 @@ class _MarketPosViewState extends State<MarketPosView> {
     _scanCtrl.dispose();
     _scanFocus.dispose();
     _manualSearchCtrl.dispose();
+    _cashReceivedCtrl.dispose();
+    _cashReceivedFocus.dispose();
     super.dispose();
   }
 
@@ -299,12 +304,34 @@ class _MarketPosViewState extends State<MarketPosView> {
       return;
     }
 
+    // 0b. Keyboard multiplier prefix (e.g. "15*" + Enter before scanning barcode)
+    final multOnly =
+        RegExp(r'^(\d+(?:[.,]\d+)?)\s*[*xX]$').firstMatch(code);
+    if (multOnly != null) {
+      final m = double.tryParse(multOnly.group(1)!.replaceAll(',', '.'));
+      if (m != null && m > 0 && m < 100000) {
+        setState(() => _pendingScanMultiplier = m);
+        _scanCtrl.clear();
+        _scanFocus.requestFocus();
+        _toast(
+          '✖️ Multiplicateur ×${m % 1 == 0 ? m.toStringAsFixed(0) : m.toStringAsFixed(3)} prêt — scannez maintenant l’article',
+        );
+        return;
+      }
+    }
+
     final res = _mkt.decodeAndResolveScan(code);
     if (res != null) {
       final hasExplicitMult = code.contains('*') || code.contains('x') || code.contains('X');
-      final preQty = (!hasExplicitMult && !res.fromScaleBarcode)
-          ? _consumeKeypadPrefixQty()
-          : null;
+      double? preQty;
+      if (!hasExplicitMult && !res.fromScaleBarcode) {
+        if (_pendingScanMultiplier != null) {
+          preQty = _pendingScanMultiplier;
+          setState(() => _pendingScanMultiplier = null);
+        } else {
+          preQty = _consumeKeypadPrefixQty();
+        }
+      }
       final finalQty = preQty != null ? (res.qty * preQty) : res.qty;
       _addLine(
         article: res.article,
@@ -2477,25 +2504,71 @@ class _MarketPosViewState extends State<MarketPosView> {
     _scanFocus.requestFocus();
   }
 
-  /// [F9] Cancellations, Sold Ticket Refund (with Stock Restoration) & Anti-Fraud Void Log.
+  /// [F9] Cancellations:
+  /// - Tab 0: Annuler par N° Ticket (scan/saisie + remise en stock auto)
+  /// - Tab 1: Annuler par Article (scan EAN -> retire du panier OU retour client + stock)
+  /// - Tab 2: Journal Anti-Fraude complet
   Future<void> _openCancellationsDialog() async {
     final p = FullTekThemes.paletteOf(context);
-    int tab = 0; // 0: Retour Ticket Encaissé, 1: Journal des Annulations
+    int tab = 0; // 0: Par N° Ticket, 1: Par Article (Scan), 2: Journal Anti-Fraude
     final reasonCtrl = TextEditingController(text: 'Retour Client');
+    final ticketSearchCtrl = TextEditingController();
+    final artScanCtrl = TextEditingController();
+    final artQtyCtrl = TextEditingController(text: '1');
+    MarketArticle? scannedArt;
+    String? scanErr;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
-          final sold = _mkt.recentSoldTickets;
+          final qTicket = ticketSearchCtrl.text.trim().toLowerCase();
+          final sold = _mkt.recentSoldTickets
+              .where((t) =>
+                  qTicket.isEmpty ||
+                  t.ticketNumber.toLowerCase().contains(qTicket))
+              .toList();
           final logs = _mkt.voidLogs;
+
+          void resolveArt(String raw) {
+            final code = raw.trim();
+            if (code.isEmpty) return;
+            final hit = _mkt.decodeAndResolveScan(code);
+            if (hit != null) {
+              setDlg(() {
+                scannedArt = hit.article;
+                artQtyCtrl.text = hit.qty % 1 == 0
+                    ? hit.qty.toStringAsFixed(0)
+                    : hit.qty.toStringAsFixed(3);
+                scanErr = null;
+              });
+            } else {
+              final byName = _mkt.searchArticlesFast(code, limit: 1).items;
+              if (byName.isNotEmpty) {
+                setDlg(() {
+                  scannedArt = byName.first;
+                  artQtyCtrl.text = '1';
+                  scanErr = null;
+                });
+              } else {
+                setDlg(() {
+                  scannedArt = null;
+                  scanErr = 'Article introuvable pour "$code"';
+                });
+              }
+            }
+          }
+
+          final inCartIdx = scannedArt == null
+              ? -1
+              : _cart.indexWhere((l) => l.article.id == scannedArt!.id);
 
           return Dialog(
             backgroundColor: p.surface,
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 780, maxHeight: 560),
+              constraints: const BoxConstraints(maxWidth: 780, maxHeight: 590),
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -2508,7 +2581,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Annulations, Retours Clients & Journal Anti-Fraude [F9]',
+                            'Annulations (Ticket / Article) & Journal Anti-Fraude [F9]',
                             style: TextStyle(
                               fontWeight: FontWeight.w900,
                               fontSize: 15.5,
@@ -2531,33 +2604,48 @@ class _MarketPosViewState extends State<MarketPosView> {
                             selected: tab == 0,
                             label: Center(
                               child: Text(
-                                'Annuler / Retourner Ticket (${sold.length})',
+                                'Par N° Ticket (${_mkt.recentSoldTickets.length})',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w800),
+                                    fontWeight: FontWeight.w800, fontSize: 12),
                               ),
                             ),
                             onSelected: (_) => setDlg(() => tab = 0),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: ChoiceChip(
                             showCheckmark: false,
                             selected: tab == 1,
-                            label: Center(
+                            label: const Center(
                               child: Text(
-                                'Journal Anti-Fraude (${logs.length})',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800),
+                                'Par Article (Scan EAN)',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 12),
                               ),
                             ),
                             onSelected: (_) => setDlg(() => tab = 1),
                           ),
                         ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            selected: tab == 2,
+                            label: Center(
+                              child: Text(
+                                'Journal (${logs.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 12),
+                              ),
+                            ),
+                            onSelected: (_) => setDlg(() => tab = 2),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
-                    if (tab == 0)
+                    if (tab == 0 || tab == 1)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: TextField(
@@ -2568,12 +2656,45 @@ class _MarketPosViewState extends State<MarketPosView> {
                           ),
                         ),
                       ),
+                    if (tab == 0)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: TextField(
+                          controller: ticketSearchCtrl,
+                          autofocus: true,
+                          onChanged: (_) => setDlg(() {}),
+                          onSubmitted: (_) {
+                            if (sold.length == 1) {
+                              final t = sold.first;
+                              final res = _mkt.refundSoldTicket(
+                                ticketNumber: t.ticketNumber,
+                                reason: reasonCtrl.text.trim(),
+                                staffName:
+                                    widget.store.currentStaff?.name ?? 'Gérant',
+                              );
+                              if (res != null) {
+                                ticketSearchCtrl.clear();
+                                setDlg(() {});
+                                _toast(
+                                  '↩️ ${t.ticketNumber} annulé (${res.refundedMru.toStringAsFixed(0)} MRU) · Stock restauré.',
+                                );
+                              }
+                            }
+                          },
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.receipt_long_rounded),
+                            labelText:
+                                'Saisir ou scanner N° Ticket (ex: MKT-1001)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
                     Expanded(
                       child: tab == 0
                           ? (sold.isEmpty
                               ? Center(
                                   child: Text(
-                                    'Aucun ticket encaissé récent à annuler.',
+                                    'Aucun ticket encaissé correspondant.',
                                     style: TextStyle(color: p.textMuted),
                                   ),
                                 )
@@ -2617,71 +2738,259 @@ class _MarketPosViewState extends State<MarketPosView> {
                                             );
                                           }
                                         },
-                                        icon: const Icon(
-                                            Icons.undo_rounded,
+                                        icon: const Icon(Icons.undo_rounded,
                                             size: 16),
                                         label: const Text('Annuler + Stock'),
                                       ),
                                     );
                                   },
                                 ))
-                          : (logs.isEmpty
-                              ? Center(
-                                  child: Text(
-                                    'Aucune annulation enregistrée.',
-                                    style: TextStyle(color: p.textMuted),
-                                  ),
-                                )
-                              : ListView.separated(
-                                  itemCount: logs.length,
-                                  separatorBuilder: (_, __) =>
-                                      Divider(height: 1, color: p.border),
-                                  itemBuilder: (_, i) {
-                                    final v = logs[i];
-                                    return ListTile(
-                                      dense: true,
-                                      leading: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 7, vertical: 3),
+                          : (tab == 1
+                              ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    TextField(
+                                      controller: artScanCtrl,
+                                      autofocus: true,
+                                      onSubmitted: resolveArt,
+                                      decoration: InputDecoration(
+                                        prefixIcon: const Icon(
+                                            Icons.qr_code_scanner_rounded),
+                                        labelText:
+                                            'Scanner le code-barres de l’article à annuler',
+                                        isDense: true,
+                                        suffixIcon: TextButton(
+                                          onPressed: () =>
+                                              resolveArt(artScanCtrl.text),
+                                          child: const Text('Chercher'),
+                                        ),
+                                      ),
+                                    ),
+                                    if (scanErr != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 6),
+                                        child: Text(scanErr!,
+                                            style: TextStyle(
+                                                color: p.danger,
+                                                fontWeight: FontWeight.w700)),
+                                      ),
+                                    const SizedBox(height: 12),
+                                    if (scannedArt != null)
+                                      Container(
+                                        padding: const EdgeInsets.all(14),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFDC2626)
-                                              .withValues(alpha: 0.14),
+                                          color: p.surfaceAlt,
                                           borderRadius:
-                                              BorderRadius.circular(6),
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                              color: const Color(0xFFDC2626)
+                                                  .withValues(alpha: 0.45)),
                                         ),
-                                        child: Text(
-                                          v.type == 'SALE_REFUND'
-                                              ? 'RETOUR'
-                                              : (v.type == 'TICKET_VOID'
-                                                  ? 'TICKET'
-                                                  : 'LIGNE'),
-                                          style: const TextStyle(
-                                              color: Color(0xFFDC2626),
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w900),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Text(
+                                              scannedArt!.nameFr,
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w900,
+                                                color: p.textPrimary,
+                                              ),
+                                            ),
+                                            Text(
+                                              'EAN: ${scannedArt!.primaryBarcode} · Prix: ${scannedArt!.retailPriceMru.toStringAsFixed(0)} MRU · Stock: ${scannedArt!.currentStockBaseUnit.toStringAsFixed(0)} ${scannedArt!.baseUnit}',
+                                              style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: p.textMuted),
+                                            ),
+                                            const SizedBox(height: 10),
+                                            Row(
+                                              children: [
+                                                SizedBox(
+                                                  width: 110,
+                                                  child: TextField(
+                                                    controller: artQtyCtrl,
+                                                    keyboardType:
+                                                        const TextInputType
+                                                            .numberWithOptions(
+                                                            decimal: true),
+                                                    decoration: InputDecoration(
+                                                      labelText:
+                                                          'Qté (${scannedArt!.baseUnit})',
+                                                      isDense: true,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                if (inCartIdx != -1) ...[
+                                                  OutlinedButton.icon(
+                                                    onPressed: () {
+                                                      final line =
+                                                          _cart[inCartIdx];
+                                                      _mkt.recordVoidLog(
+                                                        type: 'LINE_VOID',
+                                                        refDoc:
+                                                            'MKT-$_ticketSeq',
+                                                        description:
+                                                            'Annul. scan: ${line.qty.toStringAsFixed(0)}× ${line.article.nameFr}',
+                                                        amountMru:
+                                                            line.lineTotalTtc,
+                                                        reason: reasonCtrl.text
+                                                            .trim(),
+                                                        staffName: widget
+                                                                .store
+                                                                .currentStaff
+                                                                ?.name ??
+                                                            'Caissier',
+                                                      );
+                                                      setState(() {
+                                                        _cart.removeAt(
+                                                            inCartIdx);
+                                                        _selectedLineId = _cart
+                                                                .isNotEmpty
+                                                            ? _cart.first.lineId
+                                                            : null;
+                                                      });
+                                                      setDlg(() {});
+                                                      _toast(
+                                                          '🗑️ Article retiré du ticket en cours.');
+                                                    },
+                                                    icon: const Icon(
+                                                        Icons
+                                                            .remove_shopping_cart_rounded,
+                                                        size: 16),
+                                                    label: const Text(
+                                                        'Retirer panier'),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                ],
+                                                Expanded(
+                                                  child: FilledButton.icon(
+                                                    style: FilledButton
+                                                        .styleFrom(
+                                                      backgroundColor:
+                                                          const Color(
+                                                              0xFFDC2626),
+                                                      foregroundColor:
+                                                          Colors.white,
+                                                    ),
+                                                    onPressed: () {
+                                                      final qty = double
+                                                              .tryParse(artQtyCtrl
+                                                                  .text
+                                                                  .trim()
+                                                                  .replaceAll(
+                                                                      ',',
+                                                                      '.')) ??
+                                                          1.0;
+                                                      if (qty <= 0) return;
+                                                      final res = _mkt
+                                                          .returnSingleArticleByScan(
+                                                        articleId:
+                                                            scannedArt!.id,
+                                                        qtyBase: qty,
+                                                        reason: reasonCtrl.text
+                                                            .trim(),
+                                                        staffName: widget
+                                                                .store
+                                                                .currentStaff
+                                                                ?.name ??
+                                                            'Caissier',
+                                                      );
+                                                      if (res != null) {
+                                                        artScanCtrl.clear();
+                                                        setDlg(() =>
+                                                            scannedArt = null);
+                                                        _toast(
+                                                          '↩️ Retour article validé (-${res.refundedMru.toStringAsFixed(0)} MRU) · Stock: ${res.newStockBase.toStringAsFixed(0)}',
+                                                        );
+                                                      }
+                                                    },
+                                                    icon: const Icon(
+                                                        Icons.undo_rounded,
+                                                        size: 16),
+                                                    label: const Text(
+                                                        'Rembourser + Stock'),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    else
+                                      Expanded(
+                                        child: Center(
+                                          child: Text(
+                                            'Scannez un code-barres produit pour le retirer du ticket ou rembourser un retour client avec remise en stock.',
+                                            textAlign: TextAlign.center,
+                                            style:
+                                                TextStyle(color: p.textMuted),
+                                          ),
                                         ),
                                       ),
-                                      title: Text(
-                                        '${v.refDoc} · ${v.description}',
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 12.5,
-                                            color: p.textPrimary),
+                                  ],
+                                )
+                              : (logs.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'Aucune annulation enregistrée.',
+                                        style: TextStyle(color: p.textMuted),
                                       ),
-                                      subtitle: Text(
-                                        'Motif : ${v.reason} · Par ${v.staffName} · ${v.createdAt.hour.toString().padLeft(2, '0')}:${v.createdAt.minute.toString().padLeft(2, '0')}',
-                                        style: TextStyle(
-                                            fontSize: 11, color: p.textMuted),
-                                      ),
-                                      trailing: Text(
-                                        '-${v.amountMru.toStringAsFixed(0)} MRU',
-                                        style: const TextStyle(
-                                            color: Color(0xFFDC2626),
-                                            fontWeight: FontWeight.w900),
-                                      ),
-                                    );
-                                  },
-                                )),
+                                    )
+                                  : ListView.separated(
+                                      itemCount: logs.length,
+                                      separatorBuilder: (_, __) =>
+                                          Divider(height: 1, color: p.border),
+                                      itemBuilder: (_, i) {
+                                        final v = logs[i];
+                                        return ListTile(
+                                          dense: true,
+                                          leading: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 7, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFDC2626)
+                                                  .withValues(alpha: 0.14),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              v.type == 'SALE_REFUND'
+                                                  ? 'RETOUR'
+                                                  : (v.type == 'TICKET_VOID'
+                                                      ? 'TICKET'
+                                                      : 'LIGNE'),
+                                              style: const TextStyle(
+                                                  color: Color(0xFFDC2626),
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w900),
+                                            ),
+                                          ),
+                                          title: Text(
+                                            '${v.refDoc} · ${v.description}',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 12.5,
+                                                color: p.textPrimary),
+                                          ),
+                                          subtitle: Text(
+                                            'Motif : ${v.reason} · Par ${v.staffName} · ${v.createdAt.hour.toString().padLeft(2, '0')}:${v.createdAt.minute.toString().padLeft(2, '0')}',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: p.textMuted),
+                                          ),
+                                          trailing: Text(
+                                            '-${v.amountMru.toStringAsFixed(0)} MRU',
+                                            style: const TextStyle(
+                                                color: Color(0xFFDC2626),
+                                                fontWeight: FontWeight.w900),
+                                          ),
+                                        );
+                                      },
+                                    ))),
                     ),
                   ],
                 ),
@@ -2692,6 +3001,9 @@ class _MarketPosViewState extends State<MarketPosView> {
       ),
     );
     reasonCtrl.dispose();
+    ticketSearchCtrl.dispose();
+    artScanCtrl.dispose();
+    artQtyCtrl.dispose();
     _scanFocus.requestFocus();
   }
 
@@ -2699,18 +3011,21 @@ class _MarketPosViewState extends State<MarketPosView> {
   Future<void> _openShortcutsHelpDialog() async {
     final p = FullTekThemes.paletteOf(context);
     const items = <(String, String)>[
+      ('15* + Scan', 'Multiplicateur clavier avant scan (ex: 15* puis douchette)'),
       ('F1', 'Afficher cette aide Raccourcis Clavier'),
       ('F2', 'Recherche Article par Désignation / Code-Barres'),
       ('F3', 'Afficheur / Identificateur de Prix (sans ajouter)'),
-      ('F4', 'Encaissement Express Espèces'),
+      ('F4', 'Espèces (Mode Clavier : focus Montant Reçu → Entrée valide + Rendu)'),
       ('F5', 'Modifier Quantité (Qté) de la ligne sélectionnée'),
       ('F6', 'Mise en Attente du ticket en cours'),
       ('F7', 'Rappel Tickets en Attente & Borne (BRN)'),
       ('F8', 'Remise (Globale ou par Article · % ou MRU)'),
-      ('F9', 'Annulations, Retours Clients & Journal Anti-Fraude'),
+      ('F9', 'Annulations (Par N° Ticket / Par Scan Article) & Journal'),
       ('F10', 'Transfert Compte Client (411) / Employé (421)'),
       ('F11', 'Autres Modes de Règlement (16+ Portefeuilles)'),
       ('F12', 'Annuler / Vider le Ticket en cours (avec motif)'),
+      ('Suppr', 'Supprimer la ligne sélectionnée (journalisé)'),
+      ('Alt+1..5', 'Bankily · Sedad · Masrivi · Bimbank · Click/Carte'),
     ];
     await showDialog<void>(
       context: context,
@@ -2802,7 +3117,16 @@ class _MarketPosViewState extends State<MarketPosView> {
         const SingleActivator(LogicalKeyboardKey.f3):
             _openQuickPriceCheckerDialog,
         const SingleActivator(LogicalKeyboardKey.f4): () {
-          if (_cart.isNotEmpty) _completeMarketCheckout('Espèces');
+          if (_cart.isEmpty) return;
+          if (_mkt.isKeyboardMode && !_cashReceivedFocus.hasFocus) {
+            _cashReceivedCtrl.text = _tenderedCashMru > 0
+                ? _tenderedCashMru.toStringAsFixed(0)
+                : '';
+            _cashReceivedFocus.requestFocus();
+          } else {
+            _completeMarketCheckout('Espèces');
+            _cashReceivedCtrl.clear();
+          }
         },
         const SingleActivator(LogicalKeyboardKey.f5): _openQuantityDialog,
         const SingleActivator(LogicalKeyboardKey.f6): () {
@@ -2828,6 +3152,21 @@ class _MarketPosViewState extends State<MarketPosView> {
         },
         const SingleActivator(LogicalKeyboardKey.delete): () {
           if (_cart.isNotEmpty) _deleteSelectedLine();
+        },
+        const SingleActivator(LogicalKeyboardKey.digit1, alt: true): () {
+          if (_cart.isNotEmpty) _completeMarketCheckout('Bankily');
+        },
+        const SingleActivator(LogicalKeyboardKey.digit2, alt: true): () {
+          if (_cart.isNotEmpty) _completeMarketCheckout('Sedad');
+        },
+        const SingleActivator(LogicalKeyboardKey.digit3, alt: true): () {
+          if (_cart.isNotEmpty) _completeMarketCheckout('Masrivi');
+        },
+        const SingleActivator(LogicalKeyboardKey.digit4, alt: true): () {
+          if (_cart.isNotEmpty) _completeMarketCheckout('BIM-Bank');
+        },
+        const SingleActivator(LogicalKeyboardKey.digit5, alt: true): () {
+          if (_cart.isNotEmpty) _completeMarketCheckout('Carte / Click');
         },
       },
       child: Focus(
@@ -2863,7 +3202,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       prefixIcon:
                           Icon(Icons.qr_code_scanner_rounded, color: p.primary),
                       hintText:
-                          'Scanner Code-Barres, 5*code, Balance (20...) ou Nom',
+                          'Scanner EAN, 15*code (multiplicateur), Balance (20...) ou Nom',
                       filled: true,
                       fillColor: p.surfaceAlt,
                       isDense: true,
@@ -2874,6 +3213,54 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ),
                   ),
+                  if (_pendingScanMultiplier != null ||
+                      RegExp(r'^\d+(?:[.,]\d+)?\s*[*xX]$')
+                          .hasMatch(_scanCtrl.text.trim())) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.close_rounded,
+                              size: 15, color: Color(0xFF059669)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _pendingScanMultiplier != null
+                                  ? 'Multiplicateur ×${_pendingScanMultiplier! % 1 == 0 ? _pendingScanMultiplier!.toStringAsFixed(0) : _pendingScanMultiplier!.toStringAsFixed(3)} prêt — scannez le code-barres !'
+                                  : 'Multiplicateur ${_scanCtrl.text.trim()} détecté — scannez directement le produit !',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF059669),
+                              ),
+                            ),
+                          ),
+                          if (_pendingScanMultiplier != null)
+                            InkWell(
+                              onTap: () =>
+                                  setState(() => _pendingScanMultiplier = null),
+                              child: const Text(
+                                'Annuler',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFFDC2626),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -3366,131 +3753,277 @@ class _MarketPosViewState extends State<MarketPosView> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: p.surfaceAlt,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Text(
-                          _keypadBuffer.isEmpty
-                              ? 'Tapez Qté/Poids (ex: 1.3 ou 4) puis scannez / touchez'
-                              : _keypadBuffer,
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.w900,
-                            fontSize: _keypadBuffer.isEmpty ? 11.5 : 17,
-                            color: _keypadBuffer.isEmpty
-                                ? p.textMuted
-                                : p.textPrimary,
+                  if (_mkt.isKeyboardMode)
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.45),
                           ),
                         ),
-                        const Spacer(),
-                        if (_keypadBuffer.isNotEmpty) ...[
-                          TextButton(
-                            style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact),
-                            onPressed: _openQuantityDialog,
-                            child: const Text('→ Qté'),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact),
-                            onPressed: () {
-                              final v = double.tryParse(
-                                  _keypadBuffer.replaceAll(',', '.'));
-                              if (v != null && v > 0) {
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.keyboard_rounded,
+                                    size: 16, color: Color(0xFF10B981)),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Encaissement 100% Clavier (Sans Tactile)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w900,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _cashReceivedCtrl,
+                              focusNode: _cashReceivedFocus,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              style: const TextStyle(
+                                  fontSize: 20, fontWeight: FontWeight.w900),
+                              onChanged: (val) {
+                                final v = double.tryParse(
+                                    val.trim().replaceAll(',', '.'));
+                                setState(() => _tenderedCashMru = v ?? 0.0);
+                              },
+                              onSubmitted: (val) {
+                                if (_cart.isEmpty) return;
+                                final v = double.tryParse(
+                                    val.trim().replaceAll(',', '.'));
                                 setState(() {
-                                  _tenderedCashMru = v;
-                                  _keypadBuffer = '';
+                                  _tenderedCashMru =
+                                      (v != null && v > 0) ? v : _netTotal;
                                 });
-                              }
-                            },
-                            child: const Text('→ Cash'),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact),
-                            onPressed: () {
-                              final code = _keypadBuffer;
-                              setState(() => _keypadBuffer = '');
-                              _handleScanSubmit(code);
-                            },
-                            child: const Text('→ Code'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        for (final row in const [
-                          ['7', '8', '9'],
-                          ['4', '5', '6'],
-                          ['1', '2', '3'],
-                          ['C', '0', '.'],
-                        ])
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 5),
+                                _completeMarketCheckout('Espèces');
+                                _cashReceivedCtrl.clear();
+                              },
+                              decoration: InputDecoration(
+                                labelText:
+                                    'Montant Reçu Cash (MRU) [F4] → Entrée valide',
+                                hintText: _netTotal > 0
+                                    ? 'Ex: ${_netTotal.toStringAsFixed(0)} ou 2000'
+                                    : 'Tapez le montant remis par le client',
+                                filled: true,
+                                fillColor: p.surface,
+                                prefixIcon: const Icon(Icons.payments_rounded,
+                                    color: Color(0xFF10B981)),
+                                suffixIcon: FilledButton(
+                                  onPressed: _cart.isEmpty
+                                      ? null
+                                      : () {
+                                          final v = double.tryParse(
+                                              _cashReceivedCtrl.text
+                                                  .trim()
+                                                  .replaceAll(',', '.'));
+                                          setState(() {
+                                            _tenderedCashMru =
+                                                (v != null && v > 0)
+                                                    ? v
+                                                    : _netTotal;
+                                          });
+                                          _completeMarketCheckout('Espèces');
+                                          _cashReceivedCtrl.clear();
+                                        },
+                                  child: const Text('Encaisser ↵'),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: changeDue > 0
+                                    ? const Color(0xFFF59E0B)
+                                        .withValues(alpha: 0.16)
+                                    : p.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: changeDue > 0
+                                      ? const Color(0xFFF59E0B)
+                                      : p.border,
+                                ),
+                              ),
                               child: Row(
-                                children: row.map((k) {
-                                  final isClear = k == 'C';
-                                  return Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 2.5),
-                                      child: Material(
-                                        color: isClear
-                                            ? p.danger.withValues(alpha: 0.14)
-                                            : p.surfaceAlt,
-                                        borderRadius: BorderRadius.circular(9),
-                                        child: InkWell(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'RENDU MONNAIE',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${changeDue.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w900,
+                                      color: changeDue > 0
+                                          ? const Color(0xFFD97706)
+                                          : p.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Astuce Clavier : tapez 15* puis scannez l’article · F2 Rech · F3 Prix · F4 Cash · F5 Qté · F6/F7 Attente · F8 Remise · F9 Annul · Suppr Ligne',
+                              style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: p.textMuted,
+                                  height: 1.3),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _keypadBuffer.isEmpty
+                                  ? 'Tapez Qté/Poids (ex: 1.3 ou 4) puis scannez / touchez'
+                                  : _keypadBuffer,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.w900,
+                                fontSize: _keypadBuffer.isEmpty ? 11.5 : 17,
+                                color: _keypadBuffer.isEmpty
+                                    ? p.textMuted
+                                    : p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (_keypadBuffer.isNotEmpty) ...[
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact),
+                              onPressed: _openQuantityDialog,
+                              child: const Text('→ Qté'),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact),
+                              onPressed: () {
+                                final v = double.tryParse(
+                                    _keypadBuffer.replaceAll(',', '.'));
+                                if (v != null && v > 0) {
+                                  setState(() {
+                                    _tenderedCashMru = v;
+                                    _keypadBuffer = '';
+                                  });
+                                }
+                              },
+                              child: const Text('→ Cash'),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact),
+                              onPressed: () {
+                                final code = _keypadBuffer;
+                                setState(() => _keypadBuffer = '');
+                                _handleScanSubmit(code);
+                              },
+                              child: const Text('→ Code'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          for (final row in const [
+                            ['7', '8', '9'],
+                            ['4', '5', '6'],
+                            ['1', '2', '3'],
+                            ['C', '0', '.'],
+                          ])
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 5),
+                                child: Row(
+                                  children: row.map((k) {
+                                    final isClear = k == 'C';
+                                    return Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 2.5),
+                                        child: Material(
+                                          color: isClear
+                                              ? p.danger.withValues(alpha: 0.14)
+                                              : p.surfaceAlt,
                                           borderRadius:
                                               BorderRadius.circular(9),
-                                          onTap: () => _tapKeypad(k),
-                                          child: Container(
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              borderRadius:
-                                                  BorderRadius.circular(9),
-                                              border: Border.all(
-                                                  color: isClear
-                                                      ? p.danger.withValues(
-                                                          alpha: 0.35)
-                                                      : p.border),
-                                            ),
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: Text(
-                                                k,
-                                                style: TextStyle(
-                                                  fontSize: 17,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: isClear
-                                                      ? p.danger
-                                                      : p.textPrimary,
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(9),
+                                            onTap: () => _tapKeypad(k),
+                                            child: Container(
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(9),
+                                                border: Border.all(
+                                                    color: isClear
+                                                        ? p.danger.withValues(
+                                                            alpha: 0.35)
+                                                        : p.border),
+                                              ),
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  k,
+                                                  style: TextStyle(
+                                                    fontSize: 17,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: isClear
+                                                        ? p.danger
+                                                        : p.textPrimary,
+                                                  ),
                                                 ),
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  );
-                                }).toList(),
+                                    );
+                                  }).toList(),
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 4,
@@ -3534,7 +4067,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: 'Bankily',
+                          label: _mkt.isKeyboardMode
+                              ? 'Bankily [Alt+1]'
+                              : 'Bankily',
                           color: const Color(0xFFF59E0B),
                           onTap: _cart.isEmpty
                               ? null
@@ -3544,7 +4079,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: 'Sedad',
+                          label:
+                              _mkt.isKeyboardMode ? 'Sedad [Alt+2]' : 'Sedad',
                           color: const Color(0xFF0EA5E9),
                           onTap: _cart.isEmpty
                               ? null
@@ -3558,7 +4094,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                     children: [
                       Expanded(
                         child: _payBtn(
-                          label: 'Masrivi',
+                          label: _mkt.isKeyboardMode
+                              ? 'Masrivi [Alt+3]'
+                              : 'Masrivi',
                           color: const Color(0xFF2563EB),
                           onTap: _cart.isEmpty
                               ? null
@@ -3568,7 +4106,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: 'Bimbank',
+                          label: _mkt.isKeyboardMode
+                              ? 'Bimbank [Alt+4]'
+                              : 'Bimbank',
                           color: const Color(0xFFEF4444),
                           onTap: _cart.isEmpty
                               ? null
@@ -3578,7 +4118,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: '+ Autres (${widget.store.activeWallets.length}+)',
+                          label: _mkt.isKeyboardMode
+                              ? '+ Autres [F11]'
+                              : '+ Autres (${widget.store.activeWallets.length}+)',
                           color: const Color(0xFF8B5CF6),
                           onTap: _cart.isEmpty
                               ? null

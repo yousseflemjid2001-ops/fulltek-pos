@@ -19,6 +19,17 @@ class MarketStore extends ChangeNotifier {
   final List<MarketKioskTicket> kioskTickets = [];
   final List<MarketVoidLog> voidLogs = [];
   int _kioskSeq = 1001;
+  String posInputMode = 'TOUCH'; // 'TOUCH' | 'KEYBOARD' (sans écran tactile)
+
+  bool get isKeyboardMode => posInputMode == 'KEYBOARD';
+
+  void setPosInputMode(String mode) {
+    final normalized = mode == 'KEYBOARD' ? 'KEYBOARD' : 'TOUCH';
+    if (posInputMode == normalized) return;
+    posInputMode = normalized;
+    _save();
+    notifyListeners();
+  }
 
   MarketStore() {
     _seedDefaults();
@@ -200,6 +211,9 @@ class MarketStore extends ChangeNotifier {
                   .map((e) =>
                       MarketVoidLog.fromJson(Map<String, dynamic>.from(e))));
           }
+          if (m['posInputMode'] == 'KEYBOARD' || m['posInputMode'] == 'TOUCH') {
+            posInputMode = '${m['posInputMode']}';
+          }
         }
       }
     } catch (_) {
@@ -224,6 +238,7 @@ class MarketStore extends ChangeNotifier {
           'inventorySessions':
               inventorySessions.take(200).map((e) => e.toJson()).toList(),
           'voidLogs': voidLogs.take(300).map((e) => e.toJson()).toList(),
+          'posInputMode': posInputMode,
         }),
       );
     } catch (_) {}
@@ -1315,5 +1330,65 @@ class MarketStore extends ChangeNotifier {
     _save();
     notifyListeners();
     return (refundedMru: totalRefunded, restoredLines: ticketLines.length);
+  }
+
+  /// Annulation / Retour par scan d'un article isolé :
+  /// Restaure la quantité en stock, crée un mouvement RETURN (+) et enregistre le log SALE_REFUND.
+  ({double refundedMru, double newStockBase})? returnSingleArticleByScan({
+    required String articleId,
+    required double qtyBase,
+    double? unitRefundMru,
+    String ticketRef = '',
+    required String reason,
+    String staffName = 'Caissier',
+  }) {
+    if (qtyBase <= 0) return null;
+    final idx = articles.indexWhere((a) => a.id == articleId);
+    if (idx == -1) return null;
+    final art = articles[idx];
+    final unitPrice = unitRefundMru ?? art.retailPriceMru;
+    final refundMru = unitPrice * qtyBase;
+    final now = DateTime.now();
+    final newStock = art.currentStockBaseUnit + qtyBase;
+    articles[idx] = art.copyWith(currentStockBaseUnit: newStock);
+
+    final ref = ticketRef.trim().isNotEmpty
+        ? 'AVOIR-${ticketRef.trim()}'
+        : 'RET-${now.millisecondsSinceEpoch.toString().substring(7)}';
+
+    movements.insert(
+      0,
+      MarketStockMovement(
+        id: 'mv-ret-art-${now.microsecondsSinceEpoch}',
+        articleId: art.id,
+        articleName: art.nameFr,
+        type: 'RETURN',
+        qtyDeltaBase: qtyBase,
+        stockAfterBase: newStock,
+        unitCostMru: art.effectiveCostMru,
+        refDoc: ref,
+        note: 'Retour article au scan (${qtyBase.toStringAsFixed(art.articleType == 'WEIGHED' ? 3 : 0)} ${art.baseUnit}) · $reason',
+        staffName: staffName,
+        createdAt: now,
+      ),
+    );
+
+    voidLogs.insert(
+      0,
+      MarketVoidLog(
+        id: 'void-art-${now.microsecondsSinceEpoch}',
+        type: 'SALE_REFUND',
+        refDoc: ref,
+        description:
+            'Annulation article : ${qtyBase.toStringAsFixed(art.articleType == 'WEIGHED' ? 3 : 0)}× ${art.nameFr}',
+        amountMru: refundMru,
+        reason: reason.trim().isEmpty ? 'Retour Client (Scan article)' : reason.trim(),
+        staffName: staffName,
+        createdAt: now,
+      ),
+    );
+    _save();
+    notifyListeners();
+    return (refundedMru: refundMru, newStockBase: newStock);
   }
 }

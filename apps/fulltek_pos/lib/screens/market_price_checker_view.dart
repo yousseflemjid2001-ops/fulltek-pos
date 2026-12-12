@@ -1,22 +1,26 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/market_models.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
-/// Full·Tek Market — Afficheur Identificateur des Prix (Price Checker Rayon)
-/// Full-screen customer-facing price verifier for aisle tablets/kiosks:
-/// Scan any EAN-13 / Pack / Carton / Scale barcode -> displays giant FR + AR price,
-/// Pack/Carton tiers, active promotions (2+1 / -X%), and aisle location, then auto-resets after 10s.
+/// Full·Tek Market — Afficheur Identificateur des Prix (Borne Poteau Rayon)
+/// Full-screen customer-facing price verifier for aisle tablets / mini-PC pole displays:
+/// Scan any EAN-13 / Pack / Carton / Scale barcode -> displays product photo (if available),
+/// giant FR + AR price, Pack/Carton tiers, active promotions (2+1 / -X%), and aisle location,
+/// then auto-resets after 10s.
 class MarketPriceCheckerView extends StatefulWidget {
   final PosStore store;
   final VoidCallback onExit;
+  final bool isStandaloneKiosk;
 
   const MarketPriceCheckerView({
     super.key,
     required this.store,
     required this.onExit,
+    this.isStandaloneKiosk = false,
   });
 
   @override
@@ -107,14 +111,23 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
           // Top Bar
           Row(
             children: [
-              Icon(Icons.price_check_rounded, color: p.primary, size: 30),
-              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: p.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(Icons.price_check_rounded, color: p.primary, size: 28),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Afficheur Identificateur des Prix · عارض الأسعار',
+                      widget.store.tenantName.isNotEmpty
+                          ? '${widget.store.tenantName} · Identificateur des Prix'
+                          : 'Afficheur Identificateur des Prix · عارض الأسعار',
                       style: TextStyle(
                         fontSize: 19,
                         fontWeight: FontWeight.w900,
@@ -122,17 +135,35 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
                       ),
                     ),
                     Text(
-                      'Scannez le code-barres d’un produit pour vérifier son prix, ses tarifs Pack/Carton et ses promotions',
+                      'Borne Poteau Rayon · Scannez un produit pour vérifier son prix et ses promotions · امسح المنتج لمعرفة السعر',
                       style: TextStyle(fontSize: 12, color: p.textMuted),
                     ),
                   ],
                 ),
               ),
-              OutlinedButton.icon(
-                onPressed: widget.onExit,
-                icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                label: const Text('Retour Caisse'),
-              ),
+              if (!widget.isStandaloneKiosk) ...[
+                OutlinedButton.icon(
+                  onPressed: () {
+                    const poleUrl = 'https://market.full-tek.com/?mode=pricechecker';
+                    Clipboard.setData(const ClipboardData(text: poleUrl));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'URL Borne Poteau copiée : $poleUrl (à ouvrir en plein écran F11 sur vos mini-écrans rayon)',
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.link_rounded, size: 17),
+                  label: const Text('Copier URL Borne Poteau'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: widget.onExit,
+                  icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                  label: const Text('Retour Caisse'),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -262,33 +293,75 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
                                 ],
                               ),
                               const SizedBox(height: 14),
-                              Text(
-                                _packaging != null
-                                    ? '${_packaging!.label} — ${art.nameFr}'
-                                    : art.nameFr,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w900,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                              if (art.nameAr.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  _packaging != null &&
-                                          _packaging!.labelAr.isNotEmpty
-                                      ? _packaging!.labelAr
-                                      : art.nameAr,
-                                  textAlign: TextAlign.center,
-                                  textDirection: TextDirection.rtl,
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.textMuted,
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  if (art.photoUrl.trim().isNotEmpty) ...[
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: Container(
+                                        width: 128,
+                                        height: 128,
+                                        decoration: BoxDecoration(
+                                          color: p.surfaceAlt,
+                                          border: Border.all(color: p.border),
+                                          borderRadius: BorderRadius.circular(16),
+                                        ),
+                                        child: Image.network(
+                                          art.photoUrl.trim(),
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => Icon(
+                                            Icons.shopping_bag_rounded,
+                                            size: 52,
+                                            color: p.primary.withValues(alpha: 0.4),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 18),
+                                  ],
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: art.photoUrl.trim().isNotEmpty
+                                          ? CrossAxisAlignment.start
+                                          : CrossAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          _packaging != null
+                                              ? '${_packaging!.label} — ${art.nameFr}'
+                                              : art.nameFr,
+                                          textAlign: art.photoUrl.trim().isNotEmpty
+                                              ? TextAlign.start
+                                              : TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.w900,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                        if (art.nameAr.isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            _packaging != null &&
+                                                    _packaging!.labelAr.isNotEmpty
+                                                ? _packaging!.labelAr
+                                                : art.nameAr,
+                                            textAlign: art.photoUrl.trim().isNotEmpty
+                                                ? TextAlign.start
+                                                : TextAlign.center,
+                                            textDirection: TextDirection.rtl,
+                                            style: TextStyle(
+                                              fontSize: 22,
+                                              fontWeight: FontWeight.w700,
+                                              color: p.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                               const SizedBox(height: 18),
                               // Giant Price Display
                               Container(

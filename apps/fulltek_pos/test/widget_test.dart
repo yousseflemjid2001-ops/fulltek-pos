@@ -2467,6 +2467,24 @@ END:VCALENDAR''';
         mkt.recentSoldTickets.any((t) => t.ticketNumber == 'MKT-2002'),
         isFalse,
       );
+
+      // 4. Single-article return by scan restores stock & logs RETURN + SALE_REFUND
+      final artRet = mkt.returnSingleArticleByScan(
+        articleId: eau.id,
+        qtyBase: 2,
+        reason: 'Retour article client au scan',
+        staffName: 'Caissier 1',
+      );
+      expect(artRet, isNotNull);
+      expect(artRet!.newStockBase, closeTo(stockBefore + 2, 0.01));
+      expect(mkt.voidLogs.first.description, contains('Annulation article'));
+
+      // 5. Mode Tactile vs Mode Clavier PC toggle
+      expect(mkt.isKeyboardMode, isFalse);
+      mkt.setPosInputMode('KEYBOARD');
+      expect(mkt.isKeyboardMode, isTrue);
+      mkt.setPosInputMode('TOUCH');
+      expect(mkt.isKeyboardMode, isFalse);
     });
   });
 }

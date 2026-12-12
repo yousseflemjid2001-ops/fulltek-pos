@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'screens/account_login_screen.dart';
 import 'screens/hotel_shell_screen.dart';
+import 'screens/market_price_checker_view.dart';
 import 'screens/market_shell_screen.dart';
 import 'screens/pin_login_screen.dart';
 import 'screens/pos_shell_screen.dart';
@@ -93,6 +94,10 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
             _store.tenantModule == 'hotel';
         final isMarketMode = Uri.base.host.toLowerCase().contains('market.') ||
             _store.tenantModule == 'market';
+        final isStandalonePriceChecker = isMarketMode &&
+            (Uri.base.queryParameters['mode']?.toLowerCase() ==
+                    'pricechecker' ||
+                Uri.base.path.toLowerCase().contains('pricechecker'));
         final rawBase = _store.themeSpec.toThemeData();
         final baseTheme = rawBase.copyWith(
           textTheme: rawBase.textTheme.apply(
@@ -161,15 +166,23 @@ class _FullTekPosAppState extends State<FullTekPosApp> {
               ),
             );
           },
-          home: !_store.accountLoggedIn
-              ? AccountLoginScreen(store: _store)
-              : (isHotelMode
-                  ? HotelShellScreen(store: _store)
-                  : (isMarketMode
-                      ? MarketShellScreen(store: _store)
-                      : (_store.currentStaff == null
-                          ? PinLoginScreen(store: _store)
-                          : PosShellScreen(store: _store)))),
+          home: isStandalonePriceChecker
+              ? Scaffold(
+                  body: MarketPriceCheckerView(
+                    store: _store,
+                    isStandaloneKiosk: true,
+                    onExit: () {},
+                  ),
+                )
+              : (!_store.accountLoggedIn
+                  ? AccountLoginScreen(store: _store)
+                  : (isHotelMode
+                      ? HotelShellScreen(store: _store)
+                      : (isMarketMode
+                          ? MarketShellScreen(store: _store)
+                          : (_store.currentStaff == null
+                              ? PinLoginScreen(store: _store)
+                              : PosShellScreen(store: _store))))),
         );
       },
     );
