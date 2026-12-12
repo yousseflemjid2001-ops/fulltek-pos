@@ -1161,6 +1161,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                         children: [
                           // ── TAB 1 : IDENTIFICATION ──────────────────────
                           SingleChildScrollView(
+                            padding: const EdgeInsets.only(top: 10),
                             child: Column(
                               children: [
                                 Row(

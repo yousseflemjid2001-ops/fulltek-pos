@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/market_models.dart';
@@ -4213,49 +4214,42 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ),
                   const SizedBox(height: 6),
-                  SizedBox(
-                    height: 34,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: 5),
-                          child: ChoiceChip(
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    children: [
+                      ChoiceChip(
+                        showCheckmark: false,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        label: const Text('⚖️ Pesés / Sans EAN',
+                            style: TextStyle(fontSize: 11)),
+                        selected: _selectedRayonId == 'WEIGHED',
+                        onSelected: (_) =>
+                            setState(() => _selectedRayonId = 'WEIGHED'),
+                      ),
+                      ChoiceChip(
+                        showCheckmark: false,
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        label: Text('Tout (${_mkt.articles.length})',
+                            style: const TextStyle(fontSize: 11)),
+                        selected: _selectedRayonId == 'ALL',
+                        onSelected: (_) =>
+                            setState(() => _selectedRayonId = 'ALL'),
+                      ),
+                      ..._mkt.rayons.map((r) => ChoiceChip(
                             showCheckmark: false,
                             visualDensity: VisualDensity.compact,
-                            label: const Text('⚖️ Pesés / Sans EAN',
-                                style: TextStyle(fontSize: 11)),
-                            selected: _selectedRayonId == 'WEIGHED',
-                            onSelected: (_) =>
-                                setState(() => _selectedRayonId = 'WEIGHED'),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 5),
-                          child: ChoiceChip(
-                            showCheckmark: false,
-                            visualDensity: VisualDensity.compact,
-                            label: Text('Tout (${_mkt.articles.length})',
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            label: Text(r.nameFr,
                                 style: const TextStyle(fontSize: 11)),
-                            selected: _selectedRayonId == 'ALL',
+                            selected: _selectedRayonId == r.id,
                             onSelected: (_) =>
-                                setState(() => _selectedRayonId = 'ALL'),
-                          ),
-                        ),
-                        ..._mkt.rayons.map((r) => Padding(
-                              padding: const EdgeInsets.only(right: 5),
-                              child: ChoiceChip(
-                                showCheckmark: false,
-                                visualDensity: VisualDensity.compact,
-                                label: Text(r.nameFr,
-                                    style: const TextStyle(fontSize: 11)),
-                                selected: _selectedRayonId == r.id,
-                                onSelected: (_) =>
-                                    setState(() => _selectedRayonId = r.id),
-                              ),
-                            )),
-                      ],
-                    ),
+                                setState(() => _selectedRayonId = r.id),
+                          )),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   Expanded(
@@ -4343,6 +4337,47 @@ class _MarketPosViewState extends State<MarketPosView> {
                             },
                           ),
                   ),
+                  const SizedBox(height: 8),
+                  // Opérations Trésorerie directes depuis la Caisse Market
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.person_outline_rounded,
+                          label: 'Règl. Client',
+                          color: const Color(0xFF059669),
+                          onTap: () => _openMarketTreasuryDialog(0),
+                          compact: true,
+                          height: 34,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.local_shipping_outlined,
+                          label: 'Règl. Fourn.',
+                          color: const Color(0xFF0284C7),
+                          onTap: () => _openMarketTreasuryDialog(1),
+                          compact: true,
+                          height: 34,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.money_off_rounded,
+                          label: 'Dépense',
+                          color: const Color(0xFFD97706),
+                          onTap: () => _openMarketTreasuryDialog(2),
+                          compact: true,
+                          height: 34,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // Espace dédié au Logo du Supermarché / Épicerie
+                  _buildStoreLogoCard(context),
                 ],
               ),
             ),
@@ -4350,6 +4385,464 @@ class _MarketPosViewState extends State<MarketPosView> {
         ],
       ),
         ),
+      ),
+    );
+  }
+
+  /// Opérations de Trésorerie depuis la Caisse Market :
+  /// 0 = Règlement Client (411), 1 = Règlement Fournisseur (401), 2 = Dépense Caisse
+  Future<void> _openMarketTreasuryDialog(int initialTab) async {
+    final p = FullTekThemes.paletteOf(context);
+    final store = widget.store;
+    int tab = initialTab.clamp(0, 2);
+    String? selectedClientId = store.karniCustomers.isNotEmpty
+        ? store.karniCustomers.first.id
+        : null;
+    String selectedSupplierName = store.restoSuppliers.isNotEmpty
+        ? store.restoSuppliers.first.name
+        : '';
+    final supplierCtrl = TextEditingController(text: selectedSupplierName);
+    final amountCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    final pinCtrl = TextEditingController();
+    String payMethod = 'Cash';
+    String expenseCategory = 'Achats divers';
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Dialog(
+          backgroundColor: p.surface,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 540),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.account_balance_wallet_rounded,
+                          color: p.primary, size: 22),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Trésorerie Caisse — Règlements & Dépenses',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 15.5,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: Icon(Icons.close_rounded, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          selected: tab == 0,
+                          label: const Center(
+                            child: Text('Règl. Client (411)',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 12)),
+                          ),
+                          onSelected: (_) => setDlg(() {
+                            tab = 0;
+                            err = null;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          selected: tab == 1,
+                          label: const Center(
+                            child: Text('Règl. Fourn. (401)',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 12)),
+                          ),
+                          onSelected: (_) => setDlg(() {
+                            tab = 1;
+                            err = null;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          selected: tab == 2,
+                          label: const Center(
+                            child: Text('Dépense Caisse',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 12)),
+                          ),
+                          onSelected: (_) => setDlg(() {
+                            tab = 2;
+                            err = null;
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (tab == 0) ...[
+                            if (store.karniCustomers.isEmpty)
+                              Text(
+                                'Aucun client (411) enregistré.',
+                                style: TextStyle(color: p.textMuted),
+                              )
+                            else
+                              DropdownButtonFormField<String>(
+                                initialValue: selectedClientId,
+                                isDense: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Client (Compte 411) *',
+                                  isDense: true,
+                                ),
+                                items: store.karniCustomers
+                                    .map((c) => DropdownMenuItem(
+                                          value: c.id,
+                                          child: Text(
+                                            '${c.name} · Solde: ${c.formattedSignedBalance}',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ))
+                                    .toList(),
+                                onChanged: (v) =>
+                                    setDlg(() => selectedClientId = v),
+                              ),
+                          ] else if (tab == 1) ...[
+                            if (store.restoSuppliers.isNotEmpty) ...[
+                              DropdownButtonFormField<String>(
+                                initialValue: selectedSupplierName.isNotEmpty
+                                    ? selectedSupplierName
+                                    : null,
+                                isDense: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Fournisseur (401)',
+                                  isDense: true,
+                                ),
+                                items: store.restoSuppliers
+                                    .map((s) => DropdownMenuItem(
+                                          value: s.name,
+                                          child: Text(
+                                            '${s.name} (Dû: ${s.balanceDueMru.toStringAsFixed(0)} MRU)',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ))
+                                    .toList(),
+                                onChanged: (v) => setDlg(() {
+                                  selectedSupplierName = v ?? '';
+                                  supplierCtrl.text = selectedSupplierName;
+                                }),
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                            TextField(
+                              controller: supplierCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Nom Fournisseur *',
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: pinCtrl,
+                              obscureText: true,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'PIN Gérant (si caissier non manager)',
+                                isDense: true,
+                              ),
+                            ),
+                          ] else ...[
+                            DropdownButtonFormField<String>(
+                              initialValue: expenseCategory,
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Catégorie Dépense',
+                                isDense: true,
+                              ),
+                              items: const [
+                                'Achats divers',
+                                'Transport / Livraison',
+                                'Électricité / Eau',
+                                'Entretien / Nettoyage',
+                                'Fournitures caisse',
+                                'Autre dépense',
+                              ]
+                                  .map((c) => DropdownMenuItem(
+                                      value: c, child: Text(c)))
+                                  .toList(),
+                              onChanged: (v) => setDlg(() =>
+                                  expenseCategory = v ?? 'Achats divers'),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: amountCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Montant (MRU) *',
+                                    isDense: true,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  initialValue: payMethod,
+                                  isDense: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Mode de paiement',
+                                    isDense: true,
+                                  ),
+                                  items: const [
+                                    'Cash',
+                                    'Bankily',
+                                    'Sedad',
+                                    'Masrivi',
+                                    'BIM-Bank',
+                                    'Virement',
+                                  ]
+                                      .map((m) => DropdownMenuItem(
+                                          value: m, child: Text(m)))
+                                      .toList(),
+                                  onChanged: (v) =>
+                                      setDlg(() => payMethod = v ?? 'Cash'),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: noteCtrl,
+                            decoration: InputDecoration(
+                              labelText: tab == 2
+                                  ? 'Libellé / Motif de la dépense *'
+                                  : 'Note / Référence reçu (optionnel)',
+                              isDense: true,
+                            ),
+                          ),
+                          if (err != null) ...[
+                            const SizedBox(height: 8),
+                            Text(err!,
+                                style: TextStyle(
+                                    color: p.danger,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Annuler'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () async {
+                          final amt = double.tryParse(
+                                  amountCtrl.text.trim().replaceAll(',', '.')) ??
+                              0.0;
+                          if (amt <= 0) {
+                            setDlg(() => err = 'Saisissez un montant valide.');
+                            return;
+                          }
+                          if (tab == 0) {
+                            if (selectedClientId == null) {
+                              setDlg(() => err = 'Sélectionnez un client.');
+                              return;
+                            }
+                            final rec = store.recordClientSettlement(
+                              customerId: selectedClientId!,
+                              amountMru: amt,
+                              paymentMethod: payMethod,
+                              source: 'CAISSE',
+                              note: noteCtrl.text.trim(),
+                            );
+                            if (rec == null) {
+                              setDlg(() => err = 'Impossible d’enregistrer.');
+                              return;
+                            }
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                            _toast(
+                              '✅ Règlement Client ${rec.tierName} : +${amt.toStringAsFixed(0)} MRU ($payMethod)',
+                            );
+                          } else if (tab == 1) {
+                            final res = store.recordSupplierPayment(
+                              supplierName: supplierCtrl.text.trim(),
+                              amountMru: amt,
+                              paymentMethod: payMethod,
+                              source: 'CAISSE',
+                              note: noteCtrl.text.trim(),
+                              managerPin: pinCtrl.text.trim(),
+                            );
+                            if (res.error != null) {
+                              setDlg(() => err = res.error);
+                              return;
+                            }
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                            _toast(
+                              '✅ Règlement Fournisseur ${supplierCtrl.text.trim()} : -${amt.toStringAsFixed(0)} MRU ($payMethod)',
+                            );
+                          } else {
+                            final lbl = noteCtrl.text.trim().isNotEmpty
+                                ? noteCtrl.text.trim()
+                                : expenseCategory;
+                            final expErr = await store.addRestoExpense(
+                              category: expenseCategory,
+                              label: lbl,
+                              amountMru: amt,
+                              payMethod: payMethod,
+                              notes: 'Sortie Caisse Market',
+                            );
+                            if (expErr != null) {
+                              setDlg(() => err = expErr);
+                              return;
+                            }
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                            _toast(
+                              '✅ Dépense Caisse enregistrée : $lbl (-${amt.toStringAsFixed(0)} MRU · $payMethod)',
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.check_rounded, size: 18),
+                        label: const Text('Valider'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    supplierCtrl.dispose();
+    amountCtrl.dispose();
+    noteCtrl.dispose();
+    pinCtrl.dispose();
+    _scanFocus.requestFocus();
+  }
+
+  Widget _buildStoreLogoCard(BuildContext context) {
+    final p = FullTekThemes.paletteOf(context);
+    final logoUrl = widget.store.receiptLogoDataUrl.trim();
+    final storeName = widget.store.tenantName.trim().isNotEmpty
+        ? widget.store.tenantName.trim()
+        : 'Full·Tek Market';
+
+    Widget? logoWidget;
+    if (logoUrl.startsWith('data:image/')) {
+      final comma = logoUrl.indexOf(',');
+      if (comma != -1) {
+        try {
+          final bytes = base64Decode(logoUrl.substring(comma + 1));
+          logoWidget = Image.memory(
+            bytes,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+          );
+        } catch (_) {}
+      }
+    } else if (logoUrl.startsWith('http://') ||
+        logoUrl.startsWith('https://')) {
+      logoWidget = Image.network(
+        logoUrl,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+      );
+    }
+
+    return Container(
+      height: 82,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: p.surfaceAlt,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.primary.withValues(alpha: 0.30)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.border),
+            ),
+            child: logoWidget ??
+                Icon(
+                  Icons.storefront_rounded,
+                  size: 36,
+                  color: p.primary.withValues(alpha: 0.75),
+                ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  storeName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13.5,
+                    color: p.textPrimary,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  logoWidget != null
+                      ? 'Logo magasin actif'
+                      : 'Logo configurable dans Back-Office ERP',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10, color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
