@@ -17,6 +17,7 @@ class MarketStore extends ChangeNotifier {
   final List<MarketPromotion> promotions = [];
   final List<MarketInventorySession> inventorySessions = [];
   final List<MarketKioskTicket> kioskTickets = [];
+  final List<MarketVoidLog> voidLogs = [];
   int _kioskSeq = 1001;
 
   MarketStore() {
@@ -190,6 +191,15 @@ class MarketStore extends ChangeNotifier {
                   .map((e) => MarketInventorySession.fromJson(
                       Map<String, dynamic>.from(e))));
           }
+          final vList = m['voidLogs'];
+          if (vList is List) {
+            voidLogs
+              ..clear()
+              ..addAll(vList
+                  .whereType<Map>()
+                  .map((e) =>
+                      MarketVoidLog.fromJson(Map<String, dynamic>.from(e))));
+          }
         }
       }
     } catch (_) {
@@ -213,6 +223,7 @@ class MarketStore extends ChangeNotifier {
           'promotions': promotions.map((e) => e.toJson()).toList(),
           'inventorySessions':
               inventorySessions.take(200).map((e) => e.toJson()).toList(),
+          'voidLogs': voidLogs.take(300).map((e) => e.toJson()).toList(),
         }),
       );
     } catch (_) {}
@@ -1178,5 +1189,131 @@ class MarketStore extends ChangeNotifier {
   void removeKioskTicket(String id) {
     kioskTickets.removeWhere((t) => t.id == id);
     notifyListeners();
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ANNULATIONS, RETOURS CLIENTS & JOURNAL ANTI-FRAUDE
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  MarketVoidLog recordVoidLog({
+    required String type, // 'LINE_VOID' | 'TICKET_VOID' | 'SALE_REFUND'
+    required String refDoc,
+    required String description,
+    required double amountMru,
+    required String reason,
+    String staffName = 'Caissier',
+  }) {
+    final log = MarketVoidLog(
+      id: 'void-${DateTime.now().microsecondsSinceEpoch}',
+      type: type,
+      refDoc: refDoc,
+      description: description,
+      amountMru: amountMru,
+      reason: reason.trim().isEmpty ? 'Non précisé' : reason.trim(),
+      staffName: staffName,
+      createdAt: DateTime.now(),
+    );
+    voidLogs.insert(0, log);
+    _save();
+    notifyListeners();
+    return log;
+  }
+
+  /// Returns recent sold tickets grouped by ticketNumber (for Refund / Cancellation).
+  List<({String ticketNumber, DateTime soldAt, String paymentMethod, int lineCount, double totalMru})>
+      get recentSoldTickets {
+    final map = <String,
+        ({
+          String ticketNumber,
+          DateTime soldAt,
+          String paymentMethod,
+          int lineCount,
+          double totalMru,
+        })>{};
+    for (final r in saleRecords) {
+      final cur = map[r.ticketNumber];
+      if (cur == null) {
+        map[r.ticketNumber] = (
+          ticketNumber: r.ticketNumber,
+          soldAt: r.soldAt,
+          paymentMethod: r.paymentMethod,
+          lineCount: 1,
+          totalMru: r.lineTotalTtcMru,
+        );
+      } else {
+        map[r.ticketNumber] = (
+          ticketNumber: cur.ticketNumber,
+          soldAt: cur.soldAt,
+          paymentMethod: cur.paymentMethod,
+          lineCount: cur.lineCount + 1,
+          totalMru: cur.totalMru + r.lineTotalTtcMru,
+        );
+      }
+    }
+    return map.values.toList()..sort((a, b) => b.soldAt.compareTo(a.soldAt));
+  }
+
+  /// Cancels / refunds a sold Market ticket:
+  /// - Restores base-unit stock for every line on that ticket
+  /// - Logs RETURN (+) movements on the Stock Card
+  /// - Removes the refunded lines from saleRecords so stats/margins stay exact
+  /// - Writes a SALE_REFUND audit entry in voidLogs
+  ({double refundedMru, int restoredLines})? refundSoldTicket({
+    required String ticketNumber,
+    required String reason,
+    String staffName = 'Gérant',
+  }) {
+    final ticketLines =
+        saleRecords.where((r) => r.ticketNumber == ticketNumber).toList();
+    if (ticketLines.isEmpty) return null;
+
+    final now = DateTime.now();
+    double totalRefunded = 0;
+
+    for (int i = 0; i < ticketLines.length; i++) {
+      final line = ticketLines[i];
+      totalRefunded += line.lineTotalTtcMru;
+      final idx = articles.indexWhere((a) => a.id == line.articleId);
+      if (idx != -1) {
+        final art = articles[idx];
+        final newStock = art.currentStockBaseUnit + line.baseUnitsDeducted;
+        articles[idx] = art.copyWith(currentStockBaseUnit: newStock);
+        movements.insert(
+          0,
+          MarketStockMovement(
+            id: 'mv-ret-${now.microsecondsSinceEpoch}-$i',
+            articleId: art.id,
+            articleName: art.nameFr,
+            type: 'RETURN',
+            qtyDeltaBase: line.baseUnitsDeducted,
+            stockAfterBase: newStock,
+            unitCostMru: art.effectiveCostMru,
+            refDoc: 'AVOIR-$ticketNumber',
+            note: 'Annulation / Retour ticket $ticketNumber · $reason',
+            staffName: staffName,
+            createdAt: now,
+          ),
+        );
+      }
+    }
+
+    saleRecords.removeWhere((r) => r.ticketNumber == ticketNumber);
+    voidLogs.insert(
+      0,
+      MarketVoidLog(
+        id: 'void-ref-${now.microsecondsSinceEpoch}',
+        type: 'SALE_REFUND',
+        refDoc: ticketNumber,
+        description:
+            'Annulation ticket $ticketNumber (${ticketLines.length} ligne(s) remises en stock)',
+        amountMru: totalRefunded,
+        reason: reason.trim().isEmpty ? 'Retour Client' : reason.trim(),
+        staffName: staffName,
+        createdAt: now,
+      ),
+    );
+    _save();
+    notifyListeners();
+    return (refundedMru: totalRefunded, restoredLines: ticketLines.length);
   }
 }

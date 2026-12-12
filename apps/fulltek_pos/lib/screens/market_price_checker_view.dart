@@ -1,0 +1,405 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../models/market_models.dart';
+import '../state/market_store.dart';
+import '../state/pos_store.dart';
+import '../theme/fulltek_themes.dart';
+
+/// Full·Tek Market — Afficheur Identificateur des Prix (Price Checker Rayon)
+/// Full-screen customer-facing price verifier for aisle tablets/kiosks:
+/// Scan any EAN-13 / Pack / Carton / Scale barcode -> displays giant FR + AR price,
+/// Pack/Carton tiers, active promotions (2+1 / -X%), and aisle location, then auto-resets after 10s.
+class MarketPriceCheckerView extends StatefulWidget {
+  final PosStore store;
+  final VoidCallback onExit;
+
+  const MarketPriceCheckerView({
+    super.key,
+    required this.store,
+    required this.onExit,
+  });
+
+  @override
+  State<MarketPriceCheckerView> createState() => _MarketPriceCheckerViewState();
+}
+
+class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
+  final _scanCtrl = TextEditingController();
+  final _scanFocus = FocusNode();
+  MarketArticle? _article;
+  MarketPackagingUnit? _packaging;
+  double? _weighedPriceMru;
+  double? _weighedQtyKg;
+  String? _notFoundCode;
+  Timer? _resetTimer;
+
+  MarketStore get _mkt => widget.store.market;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    _scanCtrl.dispose();
+    _scanFocus.dispose();
+    super.dispose();
+  }
+
+  void _scheduleAutoReset() {
+    _resetTimer?.cancel();
+    _resetTimer = Timer(const Duration(seconds: 12), () {
+      if (!mounted) return;
+      setState(() {
+        _article = null;
+        _packaging = null;
+        _weighedPriceMru = null;
+        _weighedQtyKg = null;
+        _notFoundCode = null;
+      });
+      _scanFocus.requestFocus();
+    });
+  }
+
+  void _onScan(String raw) {
+    final code = raw.trim();
+    if (code.isEmpty) return;
+    final res = _mkt.decodeAndResolveScan(code);
+    _scanCtrl.clear();
+    _scanFocus.requestFocus();
+    if (res == null) {
+      setState(() {
+        _article = null;
+        _packaging = null;
+        _notFoundCode = code;
+      });
+      _scheduleAutoReset();
+      return;
+    }
+    setState(() {
+      _notFoundCode = null;
+      _article = res.article;
+      _packaging = res.packaging;
+      if (res.fromScaleBarcode) {
+        _weighedQtyKg = res.qty;
+        _weighedPriceMru = res.qty * res.article.retailPriceMru;
+      } else {
+        _weighedQtyKg = null;
+        _weighedPriceMru = null;
+      }
+    });
+    _scheduleAutoReset();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = FullTekThemes.paletteOf(context);
+    final art = _article;
+    final activePromos = art == null
+        ? const <MarketPromotion>[]
+        : _mkt.promotions
+            .where((pr) => pr.isActiveNow() && pr.matchesArticle(art))
+            .toList();
+
+    return Container(
+      color: p.bg,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Top Bar
+          Row(
+            children: [
+              Icon(Icons.price_check_rounded, color: p.primary, size: 30),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Afficheur Identificateur des Prix · عارض الأسعار',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Scannez le code-barres d’un produit pour vérifier son prix, ses tarifs Pack/Carton et ses promotions',
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: widget.onExit,
+                icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                label: const Text('Retour Caisse'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Big Always-Focused Scanner Input
+          TextField(
+            controller: _scanCtrl,
+            focusNode: _scanFocus,
+            autofocus: true,
+            onSubmitted: _onScan,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            decoration: InputDecoration(
+              prefixIcon:
+                  Icon(Icons.qr_code_scanner_rounded, color: p.primary, size: 28),
+              hintText:
+                  'Passez le code-barres devant le lecteur (EAN-13, Pack, Balance, PLU)...',
+              filled: true,
+              fillColor: p.surface,
+              suffixIcon: FilledButton(
+                onPressed: () => _onScan(_scanCtrl.text),
+                child: const Text('Vérifier'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          // Main Giant Price Display Area
+          Expanded(
+            child: Center(
+              child: _notFoundCode != null
+                  ? Container(
+                      constraints: const BoxConstraints(maxWidth: 620),
+                      padding: const EdgeInsets.all(32),
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                            color: p.danger.withValues(alpha: 0.6), width: 2),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.help_outline_rounded,
+                              color: p.danger, size: 64),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Article non trouvé : $_notFoundCode',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              color: p.danger,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Veuillez vous adresser à un vendeur ou à la caisse.',
+                            style: TextStyle(fontSize: 14, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                    )
+                  : art == null
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.qr_code_scanner_rounded,
+                                size: 96,
+                                color: p.primary.withValues(alpha: 0.55)),
+                            const SizedBox(height: 16),
+                            Text(
+                              'Scannez un article pour afficher son prix',
+                              style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w900,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'امسح الرمز الشريطي للمنتج لمعرفة السعر والعروض',
+                              textDirection: TextDirection.rtl,
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Container(
+                          constraints: const BoxConstraints(maxWidth: 820),
+                          padding: const EdgeInsets.all(28),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(color: p.primary, width: 2.5),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: p.primary.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '${art.sku}${art.primaryBarcode.isNotEmpty ? ' · ${art.primaryBarcode}' : ''}',
+                                      style: TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontWeight: FontWeight.w800,
+                                          color: p.primary),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (art.aisleLocation.isNotEmpty)
+                                    Chip(
+                                      avatar: const Icon(
+                                          Icons.location_on_rounded,
+                                          size: 16),
+                                      label: Text(art.aisleLocation,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w800)),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                _packaging != null
+                                    ? '${_packaging!.label} — ${art.nameFr}'
+                                    : art.nameFr,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              if (art.nameAr.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  _packaging != null &&
+                                          _packaging!.labelAr.isNotEmpty
+                                      ? _packaging!.labelAr
+                                      : art.nameAr,
+                                  textAlign: TextAlign.center,
+                                  textDirection: TextDirection.rtl,
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 18),
+                              // Giant Price Display
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    vertical: 18, horizontal: 20),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981)
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                      color: const Color(0xFF10B981)
+                                          .withValues(alpha: 0.45)),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      _weighedPriceMru != null
+                                          ? '${_weighedPriceMru!.toStringAsFixed(0)} MRU'
+                                          : '${(_packaging?.sellingPriceMru ?? art.retailPriceMru).toStringAsFixed(0)} MRU',
+                                      style: const TextStyle(
+                                        fontSize: 56,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFF059669),
+                                        height: 1.0,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      _weighedQtyKg != null
+                                          ? 'Poids : ${_weighedQtyKg!.toStringAsFixed(3)} kg (${art.retailPriceMru.toStringAsFixed(0)} MRU/kg)'
+                                          : 'Par ${_packaging?.label ?? art.baseUnit} · TVA ${art.vatPercent.toStringAsFixed(0)}% incluse',
+                                      style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.textMuted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              // Wholesale / Pack / Carton Tiers
+                              if (art.semiWholesalePriceMru > 0 ||
+                                  art.wholesalePriceMru > 0 ||
+                                  art.packagings.isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: [
+                                    if (art.semiWholesalePriceMru > 0)
+                                      Chip(
+                                        label: Text(
+                                          'Demi-Gros (≥${art.semiWholesaleMinQty.toStringAsFixed(0)}) : ${art.semiWholesalePriceMru.toStringAsFixed(0)} MRU/u',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                    if (art.wholesalePriceMru > 0)
+                                      Chip(
+                                        label: Text(
+                                          'Carton / Gros (≥${art.wholesaleMinQty.toStringAsFixed(0)}) : ${(art.wholesalePriceMru * art.wholesaleMinQty).toStringAsFixed(0)} MRU',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                    ...art.packagings.map((pk) => Chip(
+                                          label: Text(
+                                            '${pk.label} : ${pk.sellingPriceMru.toStringAsFixed(0)} MRU',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800),
+                                          ),
+                                        )),
+                                  ],
+                                ),
+                              ],
+                              // Active Promotions Banner
+                              if (activePromos.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEF3C7),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                        color: const Color(0xFFF59E0B)),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(Icons.campaign_rounded,
+                                          color: Color(0xFFD97706)),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'PROMO ACTIVE : ${activePromos.map((pr) => '${pr.name} (${pr.shortRuleBadge})').join(' · ')}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFF92400E),
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

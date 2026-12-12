@@ -2400,5 +2400,73 @@ END:VCALENDAR''';
       expect(recalled!.lines.first.qty, 4);
       expect(mkt.kioskTickets, isEmpty);
     });
+
+    test(
+        'Full-Tek Market: Annulations (ligne/ticket), Remboursement Ticket Vendu avec retour stock & Journal Anti-Fraude',
+        () {
+      final store = PosStore();
+      final mkt = store.market;
+      final eau = mkt.articles.firstWhere((a) => a.sku == 'ART-00001');
+      final stockBefore = eau.currentStockBaseUnit;
+
+      // 1. Log a line void in Anti-Fraud Audit Log
+      mkt.recordVoidLog(
+        type: 'LINE_VOID',
+        refDoc: 'MKT-2001',
+        description: '1x ${eau.nameFr}',
+        amountMru: eau.retailPriceMru,
+        reason: 'Erreur scan caissier',
+        staffName: 'Caissier 1',
+      );
+      expect(mkt.voidLogs.length, 1);
+      expect(mkt.voidLogs.first.type, 'LINE_VOID');
+
+      // 2. Perform a sale of 3 units & verify stock deduction
+      mkt.deductStockForSaleLines(
+        ticketNumber: 'MKT-2002',
+        paymentMethod: 'Espèces',
+        staffName: 'Caissier 1',
+        lines: [
+          (
+            articleId: eau.id,
+            qtySold: 3,
+            baseUnitsQty: 3,
+            unitPriceTtcMru: eau.retailPriceMru,
+            lineTotalTtcMru: eau.retailPriceMru * 3,
+          ),
+        ],
+      );
+      expect(
+        mkt.articles.firstWhere((a) => a.id == eau.id).currentStockBaseUnit,
+        closeTo(stockBefore - 3, 0.01),
+      );
+      expect(
+        mkt.recentSoldTickets.any((t) => t.ticketNumber == 'MKT-2002'),
+        isTrue,
+      );
+
+      // 3. Refund the sold ticket & verify stock restoration + RETURN movement + SALE_REFUND log
+      final refunded = mkt.refundSoldTicket(
+        ticketNumber: 'MKT-2002',
+        reason: 'Retour client (produit non souhaité)',
+        staffName: 'Gérant',
+      );
+      expect(refunded, isNotNull);
+      expect(refunded!.refundedMru, closeTo(eau.retailPriceMru * 3, 0.01));
+      expect(refunded.restoredLines, 1);
+      expect(
+        mkt.articles.firstWhere((a) => a.id == eau.id).currentStockBaseUnit,
+        closeTo(stockBefore, 0.01),
+      );
+      expect(
+        mkt.movementsForArticle(eau.id).any((m) => m.type == 'RETURN'),
+        isTrue,
+      );
+      expect(mkt.voidLogs.first.type, 'SALE_REFUND');
+      expect(
+        mkt.recentSoldTickets.any((t) => t.ticketNumber == 'MKT-2002'),
+        isFalse,
+      );
+    });
   });
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../state/market_store.dart';
@@ -2196,10 +2197,583 @@ class _MarketPosViewState extends State<MarketPosView> {
   void _deleteSelectedLine() {
     final target = _selectedLine;
     if (target == null) return;
+    _mkt.recordVoidLog(
+      type: 'LINE_VOID',
+      refDoc: 'MKT-$_ticketSeq',
+      description:
+          'Suppression ligne : ${target.qty.toStringAsFixed(target.qty % 1 == 0 ? 0 : 2)}× ${target.displayLabel}',
+      amountMru: target.lineTotalTtc,
+      reason: 'Suppression ligne caisse',
+      staffName: widget.store.currentStaff?.name ?? 'Caissier',
+    );
     setState(() {
       _cart.removeWhere((l) => l.lineId == target.lineId);
       _selectedLineId = _cart.isNotEmpty ? _cart.first.lineId : null;
     });
+    _scanFocus.requestFocus();
+  }
+
+  Future<void> _voidCurrentTicketWithReason() async {
+    if (_cart.isEmpty) return;
+    final p = FullTekThemes.paletteOf(context);
+    String reason = 'Client a changé d’avis';
+    final customCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: p.surface,
+          title: const Row(
+            children: [
+              Icon(Icons.cancel_rounded, color: Color(0xFFDC2626)),
+              SizedBox(width: 8),
+              Text('Annuler le Ticket en cours [F12]'),
+            ],
+          ),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Montant annulé : ${_netTotal.toStringAsFixed(0)} MRU (${_cart.length} ligne(s)).\nCette annulation est tracée dans le journal anti-fraude.',
+                  style: TextStyle(fontSize: 12, color: p.textMuted),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    'Client a changé d’avis',
+                    'Erreur de scan',
+                    'Prix contesté',
+                    'Article abîmé',
+                  ]
+                      .map((r) => ChoiceChip(
+                            label: Text(r, style: const TextStyle(fontSize: 11.5)),
+                            selected: reason == r,
+                            onSelected: (_) => setDlg(() => reason = r),
+                          ))
+                      .toList(),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: customCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Précision / Autre motif (optionnel)',
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Retour')),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Confirmer Annulation'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final finalReason = customCtrl.text.trim().isNotEmpty
+        ? customCtrl.text.trim()
+        : reason;
+    customCtrl.dispose();
+    if (confirmed != true) return;
+
+    _mkt.recordVoidLog(
+      type: 'TICKET_VOID',
+      refDoc: 'MKT-$_ticketSeq',
+      description: 'Annulation panier complet (${_cart.length} ligne(s))',
+      amountMru: _netTotal,
+      reason: finalReason,
+      staffName: widget.store.currentStaff?.name ?? 'Caissier',
+    );
+    setState(() {
+      _cart.clear();
+      _selectedLineId = null;
+      _discountPercent = 0;
+      _discountFixedMru = 0;
+      _tenderedCashMru = 0;
+    });
+    _toast('🗑️ Ticket annulé et journalisé ($finalReason).');
+    _scanFocus.requestFocus();
+  }
+
+  /// [F3] Quick Price Checker Modal directly from Caisse (without adding to cart).
+  Future<void> _openQuickPriceCheckerDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    final ctrl = TextEditingController();
+    MarketArticle? found;
+    MarketPackagingUnit? foundPack;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          void lookup(String raw) {
+            final hit = _mkt.decodeAndResolveScan(raw);
+            if (hit == null) {
+              setDlg(() {
+                found = null;
+                foundPack = null;
+                err = 'Article introuvable : $raw';
+              });
+            } else {
+              setDlg(() {
+                found = hit.article;
+                foundPack = hit.packaging;
+                err = null;
+              });
+            }
+            ctrl.clear();
+          }
+
+          final promos = found == null
+              ? const <MarketPromotion>[]
+              : _mkt.promotions
+                  .where((pr) => pr.isActiveNow() && pr.matchesArticle(found!))
+                  .toList();
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: const Row(
+              children: [
+                Icon(Icons.price_check_rounded, color: Color(0xFF10B981)),
+                SizedBox(width: 8),
+                Text('Afficheur / Identificateur de Prix [F3]'),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    onSubmitted: lookup,
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.qr_code_scanner_rounded),
+                      hintText: 'Scannez un EAN-13, Pack, Balance ou PLU...',
+                      isDense: true,
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.search_rounded),
+                        onPressed: () => lookup(ctrl.text),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (err != null)
+                    Text(err!,
+                        style: TextStyle(
+                            color: p.danger, fontWeight: FontWeight.w800)),
+                  if (found != null)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.5)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            foundPack != null
+                                ? '${foundPack!.label} — ${found!.nameFr}'
+                                : found!.nameFr,
+                            style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 16,
+                                color: p.textPrimary),
+                          ),
+                          if (found!.nameAr.isNotEmpty)
+                            Text(
+                              found!.nameAr,
+                              textDirection: TextDirection.rtl,
+                              style: TextStyle(
+                                  fontSize: 13, color: p.textMuted),
+                            ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${(foundPack?.sellingPriceMru ?? found!.retailPriceMru).toStringAsFixed(0)} MRU / ${foundPack?.label ?? found!.baseUnit}',
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF059669),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Stock : ${found!.currentStockBaseUnit.toStringAsFixed(0)} ${found!.baseUnit} · TVA ${found!.vatPercent.toStringAsFixed(0)}%${found!.aisleLocation.isNotEmpty ? ' · ${found!.aisleLocation}' : ''}',
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
+                          ),
+                          if (found!.semiWholesalePriceMru > 0 ||
+                              found!.wholesalePriceMru > 0) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              '${found!.semiWholesalePriceMru > 0 ? '1/2 Gros (≥${found!.semiWholesaleMinQty.toStringAsFixed(0)}) : ${found!.semiWholesalePriceMru.toStringAsFixed(0)} MRU  ' : ''}'
+                              '${found!.wholesalePriceMru > 0 ? 'Gros/Carton (≥${found!.wholesaleMinQty.toStringAsFixed(0)}) : ${(found!.wholesalePriceMru * found!.wholesaleMinQty).toStringAsFixed(0)} MRU' : ''}',
+                              style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: p.primary),
+                            ),
+                          ],
+                          if (promos.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              '🎁 Promo : ${promos.map((x) => '${x.name} (${x.shortRuleBadge})').join(', ')}',
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFFD97706)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Fermer')),
+              if (found != null)
+                FilledButton.icon(
+                  onPressed: () {
+                    _addLine(
+                      article: found!,
+                      packaging: foundPack,
+                      qty: 1,
+                      overrideUnitPriceMru: foundPack?.sellingPriceMru,
+                    );
+                    Navigator.of(ctx).pop();
+                  },
+                  icon: const Icon(Icons.add_shopping_cart_rounded, size: 17),
+                  label: const Text('Ajouter au ticket'),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    ctrl.dispose();
+    _scanFocus.requestFocus();
+  }
+
+  /// [F9] Cancellations, Sold Ticket Refund (with Stock Restoration) & Anti-Fraud Void Log.
+  Future<void> _openCancellationsDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    int tab = 0; // 0: Retour Ticket Encaissé, 1: Journal des Annulations
+    final reasonCtrl = TextEditingController(text: 'Retour Client');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final sold = _mkt.recentSoldTickets;
+          final logs = _mkt.voidLogs;
+
+          return Dialog(
+            backgroundColor: p.surface,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 780, maxHeight: 560),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.assignment_return_rounded,
+                            color: Color(0xFFDC2626), size: 24),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Annulations, Retours Clients & Journal Anti-Fraude [F9]',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15.5,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: Icon(Icons.close_rounded, color: p.textMuted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            selected: tab == 0,
+                            label: Center(
+                              child: Text(
+                                'Annuler / Retourner Ticket (${sold.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            onSelected: (_) => setDlg(() => tab = 0),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            selected: tab == 1,
+                            label: Center(
+                              child: Text(
+                                'Journal Anti-Fraude (${logs.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            onSelected: (_) => setDlg(() => tab = 1),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (tab == 0)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: TextField(
+                          controller: reasonCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Motif du retour / annulation',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: tab == 0
+                          ? (sold.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'Aucun ticket encaissé récent à annuler.',
+                                    style: TextStyle(color: p.textMuted),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  itemCount: sold.length,
+                                  separatorBuilder: (_, __) =>
+                                      Divider(height: 1, color: p.border),
+                                  itemBuilder: (_, i) {
+                                    final t = sold[i];
+                                    return ListTile(
+                                      dense: true,
+                                      title: Text(
+                                        '${t.ticketNumber} · ${t.lineCount} ligne(s) — ${t.totalMru.toStringAsFixed(0)} MRU',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            color: p.textPrimary),
+                                      ),
+                                      subtitle: Text(
+                                        '${t.soldAt.hour.toString().padLeft(2, '0')}:${t.soldAt.minute.toString().padLeft(2, '0')} · ${t.paymentMethod}',
+                                        style: TextStyle(
+                                            fontSize: 11.5, color: p.textMuted),
+                                      ),
+                                      trailing: FilledButton.icon(
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xFFDC2626),
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        onPressed: () {
+                                          final res = _mkt.refundSoldTicket(
+                                            ticketNumber: t.ticketNumber,
+                                            reason: reasonCtrl.text.trim(),
+                                            staffName: widget
+                                                    .store.currentStaff?.name ??
+                                                'Gérant',
+                                          );
+                                          if (res != null) {
+                                            setDlg(() {});
+                                            _toast(
+                                              '↩️ ${t.ticketNumber} annulé (${res.refundedMru.toStringAsFixed(0)} MRU) · ${res.restoredLines} ligne(s) remises en stock.',
+                                            );
+                                          }
+                                        },
+                                        icon: const Icon(
+                                            Icons.undo_rounded,
+                                            size: 16),
+                                        label: const Text('Annuler + Stock'),
+                                      ),
+                                    );
+                                  },
+                                ))
+                          : (logs.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'Aucune annulation enregistrée.',
+                                    style: TextStyle(color: p.textMuted),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  itemCount: logs.length,
+                                  separatorBuilder: (_, __) =>
+                                      Divider(height: 1, color: p.border),
+                                  itemBuilder: (_, i) {
+                                    final v = logs[i];
+                                    return ListTile(
+                                      dense: true,
+                                      leading: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFDC2626)
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          v.type == 'SALE_REFUND'
+                                              ? 'RETOUR'
+                                              : (v.type == 'TICKET_VOID'
+                                                  ? 'TICKET'
+                                                  : 'LIGNE'),
+                                          style: const TextStyle(
+                                              color: Color(0xFFDC2626),
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w900),
+                                        ),
+                                      ),
+                                      title: Text(
+                                        '${v.refDoc} · ${v.description}',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12.5,
+                                            color: p.textPrimary),
+                                      ),
+                                      subtitle: Text(
+                                        'Motif : ${v.reason} · Par ${v.staffName} · ${v.createdAt.hour.toString().padLeft(2, '0')}:${v.createdAt.minute.toString().padLeft(2, '0')}',
+                                        style: TextStyle(
+                                            fontSize: 11, color: p.textMuted),
+                                      ),
+                                      trailing: Text(
+                                        '-${v.amountMru.toStringAsFixed(0)} MRU',
+                                        style: const TextStyle(
+                                            color: Color(0xFFDC2626),
+                                            fontWeight: FontWeight.w900),
+                                      ),
+                                    );
+                                  },
+                                )),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    reasonCtrl.dispose();
+    _scanFocus.requestFocus();
+  }
+
+  /// [F1] Keyboard Shortcuts Reference Dialog.
+  Future<void> _openShortcutsHelpDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    const items = <(String, String)>[
+      ('F1', 'Afficher cette aide Raccourcis Clavier'),
+      ('F2', 'Recherche Article par Désignation / Code-Barres'),
+      ('F3', 'Afficheur / Identificateur de Prix (sans ajouter)'),
+      ('F4', 'Encaissement Express Espèces'),
+      ('F5', 'Modifier Quantité (Qté) de la ligne sélectionnée'),
+      ('F6', 'Mise en Attente du ticket en cours'),
+      ('F7', 'Rappel Tickets en Attente & Borne (BRN)'),
+      ('F8', 'Remise (Globale ou par Article · % ou MRU)'),
+      ('F9', 'Annulations, Retours Clients & Journal Anti-Fraude'),
+      ('F10', 'Transfert Compte Client (411) / Employé (421)'),
+      ('F11', 'Autres Modes de Règlement (16+ Portefeuilles)'),
+      ('F12', 'Annuler / Vider le Ticket en cours (avec motif)'),
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: const Row(
+          children: [
+            Icon(Icons.keyboard_rounded, color: Color(0xFF0EA5E9)),
+            SizedBox(width: 8),
+            Text('Raccourcis Clavier Caisse Market (F1–F12)'),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: items
+                .map((e) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 46,
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: p.primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                  color: p.primary.withValues(alpha: 0.45)),
+                            ),
+                            child: Text(
+                              e.$1,
+                              style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 12,
+                                  color: p.primary),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              e.$2,
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.textPrimary),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ))
+                .toList(),
+          ),
+        ),
+        actions: [
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Compris')),
+        ],
+      ),
+    );
     _scanFocus.requestFocus();
   }
 
@@ -2221,9 +2795,46 @@ class _MarketPosViewState extends State<MarketPosView> {
         (_tenderedCashMru > _netTotal) ? (_tenderedCashMru - _netTotal) : 0.0;
     final activeLine = _selectedLine;
 
-    return Padding(
-      padding: const EdgeInsets.all(10),
-      child: Row(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.f1): _openShortcutsHelpDialog,
+        const SingleActivator(LogicalKeyboardKey.f2): _openArticleSearchDialog,
+        const SingleActivator(LogicalKeyboardKey.f3):
+            _openQuickPriceCheckerDialog,
+        const SingleActivator(LogicalKeyboardKey.f4): () {
+          if (_cart.isNotEmpty) _completeMarketCheckout('Espèces');
+        },
+        const SingleActivator(LogicalKeyboardKey.f5): _openQuantityDialog,
+        const SingleActivator(LogicalKeyboardKey.f6): () {
+          if (_cart.isNotEmpty) {
+            _parkCurrentTicket();
+          } else {
+            _openParkedTicketsDialog();
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.f7): _openParkedTicketsDialog,
+        const SingleActivator(LogicalKeyboardKey.f8): () {
+          if (_cart.isNotEmpty) _openDiscountDialog();
+        },
+        const SingleActivator(LogicalKeyboardKey.f9): _openCancellationsDialog,
+        const SingleActivator(LogicalKeyboardKey.f10): () {
+          if (_cart.isNotEmpty) _openMarketAccountTransferDialog();
+        },
+        const SingleActivator(LogicalKeyboardKey.f11): () {
+          if (_cart.isNotEmpty) _openOtherPaymentMethodsDialog();
+        },
+        const SingleActivator(LogicalKeyboardKey.f12): () {
+          if (_cart.isNotEmpty) _voidCurrentTicketWithReason();
+        },
+        const SingleActivator(LogicalKeyboardKey.delete): () {
+          if (_cart.isNotEmpty) _deleteSelectedLine();
+        },
+      },
+      child: Focus(
+        autofocus: false,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // ═════════════════════════════════════════════════════════════════
@@ -2602,13 +3213,47 @@ class _MarketPosViewState extends State<MarketPosView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Fonctions Caisse Supermarché',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 12.5,
-                      color: p.textPrimary,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Fonctions Caisse Supermarché',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12.5,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: _openShortcutsHelpDialog,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: p.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.keyboard_rounded,
+                                  size: 13, color: p.primary),
+                              const SizedBox(width: 4),
+                              Text(
+                                'F1–F12',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Row(
@@ -2686,10 +3331,21 @@ class _MarketPosViewState extends State<MarketPosView> {
                     children: [
                       Expanded(
                         child: _funcBtn(
-                          icon: Icons.remove_shopping_cart_rounded,
-                          label: 'Suppr. Ligne',
+                          icon: Icons.price_check_rounded,
+                          label: 'Prix [F3]',
+                          color: const Color(0xFF059669),
+                          onTap: _openQuickPriceCheckerDialog,
+                          compact: true,
+                          height: 34,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.assignment_return_rounded,
+                          label: 'Annul. [F9]',
                           color: const Color(0xFFEA580C),
-                          onTap: _cart.isEmpty ? null : _deleteSelectedLine,
+                          onTap: _openCancellationsDialog,
                           compact: true,
                           height: 34,
                         ),
@@ -2698,17 +3354,11 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.delete_sweep_rounded,
-                          label: 'Vider Ticket',
+                          label: 'Vider [F12]',
                           color: const Color(0xFFDC2626),
                           onTap: _cart.isEmpty
                               ? null
-                              : () => setState(() {
-                                    _cart.clear();
-                                    _selectedLineId = null;
-                                    _discountPercent = 0;
-                                    _discountFixedMru = 0;
-                                    _tenderedCashMru = 0;
-                                  }),
+                              : _voidCurrentTicketWithReason,
                           compact: true,
                           height: 34,
                         ),
@@ -3156,6 +3806,8 @@ class _MarketPosViewState extends State<MarketPosView> {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

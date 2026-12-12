@@ -1743,3 +1743,49 @@ class MarketKioskTicket {
             .toList(),
       );
 }
+
+/// Anti-fraud Cancellation / Void / Customer Refund Audit Log for Full·Tek Market.
+class MarketVoidLog {
+  final String id;
+  final String type; // 'LINE_VOID' | 'TICKET_VOID' | 'SALE_REFUND'
+  final String refDoc;
+  final String description;
+  final double amountMru;
+  final String reason;
+  final String staffName;
+  final DateTime createdAt;
+
+  const MarketVoidLog({
+    required this.id,
+    required this.type,
+    required this.refDoc,
+    required this.description,
+    required this.amountMru,
+    required this.reason,
+    required this.staffName,
+    required this.createdAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'refDoc': refDoc,
+        'description': description,
+        'amountMru': amountMru,
+        'reason': reason,
+        'staffName': staffName,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory MarketVoidLog.fromJson(Map<String, dynamic> j) => MarketVoidLog(
+        id: '${j['id'] ?? ''}',
+        type: '${j['type'] ?? 'LINE_VOID'}',
+        refDoc: '${j['refDoc'] ?? ''}',
+        description: '${j['description'] ?? ''}',
+        amountMru: ((j['amountMru'] ?? 0) as num).toDouble(),
+        reason: '${j['reason'] ?? ''}',
+        staffName: '${j['staffName'] ?? ''}',
+        createdAt:
+            DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
+      );
+}

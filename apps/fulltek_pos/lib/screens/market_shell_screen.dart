@@ -8,6 +8,7 @@ import 'market_catalog_view.dart';
 import 'market_kiosk_view.dart';
 import 'market_operations_view.dart';
 import 'market_pos_view.dart';
+import 'market_price_checker_view.dart';
 
 /// Dedicated Full·Tek Market Workspace Shell for `market.full-tek.com`.
 /// 100% isolated from Full·Tek Resto, with a unified "Fonctions" menu modal just like Resto!
@@ -38,6 +39,9 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
     if (_section == 'closing') return isAr ? 'إغلاق X / Z' : 'Clôture X / Z';
     if (_section == 'kiosk') {
       return isAr ? 'الخدمة الذاتية (بورن)' : 'Borne Client (Scan & Go)';
+    }
+    if (_section == 'pricechecker') {
+      return isAr ? 'عارض الأسعار' : 'Afficheur Identificateur des Prix';
     }
     if (_section == 'backoffice') return isAr ? 'الإدارة ERP' : 'Back-Office ERP';
     return switch (_opsTabIndex) {
@@ -90,6 +94,15 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
         active: _section == 'kiosk',
         badge: mkt.kioskTickets.length,
         onTap: () => _navigateTo('kiosk'),
+      ),
+      (
+        icon: Icons.price_check_rounded,
+        color: const Color(0xFF10B981),
+        title: isAr ? 'عارض الأسعار' : 'Afficheur / Identificateur Prix',
+        subtitle: 'Vérificateur prix rayon FR/AR, Packs & Promos',
+        active: _section == 'pricechecker',
+        badge: 0,
+        onTap: () => _navigateTo('pricechecker'),
       ),
       (
         icon: Icons.storefront_rounded,
@@ -573,6 +586,10 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
               'kiosk' => MarketKioskView(
                   store: store,
                   onExitKiosk: () => _navigateTo('pos'),
+                ),
+              'pricechecker' => MarketPriceCheckerView(
+                  store: store,
+                  onExit: () => _navigateTo('pos'),
                 ),
               _ => BackOfficeScreen(store: store),
             },
