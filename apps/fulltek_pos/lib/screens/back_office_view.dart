@@ -273,15 +273,14 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             permission: PosPermission.boKarni,
             view: UnifiedCrmView(store: store),
           ),
-          if (!isMarketMode)
-            (
-              id: 'delivery_drivers',
-              categoryKey: 'ventes',
-              label: tr('Livreurs & État Quotidien', 'السائقون والتسوية اليومية', 'Drivers & Daily Payout'),
-              icon: Icons.delivery_dining_rounded,
-              permission: PosPermission.boSalesJournal,
-              view: DeliveryDriversView(store: store),
-            ),
+          (
+            id: 'delivery_drivers',
+            categoryKey: 'ventes',
+            label: tr('Livreurs & État Quotidien', 'السائقون والتسوية اليومية', 'Drivers & Daily Payout'),
+            icon: Icons.delivery_dining_rounded,
+            permission: PosPermission.boSalesJournal,
+            view: DeliveryDriversView(store: store),
+          ),
           if (!isMarketMode)
             (
               id: 'qr_menu',
