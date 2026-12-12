@@ -3028,7 +3028,11 @@ class _MarketPosViewState extends State<MarketPosView> {
       ('F11', 'Autres Modes de Règlement (16+ Portefeuilles)'),
       ('F12', 'Annuler / Vider le Ticket en cours (avec motif)'),
       ('Suppr', 'Supprimer la ligne sélectionnée (journalisé)'),
-      ('Alt+1..5', 'Bankily · Sedad · Masrivi · Bimbank · Click/Carte'),
+      ('Alt + 1', 'Encaissement rapide Bankily'),
+      ('Alt + 2', 'Encaissement rapide Sedad'),
+      ('Alt + 3', 'Encaissement rapide Masrivi'),
+      ('Alt + 4', 'Encaissement rapide BIM-Bank'),
+      ('Alt + 5', 'Encaissement rapide Click / Carte'),
     ];
     await showDialog<void>(
       context: context,
@@ -3042,47 +3046,51 @@ class _MarketPosViewState extends State<MarketPosView> {
           ],
         ),
         content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: items
-                .map((e) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 46,
-                            padding: const EdgeInsets.symmetric(vertical: 3),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: p.primary.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                  color: p.primary.withValues(alpha: 0.45)),
+          width: 540,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: items
+                  .map((e) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3.5),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 92,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 4),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: p.primary.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                    color: p.primary.withValues(alpha: 0.45)),
+                              ),
+                              child: Text(
+                                e.$1,
+                                maxLines: 1,
+                                style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 11.5,
+                                    color: p.primary),
+                              ),
                             ),
-                            child: Text(
-                              e.$1,
-                              style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 12,
-                                  color: p.primary),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                e.$2,
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.textPrimary),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              e.$2,
-                              style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.textPrimary),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ))
-                .toList(),
+                          ],
+                        ),
+                      ))
+                  .toList(),
+            ),
           ),
         ),
         actions: [
