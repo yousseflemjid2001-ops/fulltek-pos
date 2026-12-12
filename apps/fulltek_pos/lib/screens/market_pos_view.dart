@@ -3821,7 +3821,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.numbers_rounded,
-                          label: 'Quantité',
+                          label: 'Qté [F5]',
                           color: const Color(0xFF0EA5E9),
                           onTap: _openQuantityDialog,
                           compact: true,
@@ -3831,7 +3831,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.qr_code_scanner_rounded,
-                          label: 'Code / Nom',
+                          label: 'Code/Nom [F2]',
                           color: p.primary,
                           onTap: _openArticleSearchDialog,
                           compact: true,
@@ -3841,7 +3841,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.percent_rounded,
-                          label: 'Remise',
+                          label: 'Remise [F8]',
                           color: const Color(0xFF0284C7),
                           onTap: _cart.isEmpty ? null : _openDiscountDialog,
                           compact: true,
@@ -3855,7 +3855,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.pause_circle_filled_rounded,
-                          label: 'Attente',
+                          label: 'Attente [F6]',
                           color: const Color(0xFFF59E0B),
                           onTap: _cart.isEmpty ? null : _parkCurrentTicket,
                           compact: true,
@@ -3866,7 +3866,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                         child: _funcBtn(
                           icon: Icons.history_rounded,
                           label:
-                              'Rappel (${_parked.length + _mkt.kioskTickets.length})',
+                              'Rappel (${_parked.length + _mkt.kioskTickets.length}) [F7]',
                           color: const Color(0xFF8B5CF6),
                           onTap: _openParkedTicketsDialog,
                           compact: true,
@@ -3876,7 +3876,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.swap_horiz_rounded,
-                          label: 'Transf. Client/Emp',
+                          label: 'Transf. [F10]',
                           color: const Color(0xFF7C3AED),
                           onTap: _cart.isEmpty
                               ? null
@@ -3914,7 +3914,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.remove_shopping_cart_rounded,
-                          label: 'Suppr. Ligne',
+                          label: 'Suppr. [Del]',
                           color: const Color(0xFFEA580C),
                           onTap: _cart.isEmpty ? null : _deleteSelectedLine,
                           compact: true,
@@ -4327,9 +4327,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: _mkt.isKeyboardMode
-                              ? 'Bankily [Alt+1]'
-                              : 'Bankily',
+                          label: 'Bankily [Alt+B]',
                           color: const Color(0xFFF59E0B),
                           onTap: _cart.isEmpty
                               ? null
@@ -4339,8 +4337,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label:
-                              _mkt.isKeyboardMode ? 'Sedad [Alt+2]' : 'Sedad',
+                          label: 'Sedad [Alt+S]',
                           color: const Color(0xFF0EA5E9),
                           onTap: _cart.isEmpty
                               ? null
@@ -4354,9 +4351,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                     children: [
                       Expanded(
                         child: _payBtn(
-                          label: _mkt.isKeyboardMode
-                              ? 'Masrivi [Alt+3]'
-                              : 'Masrivi',
+                          label: 'Masrivi [Alt+M]',
                           color: const Color(0xFF2563EB),
                           onTap: _cart.isEmpty
                               ? null
@@ -4366,9 +4361,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: _mkt.isKeyboardMode
-                              ? 'Bimbank [Alt+4]'
-                              : 'Bimbank',
+                          label: 'Bimbank [Alt+K]',
                           color: const Color(0xFFEF4444),
                           onTap: _cart.isEmpty
                               ? null
@@ -4378,9 +4371,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: _payBtn(
-                          label: _mkt.isKeyboardMode
-                              ? '+ Autres [F11]'
-                              : '+ Autres (${widget.store.activeWallets.length}+)',
+                          label: '+ Autres [F11]',
                           color: const Color(0xFF8B5CF6),
                           onTap: _cart.isEmpty
                               ? null
@@ -4614,7 +4605,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.print_rounded,
-                          label: 'Dernier Ticket',
+                          label: 'Ticket [Ctrl+P]',
                           color: const Color(0xFF0284C7),
                           onTap: _lastReceiptText == null
                               ? null
