@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/customer_display_bridge.dart';
+import '../services/receipt_formatter.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -2932,40 +2933,34 @@ class _MarketPosViewState extends State<MarketPosView> {
       splitPayments: splitPayments,
     );
 
-    // 3. Build 80mm Supermarket Thermal Receipt ("1x Carton ... 252 MRU", stock deducts 12/24 base units!)
-    final linesTxt = _cart.map((l) {
-      final b = l.displayBreakdown(forTicket: true);
-      return '${b.qtyLabel} ${b.designation}  ${l.lineTotalTtc.toStringAsFixed(0)} MRU';
-    }).join('\n');
-
-    final receiptText = [
-      '====================================',
-      '       ${widget.store.tenantName.toUpperCase()}',
-      '        TICKET DE CAISSE MARKET',
-      '------------------------------------',
-      'Ticket : $ticketNo',
-      'Mode   : $paymentMethodLabel',
-      '------------------------------------',
-      linesTxt,
-      '------------------------------------',
-      if (discountAmt > 0.01)
-        'Remise (${_discountPercent.toStringAsFixed(0)}%) : -${discountAmt.toStringAsFixed(0)} MRU',
-      'Total HT       : ${ht.toStringAsFixed(0)} MRU',
-      'TVA (16%)      : ${vat16.toStringAsFixed(0)} MRU',
-      'NET A PAYER    : ${total.toStringAsFixed(0)} MRU',
-      if (splitPayments != null && splitPayments.isNotEmpty) ...[
-        '--- DETAIL MULTI-REGLEMENT ---',
-        for (final sp in splitPayments)
-          '${sp.label.padRight(14)} : ${sp.amountMru.toStringAsFixed(0)} MRU',
-        if (changeDue > 0.01)
-          'Rendu Monnaie  : ${changeDue.toStringAsFixed(0)} MRU',
-      ] else if (paymentMethodLabel == 'Espèces') ...[
-        'Recu Especes   : ${tendered.toStringAsFixed(0)} MRU',
-        'Rendu Monnaie  : ${changeDue.toStringAsFixed(0)} MRU',
-      ],
-      '====================================',
-      '     Merci de votre visite !',
-    ].join('\n');
+    // 3. Build crisp 36-col 80mm Supermarket Thermal Receipt (same alignment engine as Resto — zero overlapping lines!)
+    final receiptText = ReceiptFormatter.formatMarketReceipt80mm(
+      ticketNumber: ticketNo,
+      storeName: widget.store.tenantName,
+      address: widget.store.storeAddress,
+      phone: widget.store.storePhone,
+      nif: widget.store.storeNif,
+      rc: widget.store.storeRc,
+      cashierName: widget.store.currentStaff?.name ?? 'Caisse',
+      footer: widget.store.receiptFooter,
+      lines: _cart.map((l) {
+        final b = l.displayBreakdown(forTicket: true);
+        return (
+          qtyLabel: b.qtyLabel,
+          designation: b.designation,
+          totalMru: l.lineTotalTtc,
+        );
+      }).toList(),
+      totalHt: ht,
+      totalVat: vat16,
+      netTotal: total,
+      discountPercent: _discountPercent,
+      discountMru: discountAmt,
+      paymentMethodLabel: paymentMethodLabel,
+      splitPayments: splitPayments,
+      tenderedMru: tendered,
+      changeDueMru: changeDue,
+    );
 
     setState(() {
       _lastReceiptText = receiptText;

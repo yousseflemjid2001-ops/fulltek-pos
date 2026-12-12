@@ -304,6 +304,100 @@ class _ClosingZViewState extends State<ClosingZView> {
     super.dispose();
   }
 
+  Future<void> _submitZWithManagerPin() async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    final pinCtrl = TextEditingController();
+    String? err;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: p.surface,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              Icon(Icons.lock_open_rounded, color: p.primary, size: 22),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Autorisation Clôture Z (PIN Gérant)',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Saisissez le code PIN du Manager ou Propriétaire pour valider la Clôture Z.',
+                style: TextStyle(fontSize: 12.5, color: p.textMuted),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: pinCtrl,
+                autofocus: true,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                onSubmitted: (_) {
+                  final mgr = store.verifyManagerPin(pinCtrl.text.trim());
+                  if (mgr == null) {
+                    setD(() => err = 'Code PIN Manager / Propriétaire invalide.');
+                    return;
+                  }
+                  Navigator.of(ctx).pop(true);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Code PIN Manager / Propriétaire',
+                  prefixIcon: const Icon(Icons.vpn_key_outlined),
+                  filled: true,
+                  fillColor: p.surfaceAlt,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  err!,
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: p.danger),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                final mgr = store.verifyManagerPin(pinCtrl.text.trim());
+                if (mgr == null) {
+                  setD(() => err = 'Code PIN Manager / Propriétaire invalide.');
+                  return;
+                }
+                Navigator.of(ctx).pop(true);
+              },
+              icon: const Icon(Icons.check_circle_rounded, size: 17),
+              label: const Text('Autoriser & Clôturer Z'),
+            ),
+          ],
+        ),
+      ),
+    );
+    pinCtrl.dispose();
+    if (approved == true && mounted) {
+      await _submitZ();
+    }
+  }
+
   Future<void> _submitZ() async {
     final store = widget.store;
     if (store.blockZWhenOpenTables && store.waitingOrders.isNotEmpty) {
@@ -915,11 +1009,12 @@ class _ClosingZViewState extends State<ClosingZView> {
             const SizedBox(height: 16),
             ElevatedButton.icon(
               key: const Key('submit_closing_z_btn'),
-              onPressed: canCloseZ ? _submitZ : null,
-              icon: const Icon(Icons.lock_clock_rounded),
+              onPressed: canCloseZ ? _submitZ : _submitZWithManagerPin,
+              icon: Icon(
+                  canCloseZ ? Icons.lock_clock_rounded : Icons.vpn_key_rounded),
               label: Text(canCloseZ
                   ? i18n.t('submit_closing_z')
-                  : i18n.t('rbac_denied')),
+                  : 'Clôturer Z (PIN Manager / Propriétaire)'),
             ),
             const SizedBox(height: 14),
             // Barre de sélection de période pour Rapport Z / X (Aujourd'hui, Hier, Semaine, Mois, Année, Jour précis)

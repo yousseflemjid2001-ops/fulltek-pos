@@ -59,6 +59,126 @@ class ReceiptFormatter {
 
   static String formatMru(double v) => '${v.toStringAsFixed(0)} MRU';
 
+  /// Formatage 80mm strictement aligné sur 36 colonnes (identique au moteur Resto —
+  /// zéro chevauchement ni retour à la ligne désordonné sur imprimante thermique).
+  static String formatMarketReceipt80mm({
+    required String ticketNumber,
+    required String storeName,
+    String address = '',
+    String phone = '',
+    String nif = '',
+    String rc = '',
+    String cashierName = 'Caissier',
+    String footer = 'Merci de votre visite !',
+    required List<({String qtyLabel, String designation, double totalMru})> lines,
+    required double totalHt,
+    required double totalVat,
+    required double netTotal,
+    double discountPercent = 0.0,
+    double discountMru = 0.0,
+    required String paymentMethodLabel,
+    List<({String label, double amountMru, String? reference})>? splitPayments,
+    double tenderedMru = 0.0,
+    double changeDueMru = 0.0,
+  }) {
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final dateStr =
+        '${two(now.day)}/${two(now.month)}/${now.year} ${two(now.hour)}:${two(now.minute)}';
+
+    final buf = StringBuffer();
+    buf.writeln(_line('='));
+    buf.writeln(_center('FULL-TEK MARKET POS'));
+    final cleanStore = storeName.trim();
+    if (cleanStore.isNotEmpty) {
+      buf.writeln(_center(cleanStore.toUpperCase()));
+    }
+    final infoParts = <String>[
+      if (address.trim().isNotEmpty) address.trim(),
+      if (phone.trim().isNotEmpty) phone.trim(),
+    ];
+    if (infoParts.isNotEmpty) {
+      for (final l in _wrapLines(infoParts.join(' · '), indent: '')) {
+        buf.writeln(_center(l));
+      }
+    }
+    if (nif.trim().isNotEmpty || rc.trim().isNotEmpty) {
+      final taxParts = <String>[
+        if (nif.trim().isNotEmpty) 'NIF:${nif.trim()}',
+        if (rc.trim().isNotEmpty) 'RC:${rc.trim()}',
+      ];
+      buf.writeln(_center(taxParts.join(' · ')));
+    }
+    buf.writeln(_line('-'));
+    buf.writeln(_padRow('Ticket: $ticketNumber', dateStr));
+    buf.writeln(_padRow('Caisse: $cashierName', '${lines.length} art.'));
+    buf.writeln(_line('-'));
+    buf.writeln(_padRow('QTE  ARTICLE', 'TOTAL'));
+    buf.writeln(_line('-'));
+
+    for (final item in lines) {
+      final priceStr = formatMru(item.totalMru);
+      final leftFull = '${item.qtyLabel} ${item.designation}';
+      final maxLeft = width - priceStr.length - 1;
+      if (leftFull.length <= maxLeft) {
+        buf.writeln(_padRow(leftFull, priceStr));
+      } else {
+        // Nom long : affiche la désignation proprement sur 1-2 lignes puis le prix aligné à droite
+        final wrapped = _wrapLines(leftFull, indent: '');
+        for (var i = 0; i < wrapped.length - 1; i++) {
+          buf.writeln(wrapped[i]);
+        }
+        final lastLine = wrapped.isNotEmpty ? wrapped.last : leftFull;
+        if (lastLine.length <= maxLeft) {
+          buf.writeln(_padRow(lastLine, priceStr));
+        } else {
+          buf.writeln(lastLine);
+          buf.writeln(_padRow('', priceStr));
+        }
+      }
+    }
+
+    buf.writeln(_line('-'));
+    if (discountMru > 0.01) {
+      buf.writeln(_padRow(
+        discountPercent > 0
+            ? 'Remise (${discountPercent.toStringAsFixed(0)}%)'
+            : 'Remise',
+        '-${formatMru(discountMru)}',
+      ));
+    }
+    buf.writeln(_padRow('Total HT', formatMru(totalHt)));
+    buf.writeln(_padRow('TVA (16%)', formatMru(totalVat)));
+    buf.writeln(_line('='));
+    buf.writeln(_padRow('NET A PAYER', formatMru(netTotal)));
+    buf.writeln(_line('='));
+
+    if (splitPayments != null && splitPayments.isNotEmpty) {
+      buf.writeln(_center('DETAIL MULTI-REGLEMENT'));
+      for (final sp in splitPayments) {
+        buf.writeln(_padRow(sp.label, formatMru(sp.amountMru)));
+      }
+      if (changeDueMru > 0.01) {
+        buf.writeln(_padRow('Rendu Monnaie', formatMru(changeDueMru)));
+      }
+    } else {
+      buf.writeln(_padRow('Mode', paymentMethodLabel));
+      if (paymentMethodLabel == 'Espèces') {
+        buf.writeln(_padRow('Recu Especes', formatMru(tenderedMru)));
+        buf.writeln(_padRow('Rendu Monnaie', formatMru(changeDueMru)));
+      }
+    }
+
+    buf.writeln(_line('-'));
+    final cleanFooter =
+        footer.trim().isNotEmpty ? footer.trim() : 'Merci de votre visite !';
+    for (final l in _wrapLines(cleanFooter, indent: '')) {
+      buf.writeln(_center(l));
+    }
+    buf.writeln(_line('='));
+    return buf.toString();
+  }
+
   static String formatOrderReceipt80mm({
     required PosOrder order,
     String storeName = 'RESTAURANT OASIS · TEVRAGH-ZEINA',
