@@ -6,6 +6,7 @@ import '../models/pos_models.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/touch_keyboard.dart';
 
 class _MarketCartLine {
   final String lineId;
@@ -157,6 +158,9 @@ class _MarketPosViewState extends State<MarketPosView> {
     super.initState();
     _mkt.bindTenant(widget.store.tenantCode);
     _mkt.addListener(_onStoreChanged);
+    if (_mkt.isKeyboardMode) {
+      TouchKeyboardController.instance.setAutoOpen(false);
+    }
   }
 
   @override
@@ -171,7 +175,50 @@ class _MarketPosViewState extends State<MarketPosView> {
   }
 
   void _onStoreChanged() {
+    if (_mkt.isKeyboardMode && TouchKeyboardController.instance.autoOpenEnabled) {
+      TouchKeyboardController.instance.setAutoOpen(false);
+    }
     if (mounted) setState(() {});
+  }
+
+  /// Intercepte Alt+1..5 (AZERTY + QWERTY + Pavé Numérique) et Alt+B/S/M/K/C
+  /// via PhysicalKeyboardKey pour une fiabilité 100% sur Windows/Chrome AZERTY.
+  KeyEventResult _handleAltPaymentKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (!HardwareKeyboard.instance.isAltPressed) return KeyEventResult.ignored;
+    if (_cart.isEmpty) return KeyEventResult.ignored;
+    final pk = event.physicalKey;
+    if (pk == PhysicalKeyboardKey.digit1 ||
+        pk == PhysicalKeyboardKey.numpad1 ||
+        pk == PhysicalKeyboardKey.keyB) {
+      _completeMarketCheckout('Bankily');
+      return KeyEventResult.handled;
+    }
+    if (pk == PhysicalKeyboardKey.digit2 ||
+        pk == PhysicalKeyboardKey.numpad2 ||
+        pk == PhysicalKeyboardKey.keyS) {
+      _completeMarketCheckout('Sedad');
+      return KeyEventResult.handled;
+    }
+    if (pk == PhysicalKeyboardKey.digit3 ||
+        pk == PhysicalKeyboardKey.numpad3 ||
+        pk == PhysicalKeyboardKey.keyM) {
+      _completeMarketCheckout('Masrivi');
+      return KeyEventResult.handled;
+    }
+    if (pk == PhysicalKeyboardKey.digit4 ||
+        pk == PhysicalKeyboardKey.numpad4 ||
+        pk == PhysicalKeyboardKey.keyK) {
+      _completeMarketCheckout('BIM-Bank');
+      return KeyEventResult.handled;
+    }
+    if (pk == PhysicalKeyboardKey.digit5 ||
+        pk == PhysicalKeyboardKey.numpad5 ||
+        pk == PhysicalKeyboardKey.keyC) {
+      _completeMarketCheckout('Carte / Click');
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   double get _grossTtc =>
@@ -3247,6 +3294,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       },
       child: Focus(
         autofocus: false,
+        onKeyEvent: _handleAltPaymentKey,
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Row(
@@ -3969,12 +4017,88 @@ class _MarketPosViewState extends State<MarketPosView> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            Text(
-                              'Astuce Clavier : tapez 15* puis scannez l’article · F2 Rech · F3 Prix · F4 Cash · F5 Qté · F6/F7 Attente · F8 Remise · F9 Annul · Suppr Ligne',
-                              style: TextStyle(
-                                  fontSize: 10.5,
-                                  color: p.textMuted,
-                                  height: 1.3),
+                            // Tableau permanent des raccourcis clavier (FR + عربي)
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: p.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: p.border),
+                                ),
+                                child: SingleChildScrollView(
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 5,
+                                    children: const [
+                                      ('15*+Scan', 'Qté × Scan', 'الكمية × المسح'),
+                                      ('F2', 'Recherche', 'بحث منتج'),
+                                      ('F3', 'Prix', 'عارض السعر'),
+                                      ('F4', 'Espèces', 'نقداً'),
+                                      ('F5', 'Quantité', 'تعديل الكمية'),
+                                      ('F6', 'Attente', 'تعليق تذكرة'),
+                                      ('F7', 'Rappel', 'استرجاع تذكرة'),
+                                      ('F8', 'Remise', 'تخفيض'),
+                                      ('F9', 'Annul.', 'إلغاء / إرجاع'),
+                                      ('F10', 'Client/Emp', 'حساب زبون/موظف'),
+                                      ('F11', 'Autres', 'وسائل أخرى'),
+                                      ('F12', 'Vider', 'مسح التذكرة'),
+                                      ('Suppr', 'Suppr Ligne', 'حذف سطر'),
+                                      ('Ctrl+P', 'Dern. Ticket', 'إعادة طباعة'),
+                                      ('Alt+1 / B', 'Bankily', 'بنكيلي'),
+                                      ('Alt+2 / S', 'Sedad', 'سداد'),
+                                      ('Alt+3 / M', 'Masrivi', 'مصرفي'),
+                                      ('Alt+4 / K', 'BIM-Bank', 'بيم بنك'),
+                                    ].map((sc) {
+                                      return Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 3.5),
+                                        decoration: BoxDecoration(
+                                          color: p.surfaceAlt,
+                                          borderRadius:
+                                              BorderRadius.circular(7),
+                                          border: Border.all(color: p.border),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 5,
+                                                      vertical: 1.5),
+                                              decoration: BoxDecoration(
+                                                color: p.primary
+                                                    .withValues(alpha: 0.15),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                sc.$1,
+                                                style: TextStyle(
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: p.primary,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              '${sc.$2} · ${sc.$3}',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w700,
+                                                color: p.textPrimary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ),
+                              ),
                             ),
                           ],
                         ),

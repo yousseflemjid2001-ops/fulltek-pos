@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
+import '../widgets/touch_keyboard.dart';
 import 'back_office_view.dart';
 import 'closing_z_view.dart';
 import 'market_catalog_view.dart';
@@ -547,6 +549,8 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                       final next =
                           store.market.isKeyboardMode ? 'TOUCH' : 'KEYBOARD';
                       store.market.setPosInputMode(next);
+                      TouchKeyboardController.instance
+                          .setAutoOpen(next == 'TOUCH' && kIsWeb);
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
