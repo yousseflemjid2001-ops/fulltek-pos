@@ -41,6 +41,23 @@
       }
     } else if (window.location && window.location.hostname && window.location.hostname.toLowerCase().indexOf('market.') !== -1) {
       document.title = 'Full·Tek Market — POS Supermarché, Codes-Barres & ERP';
+      // Empêche Chrome/Windows de voler le focus ou d'ouvrir ses menus sur F1-F12, Alt+B/S/M/K/C/1..5 et Ctrl+P
+      window.addEventListener('keydown', function(e) {
+        var k = e.key || '';
+        var code = e.code || '';
+        if (/^F([1-9]|1[0-2])$/.test(k)) {
+          e.preventDefault();
+          return;
+        }
+        if (e.altKey && (code === 'KeyB' || code === 'KeyS' || code === 'KeyM' || code === 'KeyK' || code === 'KeyC' || /^Digit[1-5]$/.test(code) || /^Numpad[1-5]$/.test(code))) {
+          e.preventDefault();
+          return;
+        }
+        if (e.ctrlKey && (code === 'KeyP' || k === 'p' || k === 'P')) {
+          e.preventDefault();
+          return;
+        }
+      }, false);
     }
   </script>
   <link rel="manifest" href="manifest.json">

@@ -195,10 +195,34 @@ class _MarketPosViewState extends State<MarketPosView> {
     final pk = event.physicalKey;
     final alt = HardwareKeyboard.instance.isAltPressed;
     final ctrl = HardwareKeyboard.instance.isControlPressed;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
 
     if (ctrl && (pk == PhysicalKeyboardKey.keyP || lk == LogicalKeyboardKey.keyP)) {
       _reprintLastTicket();
       return true;
+    }
+
+    if (shift && !alt && !ctrl) {
+      if (lk == LogicalKeyboardKey.f1 || pk == PhysicalKeyboardKey.f1) {
+        if (_cart.isNotEmpty) _completeMarketCheckout('Bankily');
+        return true;
+      }
+      if (lk == LogicalKeyboardKey.f2 || pk == PhysicalKeyboardKey.f2) {
+        if (_cart.isNotEmpty) _completeMarketCheckout('Sedad');
+        return true;
+      }
+      if (lk == LogicalKeyboardKey.f3 || pk == PhysicalKeyboardKey.f3) {
+        if (_cart.isNotEmpty) _completeMarketCheckout('Masrivi');
+        return true;
+      }
+      if (lk == LogicalKeyboardKey.f4 || pk == PhysicalKeyboardKey.f4) {
+        if (_cart.isNotEmpty) _completeMarketCheckout('BIM-Bank');
+        return true;
+      }
+      if (lk == LogicalKeyboardKey.f5 || pk == PhysicalKeyboardKey.f5) {
+        if (_cart.isNotEmpty) _completeMarketCheckout('Carte / Click');
+        return true;
+      }
     }
 
     if (alt) {
@@ -2122,13 +2146,16 @@ class _MarketPosViewState extends State<MarketPosView> {
         ),
         actions: [
           FilledButton(
+            autofocus: true,
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Client suivant'),
+            child: const Text('Client suivant (Entrée)'),
           ),
         ],
       ),
     );
-    _scanFocus.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scanFocus.requestFocus();
+    });
   }
 
   /// Réimprime le dernier ticket encaissé (80mm + aperçu) — [Ctrl+P] ou bouton écran principal.
