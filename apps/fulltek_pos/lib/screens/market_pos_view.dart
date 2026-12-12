@@ -394,7 +394,6 @@ class _MarketPosViewState extends State<MarketPosView> {
         _cashReceivedFocus.requestFocus();
       } else {
         _completeMarketCheckout('Espèces');
-        _cashReceivedCtrl.clear();
       }
       return true;
     }
@@ -2851,14 +2850,37 @@ class _MarketPosViewState extends State<MarketPosView> {
       _toast('Panier vide — scannez un article.', isError: true);
       return;
     }
-    final ticketNo = 'MKT-${_ticketSeq++}';
     final total = _netTotal;
-    final vat16 = _totalVat16;
-    final ht = _totalHt;
-    final discountAmt = _discountMru;
     final splitPaidTotal = splitPayments == null
         ? 0.0
         : splitPayments.fold<double>(0.0, (s, e) => s + e.amountMru);
+
+    // Contrôle strict anti-sous-paiement (identique à Resto) :
+    if (splitPayments != null && splitPayments.isNotEmpty) {
+      if (splitPaidTotal + 0.01 < total) {
+        final missing = (total - splitPaidTotal).clamp(0.0, 1e12);
+        _toast(
+          '⛔ Montant insuffisant : ${splitPaidTotal.toStringAsFixed(0)} MRU reçu sur ${total.toStringAsFixed(0)} MRU (manque ${missing.toStringAsFixed(0)} MRU).',
+          isError: true,
+        );
+        return;
+      }
+    } else if (paymentMethodLabel == 'Espèces' &&
+        _tenderedCashMru > 0.01 &&
+        _tenderedCashMru + 0.01 < total) {
+      final missing = (total - _tenderedCashMru).clamp(0.0, 1e12);
+      _toast(
+        '⛔ Montant reçu insuffisant (${_tenderedCashMru.toStringAsFixed(0)} MRU < ${total.toStringAsFixed(0)} MRU — il manque ${missing.toStringAsFixed(0)} MRU). Utilisez « Mixte [F11] » pour un paiement partiel.',
+        isError: true,
+      );
+      if (_mkt.isKeyboardMode) _cashReceivedFocus.requestFocus();
+      return;
+    }
+
+    final ticketNo = 'MKT-${_ticketSeq++}';
+    final vat16 = _totalVat16;
+    final ht = _totalHt;
+    final discountAmt = _discountMru;
     final tendered = splitPayments != null && splitPayments.isNotEmpty
         ? splitPaidTotal
         : (paymentMethodLabel == 'Espèces' && _tenderedCashMru >= total
@@ -2952,6 +2974,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       _discountPercent = 0;
       _discountFixedMru = 0;
       _tenderedCashMru = 0;
+      _cashReceivedCtrl.clear();
       _cfdShowingQr = false;
       _cfdPaidUntil = DateTime.now().add(const Duration(seconds: 6));
       _lastCfdSig = 'paid';
@@ -4946,7 +4969,6 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       (v != null && v > 0) ? v : _netTotal;
                                 });
                                 _completeMarketCheckout('Espèces');
-                                _cashReceivedCtrl.clear();
                               },
                               decoration: InputDecoration(
                                 labelText:
@@ -4973,53 +4995,73 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                     : _netTotal;
                                           });
                                           _completeMarketCheckout('Espèces');
-                                          _cashReceivedCtrl.clear();
                                         },
                                   child: const Text('Encaisser ↵'),
                                 ),
                               ),
                             ),
                             const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
-                                color: changeDue > 0
-                                    ? const Color(0xFFF59E0B)
-                                        .withValues(alpha: 0.16)
-                                    : p.surface,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: changeDue > 0
-                                      ? const Color(0xFFF59E0B)
-                                      : p.border,
+                            Builder(builder: (_) {
+                              final isShort = _cart.isNotEmpty &&
+                                  _tenderedCashMru > 0.01 &&
+                                  _tenderedCashMru + 0.01 < _netTotal;
+                              final shortfall = isShort
+                                  ? (_netTotal - _tenderedCashMru)
+                                  : 0.0;
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: isShort
+                                      ? const Color(0xFFDC2626)
+                                          .withValues(alpha: 0.14)
+                                      : (changeDue > 0
+                                          ? const Color(0xFFF59E0B)
+                                              .withValues(alpha: 0.16)
+                                          : p.surface),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isShort
+                                        ? const Color(0xFFDC2626)
+                                        : (changeDue > 0
+                                            ? const Color(0xFFF59E0B)
+                                            : p.border),
+                                  ),
                                 ),
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    'RENDU MONNAIE',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w900,
-                                      color: p.textMuted,
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      isShort
+                                          ? '⛔ MANQUE À PAYER'
+                                          : 'RENDU MONNAIE',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: isShort
+                                            ? const Color(0xFFDC2626)
+                                            : p.textMuted,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    '${changeDue.toStringAsFixed(0)} MRU',
-                                    style: TextStyle(
-                                      fontSize: 24,
-                                      fontWeight: FontWeight.w900,
-                                      color: changeDue > 0
-                                          ? const Color(0xFFD97706)
-                                          : p.textPrimary,
+                                    Text(
+                                      isShort
+                                          ? '-${shortfall.toStringAsFixed(0)} MRU'
+                                          : '${changeDue.toStringAsFixed(0)} MRU',
+                                      style: TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w900,
+                                        color: isShort
+                                            ? const Color(0xFFDC2626)
+                                            : (changeDue > 0
+                                                ? const Color(0xFFD97706)
+                                                : p.textPrimary),
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                                  ],
+                                ),
+                              );
+                            }),
                             const SizedBox(height: 8),
                             // Tableau permanent des raccourcis clavier (FR + عربي)
                             Expanded(
