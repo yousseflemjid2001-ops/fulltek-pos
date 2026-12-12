@@ -4463,10 +4463,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                                   border: Border.all(color: p.border),
                                 ),
                                 child: SingleChildScrollView(
-                                  child: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 5,
-                                    children: const [
+                                  child: Builder(builder: (_) {
+                                    const shortcuts = [
                                       ('15*+Scan', 'Qté × Scan', 'الكمية × المسح'),
                                       ('F2', 'Recherche', 'بحث منتج'),
                                       ('F3', 'Prix', 'عارض السعر'),
@@ -4481,14 +4479,15 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       ('F12', 'Vider', 'مسح التذكرة'),
                                       ('Suppr', 'Suppr Ligne', 'حذف سطر'),
                                       ('Ctrl+P', 'Dern. Ticket', 'إعادة طباعة'),
-                                      ('Alt+1 / B', 'Bankily', 'بنكيلي'),
-                                      ('Alt+2 / S', 'Sedad', 'سداد'),
-                                      ('Alt+3 / M', 'Masrivi', 'مصرفي'),
-                                      ('Alt+4 / K', 'BIM-Bank', 'بيم بنك'),
-                                    ].map((sc) {
+                                      ('Alt+1/B', 'Bankily', 'بنكيلي'),
+                                      ('Alt+2/S', 'Sedad', 'سداد'),
+                                      ('Alt+3/M', 'Masrivi', 'مصرفي'),
+                                      ('Alt+4/K', 'BIM-Bank', 'بيم بنك'),
+                                    ];
+                                    Widget cell((String, String, String) sc) {
                                       return Container(
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 3.5),
+                                            horizontal: 6, vertical: 4),
                                         decoration: BoxDecoration(
                                           color: p.surfaceAlt,
                                           borderRadius:
@@ -4496,7 +4495,6 @@ class _MarketPosViewState extends State<MarketPosView> {
                                           border: Border.all(color: p.border),
                                         ),
                                         child: Row(
-                                          mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Container(
                                               padding:
@@ -4520,19 +4518,50 @@ class _MarketPosViewState extends State<MarketPosView> {
                                               ),
                                             ),
                                             const SizedBox(width: 5),
-                                            Text(
-                                              '${sc.$2} · ${sc.$3}',
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w700,
-                                                color: p.textPrimary,
+                                            Expanded(
+                                              child: Text(
+                                                '${sc.$2} · ${sc.$3}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: p.textPrimary,
+                                                ),
                                               ),
                                             ),
                                           ],
                                         ),
                                       );
-                                    }).toList(),
-                                  ),
+                                    }
+
+                                    return Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (var i = 0;
+                                            i < shortcuts.length;
+                                            i += 2)
+                                          Padding(
+                                            padding: EdgeInsets.only(
+                                                bottom:
+                                                    i + 2 < shortcuts.length
+                                                        ? 4
+                                                        : 0),
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                    child: cell(shortcuts[i])),
+                                                const SizedBox(width: 5),
+                                                Expanded(
+                                                    child: cell(
+                                                        shortcuts[i + 1])),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    );
+                                  }),
                                 ),
                               ),
                             ),
@@ -4671,32 +4700,51 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
+                  const SizedBox(height: 5),
+                  Row(
                     children: [
-                      ActionChip(
-                        visualDensity: VisualDensity.compact,
-                        label: const Text('Exact',
-                            style: TextStyle(
-                                fontSize: 10.5, fontWeight: FontWeight.w800)),
-                        onPressed: _cart.isEmpty
-                            ? null
-                            : () =>
-                                setState(() => _tenderedCashMru = _netTotal),
-                      ),
-                      ...[200, 500, 1000, 2000, 5000].map((v) => ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text('$v',
+                      for (final (idx, entry) in <(String, double?)>[
+                        ('Exact', null),
+                        ('200', 200),
+                        ('500', 500),
+                        ('1000', 1000),
+                        ('2000', 2000),
+                        ('5000', 5000),
+                      ].indexed) ...[
+                        if (idx > 0) const SizedBox(width: 5),
+                        Expanded(
+                          child: SizedBox(
+                            height: 30,
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                backgroundColor: p.surfaceAlt,
+                                foregroundColor: p.textPrimary,
+                                side: BorderSide(color: p.border),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8)),
+                              ),
+                              onPressed: _cart.isEmpty
+                                  ? null
+                                  : () => setState(() {
+                                        _tenderedCashMru =
+                                            entry.$2 ?? _netTotal;
+                                        if (_mkt.isKeyboardMode) {
+                                          _cashReceivedCtrl.text =
+                                              _tenderedCashMru
+                                                  .toStringAsFixed(0);
+                                        }
+                                      }),
+                              child: Text(
+                                entry.$1,
+                                maxLines: 1,
                                 style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800)),
-                            onPressed: _cart.isEmpty
-                                ? null
-                                : () => setState(
-                                    () => _tenderedCashMru = v.toDouble()),
-                          )),
+                                    fontSize: 11, fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 6),
