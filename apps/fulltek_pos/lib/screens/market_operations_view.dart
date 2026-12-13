@@ -755,15 +755,52 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                       children: [
                         Expanded(
                           flex: 3,
-                          child: TextField(
-                            controller: supplierCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Fournisseur (Compte 401) *',
-                              hintText: 'Ex: MauriGrossiste / Importateur',
-                              prefixIcon: Icon(Icons.business_rounded, size: 18),
-                              isDense: true,
-                            ),
-                          ),
+                          child: widget.store.restoSuppliers.isNotEmpty
+                              ? Builder(builder: (_) {
+                                  final sups = widget.store.restoSuppliers;
+                                  if (supplierCtrl.text.trim().isEmpty) {
+                                    supplierCtrl.text = sups.first.name;
+                                  }
+                                  final matched = sups
+                                      .where((s) =>
+                                          s.name == supplierCtrl.text.trim())
+                                      .firstOrNull;
+                                  return DropdownButtonFormField<String>(
+                                    initialValue: matched?.name ?? sups.first.name,
+                                    isExpanded: true,
+                                    isDense: true,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Fournisseur (Compte 401) *',
+                                      prefixIcon:
+                                          Icon(Icons.business_rounded, size: 18),
+                                      isDense: true,
+                                    ),
+                                    items: sups
+                                        .map((s) => DropdownMenuItem<String>(
+                                              value: s.name,
+                                              child: Text(
+                                                '401-${s.id.toString().padLeft(4, '0')} · ${s.name}',
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ))
+                                        .toList(),
+                                    onChanged: (v) {
+                                      if (v != null) {
+                                        setDlg(() => supplierCtrl.text = v);
+                                      }
+                                    },
+                                  );
+                                })
+                              : TextField(
+                                  controller: supplierCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Fournisseur (Compte 401) *',
+                                    hintText: 'Ex: MauriGrossiste / Importateur',
+                                    prefixIcon:
+                                        Icon(Icons.business_rounded, size: 18),
+                                    isDense: true,
+                                  ),
+                                ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
