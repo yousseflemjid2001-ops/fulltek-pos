@@ -93,6 +93,14 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   String _purPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | YEAR | ALL
   String _purSearchQuery = '';
 
+  bool _isEditingText() {
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    if (ctx == null) return false;
+    if (ctx.widget is EditableText) return true;
+    return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
   bool _matchesDocPeriod(String ymd, String period) {
     if (period == 'ALL') return true;
     final dt = DateTime.tryParse(ymd.length >= 10 ? ymd.substring(0, 10) : ymd);
@@ -772,11 +780,179 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           );
         }
 
+        KeyEventResult handleBackOfficeKey(KeyEvent ev) {
+          if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+          // Do not intercept keys when a modal dialog is open on top
+          if (ModalRoute.of(context)?.isCurrent == false) {
+            return KeyEventResult.ignored;
+          }
+          final lk = ev.logicalKey;
+          final pk = ev.physicalKey;
+          final alt = HardwareKeyboard.instance.isAltPressed;
+          final ctrl = HardwareKeyboard.instance.isControlPressed;
+          final editing = _isEditingText();
+
+          // Alt + 1..5 → Direct switch to Top Ribbon Category
+          if (alt && !ctrl) {
+            int? catIdx;
+            if (pk == PhysicalKeyboardKey.digit1 ||
+                pk == PhysicalKeyboardKey.numpad1 ||
+                lk == LogicalKeyboardKey.digit1) {
+              catIdx = 0;
+            } else if (pk == PhysicalKeyboardKey.digit2 ||
+                pk == PhysicalKeyboardKey.numpad2 ||
+                lk == LogicalKeyboardKey.digit2) {
+              catIdx = 1;
+            } else if (pk == PhysicalKeyboardKey.digit3 ||
+                pk == PhysicalKeyboardKey.numpad3 ||
+                lk == LogicalKeyboardKey.digit3) {
+              catIdx = 2;
+            } else if (pk == PhysicalKeyboardKey.digit4 ||
+                pk == PhysicalKeyboardKey.numpad4 ||
+                lk == LogicalKeyboardKey.digit4) {
+              catIdx = 3;
+            } else if (pk == PhysicalKeyboardKey.digit5 ||
+                pk == PhysicalKeyboardKey.numpad5 ||
+                lk == LogicalKeyboardKey.digit5) {
+              catIdx = 4;
+            }
+            if (catIdx != null && catIdx < visibleCats.length) {
+              final target = visibleCats[catIdx].items.first;
+              selectSection(target.idx, target.sec);
+              return KeyEventResult.handled;
+            }
+          }
+
+          // Helper to cycle Top Ribbon categories
+          void cycleCategory(int delta) {
+            if (visibleCats.length <= 1) return;
+            final curCatIdx =
+                visibleCats.indexWhere((e) => e.cat.key == activeCatKey);
+            final nextCatIdx =
+                ((curCatIdx < 0 ? 0 : curCatIdx) + delta + visibleCats.length) %
+                    visibleCats.length;
+            final target = visibleCats[nextCatIdx].items.first;
+            selectSection(target.idx, target.sec);
+          }
+
+          // Helper to cycle sub-modules within the active category
+          void cycleSubModule(int delta) {
+            final curEntry = visibleCats.firstWhere(
+              (e) => e.cat.key == activeCatKey,
+              orElse: () => visibleCats.first,
+            );
+            final items = curEntry.items;
+            if (items.length <= 1) return;
+            final pos = items.indexWhere((x) => x.idx == safeIdx);
+            final nextPos =
+                ((pos < 0 ? 0 : pos) + delta + items.length) % items.length;
+            selectSection(items[nextPos].idx, items[nextPos].sec);
+          }
+
+          // Ctrl + Left/Right → Switch Top Ribbon Category (works anywhere)
+          if (ctrl && !alt) {
+            if (lk == LogicalKeyboardKey.arrowRight ||
+                pk == PhysicalKeyboardKey.arrowRight) {
+              cycleCategory(1);
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowLeft ||
+                pk == PhysicalKeyboardKey.arrowLeft) {
+              cycleCategory(-1);
+              return KeyEventResult.handled;
+            }
+          }
+
+          // Alt + Left/Right → Switch Sub-Module (works anywhere)
+          if (alt && !ctrl) {
+            if (lk == LogicalKeyboardKey.arrowRight ||
+                pk == PhysicalKeyboardKey.arrowRight) {
+              cycleSubModule(1);
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowLeft ||
+                pk == PhysicalKeyboardKey.arrowLeft) {
+              cycleSubModule(-1);
+              return KeyEventResult.handled;
+            }
+          }
+
+          // When NOT typing inside a TextField:
+          // - Up/Down → Switch Top Ribbon Categories
+          // - Left/Right → Switch internal sub-tabs (or sub-modules if none)
+          if (!editing && !alt && !ctrl) {
+            if (lk == LogicalKeyboardKey.arrowRight ||
+                pk == PhysicalKeyboardKey.arrowRight) {
+              final id = activeSec.id;
+              if (id == 'suppliers_purchases') {
+                setState(() => _supplierSubTab = (_supplierSubTab + 1) % 6);
+                return KeyEventResult.handled;
+              }
+              if (id == 'finance') {
+                setState(() => _financeSubTab = (_financeSubTab + 1) % 2);
+                return KeyEventResult.handled;
+              }
+              if (id == 'accounting') {
+                setState(() => _accountingSubTab = (_accountingSubTab + 1) % 3);
+                return KeyEventResult.handled;
+              }
+              if (id == 'treasury_z') {
+                setState(() => _treasurySubTab = (_treasurySubTab + 1) % 2);
+                return KeyEventResult.handled;
+              }
+              if (id == 'team_fiscal') {
+                setState(() => _teamSubTab = (_teamSubTab + 1) % 2);
+                return KeyEventResult.handled;
+              }
+              if (id == 'recipes_foodcost') {
+                setState(() => _recipesSubTab = (_recipesSubTab + 1) % 4);
+                return KeyEventResult.handled;
+              }
+              cycleSubModule(1);
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowLeft ||
+                pk == PhysicalKeyboardKey.arrowLeft) {
+              final id = activeSec.id;
+              if (id == 'suppliers_purchases') {
+                setState(() => _supplierSubTab = (_supplierSubTab + 5) % 6);
+                return KeyEventResult.handled;
+              }
+              if (id == 'finance') {
+                setState(() => _financeSubTab = (_financeSubTab + 1) % 2);
+                return KeyEventResult.handled;
+              }
+              if (id == 'accounting') {
+                setState(() => _accountingSubTab = (_accountingSubTab + 2) % 3);
+                return KeyEventResult.handled;
+              }
+              if (id == 'treasury_z') {
+                setState(() => _treasurySubTab = (_treasurySubTab + 1) % 2);
+                return KeyEventResult.handled;
+              }
+              if (id == 'team_fiscal') {
+                setState(() => _teamSubTab = (_teamSubTab + 1) % 2);
+                return KeyEventResult.handled;
+              }
+              if (id == 'recipes_foodcost') {
+                setState(() => _recipesSubTab = (_recipesSubTab + 3) % 4);
+                return KeyEventResult.handled;
+              }
+              cycleSubModule(-1);
+              return KeyEventResult.handled;
+            }
+          }
+          return KeyEventResult.ignored;
+        }
+
         return Theme(
           data: Theme.of(context).copyWith(
             visualDensity: VisualDensity.compact,
           ),
-          child: Scaffold(
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: (_, ev) => handleBackOfficeKey(ev),
+            child: Scaffold(
             appBar: AppBar(
               automaticallyImplyLeading: false,
               backgroundColor: p.headerBg,
@@ -842,6 +1018,27 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                         ),
                       ),
                     ),
+                  if (wide) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: activeCat.accent.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                            color: activeCat.accent.withValues(alpha: 0.35)),
+                      ),
+                      child: Text(
+                        '⌨️ Alt+1..5 · Alt+←/→ Modules · ←/→ Onglets · Tab',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: p.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               actions: [
@@ -925,6 +1122,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                 Expanded(child: effectiveSections[safeIdx].view),
               ],
             ),
+          ),
           ),
         );
       },

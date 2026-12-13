@@ -92,9 +92,35 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
         final soon = _mkt.expiringSoonLotsCount;
         final alertTotal = expired + soon;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        return Focus(
+          onKeyEvent: (_, ev) {
+            if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+            if (ModalRoute.of(context)?.isCurrent == false) {
+              return KeyEventResult.ignored;
+            }
+            final primary = FocusManager.instance.primaryFocus;
+            final fCtx = primary?.context;
+            final editing = fCtx != null &&
+                (fCtx.widget is EditableText ||
+                    fCtx.findAncestorWidgetOfExactType<EditableText>() != null);
+            if (editing) return KeyEventResult.ignored;
+            final lk = ev.logicalKey;
+            final pk = ev.physicalKey;
+            if (lk == LogicalKeyboardKey.arrowRight ||
+                pk == PhysicalKeyboardKey.arrowRight) {
+              setState(() => _tabIndex = (_tabIndex + 1) % 6);
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowLeft ||
+                pk == PhysicalKeyboardKey.arrowLeft) {
+              setState(() => _tabIndex = (_tabIndex + 5) % 6);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             // Header + Segmented Tabs
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -200,6 +226,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
               },
             ),
           ],
+          ),
         );
       },
     );

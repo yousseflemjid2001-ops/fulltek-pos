@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/market_models.dart';
 import '../services/web_file_picker.dart';
 import '../state/market_store.dart';
@@ -1125,7 +1126,62 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
 
           return DefaultTabController(
             length: 5,
-            child: AlertDialog(
+            child: Builder(
+              builder: (tabCtx) => Focus(
+                onKeyEvent: (_, ev) {
+                  if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+                  final lk = ev.logicalKey;
+                  final pk = ev.physicalKey;
+                  if (lk == LogicalKeyboardKey.escape ||
+                      pk == PhysicalKeyboardKey.escape) {
+                    Navigator.of(ctx).pop();
+                    return KeyEventResult.handled;
+                  }
+                  final alt = HardwareKeyboard.instance.isAltPressed;
+                  final ctrl = HardwareKeyboard.instance.isControlPressed;
+                  final tc = DefaultTabController.maybeOf(tabCtx);
+                  if (tc != null && (alt || ctrl)) {
+                    if (lk == LogicalKeyboardKey.arrowRight ||
+                        pk == PhysicalKeyboardKey.arrowRight) {
+                      tc.animateTo((tc.index + 1) % 5);
+                      return KeyEventResult.handled;
+                    }
+                    if (lk == LogicalKeyboardKey.arrowLeft ||
+                        pk == PhysicalKeyboardKey.arrowLeft) {
+                      tc.animateTo((tc.index + 4) % 5);
+                      return KeyEventResult.handled;
+                    }
+                    if (alt && !ctrl) {
+                      if (pk == PhysicalKeyboardKey.digit1 ||
+                          lk == LogicalKeyboardKey.digit1) {
+                        tc.animateTo(0);
+                        return KeyEventResult.handled;
+                      }
+                      if (pk == PhysicalKeyboardKey.digit2 ||
+                          lk == LogicalKeyboardKey.digit2) {
+                        tc.animateTo(1);
+                        return KeyEventResult.handled;
+                      }
+                      if (pk == PhysicalKeyboardKey.digit3 ||
+                          lk == LogicalKeyboardKey.digit3) {
+                        tc.animateTo(2);
+                        return KeyEventResult.handled;
+                      }
+                      if (pk == PhysicalKeyboardKey.digit4 ||
+                          lk == LogicalKeyboardKey.digit4) {
+                        tc.animateTo(3);
+                        return KeyEventResult.handled;
+                      }
+                      if (pk == PhysicalKeyboardKey.digit5 ||
+                          lk == LogicalKeyboardKey.digit5) {
+                        tc.animateTo(4);
+                        return KeyEventResult.handled;
+                      }
+                    }
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: AlertDialog(
               backgroundColor: p.surface,
               title: Row(
                 children: [
@@ -2272,6 +2328,8 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                   },
                 ),
               ],
+            ),
+              ),
             ),
           );
         },
