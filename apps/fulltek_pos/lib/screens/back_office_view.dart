@@ -8704,7 +8704,7 @@ TOTAL TTC             : ${inv.totalTtcMru.toStringAsFixed(0)} MRU
 Montant réglé         : ${inv.paidMru.toStringAsFixed(0)} MRU (${inv.payMethod})
 Reste à payer         : ${inv.remainingMru.toStringAsFixed(0)} MRU
 ----------------------------------------------------------
-Arrêtée la présente ${inv.docType.toLowerCase()} à la somme de :
+Arrêté${inv.docType == 'FACTURE' ? 'e la présente facture' : (inv.docType == 'BL' ? ' le présent bordereau de livraison' : (inv.docType == 'AVOIR' ? 'e la présente facture d\'avoir' : ' le présent devis'))} à la somme de :
 $words.
 ==========================================================
 ''';
@@ -8713,7 +8713,7 @@ $words.
         ? 'DEVIS COMMERCIAL'
         : (inv.docType == 'AVOIR'
             ? 'FACTURE D\'AVOIR'
-            : (inv.docType == 'BL' ? 'BON DE LIVRAISON' : 'FACTURE DE VENTE'));
+            : (inv.docType == 'BL' ? 'BORDEREAU DE LIVRAISON' : 'FACTURE DE VENTE'));
     final monogram = store.tenantName.trim().isNotEmpty
         ? store.tenantName.trim().substring(0, 1).toUpperCase()
         : 'F';
@@ -8798,7 +8798,7 @@ $words.
   </div>
 
   <div style="padding:9px 12px;background:#f8fafc;border-left:4px solid #1e3a8a;border-radius:6px;margin-bottom:20px;font-size:11.5px;">
-    Arrêtée la présente ${inv.docType.toLowerCase()} à la somme de : <b>$words</b>.
+    Arrêté${inv.docType == 'FACTURE' ? 'e la présente facture' : (inv.docType == 'BL' ? ' le présent bordereau de livraison' : (inv.docType == 'AVOIR' ? 'e la présente facture d\'avoir' : ' le présent devis'))} à la somme de : <b>$words</b>.
   </div>
 
   <table style="width:100%;margin-top:22px;font-size:11.5px;">
@@ -12006,7 +12006,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
             title: Text(docType == 'DEVIS'
                 ? 'Nouveau Devis Client (A4)'
                 : (docType == 'BL'
-                    ? 'Nouveau Bon de Livraison (BL)'
+                    ? 'Nouveau Bordereau de Livraison (BL)'
                     : 'Nouvelle Facture de Vente (A4)')),
             content: SizedBox(
               width: 480,

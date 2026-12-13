@@ -127696,7 +127696,7 @@ B.b.j(b.geo(),0)
 p=b.b
 if(p==="DEVIS")s="DEVIS COMMERCIAL"
 else if(p==="AVOIR")s="FACTURE D'AVOIR"
-else{p=p==="BL"?"BON DE LIVRAISON":"FACTURE DE VENTE"
+else{p=p==="BL"?"BORDEREAU DE LIVRAISON":"FACTURE DE VENTE"
 s=p}p=B.a.k(a.a3)
 r=p.length!==0?B.a.aa(p,0,1).toUpperCase():"F"
 p=this.c
@@ -131395,17 +131395,17 @@ $1(a){var s=a.b,r=a.c
 return B.a.aiX(a.a,34)+" "+B.a.Fd(B.b.j(s,0),4)+"  "+B.a.Fd(B.b.j(r,0),6)+"  "+B.a.Fd(B.b.j(s*r,0),8)+" MRU"},
 $S:157}
 A.b0z.prototype={
-$1$a5(a0){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c=this,b=c.a,a=b.at
-if(!(a.length!==0)){a=b.ax
-a=a.length!==0?a:"Prestation Restauration / Traiteur"
-a=A.a([new A.fk(a,1,b.z)],t.S_)}s=new A.i(a,new A.b0A(),A.l(a).i("i<1,c>")).an(0,"")
-if(b.geo()<=0.01)r='<span style="background:#dcfce7;color:#166534;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">PAY\xc9E</span>'
-else r=b.Q>0?'<span style="background:#fef3c7;color:#92400e;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">PARTIELLE</span>':'<span style="background:#fee2e2;color:#991b1b;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">\xc0 TERME / IMPAY\xc9E</span>'
-a=a0?"148mm":"210mm"
-q=a0?"8px":"16px"
-p=a0?"11px":"12.5px"
-o=a0?"16px":"20px"
-n=c.c
+$1$a5(a6){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c,b,a,a0,a1,a2,a3=this,a4=a3.a,a5=a4.at
+if(!(a5.length!==0)){a5=a4.ax
+a5=a5.length!==0?a5:"Prestation Restauration / Traiteur"
+a5=A.a([new A.fk(a5,1,a4.z)],t.S_)}s=new A.i(a5,new A.b0A(),A.l(a5).i("i<1,c>")).an(0,"")
+if(a4.geo()<=0.01)r='<span style="background:#dcfce7;color:#166534;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">PAY\xc9E</span>'
+else r=a4.Q>0?'<span style="background:#fef3c7;color:#92400e;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">PARTIELLE</span>':'<span style="background:#fee2e2;color:#991b1b;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">\xc0 TERME / IMPAY\xc9E</span>'
+a5=a6?"148mm":"210mm"
+q=a6?"8px":"16px"
+p=a6?"11px":"12.5px"
+o=a6?"16px":"20px"
+n=a3.c
 m=n.a3
 l=n.cA
 k=n.cq
@@ -131414,15 +131414,24 @@ j=n.dA
 j=j.length!==0?"NIF: "+j:""
 i=n.eM
 i=i.length!==0?" \xb7 RC: "+i:""
-h=a0?"15px":"18px"
-g=b.e
+h=a6?"15px":"18px"
+g=a4.e
 g=g.length!==0?'<div style="font-size:11.5px;color:#475569;">T\xe9l : '+g+"</div>":""
-f=b.f
+f=a4.f
 f=f.length!==0?'<div style="font-size:11.5px;color:#475569;">NIF Client : '+f+"</div>":""
-e=b.ax
+e=a4.ax
 e=e.length!==0?u.dE+e+"</div>":""
-d=a0?"230px":"280px"
-return'<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;max-width:'+a+";margin:0 auto;padding:"+q+";font-size:"+p+';">\n  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2.5px solid #1e3a8a;padding-bottom:12px;margin-bottom:14px;">\n    <div style="display:flex;align-items:center;gap:12px;">\n      <div style="width:46px;height:46px;border-radius:12px;background:#1e3a8a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;">'+c.b+'</div>\n      <div>\n        <div style="font-size:'+o+';font-weight:900;color:#1e3a8a;letter-spacing:0.4px;">'+m+'</div>\n        <div style="color:#475569;font-size:11.5px;">'+l+k+'</div>\n        <div style="color:#475569;font-size:11px;">'+j+i+'</div>\n      </div>\n    </div>\n    <div style="text-align:right;">\n      <div style="font-size:'+h+';font-weight:900;color:#0f172a;">'+c.d+'</div>\n      <div style="font-size:13px;font-weight:800;color:#1e3a8a;">N\xb0 '+b.c+'</div>\n      <div style="font-size:11.5px;color:#475569;">Date : '+b.r+'</div>\n      <div style="margin-top:4px;">'+r+'</div>\n    </div>\n  </div>\n\n  <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">\n    <div>\n      <div style="font-size:10.5px;text-transform:uppercase;color:#64748b;font-weight:800;">Client / Destinataire</div>\n      <div style="font-size:14px;font-weight:900;color:#0f172a;">'+b.d+"</div>\n      "+g+"\n      "+f+'\n    </div>\n    <div style="text-align:right;">\n      <div style="font-size:10.5px;text-transform:uppercase;color:#64748b;font-weight:800;">Conditions de r\xe8glement</div>\n      <div style="font-size:12.5px;font-weight:800;color:#0f172a;">'+b.as+"</div>\n      "+e+'\n    </div>\n  </div>\n\n  <table border="0" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-bottom:14px;border:1px solid #cbd5e1;">\n    <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">\n      <tr>\n        <th style="padding:8px;text-align:left;">D\xe9signation</th>\n        <th style="padding:8px;text-align:center;width:60px;">Qt\xe9</th>\n        <th style="padding:8px;text-align:right;width:110px;">P.U (MRU)</th>\n        <th style="padding:8px;text-align:right;width:120px;">Total (MRU)</th>\n      </tr>\n    </thead>\n    <tbody>'+s+'</tbody>\n  </table>\n\n  <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">\n    <table style="width:'+d+';border-collapse:collapse;font-size:12px;">\n      <tr><td style="padding:4px 6px;color:#475569;">Total Hors Taxes (HT)</td><td style="padding:4px 6px;text-align:right;font-weight:700;">'+B.b.j(b.x,0)+' MRU</td></tr>\n      <tr><td style="padding:4px 6px;color:#475569;">TVA Mauritanie (16 %)</td><td style="padding:4px 6px;text-align:right;font-weight:700;">'+B.b.j(b.y,0)+' MRU</td></tr>\n      <tr style="background:#e2e8f0;font-weight:900;font-size:14px;"><td style="padding:7px 8px;">TOTAL TTC</td><td style="padding:7px 8px;text-align:right;color:#1e3a8a;">'+B.b.j(b.z,0)+' MRU</td></tr>\n      <tr><td style="padding:4px 6px;color:#15803d;">Montant r\xe9gl\xe9</td><td style="padding:4px 6px;text-align:right;font-weight:800;color:#15803d;">'+B.b.j(b.Q,0)+' MRU</td></tr>\n      <tr><td style="padding:4px 6px;color:#b91c1c;font-weight:800;">Reste \xe0 payer</td><td style="padding:4px 6px;text-align:right;font-weight:900;color:#b91c1c;">'+B.b.j(b.geo(),0)+' MRU</td></tr>\n    </table>\n  </div>\n\n  <div style="padding:9px 12px;background:#f8fafc;border-left:4px solid #1e3a8a;border-radius:6px;margin-bottom:20px;font-size:11.5px;">\n    Arr\xeat\xe9e la pr\xe9sente '+b.b.toLowerCase()+" \xe0 la somme de : <b>"+c.e+'</b>.\n  </div>\n\n  <table style="width:100%;margin-top:22px;font-size:11.5px;">\n    <tr>\n      <td style="width:50%;text-align:center;"><b>Cachet & Signature ('+n.a3+')</b><br/><br/><br/>___________________</td>\n      <td style="width:50%;text-align:center;"><b>Bon pour accord / R\xe9ception Client</b><br/><br/><br/>___________________</td>\n    </tr>\n  </table>\n</div>'},
+d=a6?"230px":"280px"
+c=B.b.j(a4.x,0)
+b=B.b.j(a4.y,0)
+a=B.b.j(a4.z,0)
+a0=B.b.j(a4.Q,0)
+a1=B.b.j(a4.geo(),0)
+a2=a4.b
+if(a2==="FACTURE")a2="e la pr\xe9sente facture"
+else if(a2==="BL")a2=" le pr\xe9sent bordereau de livraison"
+else a2=a2==="AVOIR"?"e la pr\xe9sente facture d'avoir":" le pr\xe9sent devis"
+return'<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;max-width:'+a5+";margin:0 auto;padding:"+q+";font-size:"+p+';">\n  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2.5px solid #1e3a8a;padding-bottom:12px;margin-bottom:14px;">\n    <div style="display:flex;align-items:center;gap:12px;">\n      <div style="width:46px;height:46px;border-radius:12px;background:#1e3a8a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;">'+a3.b+'</div>\n      <div>\n        <div style="font-size:'+o+';font-weight:900;color:#1e3a8a;letter-spacing:0.4px;">'+m+'</div>\n        <div style="color:#475569;font-size:11.5px;">'+l+k+'</div>\n        <div style="color:#475569;font-size:11px;">'+j+i+'</div>\n      </div>\n    </div>\n    <div style="text-align:right;">\n      <div style="font-size:'+h+';font-weight:900;color:#0f172a;">'+a3.d+'</div>\n      <div style="font-size:13px;font-weight:800;color:#1e3a8a;">N\xb0 '+a4.c+'</div>\n      <div style="font-size:11.5px;color:#475569;">Date : '+a4.r+'</div>\n      <div style="margin-top:4px;">'+r+'</div>\n    </div>\n  </div>\n\n  <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">\n    <div>\n      <div style="font-size:10.5px;text-transform:uppercase;color:#64748b;font-weight:800;">Client / Destinataire</div>\n      <div style="font-size:14px;font-weight:900;color:#0f172a;">'+a4.d+"</div>\n      "+g+"\n      "+f+'\n    </div>\n    <div style="text-align:right;">\n      <div style="font-size:10.5px;text-transform:uppercase;color:#64748b;font-weight:800;">Conditions de r\xe8glement</div>\n      <div style="font-size:12.5px;font-weight:800;color:#0f172a;">'+a4.as+"</div>\n      "+e+'\n    </div>\n  </div>\n\n  <table border="0" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-bottom:14px;border:1px solid #cbd5e1;">\n    <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">\n      <tr>\n        <th style="padding:8px;text-align:left;">D\xe9signation</th>\n        <th style="padding:8px;text-align:center;width:60px;">Qt\xe9</th>\n        <th style="padding:8px;text-align:right;width:110px;">P.U (MRU)</th>\n        <th style="padding:8px;text-align:right;width:120px;">Total (MRU)</th>\n      </tr>\n    </thead>\n    <tbody>'+s+'</tbody>\n  </table>\n\n  <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">\n    <table style="width:'+d+';border-collapse:collapse;font-size:12px;">\n      <tr><td style="padding:4px 6px;color:#475569;">Total Hors Taxes (HT)</td><td style="padding:4px 6px;text-align:right;font-weight:700;">'+c+' MRU</td></tr>\n      <tr><td style="padding:4px 6px;color:#475569;">TVA Mauritanie (16 %)</td><td style="padding:4px 6px;text-align:right;font-weight:700;">'+b+' MRU</td></tr>\n      <tr style="background:#e2e8f0;font-weight:900;font-size:14px;"><td style="padding:7px 8px;">TOTAL TTC</td><td style="padding:7px 8px;text-align:right;color:#1e3a8a;">'+a+' MRU</td></tr>\n      <tr><td style="padding:4px 6px;color:#15803d;">Montant r\xe9gl\xe9</td><td style="padding:4px 6px;text-align:right;font-weight:800;color:#15803d;">'+a0+' MRU</td></tr>\n      <tr><td style="padding:4px 6px;color:#b91c1c;font-weight:800;">Reste \xe0 payer</td><td style="padding:4px 6px;text-align:right;font-weight:900;color:#b91c1c;">'+a1+' MRU</td></tr>\n    </table>\n  </div>\n\n  <div style="padding:9px 12px;background:#f8fafc;border-left:4px solid #1e3a8a;border-radius:6px;margin-bottom:20px;font-size:11.5px;">\n    Arr\xeat\xe9'+a2+" \xe0 la somme de : <b>"+a3.e+'</b>.\n  </div>\n\n  <table style="width:100%;margin-top:22px;font-size:11.5px;">\n    <tr>\n      <td style="width:50%;text-align:center;"><b>Cachet & Signature ('+n.a3+')</b><br/><br/><br/>___________________</td>\n      <td style="width:50%;text-align:center;"><b>Bon pour accord / R\xe9ception Client</b><br/><br/><br/>___________________</td>\n    </tr>\n  </table>\n</div>'},
 $0(){return this.$1$a5(!1)},
 $S:766}
 A.b0A.prototype={
@@ -133181,7 +133190,7 @@ i=g.d
 h=A.aM("[^0-9]",!0,!1,!1)
 if(r.M(0,j.toLowerCase()+"|"+A.a4(i,h,"")))q.push(new A.Ph("V:"+g.a,k,i))}o=a6.f
 if(o==="DEVIS")n="Nouveau Devis Client (A4)"
-else n=o==="BL"?"Nouveau Bon de Livraison (BL)":"Nouvelle Facture de Vente (A4)"
+else n=o==="BL"?"Nouveau Bordereau de Livraison (BL)":"Nouvelle Facture de Vente (A4)"
 n=A.b(n,a7,a7,a7,a7,a7,a7,a7,a7,a7)
 k=t.p
 j=A.a([],k)
