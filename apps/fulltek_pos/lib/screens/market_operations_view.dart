@@ -635,6 +635,10 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     final supplierCtrl = TextEditingController();
     final invoiceCtrl = TextEditingController();
     final scanCtrl = TextEditingController();
+    final scanFocus = FocusNode();
+    final qtyFocus = FocusNode();
+    final costFocus = FocusNode();
+    final lotFocus = FocusNode();
     String paymentMode = 'CREDIT_401';
 
     MarketArticle selectedArticle = _mkt.articles.first;
@@ -670,7 +674,8 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
               final uomLabel = selectedPack?.label ?? selectedArticle.baseUnit;
               final factor = selectedPack?.conversionFactor ?? 1.0;
               setDlg(() {
-                draftLines.add(
+                draftLines.insert(
+                  0,
                   MarketGoodsReceiptLine(
                     articleId: selectedArticle.id,
                     articleName: selectedArticle.nameFr,
@@ -686,6 +691,14 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                 lotCtrl.clear();
                 selectedExpiry = null;
               });
+              scanCtrl.clear();
+              scanFocus.requestFocus();
+            }
+
+            void focusAndSelect(FocusNode node, TextEditingController ctrl) {
+              node.requestFocus();
+              ctrl.selection =
+                  TextSelection(baseOffset: 0, extentOffset: ctrl.text.length);
             }
 
             return AlertDialog(
@@ -775,21 +788,49 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                         border: Border.all(color: p.border),
                       ),
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.bolt_rounded,
+                                    size: 14, color: Color(0xFF059669)),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    'Saisie rapide 100 % Clavier (100–200 articles sans souris) : Scan/Nom [Entrée] → Qté [Entrée] → Coût HT [Entrée] = Ligne ajoutée & retour au Scan',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                           Row(
                             children: [
                               Expanded(
                                 flex: 2,
                                 child: TextField(
                                   controller: scanCtrl,
+                                  focusNode: scanFocus,
+                                  autofocus: true,
                                   decoration: const InputDecoration(
-                                    labelText: 'Scan EAN-13 / Pack / SKU',
+                                    labelText: 'Scan EAN-13 / Pack / Nom [Entrée]',
                                     prefixIcon: Icon(Icons.qr_code_scanner,
                                         size: 18),
                                     isDense: true,
                                   ),
                                   onSubmitted: (val) {
-                                    final hit = _mkt.decodeAndResolveScan(val);
+                                    final raw = val.trim();
+                                    if (raw.isEmpty) {
+                                      focusAndSelect(qtyFocus, qtyCtrl);
+                                      return;
+                                    }
+                                    final hit = _mkt.decodeAndResolveScan(raw);
                                     if (hit != null) {
                                       setDlg(() {
                                         selectedArticle = hit.article;
@@ -798,6 +839,21 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                             selectedArticle, selectedPack);
                                         scanCtrl.clear();
                                       });
+                                      focusAndSelect(qtyFocus, qtyCtrl);
+                                      return;
+                                    }
+                                    final byName = _mkt
+                                        .searchArticlesFast(raw, limit: 1)
+                                        .items;
+                                    if (byName.isNotEmpty) {
+                                      setDlg(() {
+                                        selectedArticle = byName.first;
+                                        selectedPack = null;
+                                        syncDefaultCostForSelection(
+                                            selectedArticle, null);
+                                        scanCtrl.clear();
+                                      });
+                                      focusAndSelect(qtyFocus, qtyCtrl);
                                     }
                                   },
                                 ),
@@ -888,11 +944,15 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                 width: 95,
                                 child: TextField(
                                   controller: qtyCtrl,
+                                  focusNode: qtyFocus,
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                           decimal: true),
+                                  textInputAction: TextInputAction.next,
+                                  onSubmitted: (_) =>
+                                      focusAndSelect(costFocus, costCtrl),
                                   decoration: const InputDecoration(
-                                    labelText: 'Qté',
+                                    labelText: 'Qté [↵]',
                                     isDense: true,
                                   ),
                                 ),
@@ -902,11 +962,14 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                 flex: 2,
                                 child: TextField(
                                   controller: costCtrl,
+                                  focusNode: costFocus,
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                           decimal: true),
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => addDraftLine(),
                                   decoration: const InputDecoration(
-                                    labelText: 'Coût Achat HT (MRU)',
+                                    labelText: 'Coût Achat HT [↵ Ajoute]',
                                     isDense: true,
                                   ),
                                 ),
@@ -916,8 +979,11 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                 flex: 2,
                                 child: TextField(
                                   controller: lotCtrl,
+                                  focusNode: lotFocus,
+                                  textInputAction: TextInputAction.done,
+                                  onSubmitted: (_) => addDraftLine(),
                                   decoration: const InputDecoration(
-                                    labelText: 'N° Lot (Optionnel)',
+                                    labelText: 'N° Lot (Optionnel) [↵]',
                                     hintText: 'Auto si vide',
                                     isDense: true,
                                   ),
@@ -1081,6 +1147,10 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     supplierCtrl.dispose();
     invoiceCtrl.dispose();
     scanCtrl.dispose();
+    scanFocus.dispose();
+    qtyFocus.dispose();
+    costFocus.dispose();
+    lotFocus.dispose();
     qtyCtrl.dispose();
     costCtrl.dispose();
     lotCtrl.dispose();
