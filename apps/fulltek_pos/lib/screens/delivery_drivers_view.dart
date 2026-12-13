@@ -18,6 +18,7 @@ class DeliveryDriversView extends StatefulWidget {
 
 class _DeliveryDriversViewState extends State<DeliveryDriversView> {
   int _tabIndex = 0; // 0 = État Quotidien, 1 = Liste des Livreurs
+  String _periodFilter = 'TODAY'; // TODAY | YESTERDAY | WEEK | MONTH | ALL | CUSTOM
   DateTime _selectedDate = DateTime.now();
 
   String _isoDate(DateTime d) =>
@@ -25,6 +26,45 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
 
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
+
+  bool _matchesPeriod(DateTime dt) {
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    return switch (_periodFilter) {
+      'TODAY' => _sameDay(dt, now),
+      'YESTERDAY' =>
+        _sameDay(dt, now.subtract(const Duration(days: 1))),
+      'WEEK' => !dt.isBefore(todayStart.subtract(const Duration(days: 6))),
+      'MONTH' => !dt.isBefore(todayStart.subtract(const Duration(days: 29))),
+      'CUSTOM' => _sameDay(dt, _selectedDate),
+      _ => true,
+    };
+  }
+
+  bool _matchesPeriodIso(String iso) {
+    final dt = DateTime.tryParse(iso);
+    if (dt == null) return _periodFilter == 'ALL';
+    return _matchesPeriod(dt);
+  }
+
+  String _periodLabel() => switch (_periodFilter) {
+        'TODAY' => 'Aujourd’hui (${_isoDate(DateTime.now())})',
+        'YESTERDAY' =>
+          'Hier (${_isoDate(DateTime.now().subtract(const Duration(days: 1)))})',
+        'WEEK' => '7 derniers jours',
+        'MONTH' => '30 derniers jours',
+        'CUSTOM' => _isoDate(_selectedDate),
+        _ => 'Toute la période',
+      };
+
+  String _periodFileTag() => switch (_periodFilter) {
+        'TODAY' => _isoDate(DateTime.now()),
+        'YESTERDAY' => _isoDate(DateTime.now().subtract(const Duration(days: 1))),
+        'WEEK' => 'semaine_7j',
+        'MONTH' => 'mois_30j',
+        'CUSTOM' => _isoDate(_selectedDate),
+        _ => 'tout',
+      };
 
   String _line([String ch = '-']) => ch * 36;
   String _padRow(String left, String right) {
@@ -658,13 +698,19 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
   Widget build(BuildContext context) {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
-    final dateIso = _isoDate(_selectedDate);
+    final periodTag = _periodFileTag();
+    final periodTitle = _periodLabel();
+    final settleDateIso = _periodFilter == 'YESTERDAY'
+        ? _isoDate(DateTime.now().subtract(const Duration(days: 1)))
+        : (_periodFilter == 'CUSTOM'
+            ? _isoDate(_selectedDate)
+            : _isoDate(DateTime.now()));
 
     final dayDeliveryOrders = store.completedOrders
         .where((o) =>
             !o.isTraining &&
             o.serviceMode == ServiceMode.delivery &&
-            _sameDay(o.paidAt ?? o.createdAt, _selectedDate))
+            _matchesPeriod(o.paidAt ?? o.createdAt))
         .toList();
 
     // Aggregate per driver (registered DeliveryDriver list + ad-hoc driver names from orders)
@@ -691,7 +737,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
           orders.fold<double>(0.0, (s, o) => s + o.deliveryFeeMru);
       final paidOut = store.driverSettlements
           .where((s) =>
-              '${s['date']}' == dateIso &&
+              _matchesPeriodIso('${s['date']}') &&
               '${s['driverName']}'.trim().toLowerCase() == name.toLowerCase())
           .fold<double>(
               0.0, (s, x) => s + ((x['amountMru'] ?? 0) as num).toDouble());
@@ -767,26 +813,49 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
           ),
           const SizedBox(height: 12),
           if (_tabIndex == 0) ...[
-            // Date filter + KPIs
-            Row(
+            // Period filter (Aujourd'hui / Hier / Semaine / Mois / Tout / Jour précis) + Exports
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 ChoiceChip(
                   showCheckmark: false,
-                  selected: _sameDay(_selectedDate, DateTime.now()),
+                  selected: _periodFilter == 'TODAY',
                   label: const Text('Aujourd’hui'),
-                  onSelected: (_) =>
-                      setState(() => _selectedDate = DateTime.now()),
+                  onSelected: (_) => setState(() {
+                    _periodFilter = 'TODAY';
+                    _selectedDate = DateTime.now();
+                  }),
                 ),
-                const SizedBox(width: 6),
                 ChoiceChip(
                   showCheckmark: false,
-                  selected: _sameDay(_selectedDate,
-                      DateTime.now().subtract(const Duration(days: 1))),
+                  selected: _periodFilter == 'YESTERDAY',
                   label: const Text('Hier'),
-                  onSelected: (_) => setState(() => _selectedDate =
-                      DateTime.now().subtract(const Duration(days: 1))),
+                  onSelected: (_) => setState(() {
+                    _periodFilter = 'YESTERDAY';
+                    _selectedDate =
+                        DateTime.now().subtract(const Duration(days: 1));
+                  }),
                 ),
-                const SizedBox(width: 6),
+                ChoiceChip(
+                  showCheckmark: false,
+                  selected: _periodFilter == 'WEEK',
+                  label: const Text('Semaine (7j)'),
+                  onSelected: (_) => setState(() => _periodFilter = 'WEEK'),
+                ),
+                ChoiceChip(
+                  showCheckmark: false,
+                  selected: _periodFilter == 'MONTH',
+                  label: const Text('Mois (30j)'),
+                  onSelected: (_) => setState(() => _periodFilter = 'MONTH'),
+                ),
+                ChoiceChip(
+                  showCheckmark: false,
+                  selected: _periodFilter == 'ALL',
+                  label: const Text('Tout'),
+                  onSelected: (_) => setState(() => _periodFilter = 'ALL'),
+                ),
                 OutlinedButton.icon(
                   onPressed: () async {
                     final picked = await showDatePicker(
@@ -795,35 +864,40 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                       firstDate: DateTime(2024),
                       lastDate: DateTime(2030),
                     );
-                    if (picked != null) setState(() => _selectedDate = picked);
+                    if (picked != null) {
+                      setState(() {
+                        _selectedDate = picked;
+                        _periodFilter = 'CUSTOM';
+                      });
+                    }
                   },
                   icon: const Icon(Icons.calendar_today_rounded, size: 15),
-                  label: Text(dateIso),
+                  label: Text(_periodFilter == 'CUSTOM'
+                      ? _isoDate(_selectedDate)
+                      : 'Jour précis'),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: rows.isEmpty
                       ? null
-                      : () => _exportCsv(dateIso: dateIso, rows: rows),
+                      : () => _exportCsv(dateIso: periodTag, rows: rows),
                   icon: const Icon(Icons.table_chart_rounded,
                       size: 15, color: Color(0xFF059669)),
                   label: const Text('Excel / CSV'),
                 ),
-                const SizedBox(width: 6),
                 OutlinedButton.icon(
                   onPressed: rows.isEmpty
                       ? null
-                      : () => _exportPdfA4(dateIso: dateIso, rows: rows),
+                      : () => _exportPdfA4(dateIso: periodTitle, rows: rows),
                   icon: const Icon(Icons.picture_as_pdf_rounded,
                       size: 15, color: Color(0xFFDC2626)),
                   label: const Text('PDF'),
                 ),
-                const SizedBox(width: 6),
                 OutlinedButton.icon(
                   onPressed: rows.isEmpty
                       ? null
                       : () => _shareWhatsAppGlobal(
-                            dateIso: dateIso,
+                            dateIso: periodTitle,
                             rows: rows,
                           ),
                   icon: const Icon(Icons.chat_rounded,
@@ -861,7 +935,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
               child: rows.isEmpty
                   ? Center(
                       child: Text(
-                        'Aucun livreur ni livraison enregistrée pour le $dateIso.',
+                        'Aucun livreur ni livraison enregistrée pour : $periodTitle.',
                         style: TextStyle(color: p.textMuted),
                       ),
                     )
@@ -959,7 +1033,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                               IconButton(
                                 tooltip: 'Envoyer état par WhatsApp',
                                 onPressed: () => _shareWhatsAppDriver(
-                                  dateIso: dateIso,
+                                  dateIso: periodTitle,
                                   driverName: r.name,
                                   phone: r.phone,
                                   mode: r.mode,
@@ -974,7 +1048,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                               OutlinedButton.icon(
                                 onPressed: () => _printDriverSlip(
                                   driverName: r.name,
-                                  dateIso: dateIso,
+                                  dateIso: periodTitle,
                                   orders: r.orders,
                                   totalOrdersMru: r.totalSales,
                                   totalFeesMru: r.totalFees,
@@ -992,7 +1066,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                                 ),
                                 onPressed: () => _openSettleDialog(
                                   driverName: r.name,
-                                  dateIso: dateIso,
+                                  dateIso: settleDateIso,
                                   ordersCount: r.orders.length,
                                   suggestedMru:
                                       due > 0 ? due : r.totalFees,

@@ -1231,152 +1231,259 @@ class _MarketPosViewState extends State<MarketPosView> {
       ),
     ];
 
+    int selectedIdx = 0; // 0 = Multi-Règlement, 1..N = extraModes
+    int gridCols = 4;
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: p.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760, maxHeight: 540),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.payments_rounded, color: p.primary, size: 24),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final totalItems = 1 + extraModes.length;
+
+          void triggerIdx(int idx) {
+            Navigator.of(ctx).pop();
+            if (idx == 0) {
+              _openMultiPaymentDialog();
+              return;
+            }
+            final m = extraModes[idx - 1];
+            final low = m.label.toLowerCase();
+            final isDirect = low.contains('chèque') ||
+                low.contains('virement') ||
+                low.contains('karni') ||
+                low.contains('crédit');
+            if (isDirect) {
+              _completeMarketCheckout(m.label);
+            } else {
+              _initiateMarketWalletCheckout(m.label);
+            }
+          }
+
+          return Focus(
+            autofocus: true,
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              final pk = ev.physicalKey;
+              if (lk == LogicalKeyboardKey.escape ||
+                  pk == PhysicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.enter ||
+                  lk == LogicalKeyboardKey.numpadEnter ||
+                  pk == PhysicalKeyboardKey.enter ||
+                  pk == PhysicalKeyboardKey.numpadEnter) {
+                triggerIdx(selectedIdx);
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowRight ||
+                  pk == PhysicalKeyboardKey.arrowRight) {
+                setDlg(() => selectedIdx = (selectedIdx + 1) % totalItems);
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowLeft ||
+                  pk == PhysicalKeyboardKey.arrowLeft) {
+                setDlg(() =>
+                    selectedIdx = (selectedIdx - 1 + totalItems) % totalItems);
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowDown ||
+                  pk == PhysicalKeyboardKey.arrowDown) {
+                setDlg(() {
+                  if (selectedIdx == 0) {
+                    selectedIdx = 1;
+                  } else {
+                    final next = selectedIdx + gridCols;
+                    if (next < totalItems) selectedIdx = next;
+                  }
+                });
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowUp ||
+                  pk == PhysicalKeyboardKey.arrowUp) {
+                setDlg(() {
+                  if (selectedIdx == 0) return;
+                  if (selectedIdx <= gridCols) {
+                    selectedIdx = 0;
+                  } else {
+                    selectedIdx -= gridCols;
+                  }
+                });
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Dialog(
+              backgroundColor: p.surface,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18)),
+              child: ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: 760, maxHeight: 540),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                         children: [
-                          Text(
-                            'Tous les Modes de Règlement (${extraModes.length})',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            'Net à encaisser : ${_netTotal.toStringAsFixed(0)} MRU · Choisissez un portefeuille ou mode de paiement',
-                            style:
-                                TextStyle(fontSize: 12, color: p.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      icon: Icon(Icons.close_rounded, color: p.textMuted),
-                    ),
-                  ],
-                ),
-                const Divider(height: 16),
-                // Accès direct Multi-Règlement (Paiement Mixte : Espèces + Portefeuilles)
-                Material(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      _openMultiPaymentDialog();
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 11),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color: const Color(0xFF10B981)
-                                .withValues(alpha: 0.55)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.call_split_rounded,
-                              color: Color(0xFF059669), size: 22),
+                          Icon(Icons.payments_rounded,
+                              color: p.primary, size: 24),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Multi-Règlement (Paiement Mixte)',
+                                  'Tous les Modes de Règlement (${extraModes.length})',
                                   style: TextStyle(
                                     fontWeight: FontWeight.w900,
-                                    fontSize: 13.5,
+                                    fontSize: 16,
                                     color: p.textPrimary,
                                   ),
                                 ),
                                 Text(
-                                  'Combiner Espèces + Bankily/Sedad/Masrivi ou plusieurs portefeuilles sur le même ticket',
+                                  'Net : ${_netTotal.toStringAsFixed(0)} MRU · Naviguez avec ← ↑ ↓ → puis Entrée ↵ (Échap pour fermer)',
                                   style: TextStyle(
-                                      fontSize: 11.5, color: p.textMuted),
+                                      fontSize: 12, color: p.textMuted),
                                 ),
                               ],
                             ),
                           ),
-                          const Icon(Icons.arrow_forward_ios_rounded,
-                              size: 15, color: Color(0xFF059669)),
+                          IconButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: Icon(Icons.close_rounded, color: p.textMuted),
+                          ),
                         ],
                       ),
-                    ),
+                      const Divider(height: 16),
+                      // Accès direct Multi-Règlement (index 0)
+                      Material(
+                        color: const Color(0xFF10B981)
+                            .withValues(alpha: selectedIdx == 0 ? 0.22 : 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => triggerIdx(0),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 11),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selectedIdx == 0
+                                    ? const Color(0xFF059669)
+                                    : const Color(0xFF10B981)
+                                        .withValues(alpha: 0.55),
+                                width: selectedIdx == 0 ? 2.4 : 1.2,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.call_split_rounded,
+                                    color: Color(0xFF059669), size: 22),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Multi-Règlement (Paiement Mixte)',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 13.5,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Combiner Espèces + Bankily/Sedad/Masrivi ou plusieurs portefeuilles sur le même ticket',
+                                        style: TextStyle(
+                                            fontSize: 11.5, color: p.textMuted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (selectedIdx == 0)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF059669),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text('Entrée ↵',
+                                        style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900)),
+                                  )
+                                else
+                                  const Icon(Icons.arrow_forward_ios_rounded,
+                                      size: 15, color: Color(0xFF059669)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (_, c) {
+                            gridCols = (c.maxWidth / 175).floor().clamp(2, 4);
+                            return GridView.builder(
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: gridCols,
+                                mainAxisExtent: 58,
+                                crossAxisSpacing: 10,
+                                mainAxisSpacing: 10,
+                              ),
+                              itemCount: extraModes.length,
+                              itemBuilder: (_, i) {
+                                final m = extraModes[i];
+                                final focused = selectedIdx == (i + 1);
+                                return FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: focused
+                                        ? p.primary.withValues(alpha: 0.16)
+                                        : p.surfaceAlt,
+                                    foregroundColor: p.textPrimary,
+                                    side: BorderSide(
+                                      color: focused ? p.primary : p.border,
+                                      width: focused ? 2.4 : 1,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(11)),
+                                    alignment: Alignment.centerLeft,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12),
+                                  ),
+                                  onPressed: () => triggerIdx(i + 1),
+                                  icon: Icon(m.icon, size: 19, color: m.color),
+                                  label: Text(
+                                    focused ? '${m.label} ↵' : m.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: GridView.builder(
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 230,
-                      mainAxisExtent: 58,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                    ),
-                    itemCount: extraModes.length,
-                    itemBuilder: (_, i) {
-                      final m = extraModes[i];
-                      return FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: p.surfaceAlt,
-                          foregroundColor: p.textPrimary,
-                          side: BorderSide(color: p.border),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(11)),
-                          alignment: Alignment.centerLeft,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                        ),
-                        onPressed: () {
-                          Navigator.of(ctx).pop();
-                          final low = m.label.toLowerCase();
-                          final isDirect = low.contains('chèque') ||
-                              low.contains('virement') ||
-                              low.contains('karni') ||
-                              low.contains('crédit');
-                          if (isDirect) {
-                            _completeMarketCheckout(m.label);
-                          } else {
-                            _initiateMarketWalletCheckout(m.label);
-                          }
-                        },
-                        icon: Icon(m.icon, size: 19, color: m.color),
-                        label: Text(
-                          m.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 12.5),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -1997,9 +2104,43 @@ class _MarketPosViewState extends State<MarketPosView> {
             Navigator.of(ctx).pop();
           }
 
-          return AlertDialog(
+          return Focus(
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              if (lk == LogicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowRight) {
+                final cur = int.tryParse(ctrl.text.trim()) ?? -1;
+                final idx = presets.indexOf(cur);
+                final next = presets[(idx + 1) % presets.length];
+                setDlg(() => ctrl.text = '$next');
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowLeft) {
+                final cur = int.tryParse(ctrl.text.trim()) ?? -1;
+                final idx = presets.indexOf(cur);
+                final prev = idx <= 0
+                    ? presets.last
+                    : presets[idx - 1];
+                setDlg(() => ctrl.text = '$prev');
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowUp ||
+                  lk == LogicalKeyboardKey.arrowDown) {
+                setDlg(() {
+                  isFixedMru = !isFixedMru;
+                  ctrl.clear();
+                });
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: AlertDialog(
             backgroundColor: p.surface,
-            title: const Text('🏷️ Remise (Globale ou par Article)'),
+            title: const Text('🏷️ Remise (← → préréglages · ↑ ↓ %/MRU · Entrée ↵)'),
             content: SizedBox(
               width: 420,
               child: Column(
@@ -2135,9 +2276,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                 onPressed: () => applyValue(
                     double.tryParse(ctrl.text.replaceAll(',', '.').trim()) ??
                         0),
-                child: const Text('Appliquer'),
+                child: const Text('Appliquer ↵'),
               ),
             ],
+          ),
           );
         },
       ),
@@ -3129,71 +3271,123 @@ class _MarketPosViewState extends State<MarketPosView> {
         text: target.article.isWeighed
             ? target.qty.toStringAsFixed(3)
             : target.qty.toStringAsFixed(0));
+    final presets = target.article.isWeighed
+        ? [0.25, 0.5, 1.0, 1.5, 2.0, 3.0]
+        : [1.0, 2.0, 3.0, 5.0, 6.0, 10.0, 12.0, 24.0];
+    int selectedPreset = -1;
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.surface,
-        title: Text('Quantité — ${target.article.nameFr}'),
-        content: SizedBox(
-          width: 320,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: target.article.isWeighed
-                      ? 'Poids (${target.article.baseUnit})'
-                      : 'Quantité (${target.article.baseUnit})',
-                  isDense: true,
-                ),
-                onSubmitted: (_) {
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Focus(
+          onKeyEvent: (_, ev) {
+            if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+            final lk = ev.logicalKey;
+            if (lk == LogicalKeyboardKey.escape) {
+              Navigator.of(ctx).pop();
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowRight ||
+                lk == LogicalKeyboardKey.arrowDown) {
+              setDlg(() {
+                selectedPreset = (selectedPreset + 1) % presets.length;
+                final v = presets[selectedPreset];
+                ctrl.text = target.article.isWeighed
+                    ? v.toStringAsFixed(2)
+                    : v.toStringAsFixed(0);
+              });
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowLeft ||
+                lk == LogicalKeyboardKey.arrowUp) {
+              setDlg(() {
+                selectedPreset = selectedPreset <= 0
+                    ? presets.length - 1
+                    : selectedPreset - 1;
+                final v = presets[selectedPreset];
+                ctrl.text = target.article.isWeighed
+                    ? v.toStringAsFixed(2)
+                    : v.toStringAsFixed(0);
+              });
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: AlertDialog(
+            backgroundColor: p.surface,
+            title: Text('Quantité — ${target.article.nameFr}'),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: ctrl,
+                    autofocus: true,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: target.article.isWeighed
+                          ? 'Poids (${target.article.baseUnit}) · ← → préréglages · Entrée ↵'
+                          : 'Quantité (${target.article.baseUnit}) · ← → préréglages · Entrée ↵',
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) {
+                      final v = double.tryParse(ctrl.text.replaceAll(',', '.'));
+                      if (v != null && v > 0) {
+                        setState(() => target.qty = v);
+                        Navigator.of(ctx).pop();
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (var i = 0; i < presets.length; i++)
+                        ChoiceChip(
+                          showCheckmark: false,
+                          selected: selectedPreset == i,
+                          selectedColor: p.primary,
+                          label: Text(
+                            target.article.isWeighed
+                                ? '${presets[i].toStringAsFixed(2)} kg'
+                                : '×${presets[i].toStringAsFixed(0)}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: selectedPreset == i
+                                  ? Colors.white
+                                  : p.textPrimary,
+                            ),
+                          ),
+                          onSelected: (_) {
+                            setState(() => target.qty = presets[i]);
+                            Navigator.of(ctx).pop();
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler [Échap]')),
+              FilledButton(
+                onPressed: () {
                   final v = double.tryParse(ctrl.text.replaceAll(',', '.'));
                   if (v != null && v > 0) {
                     setState(() => target.qty = v);
                     Navigator.of(ctx).pop();
                   }
                 },
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: (target.article.isWeighed
-                        ? [0.25, 0.5, 1.0, 1.5, 2.0, 3.0]
-                        : [1.0, 2.0, 3.0, 5.0, 6.0, 10.0, 12.0, 24.0])
-                    .map((val) => ActionChip(
-                          label: Text(target.article.isWeighed
-                              ? '${val.toStringAsFixed(2)} kg'
-                              : '×${val.toStringAsFixed(0)}'),
-                          onPressed: () {
-                            setState(() => target.qty = val);
-                            Navigator.of(ctx).pop();
-                          },
-                        ))
-                    .toList(),
+                child: const Text('Appliquer ↵'),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler')),
-          FilledButton(
-            onPressed: () {
-              final v = double.tryParse(ctrl.text.replaceAll(',', '.'));
-              if (v != null && v > 0) {
-                setState(() => target.qty = v);
-                Navigator.of(ctx).pop();
-              }
-            },
-            child: const Text('Appliquer'),
-          ),
-        ],
       ),
     );
     ctrl.dispose();
@@ -3203,6 +3397,8 @@ class _MarketPosViewState extends State<MarketPosView> {
   Future<void> _openArticleSearchDialog() async {
     final p = FullTekThemes.paletteOf(context);
     final searchCtrl = TextEditingController(text: _keypadBuffer);
+    int selectedIdx = 0;
+
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -3219,112 +3415,166 @@ class _MarketPosViewState extends State<MarketPosView> {
                 a.packagings.any((pk) => pk.barcode.toLowerCase().contains(q));
           }).toList();
 
-          return AlertDialog(
-            backgroundColor: p.surface,
-            title: const Row(
-              children: [
-                Icon(Icons.search_rounded, color: Color(0xFF10B981)),
-                SizedBox(width: 8),
-                Text('Recherche Article (Désignation ou Code-Barres)'),
-              ],
-            ),
-            content: SizedBox(
-              width: 620,
-              height: 440,
-              child: Column(
+          if (matches.isNotEmpty && selectedIdx >= matches.length) {
+            selectedIdx = matches.length - 1;
+          }
+          if (selectedIdx < 0) selectedIdx = 0;
+
+          void pickArticle(MarketArticle a) {
+            Navigator.of(ctx).pop();
+            setState(() => _keypadBuffer = '');
+            _onTapArticle(a);
+          }
+
+          return Focus(
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              if (lk == LogicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              if (matches.isEmpty) return KeyEventResult.ignored;
+              if (lk == LogicalKeyboardKey.arrowDown) {
+                setDlg(() => selectedIdx = (selectedIdx + 1) % matches.length);
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowUp) {
+                setDlg(() => selectedIdx =
+                    (selectedIdx - 1 + matches.length) % matches.length);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: AlertDialog(
+              backgroundColor: p.surface,
+              title: const Row(
                 children: [
-                  TextField(
-                    controller: searchCtrl,
-                    autofocus: true,
-                    onChanged: (_) => setDlg(() {}),
-                    onSubmitted: (val) {
-                      final hit = _mkt.decodeAndResolveScan(val);
-                      if (hit != null) {
-                        Navigator.of(ctx).pop();
-                        _handleScanSubmit(val);
-                      }
-                    },
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.qr_code_scanner_rounded),
-                      hintText:
-                          'Tapez le nom de l’article, EAN-13, SKU ou PLU...',
-                      isDense: true,
-                      suffixIcon: searchCtrl.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 18),
-                              onPressed: () {
-                                searchCtrl.clear();
-                                setDlg(() {});
-                              },
-                            )
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
+                  Icon(Icons.search_rounded, color: Color(0xFF10B981)),
+                  SizedBox(width: 8),
                   Expanded(
-                    child: matches.isEmpty
-                        ? Center(
-                            child: Text('Aucun article trouvé.',
-                                style: TextStyle(color: p.textMuted)))
-                        : ListView.separated(
-                            itemCount: matches.length,
-                            separatorBuilder: (_, __) =>
-                                Divider(height: 1, color: p.border),
-                            itemBuilder: (_, i) {
-                              final a = matches[i];
-                              return ListTile(
-                                dense: true,
-                                leading: Icon(
-                                  a.isWeighed
-                                      ? Icons.scale_rounded
-                                      : Icons.qr_code_2_rounded,
-                                  color: a.isWeighed
-                                      ? Colors.teal
-                                      : p.primary,
-                                ),
-                                title: Text(
-                                  a.nameFr,
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13,
-                                      color: p.textPrimary),
-                                ),
-                                subtitle: Text(
-                                  '${a.sku}${a.primaryBarcode.isNotEmpty ? ' · EAN: ${a.primaryBarcode}' : ''}${a.pluCode.isNotEmpty ? ' · PLU: ${a.pluCode}' : ''} · Stock: ${a.currentStockBaseUnit.toStringAsFixed(0)} ${a.baseUnit}',
-                                  style: TextStyle(
-                                      fontSize: 11, color: p.textMuted),
-                                ),
-                                trailing: FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: p.primary,
-                                    foregroundColor: p.onPrimary,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10),
-                                  ),
-                                  onPressed: () {
-                                    Navigator.of(ctx).pop();
-                                    setState(() => _keypadBuffer = '');
-                                    _onTapArticle(a);
-                                  },
-                                  child: Text(
-                                    '${a.retailPriceMru.toStringAsFixed(0)} MRU',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 12),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                    child: Text(
+                        'Recherche Article (↑ ↓ choisir · Entrée ↵ ajouter)'),
                   ),
                 ],
               ),
+              content: SizedBox(
+                width: 620,
+                height: 440,
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: searchCtrl,
+                      autofocus: true,
+                      onChanged: (_) => setDlg(() => selectedIdx = 0),
+                      onSubmitted: (val) {
+                        final hit = _mkt.decodeAndResolveScan(val);
+                        if (hit != null) {
+                          Navigator.of(ctx).pop();
+                          _handleScanSubmit(val);
+                          return;
+                        }
+                        if (matches.isNotEmpty) {
+                          pickArticle(matches[selectedIdx]);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.qr_code_scanner_rounded),
+                        hintText:
+                            'Tapez le nom de l’article, EAN-13, SKU ou PLU...',
+                        isDense: true,
+                        suffixIcon: searchCtrl.text.isNotEmpty
+                            ? IconButton(
+                                icon:
+                                    const Icon(Icons.clear_rounded, size: 18),
+                                onPressed: () {
+                                  searchCtrl.clear();
+                                  setDlg(() => selectedIdx = 0);
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: matches.isEmpty
+                          ? Center(
+                              child: Text('Aucun article trouvé.',
+                                  style: TextStyle(color: p.textMuted)))
+                          : ListView.separated(
+                              itemCount: matches.length,
+                              separatorBuilder: (_, __) =>
+                                  Divider(height: 1, color: p.border),
+                              itemBuilder: (_, i) {
+                                final a = matches[i];
+                                final focused = i == selectedIdx;
+                                return Container(
+                                  decoration: BoxDecoration(
+                                    color: focused
+                                        ? p.primary.withValues(alpha: 0.13)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: focused
+                                        ? Border.all(
+                                            color: p.primary, width: 1.6)
+                                        : null,
+                                  ),
+                                  child: ListTile(
+                                    dense: true,
+                                    onTap: () => pickArticle(a),
+                                    leading: Icon(
+                                      a.isWeighed
+                                          ? Icons.scale_rounded
+                                          : Icons.qr_code_2_rounded,
+                                      color: a.isWeighed
+                                          ? Colors.teal
+                                          : p.primary,
+                                    ),
+                                    title: Text(
+                                      a.nameFr,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                          color: p.textPrimary),
+                                    ),
+                                    subtitle: Text(
+                                      '${a.sku}${a.primaryBarcode.isNotEmpty ? ' · EAN: ${a.primaryBarcode}' : ''}${a.pluCode.isNotEmpty ? ' · PLU: ${a.pluCode}' : ''} · Stock: ${a.currentStockBaseUnit.toStringAsFixed(0)} ${a.baseUnit}',
+                                      style: TextStyle(
+                                          fontSize: 11, color: p.textMuted),
+                                    ),
+                                    trailing: FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: focused
+                                            ? const Color(0xFF10B981)
+                                            : p.primary,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10),
+                                      ),
+                                      onPressed: () => pickArticle(a),
+                                      child: Text(
+                                        focused
+                                            ? '${a.retailPriceMru.toStringAsFixed(0)} MRU ↵'
+                                            : '${a.retailPriceMru.toStringAsFixed(0)} MRU',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 12),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('Fermer [Échap]')),
+              ],
             ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Fermer')),
-            ],
           );
         },
       ),
