@@ -6125,39 +6125,145 @@ class _MarketPosViewState extends State<MarketPosView> {
     String payMethod = 'Cash';
     String expenseCategory = 'Achats divers';
     String? err;
+    final amountFocus = FocusNode();
+    final noteFocus = FocusNode();
+    final dialogFocus = FocusNode();
+    const payMethodsList = [
+      'Cash',
+      'Bankily',
+      'Sedad',
+      'Masrivi',
+      'BIM-Bank',
+      'Virement',
+    ];
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => Focus(
-          onKeyEvent: (_, ev) {
-            if (ev is! KeyDownEvent) return KeyEventResult.ignored;
-            final lk = ev.logicalKey;
-            final pk = ev.physicalKey;
-            if (lk == LogicalKeyboardKey.escape ||
-                pk == PhysicalKeyboardKey.escape) {
+        builder: (ctx, setDlg) {
+          Future<void> submitTreasury() async {
+            final amt = double.tryParse(
+                    amountCtrl.text.trim().replaceAll(',', '.')) ??
+                0.0;
+            if (amt <= 0) {
+              setDlg(() => err = 'Saisissez un montant valide.');
+              amountFocus.requestFocus();
+              return;
+            }
+            if (tab == 0) {
+              if (selectedClientId == null) {
+                setDlg(() => err = 'Sélectionnez un client.');
+                return;
+              }
+              final rec = store.recordClientSettlement(
+                customerId: selectedClientId!,
+                amountMru: amt,
+                paymentMethod: payMethod,
+                source: 'CAISSE',
+                note: noteCtrl.text.trim(),
+              );
+              if (rec == null) {
+                setDlg(() => err = 'Impossible d’enregistrer.');
+                return;
+              }
+              if (!ctx.mounted) return;
               Navigator.of(ctx).pop();
-              return KeyEventResult.handled;
+              _toast(
+                '✅ Règlement Client ${rec.tierName} : +${amt.toStringAsFixed(0)} MRU ($payMethod)',
+              );
+            } else if (tab == 1) {
+              final res = store.recordSupplierPayment(
+                supplierName: supplierCtrl.text.trim(),
+                amountMru: amt,
+                paymentMethod: payMethod,
+                source: 'CAISSE',
+                note: noteCtrl.text.trim(),
+                managerPin: pinCtrl.text.trim(),
+              );
+              if (res.error != null) {
+                setDlg(() => err = res.error);
+                return;
+              }
+              if (!ctx.mounted) return;
+              Navigator.of(ctx).pop();
+              _toast(
+                '✅ Règlement Fournisseur ${supplierCtrl.text.trim()} : -${amt.toStringAsFixed(0)} MRU ($payMethod)',
+              );
+            } else {
+              final lbl = noteCtrl.text.trim().isNotEmpty
+                  ? noteCtrl.text.trim()
+                  : expenseCategory;
+              final expErr = await store.addRestoExpense(
+                category: expenseCategory,
+                label: lbl,
+                amountMru: amt,
+                payMethod: payMethod,
+                notes: 'Sortie Caisse Market',
+              );
+              if (expErr != null) {
+                setDlg(() => err = expErr);
+                return;
+              }
+              if (!ctx.mounted) return;
+              Navigator.of(ctx).pop();
+              _toast(
+                '✅ Dépense Caisse enregistrée : $lbl (-${amt.toStringAsFixed(0)} MRU · $payMethod)',
+              );
             }
-            if (lk == LogicalKeyboardKey.arrowRight ||
-                pk == PhysicalKeyboardKey.arrowRight) {
-              setDlg(() {
-                tab = (tab + 1) % 3;
-                err = null;
-              });
-              return KeyEventResult.handled;
-            }
-            if (lk == LogicalKeyboardKey.arrowLeft ||
-                pk == PhysicalKeyboardKey.arrowLeft) {
-              setDlg(() {
-                tab = (tab + 2) % 3;
-                err = null;
-              });
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
-          child: Dialog(
+          }
+
+          return Focus(
+            focusNode: dialogFocus,
+            autofocus: true,
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              final pk = ev.physicalKey;
+              if (lk == LogicalKeyboardKey.escape ||
+                  pk == PhysicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              final primary = FocusManager.instance.primaryFocus;
+              final fCtx = primary?.context;
+              final editing = fCtx != null &&
+                  (fCtx.widget is EditableText ||
+                      fCtx.findAncestorWidgetOfExactType<EditableText>() !=
+                          null);
+              final alt = HardwareKeyboard.instance.isAltPressed;
+              if (!editing || alt) {
+                if (lk == LogicalKeyboardKey.arrowRight ||
+                    pk == PhysicalKeyboardKey.arrowRight) {
+                  setDlg(() {
+                    tab = (tab + 1) % 3;
+                    err = null;
+                  });
+                  return KeyEventResult.handled;
+                }
+                if (lk == LogicalKeyboardKey.arrowLeft ||
+                    pk == PhysicalKeyboardKey.arrowLeft) {
+                  setDlg(() {
+                    tab = (tab + 2) % 3;
+                    err = null;
+                  });
+                  return KeyEventResult.handled;
+                }
+                if (lk == LogicalKeyboardKey.arrowDown ||
+                    pk == PhysicalKeyboardKey.arrowDown) {
+                  amountFocus.requestFocus();
+                  return KeyEventResult.handled;
+                }
+                if (lk == LogicalKeyboardKey.arrowUp ||
+                    pk == PhysicalKeyboardKey.arrowUp) {
+                  final idx = payMethodsList.indexOf(payMethod);
+                  setDlg(() => payMethod =
+                      payMethodsList[(idx + 1) % payMethodsList.length]);
+                  return KeyEventResult.handled;
+                }
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Dialog(
             backgroundColor: p.surface,
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -6348,11 +6454,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                               Expanded(
                                 child: TextField(
                                   controller: amountCtrl,
+                                  focusNode: amountFocus,
+                                  textInputAction: TextInputAction.next,
+                                  onSubmitted: (_) => noteFocus.requestFocus(),
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                           decimal: true),
                                   decoration: const InputDecoration(
-                                    labelText: 'Montant (MRU) *',
+                                    labelText: 'Montant (MRU) * [↵]',
                                     isDense: true,
                                   ),
                                 ),
@@ -6386,10 +6495,13 @@ class _MarketPosViewState extends State<MarketPosView> {
                           const SizedBox(height: 10),
                           TextField(
                             controller: noteCtrl,
+                            focusNode: noteFocus,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => submitTreasury(),
                             decoration: InputDecoration(
                               labelText: tab == 2
-                                  ? 'Libellé / Motif de la dépense *'
-                                  : 'Note / Référence reçu (optionnel)',
+                                  ? 'Libellé / Motif de la dépense * [↵ Valider]'
+                                  : 'Note / Référence reçu (optionnel) [↵ Valider]',
                               isDense: true,
                             ),
                           ),
@@ -6415,77 +6527,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                       const SizedBox(width: 8),
                       FilledButton.icon(
-                        onPressed: () async {
-                          final amt = double.tryParse(
-                                  amountCtrl.text.trim().replaceAll(',', '.')) ??
-                              0.0;
-                          if (amt <= 0) {
-                            setDlg(() => err = 'Saisissez un montant valide.');
-                            return;
-                          }
-                          if (tab == 0) {
-                            if (selectedClientId == null) {
-                              setDlg(() => err = 'Sélectionnez un client.');
-                              return;
-                            }
-                            final rec = store.recordClientSettlement(
-                              customerId: selectedClientId!,
-                              amountMru: amt,
-                              paymentMethod: payMethod,
-                              source: 'CAISSE',
-                              note: noteCtrl.text.trim(),
-                            );
-                            if (rec == null) {
-                              setDlg(() => err = 'Impossible d’enregistrer.');
-                              return;
-                            }
-                            if (!ctx.mounted) return;
-                            Navigator.of(ctx).pop();
-                            _toast(
-                              '✅ Règlement Client ${rec.tierName} : +${amt.toStringAsFixed(0)} MRU ($payMethod)',
-                            );
-                          } else if (tab == 1) {
-                            final res = store.recordSupplierPayment(
-                              supplierName: supplierCtrl.text.trim(),
-                              amountMru: amt,
-                              paymentMethod: payMethod,
-                              source: 'CAISSE',
-                              note: noteCtrl.text.trim(),
-                              managerPin: pinCtrl.text.trim(),
-                            );
-                            if (res.error != null) {
-                              setDlg(() => err = res.error);
-                              return;
-                            }
-                            if (!ctx.mounted) return;
-                            Navigator.of(ctx).pop();
-                            _toast(
-                              '✅ Règlement Fournisseur ${supplierCtrl.text.trim()} : -${amt.toStringAsFixed(0)} MRU ($payMethod)',
-                            );
-                          } else {
-                            final lbl = noteCtrl.text.trim().isNotEmpty
-                                ? noteCtrl.text.trim()
-                                : expenseCategory;
-                            final expErr = await store.addRestoExpense(
-                              category: expenseCategory,
-                              label: lbl,
-                              amountMru: amt,
-                              payMethod: payMethod,
-                              notes: 'Sortie Caisse Market',
-                            );
-                            if (expErr != null) {
-                              setDlg(() => err = expErr);
-                              return;
-                            }
-                            if (!ctx.mounted) return;
-                            Navigator.of(ctx).pop();
-                            _toast(
-                              '✅ Dépense Caisse enregistrée : $lbl (-${amt.toStringAsFixed(0)} MRU · $payMethod)',
-                            );
-                          }
-                        },
+                        onPressed: submitTreasury,
                         icon: const Icon(Icons.check_rounded, size: 18),
-                        label: const Text('Valider'),
+                        label: const Text('Valider [Entrée]'),
                       ),
                     ],
                   ),
@@ -6494,13 +6538,17 @@ class _MarketPosViewState extends State<MarketPosView> {
             ),
           ),
         ),
-        ),
+        );
+        },
       ),
     );
     supplierCtrl.dispose();
     amountCtrl.dispose();
     noteCtrl.dispose();
     pinCtrl.dispose();
+    amountFocus.dispose();
+    noteFocus.dispose();
+    dialogFocus.dispose();
     _scanFocus.requestFocus();
   }
 

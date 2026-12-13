@@ -7,6 +7,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
 import '../widgets/pricing_assistants.dart';
+import 'menu_stock_view.dart';
 
 /// Full·Tek Market — Étape 1 (Rayons / Familles / Sous-Familles / Marques / TVA)
 /// & Étape 2 (Fiche Article Supermarché Pro MDM en 5 Onglets).
@@ -245,6 +246,24 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                 ],
                 onChanged: (v) => setState(() => _filterType = v ?? 'ALL'),
               ),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFD97706),
+                side: const BorderSide(color: Color(0xFFD97706)),
+              ),
+              icon: const Icon(Icons.exposure_zero_rounded, size: 18),
+              label: const Text('Mise à zéro Stock'),
+              onPressed: () => showPurgeDatabaseDialog(context, widget.store),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: p.danger,
+                side: BorderSide(color: p.danger),
+              ),
+              icon: const Icon(Icons.delete_forever_rounded, size: 18),
+              label: const Text('Purge Totale / Options'),
+              onPressed: () => showPurgeDatabaseDialog(context, widget.store),
             ),
             FilledButton.icon(
               icon: const Icon(Icons.add_rounded, size: 18),
