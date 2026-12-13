@@ -480,7 +480,10 @@ class MarketStore extends ChangeNotifier {
     return created;
   }
 
-  void deleteTaxonomyNode(String id) {
+  /// Protège l'intégrité comptable & stock : interdit de supprimer une Famille / Rayon / Sous-Famille
+  /// qui contient encore des articles rattachés.
+  String? deleteTaxonomyNode(String id) {
+    final node = nodeById(id);
     final childIds = taxonomy
         .where((t) => t.parentId == id)
         .map((t) => t.id)
@@ -490,9 +493,19 @@ class MarketStore extends ChangeNotifier {
         .map((t) => t.id)
         .toSet();
     final toRemove = {id, ...childIds, ...grandChildIds};
+
+    final linkedCount = articles.where((a) =>
+        (a.rayonId != null && toRemove.contains(a.rayonId)) ||
+        (a.familleId != null && toRemove.contains(a.familleId)) ||
+        (a.sousFamilleId != null && toRemove.contains(a.sousFamilleId))).length;
+    if (linkedCount > 0) {
+      return '🚫 Suppression interdite : « ${node?.nameFr ?? 'Catégorie'} » est déjà rattachée à $linkedCount article(s). Déplacez ou supprimez ces articles d’abord.';
+    }
+
     taxonomy.removeWhere((t) => toRemove.contains(t.id));
     _save(immediateCloud: true);
     notifyListeners();
+    return null;
   }
 
   // ── Étape 1 : Brands (Marques) ─────────────────────────────────────────────
@@ -530,10 +543,16 @@ class MarketStore extends ChangeNotifier {
     return created;
   }
 
-  void deleteBrand(String id) {
+  String? deleteBrand(String id) {
+    final linked = articleCountForBrand(id);
+    if (linked > 0) {
+      final b = brandById(id);
+      return '🚫 Suppression interdite : la marque « ${b?.name ?? id} » est utilisée par $linked article(s).';
+    }
     brands.removeWhere((b) => b.id == id);
     _save(immediateCloud: true);
     notifyListeners();
+    return null;
   }
 
   int articleCountForBrand(String brandId) =>
@@ -614,10 +633,31 @@ class MarketStore extends ChangeNotifier {
     return article;
   }
 
-  void deleteArticle(String id) {
+  /// Protège l'intégrité comptable & stock : interdit de supprimer un article déjà mouvementé
+  /// (stock non nul, ventes caisse, réceptions BR, mouvements de stock ou lots DLC).
+  String? deleteArticle(String id) {
+    final art = articles.where((a) => a.id == id).firstOrNull;
+    if (art != null) {
+      final mvCount = movements.where((m) => m.articleId == id).length;
+      final saleCount = saleRecords.where((s) => s.articleId == id).length;
+      final brCount =
+          receipts.where((r) => r.lines.any((l) => l.articleId == id)).length;
+      final lotCount = lots.where((l) => l.articleId == id).length;
+      if (art.currentStockBaseUnit.abs() > 0.001 ||
+          mvCount > 0 ||
+          saleCount > 0 ||
+          brCount > 0 ||
+          lotCount > 0) {
+        return '🚫 Suppression interdite : « ${art.nameFr} » est déjà mouvementé '
+            '(Stock: ${art.currentStockBaseUnit.toStringAsFixed(0)} ${art.baseUnit}, '
+            '$saleCount vente(s), $brCount BR, $mvCount mouvement(s)). '
+            'Passez son statut à « En sommeil » ou « Bloqué » pour préserver l’historique.';
+      }
+    }
     articles.removeWhere((a) => a.id == id);
     _save(immediateCloud: true);
     notifyListeners();
+    return null;
   }
 
   /// High-speed indexed search designed for catalogs up to 100,000+ articles.

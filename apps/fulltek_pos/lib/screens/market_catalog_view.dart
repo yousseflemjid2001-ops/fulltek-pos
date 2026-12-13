@@ -60,10 +60,14 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     if (mounted) setState(() {});
   }
 
-  void _toast(String msg) {
+  void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? const Color(0xFFDC2626) : null,
+        duration: Duration(seconds: isError ? 5 : 2),
+      ),
     );
   }
 
@@ -549,9 +553,12 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                               size: 18,
                                               color: p.danger),
                                           onPressed: () {
-                                            _mkt.deleteArticle(a.id);
-                                            _toast(
-                                                '🗑️ Article ${a.sku} supprimé.');
+                                            final err = _mkt.deleteArticle(a.id);
+                                            if (err != null) {
+                                              _toast(err, isError: true);
+                                            } else {
+                                              _toast('✅ Article « ${a.nameFr} » (${a.sku}) supprimé.');
+                                            }
                                           },
                                         ),
                                       ],
@@ -693,7 +700,14 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                             IconButton(
                               icon: Icon(Icons.delete_outline_rounded,
                                   size: 16, color: p.danger),
-                              onPressed: () => _mkt.deleteBrand(b.id),
+                              onPressed: () {
+                                final err = _mkt.deleteBrand(b.id);
+                                if (err != null) {
+                                  _toast(err, isError: true);
+                                } else {
+                                  _toast('✅ Marque « ${b.name} » supprimée.');
+                                }
+                              },
                             ),
                           ],
                         ),
@@ -836,7 +850,14 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                 padding: const EdgeInsets.all(4),
                                 icon: Icon(Icons.delete_outline_rounded,
                                     size: 15, color: p.danger),
-                                onPressed: () => _mkt.deleteTaxonomyNode(n.id),
+                                onPressed: () {
+                                  final err = _mkt.deleteTaxonomyNode(n.id);
+                                  if (err != null) {
+                                    _toast(err, isError: true);
+                                  } else {
+                                    _toast('✅ « ${n.nameFr} » supprimé.');
+                                  }
+                                },
                               ),
                             ],
                           ),
