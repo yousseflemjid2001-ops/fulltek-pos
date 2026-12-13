@@ -6187,7 +6187,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                     final filters = <({String id, String label})>[
                       (id: 'WEIGHED', label: '⚖️ Pesés / Sans EAN'),
                       (id: 'ALL', label: 'Tout (${_mkt.articles.length})'),
-                      for (final r in _mkt.rayons) (id: r.id, label: r.nameFr),
+                      for (final r in (_mkt.famillesOf(null).isNotEmpty
+                          ? _mkt.famillesOf(null)
+                          : _mkt.rayons))
+                        (id: r.id, label: r.nameFr),
                     ];
                     final rows = <Widget>[];
                     for (var i = 0; i < filters.length; i += 2) {

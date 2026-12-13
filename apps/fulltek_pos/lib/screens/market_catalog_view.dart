@@ -583,47 +583,26 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Column 1: Rayons (N1)
+        // Column 1: Familles (toujours créables directement, SANS obligation de Rayon !)
         Expanded(
           flex: 3,
           child: _taxonomyColumn(
             p: p,
-            title: '1. Rayons (${rayons.length})',
-            onAdd: () => _openTaxonomyDialog(level: 1, parentId: null),
-            items: rayons,
-            selectedId: _selectedRayonId,
-            onSelect: (id) {
-              setState(() {
-                _selectedRayonId = id;
-                final fams = _mkt.famillesOf(id);
-                _selectedFamilleId = fams.isNotEmpty ? fams.first.id : null;
-              });
-            },
-          ),
-        ),
-        const SizedBox(width: 10),
-        // Column 2: Familles (N2)
-        Expanded(
-          flex: 3,
-          child: _taxonomyColumn(
-            p: p,
-            title: '2. Familles (${familles.length})',
-            onAdd: _selectedRayonId == null
-                ? null
-                : () =>
-                    _openTaxonomyDialog(level: 2, parentId: _selectedRayonId),
+            title: '1. Familles (${familles.length})',
+            onAdd: () =>
+                _openTaxonomyDialog(level: 2, parentId: _selectedRayonId),
             items: familles,
             selectedId: _selectedFamilleId,
             onSelect: (id) => setState(() => _selectedFamilleId = id),
           ),
         ),
         const SizedBox(width: 10),
-        // Column 3: Sous-Familles (N3)
+        // Column 2: Sous-Familles (optionnel)
         Expanded(
           flex: 3,
           child: _taxonomyColumn(
             p: p,
-            title: '3. Sous-Familles (${sousFamilles.length})',
+            title: '2. Sous-Familles (${sousFamilles.length})',
             onAdd: _selectedFamilleId == null
                 ? null
                 : () => _openTaxonomyDialog(
@@ -631,6 +610,25 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
             items: sousFamilles,
             selectedId: null,
             onSelect: (_) {},
+          ),
+        ),
+        const SizedBox(width: 10),
+        // Column 3: Rayons (100 % Optionnel — cliquer un rayon filtre ses familles, re-cliquer affiche toutes les familles)
+        Expanded(
+          flex: 3,
+          child: _taxonomyColumn(
+            p: p,
+            title: 'Rayons (Optionnel · ${rayons.length})',
+            onAdd: () => _openTaxonomyDialog(level: 1, parentId: null),
+            items: rayons,
+            selectedId: _selectedRayonId,
+            onSelect: (id) {
+              setState(() {
+                _selectedRayonId = _selectedRayonId == id ? null : id;
+                final fams = _mkt.famillesOf(_selectedRayonId);
+                _selectedFamilleId = fams.isNotEmpty ? fams.first.id : null;
+              });
+            },
           ),
         ),
         const SizedBox(width: 10),
@@ -1375,43 +1373,10 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   children: [
                                     Expanded(
                                       child: DropdownButtonFormField<String?>(
-                                        initialValue: rayonId,
-                                        isDense: true,
-                                        decoration: const InputDecoration(
-                                            labelText: 'Rayon (N1)',
-                                            isDense: true),
-                                        items: [
-                                          const DropdownMenuItem<String?>(
-                                              value: null,
-                                              child: Text('— Aucun —')),
-                                          ..._mkt.rayons.map((r) =>
-                                              DropdownMenuItem<String?>(
-                                                value: r.id,
-                                                child: Text(r.nameFr,
-                                                    overflow:
-                                                        TextOverflow.ellipsis),
-                                              )),
-                                        ],
-                                        onChanged: (v) => setD(() {
-                                          rayonId = v;
-                                          familleId = null;
-                                          sousFamilleId = null;
-                                          final node = _mkt.nodeById(v);
-                                          if (node != null) {
-                                            vatCtrl.text = node
-                                                .defaultVatPercent
-                                                .toStringAsFixed(0);
-                                          }
-                                        }),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: DropdownButtonFormField<String?>(
                                         initialValue: familleId,
                                         isDense: true,
                                         decoration: const InputDecoration(
-                                            labelText: 'Famille (N2)',
+                                            labelText: 'Famille',
                                             isDense: true),
                                         items: [
                                           const DropdownMenuItem<String?>(
@@ -1430,6 +1395,10 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                           sousFamilleId = null;
                                           final node = _mkt.nodeById(v);
                                           if (node != null) {
+                                            if (node.parentId != null &&
+                                                node.parentId!.isNotEmpty) {
+                                              rayonId = node.parentId;
+                                            }
                                             vatCtrl.text = node
                                                 .defaultVatPercent
                                                 .toStringAsFixed(0);
@@ -1443,7 +1412,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                         initialValue: sousFamilleId,
                                         isDense: true,
                                         decoration: const InputDecoration(
-                                            labelText: 'Sous-Famille (N3)',
+                                            labelText: 'Sous-Famille (Opt.)',
                                             isDense: true),
                                         items: [
                                           const DropdownMenuItem<String?>(
@@ -1459,6 +1428,37 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                         ],
                                         onChanged: (v) =>
                                             setD(() => sousFamilleId = v),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: DropdownButtonFormField<String?>(
+                                        initialValue: rayonId,
+                                        isDense: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Rayon (Optionnel)',
+                                            isDense: true),
+                                        items: [
+                                          const DropdownMenuItem<String?>(
+                                              value: null,
+                                              child: Text('— Aucun —')),
+                                          ..._mkt.rayons.map((r) =>
+                                              DropdownMenuItem<String?>(
+                                                value: r.id,
+                                                child: Text(r.nameFr,
+                                                    overflow:
+                                                        TextOverflow.ellipsis),
+                                              )),
+                                        ],
+                                        onChanged: (v) => setD(() {
+                                          rayonId = v;
+                                          final node = _mkt.nodeById(v);
+                                          if (node != null) {
+                                            vatCtrl.text = node
+                                                .defaultVatPercent
+                                                .toStringAsFixed(0);
+                                          }
+                                        }),
                                       ),
                                     ),
                                   ],

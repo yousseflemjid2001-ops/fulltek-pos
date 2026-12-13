@@ -615,7 +615,9 @@ class MarketStore extends ChangeNotifier {
       if (!hasQuery) {
         if (rayonFilter == 'WEIGHED') {
           if (!a.isWeighed && a.primaryBarcode.isNotEmpty) continue;
-        } else if (rayonFilter != 'ALL' && a.rayonId != rayonFilter) {
+        } else if (rayonFilter != 'ALL' &&
+            a.rayonId != rayonFilter &&
+            a.familleId != rayonFilter) {
           continue;
         }
         total++;
