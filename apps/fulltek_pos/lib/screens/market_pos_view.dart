@@ -1692,12 +1692,164 @@ class _MarketPosViewState extends State<MarketPosView> {
               !installmentMode &&
               empNetPreview > selEmp.remainingMonthlyAvailableMru + 0.01;
 
-          return Dialog(
-            backgroundColor: p.surface,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 740, maxHeight: 580),
+          void submitTransfer() {
+            if (modeTab == 0) {
+              if (selClient == null) return;
+              final checkErr = store.validateCustomerAccountCharge(
+                  selClient, clientNetPreview);
+              if (checkErr != null) {
+                setDlg(() => err = checkErr);
+                return;
+              }
+              final ticketNo = 'MKT-${_ticketSeq++}';
+              final summary = _cart.map((l) {
+                final b = l.displayBreakdown(forTicket: true);
+                return '${b.qtyLabel} ${b.designation}';
+              }).take(3).join(' + ');
+              store.prepareSyntheticActiveOrder(
+                ticketNumber: ticketNo,
+                itemLabel: summary,
+                amountMru: _netTotal,
+              );
+              store.autoApplyPrivilegeForCustomer(selClient);
+              final finalNet =
+                  store.activeOrder?.netTotal ?? clientNetPreview;
+              final closed = store.completeCheckout([
+                PaymentEntry(
+                  method: PaymentMethod.karni,
+                  amountMru: finalNet,
+                  karniCustomerId: selClient.id,
+                ),
+              ]);
+              if (closed == null) {
+                setDlg(() => err = 'Impossible de finaliser le transfert.');
+                return;
+              }
+              finalizeMarketStockAndClear(
+                ticketNo,
+                'Client ${selClient.name}',
+                finalNet,
+              );
+              Navigator.of(ctx).pop();
+              _toast(
+                '✅ $ticketNo (${finalNet.toStringAsFixed(0)} MRU) transféré sur compte ${selClient.name}${clientVipPct > 0 ? ' (-${clientVipPct.toStringAsFixed(0)}%)' : ''}.',
+              );
+            } else {
+              if (selEmp == null) return;
+              final ticketNo = 'MKT-${_ticketSeq++}';
+              final summary = _cart.map((l) {
+                final b = l.displayBreakdown(forTicket: true);
+                return '${b.qtyLabel} ${b.designation}';
+              }).take(3).join(' + ');
+              store.prepareSyntheticActiveOrder(
+                ticketNumber: ticketNo,
+                itemLabel: summary,
+                amountMru: _netTotal,
+              );
+              final r = store.checkoutOrderOnEmployeeAccount(
+                employeeId: selEmp.id,
+                installmentMode: installmentMode,
+                installmentMonths: installmentMonths,
+                managerPin: pinCtrl.text.trim(),
+              );
+              if (r.error != null || r.order == null) {
+                setDlg(() => err = r.error ?? 'Erreur transfert employé.');
+                return;
+              }
+              finalizeMarketStockAndClear(
+                ticketNo,
+                'Employé ${selEmp.name}',
+                r.order!.netTotal,
+              );
+              Navigator.of(ctx).pop();
+              _toast(
+                '✅ $ticketNo (${r.order!.netTotal.toStringAsFixed(0)} MRU) imputé sur salaire ${selEmp.name}${empVipPct > 0 ? ' (-${empVipPct.toStringAsFixed(0)}%)' : ''}.',
+              );
+            }
+          }
+
+          return Focus(
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              final pk = ev.physicalKey;
+              if (lk == LogicalKeyboardKey.escape ||
+                  pk == PhysicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              final alt = HardwareKeyboard.instance.isAltPressed;
+              if ((lk == LogicalKeyboardKey.arrowRight ||
+                      pk == PhysicalKeyboardKey.arrowRight ||
+                      lk == LogicalKeyboardKey.arrowLeft ||
+                      pk == PhysicalKeyboardKey.arrowLeft) &&
+                  (searchCtrl.text.isEmpty || alt)) {
+                setDlg(() {
+                  modeTab = modeTab == 0 ? 1 : 0;
+                  err = null;
+                  if (modeTab == 0 && clients.isNotEmpty) {
+                    selectedClientId ??= clients.first.id;
+                  } else if (modeTab == 1 && emps.isNotEmpty) {
+                    selectedEmpId ??= emps.first.id;
+                  }
+                });
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowDown ||
+                  pk == PhysicalKeyboardKey.arrowDown) {
+                if (modeTab == 0 && clients.isNotEmpty) {
+                  final idx =
+                      clients.indexWhere((c) => c.id == selectedClientId);
+                  final next = (idx < 0 ? 0 : (idx + 1) % clients.length);
+                  setDlg(() {
+                    selectedClientId = clients[next].id;
+                    err = null;
+                  });
+                } else if (modeTab == 1 && emps.isNotEmpty) {
+                  final idx = emps.indexWhere((e) => e.id == selectedEmpId);
+                  final next = (idx < 0 ? 0 : (idx + 1) % emps.length);
+                  setDlg(() {
+                    selectedEmpId = emps[next].id;
+                    err = null;
+                  });
+                }
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowUp ||
+                  pk == PhysicalKeyboardKey.arrowUp) {
+                if (modeTab == 0 && clients.isNotEmpty) {
+                  final idx =
+                      clients.indexWhere((c) => c.id == selectedClientId);
+                  final prev = idx <= 0 ? clients.length - 1 : idx - 1;
+                  setDlg(() {
+                    selectedClientId = clients[prev].id;
+                    err = null;
+                  });
+                } else if (modeTab == 1 && emps.isNotEmpty) {
+                  final idx = emps.indexWhere((e) => e.id == selectedEmpId);
+                  final prev = idx <= 0 ? emps.length - 1 : idx - 1;
+                  setDlg(() {
+                    selectedEmpId = emps[prev].id;
+                    err = null;
+                  });
+                }
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.enter ||
+                  lk == LogicalKeyboardKey.numpadEnter ||
+                  pk == PhysicalKeyboardKey.enter ||
+                  pk == PhysicalKeyboardKey.numpadEnter) {
+                submitTransfer();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Dialog(
+              backgroundColor: p.surface,
+              shape:
+                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 740, maxHeight: 580),
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -1778,10 +1930,33 @@ class _MarketPosViewState extends State<MarketPosView> {
                     const SizedBox(height: 8),
                     TextField(
                       controller: searchCtrl,
-                      onChanged: (_) => setDlg(() {}),
+                      autofocus: true,
+                      onChanged: (val) => setDlg(() {
+                        final nq = val.trim().toLowerCase();
+                        if (modeTab == 0) {
+                          final filtered = store.karniCustomers.where((c) =>
+                              nq.isEmpty ||
+                              c.name.toLowerCase().contains(nq) ||
+                              c.phone.toLowerCase().contains(nq) ||
+                              c.accountRef.toLowerCase().contains(nq));
+                          if (filtered.isNotEmpty) {
+                            selectedClientId = filtered.first.id;
+                          }
+                        } else {
+                          final filtered = store.payrollEmployees.where((e) =>
+                              nq.isEmpty ||
+                              e.name.toLowerCase().contains(nq) ||
+                              e.roleLabel.toLowerCase().contains(nq));
+                          if (filtered.isNotEmpty) {
+                            selectedEmpId = filtered.first.id;
+                          }
+                        }
+                      }),
+                      onSubmitted: (_) => submitTransfer(),
                       decoration: const InputDecoration(
                         prefixIcon: Icon(Icons.search_rounded, size: 18),
-                        hintText: 'Rechercher par nom, téléphone ou code...',
+                        hintText:
+                            'Rechercher par nom, téléphone ou code... (← → onglet · ↑ ↓ choisir · Entrée ↵)',
                         isDense: true,
                       ),
                     ),
@@ -2139,6 +2314,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                   ],
                 ),
               ),
+            ),
             ),
           );
         },
