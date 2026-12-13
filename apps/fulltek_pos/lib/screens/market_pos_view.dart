@@ -419,6 +419,28 @@ class _MarketPosViewState extends State<MarketPosView> {
       if (_cart.isNotEmpty) _voidCurrentTicketWithReason();
       return true;
     }
+    if ((lk == LogicalKeyboardKey.arrowDown ||
+            pk == PhysicalKeyboardKey.arrowDown) &&
+        _cart.isNotEmpty) {
+      final curIdx = _cart.indexWhere((l) => l.lineId == _selectedLineId);
+      final nextIdx = curIdx < 0 ? 0 : (curIdx + 1) % _cart.length;
+      setState(() {
+        _selectedLineId = _cart[nextIdx].lineId;
+      });
+      return true;
+    }
+    if ((lk == LogicalKeyboardKey.arrowUp ||
+            pk == PhysicalKeyboardKey.arrowUp) &&
+        _cart.isNotEmpty) {
+      final curIdx = _cart.indexWhere((l) => l.lineId == _selectedLineId);
+      final prevIdx = curIdx < 0
+          ? _cart.length - 1
+          : (curIdx - 1 + _cart.length) % _cart.length;
+      setState(() {
+        _selectedLineId = _cart[prevIdx].lineId;
+      });
+      return true;
+    }
     if ((lk == LogicalKeyboardKey.delete || pk == PhysicalKeyboardKey.delete) &&
         _cart.isNotEmpty &&
         _scanCtrl.text.isEmpty &&
@@ -654,60 +676,129 @@ class _MarketPosViewState extends State<MarketPosView> {
   Future<void> _openWeightDialog(MarketArticle art) async {
     final p = FullTekThemes.paletteOf(context);
     final ctrl = TextEditingController(text: '1.000');
+    const presets = ['0.250', '0.500', '0.750', '1.000', '1.500', '2.000'];
+    int selectedPreset = 3;
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.surface,
-        title: Text('⚖️ Pesée — ${art.nameFr} (${art.retailPriceMru.toStringAsFixed(0)} MRU/kg)'),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: ctrl,
-                autofocus: true,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Poids (kg)',
-                  suffixText: 'kg',
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: ['0.250', '0.500', '0.750', '1.000', '1.500', '2.000']
-                    .map((w) => ActionChip(
-                          label: Text('$w kg'),
-                          onPressed: () {
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          void submitWeight() {
+            final w =
+                double.tryParse(ctrl.text.trim().replaceAll(',', '.')) ?? 0;
+            if (w <= 0) return;
+            _addLine(article: art, qty: w);
+            Navigator.of(ctx).pop();
+          }
+
+          return Focus(
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              final pk = ev.physicalKey;
+              if (lk == LogicalKeyboardKey.escape ||
+                  pk == PhysicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowRight ||
+                  pk == PhysicalKeyboardKey.arrowRight) {
+                setDlg(() {
+                  selectedPreset = (selectedPreset + 1) % presets.length;
+                  ctrl.text = presets[selectedPreset];
+                  ctrl.selection =
+                      TextSelection.collapsed(offset: ctrl.text.length);
+                });
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowLeft ||
+                  pk == PhysicalKeyboardKey.arrowLeft) {
+                setDlg(() {
+                  selectedPreset =
+                      (selectedPreset - 1 + presets.length) % presets.length;
+                  ctrl.text = presets[selectedPreset];
+                  ctrl.selection =
+                      TextSelection.collapsed(offset: ctrl.text.length);
+                });
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.enter ||
+                  lk == LogicalKeyboardKey.numpadEnter ||
+                  pk == PhysicalKeyboardKey.enter ||
+                  pk == PhysicalKeyboardKey.numpadEnter) {
+                submitWeight();
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: AlertDialog(
+              backgroundColor: p.surface,
+              title: Text(
+                  '⚖️ Pesée — ${art.nameFr} (${art.retailPriceMru.toStringAsFixed(0)} MRU/kg)'),
+              content: SizedBox(
+                width: 400,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: ctrl,
+                      autofocus: true,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      onSubmitted: (_) => submitWeight(),
+                      decoration: const InputDecoration(
+                        labelText: 'Poids (kg) · ← → préréglages · Entrée ↵',
+                        suffixText: 'kg',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: List.generate(presets.length, (i) {
+                        final w = presets[i];
+                        final isSel = i == selectedPreset;
+                        return ChoiceChip(
+                          showCheckmark: false,
+                          selected: isSel,
+                          selectedColor: p.primary.withValues(alpha: 0.18),
+                          side: BorderSide(
+                            color: isSel ? p.primary : p.border,
+                            width: isSel ? 1.8 : 1.0,
+                          ),
+                          label: Text(
+                            '$w kg',
+                            style: TextStyle(
+                              fontWeight:
+                                  isSel ? FontWeight.w900 : FontWeight.w600,
+                              color: isSel ? p.primary : p.textPrimary,
+                            ),
+                          ),
+                          onSelected: (_) {
                             final val = double.parse(w);
                             _addLine(article: art, qty: val);
                             Navigator.of(ctx).pop();
                           },
-                        ))
-                    .toList(),
+                        );
+                      }),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Annuler')),
-          FilledButton(
-            onPressed: () {
-              final w = double.tryParse(ctrl.text.trim().replaceAll(',', '.')) ?? 0;
-              if (w <= 0) return;
-              _addLine(article: art, qty: w);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Ajouter au ticket'),
-          ),
-        ],
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('Annuler [Échap]')),
+                FilledButton(
+                  onPressed: submitWeight,
+                  child: const Text('Ajouter au ticket [Entrée]'),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
     ctrl.dispose();
@@ -3873,6 +3964,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   Future<void> _openCancellationsDialog() async {
     final p = FullTekThemes.paletteOf(context);
     int tab = 0; // 0: Par N° Ticket, 1: Par Article (Scan), 2: Journal Anti-Fraude
+    int selectedSoldIdx = 0;
     final reasonCtrl = TextEditingController(text: 'Retour Client');
     final ticketSearchCtrl = TextEditingController();
     final artScanCtrl = TextEditingController();
@@ -3925,12 +4017,80 @@ class _MarketPosViewState extends State<MarketPosView> {
               ? -1
               : _cart.indexWhere((l) => l.article.id == scannedArt!.id);
 
-          return Dialog(
-            backgroundColor: p.surface,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 780, maxHeight: 590),
+          if (selectedSoldIdx >= sold.length) {
+            selectedSoldIdx = sold.isEmpty ? 0 : sold.length - 1;
+          }
+
+          void refundSelectedSold(int idx) {
+            if (idx < 0 || idx >= sold.length) return;
+            final t = sold[idx];
+            final res = _mkt.refundSoldTicket(
+              ticketNumber: t.ticketNumber,
+              reason: reasonCtrl.text.trim(),
+              staffName: widget.store.currentStaff?.name ?? 'Gérant',
+            );
+            if (res != null) {
+              ticketSearchCtrl.clear();
+              setDlg(() {
+                if (selectedSoldIdx >= sold.length - 1 && selectedSoldIdx > 0) {
+                  selectedSoldIdx--;
+                }
+              });
+              _toast(
+                '↩️ ${t.ticketNumber} annulé (${res.refundedMru.toStringAsFixed(0)} MRU) · ${res.restoredLines} ligne(s) remises en stock.',
+              );
+            }
+          }
+
+          return Focus(
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              final pk = ev.physicalKey;
+              if (lk == LogicalKeyboardKey.escape ||
+                  pk == PhysicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowRight ||
+                  pk == PhysicalKeyboardKey.arrowRight) {
+                setDlg(() => tab = (tab + 1) % 3);
+                return KeyEventResult.handled;
+              }
+              if (lk == LogicalKeyboardKey.arrowLeft ||
+                  pk == PhysicalKeyboardKey.arrowLeft) {
+                setDlg(() => tab = (tab + 2) % 3);
+                return KeyEventResult.handled;
+              }
+              if (tab == 0 && sold.isNotEmpty) {
+                if (lk == LogicalKeyboardKey.arrowDown ||
+                    pk == PhysicalKeyboardKey.arrowDown) {
+                  setDlg(() =>
+                      selectedSoldIdx = (selectedSoldIdx + 1) % sold.length);
+                  return KeyEventResult.handled;
+                }
+                if (lk == LogicalKeyboardKey.arrowUp ||
+                    pk == PhysicalKeyboardKey.arrowUp) {
+                  setDlg(() => selectedSoldIdx =
+                      (selectedSoldIdx - 1 + sold.length) % sold.length);
+                  return KeyEventResult.handled;
+                }
+                if (lk == LogicalKeyboardKey.enter ||
+                    lk == LogicalKeyboardKey.numpadEnter ||
+                    pk == PhysicalKeyboardKey.enter ||
+                    pk == PhysicalKeyboardKey.numpadEnter) {
+                  refundSelectedSold(selectedSoldIdx);
+                  return KeyEventResult.handled;
+                }
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Dialog(
+              backgroundColor: p.surface,
+              shape:
+                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 780, maxHeight: 590),
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -4066,43 +4226,48 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       Divider(height: 1, color: p.border),
                                   itemBuilder: (_, i) {
                                     final t = sold[i];
-                                    return ListTile(
-                                      dense: true,
-                                      title: Text(
-                                        '${t.ticketNumber} · ${t.lineCount} ligne(s) — ${t.totalMru.toStringAsFixed(0)} MRU',
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w900,
-                                            color: p.textPrimary),
+                                    final isSel = i == selectedSoldIdx;
+                                    return Container(
+                                      decoration: BoxDecoration(
+                                        color: isSel
+                                            ? p.primary.withValues(alpha: 0.10)
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: isSel
+                                            ? Border.all(
+                                                color: p.primary, width: 1.5)
+                                            : null,
                                       ),
-                                      subtitle: Text(
-                                        '${t.soldAt.hour.toString().padLeft(2, '0')}:${t.soldAt.minute.toString().padLeft(2, '0')} · ${t.paymentMethod}',
-                                        style: TextStyle(
-                                            fontSize: 11.5, color: p.textMuted),
-                                      ),
-                                      trailing: FilledButton.icon(
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor:
-                                              const Color(0xFFDC2626),
-                                          foregroundColor: Colors.white,
+                                      child: ListTile(
+                                        dense: true,
+                                        onTap: () =>
+                                            setDlg(() => selectedSoldIdx = i),
+                                        title: Text(
+                                          '${t.ticketNumber} · ${t.lineCount} ligne(s) — ${t.totalMru.toStringAsFixed(0)} MRU',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                              color: isSel
+                                                  ? p.primary
+                                                  : p.textPrimary),
                                         ),
-                                        onPressed: () {
-                                          final res = _mkt.refundSoldTicket(
-                                            ticketNumber: t.ticketNumber,
-                                            reason: reasonCtrl.text.trim(),
-                                            staffName: widget
-                                                    .store.currentStaff?.name ??
-                                                'Gérant',
-                                          );
-                                          if (res != null) {
-                                            setDlg(() {});
-                                            _toast(
-                                              '↩️ ${t.ticketNumber} annulé (${res.refundedMru.toStringAsFixed(0)} MRU) · ${res.restoredLines} ligne(s) remises en stock.',
-                                            );
-                                          }
-                                        },
-                                        icon: const Icon(Icons.undo_rounded,
-                                            size: 16),
-                                        label: const Text('Annuler + Stock'),
+                                        subtitle: Text(
+                                          '${t.soldAt.hour.toString().padLeft(2, '0')}:${t.soldAt.minute.toString().padLeft(2, '0')} · ${t.paymentMethod}${isSel ? ' · [Entrée ↵ pour annuler]' : ''}',
+                                          style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: p.textMuted),
+                                        ),
+                                        trailing: FilledButton.icon(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                const Color(0xFFDC2626),
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          onPressed: () =>
+                                              refundSelectedSold(i),
+                                          icon: const Icon(Icons.undo_rounded,
+                                              size: 16),
+                                          label: const Text('Annuler + Stock'),
+                                        ),
                                       ),
                                     );
                                   },
@@ -4357,6 +4522,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                   ],
                 ),
               ),
+            ),
             ),
           );
         },
@@ -5963,12 +6129,40 @@ class _MarketPosViewState extends State<MarketPosView> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => Dialog(
-          backgroundColor: p.surface,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 540),
+        builder: (ctx, setDlg) => Focus(
+          onKeyEvent: (_, ev) {
+            if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+            final lk = ev.logicalKey;
+            final pk = ev.physicalKey;
+            if (lk == LogicalKeyboardKey.escape ||
+                pk == PhysicalKeyboardKey.escape) {
+              Navigator.of(ctx).pop();
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowRight ||
+                pk == PhysicalKeyboardKey.arrowRight) {
+              setDlg(() {
+                tab = (tab + 1) % 3;
+                err = null;
+              });
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowLeft ||
+                pk == PhysicalKeyboardKey.arrowLeft) {
+              setDlg(() {
+                tab = (tab + 2) % 3;
+                err = null;
+              });
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Dialog(
+            backgroundColor: p.surface,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640, maxHeight: 540),
             child: Padding(
               padding: const EdgeInsets.all(18),
               child: Column(
@@ -6299,6 +6493,7 @@ class _MarketPosViewState extends State<MarketPosView> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

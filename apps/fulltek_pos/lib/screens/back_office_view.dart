@@ -10076,13 +10076,17 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
             : (initialPurchase != null
                 ? 'Renouvellement de ${initialPurchase.docNumber}'
                 : ''));
-    final lineQtyCtrl = TextEditingController(text: '10');
+    final lineQtyCtrl = TextEditingController(text: '1');
     final lineCostCtrl = TextEditingController(text: '150');
     final lineTotalCtrl = TextEditingController();
+    final lineQtyFocus = FocusNode();
+    final lineCostFocus = FocusNode();
+    final lineTotalFocus = FocusNode();
     bool userOverrodeTotal = dp?['userOverrodeTotal'] == true;
     final purScanCtrl = TextEditingController();
     final purScanFocus = FocusNode();
     final purSearchCtrl = TextEditingController();
+    int purSearchMatchIdx = 0;
     String? purScanMsg;
     final isMarketMode = store.tenantModule == 'market' ||
         Uri.base.host.toLowerCase().contains('market.');
@@ -10388,9 +10392,11 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                       TextField(
                         controller: purScanCtrl,
                         focusNode: purScanFocus,
+                        autofocus: true,
+                        textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(
                           labelText:
-                              '🔫 Scanner Code-barres ou Réf SKU (Entrée = ajout direct)',
+                              '🔫 Scanner Code-barres / SKU → [Entrée] → Qté → [Entrée] → P.U → [Entrée]',
                           prefixIcon:
                               Icon(Icons.qr_code_scanner_rounded, size: 18),
                           isDense: true,
@@ -10402,32 +10408,31 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             final bc = i.barcode.trim().toLowerCase();
                             final sku = i.sku.trim().toLowerCase();
                             return (bc.isNotEmpty && bc == q) ||
-                                (sku.isNotEmpty && sku == q);
+                                (sku.isNotEmpty && sku == q) ||
+                                i.nameFr.toLowerCase().contains(q);
                           }).firstOrNull;
                           if (ing != null) {
-                            final qty =
-                                double.tryParse(lineQtyCtrl.text.trim()) ?? 1.0;
                             final pu = ing.defaultCostMru;
                             setD(() {
                               selectedIngId = ing.id;
+                              lineQtyCtrl.text = '1';
+                              lineTotalCtrl.clear();
                               lineCostCtrl.text =
                                   (pu > 0 ? pu : 100).toStringAsFixed(0);
-                              lines.add(RestoPurchaseLine(
-                                ingredientId: ing.id,
-                                name: ing.nameFr,
-                                unit: ing.unit,
-                                qty: qty > 0 ? qty : 1.0,
-                                unitCostMru: pu > 0 ? pu : 100,
-                              ));
                               purScanMsg =
-                                  '✅ Scanné : ${ing.nameFr} (${ing.sku})';
+                                  '⚡ ${ing.nameFr} (${ing.sku}) → saisissez Qté puis [Entrée]';
                               purScanCtrl.clear();
                             });
+                            lineQtyFocus.requestFocus();
+                            lineQtyCtrl.selection = TextSelection(
+                              baseOffset: 0,
+                              extentOffset: lineQtyCtrl.text.length,
+                            );
                           } else {
                             setD(() => purScanMsg =
                                 '⚠️ Code/Réf "$raw" introuvable dans le stock.');
+                            purScanFocus.requestFocus();
                           }
-                          purScanFocus.requestFocus();
                         },
                       ),
                       if (purScanMsg != null) ...[
@@ -10437,78 +10442,161 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 fontSize: 11, fontWeight: FontWeight.w700)),
                       ],
                       const SizedBox(height: 6),
-                      TextField(
-                        controller: purSearchCtrl,
-                        onChanged: (_) => setD(() {}),
-                        decoration: const InputDecoration(
-                          labelText:
-                              '🔍 Rechercher par Désignation (tapez ex: L, LA, LAI...)',
-                          prefixIcon: Icon(Icons.search_rounded, size: 17),
-                          isDense: true,
-                        ),
-                      ),
                       Builder(builder: (_) {
                         final q = purSearchCtrl.text.trim().toLowerCase();
-                        if (q.isEmpty) return const SizedBox.shrink();
-                        final matches = catalogPool.where((i) {
-                          return i.nameFr.toLowerCase().contains(q) ||
-                              i.sku.toLowerCase().contains(q) ||
-                              i.barcode.toLowerCase().contains(q);
-                        }).toList()
-                          ..sort((a, b) {
-                            final aS =
-                                a.nameFr.toLowerCase().startsWith(q) ? 0 : 1;
-                            final bS =
-                                b.nameFr.toLowerCase().startsWith(q) ? 0 : 1;
-                            return aS.compareTo(bS);
+                        final matches = q.isEmpty
+                            ? <({
+                                String id,
+                                String nameFr,
+                                String sku,
+                                String barcode,
+                                String unit,
+                                double defaultCostMru,
+                              })>[]
+                            : (catalogPool.where((i) {
+                                return i.nameFr.toLowerCase().contains(q) ||
+                                    i.sku.toLowerCase().contains(q) ||
+                                    i.barcode.toLowerCase().contains(q);
+                              }).toList()
+                                ..sort((a, b) {
+                                  final aS =
+                                      a.nameFr.toLowerCase().startsWith(q)
+                                          ? 0
+                                          : 1;
+                                  final bS =
+                                      b.nameFr.toLowerCase().startsWith(q)
+                                          ? 0
+                                          : 1;
+                                  return aS.compareTo(bS);
+                                }));
+                        final visibleCount =
+                            matches.length > 7 ? 7 : matches.length;
+                        if (purSearchMatchIdx >= visibleCount) {
+                          purSearchMatchIdx = 0;
+                        }
+                        void pickMatch(int idx) {
+                          if (idx < 0 || idx >= visibleCount) return;
+                          final ing = matches[idx];
+                          final pu = ing.defaultCostMru;
+                          setD(() {
+                            selectedIngId = ing.id;
+                            lineQtyCtrl.text = '1';
+                            lineTotalCtrl.clear();
+                            if (pu > 0) {
+                              lineCostCtrl.text = pu.toStringAsFixed(0);
+                            }
+                            purScanMsg =
+                                '⚡ ${ing.nameFr} → saisissez Qté puis [Entrée]';
+                            purSearchCtrl.clear();
+                            purSearchMatchIdx = 0;
                           });
-                        if (matches.isEmpty) return const SizedBox.shrink();
-                        return Container(
-                          margin: const EdgeInsets.only(top: 4, bottom: 4),
-                          constraints: const BoxConstraints(maxHeight: 140),
-                          decoration: BoxDecoration(
-                            color: Theme.of(ctx)
-                                .colorScheme
-                                .surfaceContainerHighest
-                                .withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                                color: Theme.of(ctx)
-                                    .colorScheme
-                                    .primary
-                                    .withValues(alpha: 0.4)),
-                          ),
-                          child: ListView.separated(
-                            shrinkWrap: true,
-                            itemCount: matches.length > 7 ? 7 : matches.length,
-                            separatorBuilder: (_, __) =>
-                                const Divider(height: 1),
-                            itemBuilder: (_, idx) {
-                              final ing = matches[idx];
-                              final pu = ing.defaultCostMru;
-                              return ListTile(
-                                dense: true,
-                                visualDensity: VisualDensity.compact,
-                                title: Text(ing.nameFr,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12)),
-                                subtitle: Text(
-                                  'Réf: ${ing.sku}${ing.barcode.isNotEmpty ? ' · CB: ${ing.barcode}' : ''} · ${ing.unit} · ${pu.toStringAsFixed(0)} MRU',
-                                  style: const TextStyle(fontSize: 10.5),
+                          lineQtyFocus.requestFocus();
+                          lineQtyCtrl.selection = TextSelection(
+                            baseOffset: 0,
+                            extentOffset: lineQtyCtrl.text.length,
+                          );
+                        }
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Focus(
+                              onKeyEvent: (_, ev) {
+                                if (ev is! KeyDownEvent || visibleCount == 0) {
+                                  return KeyEventResult.ignored;
+                                }
+                                final lk = ev.logicalKey;
+                                if (lk == LogicalKeyboardKey.arrowDown) {
+                                  setD(() => purSearchMatchIdx =
+                                      (purSearchMatchIdx + 1) % visibleCount);
+                                  return KeyEventResult.handled;
+                                }
+                                if (lk == LogicalKeyboardKey.arrowUp) {
+                                  setD(() => purSearchMatchIdx =
+                                      (purSearchMatchIdx - 1 + visibleCount) %
+                                          visibleCount);
+                                  return KeyEventResult.handled;
+                                }
+                                if (lk == LogicalKeyboardKey.enter ||
+                                    lk == LogicalKeyboardKey.numpadEnter) {
+                                  pickMatch(purSearchMatchIdx);
+                                  return KeyEventResult.handled;
+                                }
+                                return KeyEventResult.ignored;
+                              },
+                              child: TextField(
+                                controller: purSearchCtrl,
+                                onChanged: (_) => setD(() {
+                                  purSearchMatchIdx = 0;
+                                }),
+                                onSubmitted: (_) => pickMatch(purSearchMatchIdx),
+                                decoration: const InputDecoration(
+                                  labelText:
+                                      '🔍 Rechercher par Désignation (↑ ↓ + Entrée ↵ → Qté)',
+                                  prefixIcon:
+                                      Icon(Icons.search_rounded, size: 17),
+                                  isDense: true,
                                 ),
-                                onTap: () {
-                                  setD(() {
-                                    selectedIngId = ing.id;
-                                    if (pu > 0) {
-                                      lineCostCtrl.text = pu.toStringAsFixed(0);
-                                    }
-                                    purSearchCtrl.clear();
-                                  });
-                                },
-                              );
-                            },
-                          ),
+                              ),
+                            ),
+                            if (visibleCount > 0)
+                              Container(
+                                margin:
+                                    const EdgeInsets.only(top: 4, bottom: 4),
+                                constraints:
+                                    const BoxConstraints(maxHeight: 150),
+                                decoration: BoxDecoration(
+                                  color: Theme.of(ctx)
+                                      .colorScheme
+                                      .surfaceContainerHighest
+                                      .withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                      color: Theme.of(ctx)
+                                          .colorScheme
+                                          .primary
+                                          .withValues(alpha: 0.4)),
+                                ),
+                                child: ListView.separated(
+                                  shrinkWrap: true,
+                                  itemCount: visibleCount,
+                                  separatorBuilder: (_, __) =>
+                                      const Divider(height: 1),
+                                  itemBuilder: (_, idx) {
+                                    final ing = matches[idx];
+                                    final pu = ing.defaultCostMru;
+                                    final isSel = idx == purSearchMatchIdx;
+                                    return Container(
+                                      color: isSel
+                                          ? Theme.of(ctx)
+                                              .colorScheme
+                                              .primary
+                                              .withValues(alpha: 0.14)
+                                          : null,
+                                      child: ListTile(
+                                        dense: true,
+                                        visualDensity: VisualDensity.compact,
+                                        title: Text(ing.nameFr,
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 12,
+                                                color: isSel
+                                                    ? Theme.of(ctx)
+                                                        .colorScheme
+                                                        .primary
+                                                    : null)),
+                                        subtitle: Text(
+                                          'Réf: ${ing.sku}${ing.barcode.isNotEmpty ? ' · CB: ${ing.barcode}' : ''} · ${ing.unit} · ${pu.toStringAsFixed(0)} MRU',
+                                          style:
+                                              const TextStyle(fontSize: 10.5),
+                                        ),
+                                        onTap: () => pickMatch(idx),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
                         );
                       }),
                       const SizedBox(height: 8),
@@ -10549,11 +10637,20 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             flex: 2,
                             child: TextField(
                               controller: lineQtyCtrl,
+                              focusNode: lineQtyFocus,
+                              textInputAction: TextInputAction.next,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                       decimal: true),
                               decoration: const InputDecoration(
-                                  labelText: 'Qté', isDense: true),
+                                  labelText: 'Qté [↵]', isDense: true),
+                              onSubmitted: (_) {
+                                lineCostFocus.requestFocus();
+                                lineCostCtrl.selection = TextSelection(
+                                  baseOffset: 0,
+                                  extentOffset: lineCostCtrl.text.length,
+                                );
+                              },
                               onChanged: (v) {
                                 final q = double.tryParse(v.trim()) ?? 0;
                                 final lt = double.tryParse(
@@ -10571,11 +10668,48 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             flex: 2,
                             child: TextField(
                               controller: lineCostCtrl,
+                              focusNode: lineCostFocus,
+                              textInputAction: TextInputAction.done,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                       decimal: true),
                               decoration: const InputDecoration(
-                                  labelText: 'P.U MRU', isDense: true),
+                                  labelText: 'P.U MRU [↵]', isDense: true),
+                              onSubmitted: (_) {
+                                final ing = catalogPool
+                                    .where((i) => i.id == selectedIngId)
+                                    .firstOrNull;
+                                final q = double.tryParse(lineQtyCtrl.text
+                                        .trim()
+                                        .replaceAll(',', '.')) ??
+                                    0;
+                                final lt = double.tryParse(lineTotalCtrl.text
+                                        .trim()
+                                        .replaceAll(',', '.')) ??
+                                    0;
+                                final c = (lt > 0 && q > 0)
+                                    ? (lt / q)
+                                    : (double.tryParse(lineCostCtrl.text
+                                            .trim()
+                                            .replaceAll(',', '.')) ??
+                                        0);
+                                if (ing == null || q <= 0 || c <= 0) return;
+                                setD(() {
+                                  userOverrodeTotal = false;
+                                  lines.add(RestoPurchaseLine(
+                                    ingredientId: ing.id,
+                                    name: ing.nameFr,
+                                    unit: ing.unit,
+                                    qty: q,
+                                    unitCostMru: c,
+                                  ));
+                                  lineTotalCtrl.clear();
+                                  lineQtyCtrl.text = '1';
+                                  purScanMsg =
+                                      '✅ Ajouté : ${q.toStringAsFixed(q % 1 == 0 ? 0 : 2)}× ${ing.nameFr} — prêt pour article suivant';
+                                });
+                                purScanFocus.requestFocus();
+                              },
                               onChanged: (v) {
                                 final pu = double.tryParse(v.trim()) ?? 0;
                                 final q = double.tryParse(
@@ -10593,13 +10727,50 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             flex: 2,
                             child: TextField(
                               controller: lineTotalCtrl,
+                              focusNode: lineTotalFocus,
+                              textInputAction: TextInputAction.done,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                       decimal: true),
                               decoration: const InputDecoration(
-                                  labelText: 'Total Ligne',
+                                  labelText: 'Total Ligne [↵]',
                                   hintText: 'ex: 2300',
                                   isDense: true),
+                              onSubmitted: (_) {
+                                final ing = catalogPool
+                                    .where((i) => i.id == selectedIngId)
+                                    .firstOrNull;
+                                final q = double.tryParse(lineQtyCtrl.text
+                                        .trim()
+                                        .replaceAll(',', '.')) ??
+                                    0;
+                                final lt = double.tryParse(lineTotalCtrl.text
+                                        .trim()
+                                        .replaceAll(',', '.')) ??
+                                    0;
+                                final c = (lt > 0 && q > 0)
+                                    ? (lt / q)
+                                    : (double.tryParse(lineCostCtrl.text
+                                            .trim()
+                                            .replaceAll(',', '.')) ??
+                                        0);
+                                if (ing == null || q <= 0 || c <= 0) return;
+                                setD(() {
+                                  userOverrodeTotal = false;
+                                  lines.add(RestoPurchaseLine(
+                                    ingredientId: ing.id,
+                                    name: ing.nameFr,
+                                    unit: ing.unit,
+                                    qty: q,
+                                    unitCostMru: c,
+                                  ));
+                                  lineTotalCtrl.clear();
+                                  lineQtyCtrl.text = '1';
+                                  purScanMsg =
+                                      '✅ Ajouté : ${q.toStringAsFixed(q % 1 == 0 ? 0 : 2)}× ${ing.nameFr} — prêt pour article suivant';
+                                });
+                                purScanFocus.requestFocus();
+                              },
                               onChanged: (v) {
                                 final lt = double.tryParse(v.trim()) ?? 0;
                                 final q = double.tryParse(
@@ -11110,6 +11281,13 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     notesCtrl.dispose();
     lineQtyCtrl.dispose();
     lineCostCtrl.dispose();
+    lineTotalCtrl.dispose();
+    purScanCtrl.dispose();
+    purSearchCtrl.dispose();
+    purScanFocus.dispose();
+    lineQtyFocus.dispose();
+    lineCostFocus.dispose();
+    lineTotalFocus.dispose();
   }
 
   Future<void> _openExpenseDialog(PosStore store) async {
@@ -11423,6 +11601,13 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     final lineLabelCtrl = TextEditingController();
     final lineQtyCtrl = TextEditingController(text: '1');
     final linePriceCtrl = TextEditingController(text: '1500');
+    final invScanCtrl = TextEditingController();
+    final invScanFocus = FocusNode();
+    final invLineLabelFocus = FocusNode();
+    final invLineQtyFocus = FocusNode();
+    final invLinePriceFocus = FocusNode();
+    int invSearchMatchIdx = 0;
+    String? invScanMsg;
     final lines = <RestoInvoiceLine>[
       if (dp != null && dp['lines'] is List)
         ...(dp['lines'] as List).whereType<Map>().map(
@@ -11583,6 +11768,183 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           fontWeight: FontWeight.w800, fontSize: 12.5),
                     ),
                     const SizedBox(height: 8),
+                    Builder(builder: (_) {
+                      final isMkt = store.tenantModule == 'market' ||
+                          Uri.base.host.toLowerCase().contains('market.');
+                      final qInv = invScanCtrl.text.trim().toLowerCase();
+                      final invMatches = qInv.isEmpty
+                          ? <({String label, String ref, double price})>[]
+                          : (isMkt
+                              ? store.market.articles
+                                  .where((a) =>
+                                      a.nameFr.toLowerCase().contains(qInv) ||
+                                      a.sku.toLowerCase().contains(qInv) ||
+                                      a.primaryBarcode
+                                          .toLowerCase()
+                                          .contains(qInv))
+                                  .take(7)
+                                  .map((a) => (
+                                        label: a.nameFr,
+                                        ref: a.primaryBarcode.isNotEmpty
+                                            ? a.primaryBarcode
+                                            : a.sku,
+                                        price: a.retailPriceMru,
+                                      ))
+                                  .toList()
+                              : store.menuItems
+                                  .where((m) => m
+                                      .label(store.lang)
+                                      .toLowerCase()
+                                      .contains(qInv))
+                                  .take(7)
+                                  .map((m) => (
+                                        label: m.label(store.lang),
+                                        ref: m.id,
+                                        price: m.priceMru,
+                                      ))
+                                  .toList());
+                      if (invSearchMatchIdx >= invMatches.length) {
+                        invSearchMatchIdx = 0;
+                      }
+                      void pickInvMatch(int idx) {
+                        if (idx < 0 || idx >= invMatches.length) return;
+                        final hit = invMatches[idx];
+                        setD(() {
+                          lineLabelCtrl.text = hit.label;
+                          linePriceCtrl.text = hit.price.toStringAsFixed(0);
+                          lineQtyCtrl.text = '1';
+                          invScanMsg =
+                              '⚡ ${hit.label} → saisissez Qté [Entrée] → P.U [Entrée]';
+                          invScanCtrl.clear();
+                          invSearchMatchIdx = 0;
+                        });
+                        invLineQtyFocus.requestFocus();
+                        lineQtyCtrl.selection = TextSelection(
+                          baseOffset: 0,
+                          extentOffset: lineQtyCtrl.text.length,
+                        );
+                      }
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Focus(
+                            onKeyEvent: (_, ev) {
+                              if (ev is! KeyDownEvent || invMatches.isEmpty) {
+                                return KeyEventResult.ignored;
+                              }
+                              final lk = ev.logicalKey;
+                              if (lk == LogicalKeyboardKey.arrowDown) {
+                                setD(() => invSearchMatchIdx =
+                                    (invSearchMatchIdx + 1) %
+                                        invMatches.length);
+                                return KeyEventResult.handled;
+                              }
+                              if (lk == LogicalKeyboardKey.arrowUp) {
+                                setD(() => invSearchMatchIdx =
+                                    (invSearchMatchIdx - 1 + invMatches.length) %
+                                        invMatches.length);
+                                return KeyEventResult.handled;
+                              }
+                              if (lk == LogicalKeyboardKey.enter ||
+                                  lk == LogicalKeyboardKey.numpadEnter) {
+                                pickInvMatch(invSearchMatchIdx);
+                                return KeyEventResult.handled;
+                              }
+                              return KeyEventResult.ignored;
+                            },
+                            child: TextField(
+                              controller: invScanCtrl,
+                              focusNode: invScanFocus,
+                              textInputAction: TextInputAction.next,
+                              onChanged: (_) => setD(() {
+                                invSearchMatchIdx = 0;
+                              }),
+                              onSubmitted: (_) {
+                                if (invMatches.isNotEmpty) {
+                                  pickInvMatch(invSearchMatchIdx);
+                                } else if (invScanCtrl.text.trim().isNotEmpty) {
+                                  setD(() {
+                                    lineLabelCtrl.text =
+                                        invScanCtrl.text.trim();
+                                    invScanCtrl.clear();
+                                  });
+                                  invLineQtyFocus.requestFocus();
+                                }
+                              },
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                prefixIcon: Icon(
+                                    Icons.qr_code_scanner_rounded,
+                                    size: 18),
+                                labelText:
+                                    '⚡ Scanner EAN / SKU ou Nom (↑ ↓ + Entrée → Qté → P.U → Ajout auto)',
+                              ),
+                            ),
+                          ),
+                          if (invScanMsg != null) ...[
+                            const SizedBox(height: 3),
+                            Text(invScanMsg!,
+                                style: const TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w700)),
+                          ],
+                          if (invMatches.isNotEmpty)
+                            Container(
+                              margin: const EdgeInsets.only(top: 4, bottom: 4),
+                              constraints: const BoxConstraints(maxHeight: 140),
+                              decoration: BoxDecoration(
+                                color: Theme.of(ctx)
+                                    .colorScheme
+                                    .surfaceContainerHighest
+                                    .withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                    color: Theme.of(ctx)
+                                        .colorScheme
+                                        .primary
+                                        .withValues(alpha: 0.4)),
+                              ),
+                              child: ListView.separated(
+                                shrinkWrap: true,
+                                itemCount: invMatches.length,
+                                separatorBuilder: (_, __) =>
+                                    const Divider(height: 1),
+                                itemBuilder: (_, idx) {
+                                  final m = invMatches[idx];
+                                  final isSel = idx == invSearchMatchIdx;
+                                  return Container(
+                                    color: isSel
+                                        ? Theme.of(ctx)
+                                            .colorScheme
+                                            .primary
+                                            .withValues(alpha: 0.14)
+                                        : null,
+                                    child: ListTile(
+                                      dense: true,
+                                      visualDensity: VisualDensity.compact,
+                                      title: Text(m.label,
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12,
+                                              color: isSel
+                                                  ? Theme.of(ctx)
+                                                      .colorScheme
+                                                      .primary
+                                                  : null)),
+                                      subtitle: Text(
+                                        '${m.ref} · ${m.price.toStringAsFixed(0)} MRU',
+                                        style: const TextStyle(fontSize: 10.5),
+                                      ),
+                                      onTap: () => pickInvMatch(idx),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          const SizedBox(height: 8),
+                        ],
+                      );
+                    }),
                     if ((store.tenantModule == 'market' ||
                             Uri.base.host.toLowerCase().contains('market.')) &&
                         store.market.articles.isNotEmpty) ...[
@@ -11660,13 +12022,22 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           flex: 4,
                           child: TextField(
                             controller: lineLabelCtrl,
+                            focusNode: invLineLabelFocus,
+                            textInputAction: TextInputAction.next,
+                            onSubmitted: (_) {
+                              invLineQtyFocus.requestFocus();
+                              lineQtyCtrl.selection = TextSelection(
+                                baseOffset: 0,
+                                extentOffset: lineQtyCtrl.text.length,
+                              );
+                            },
                             decoration: InputDecoration(
                                 labelText: (store.tenantModule == 'market' ||
                                         Uri.base.host
                                             .toLowerCase()
                                             .contains('market.'))
-                                    ? 'Désignation article'
-                                    : 'Désignation (ex: Buffet VIP)',
+                                    ? 'Désignation article [↵]'
+                                    : 'Désignation (ex: Buffet VIP) [↵]',
                                 isDense: true),
                           ),
                         ),
@@ -11675,9 +12046,18 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           flex: 2,
                           child: TextField(
                             controller: lineQtyCtrl,
+                            focusNode: invLineQtyFocus,
+                            textInputAction: TextInputAction.next,
                             keyboardType: TextInputType.number,
+                            onSubmitted: (_) {
+                              invLinePriceFocus.requestFocus();
+                              linePriceCtrl.selection = TextSelection(
+                                baseOffset: 0,
+                                extentOffset: linePriceCtrl.text.length,
+                              );
+                            },
                             decoration: const InputDecoration(
-                                labelText: 'Qté', isDense: true),
+                                labelText: 'Qté [↵]', isDense: true),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -11685,26 +12065,56 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           flex: 2,
                           child: TextField(
                             controller: linePriceCtrl,
+                            focusNode: invLinePriceFocus,
+                            textInputAction: TextInputAction.done,
                             keyboardType: TextInputType.number,
+                            onSubmitted: (_) {
+                              final lbl = lineLabelCtrl.text.trim();
+                              final q = double.tryParse(lineQtyCtrl.text
+                                      .trim()
+                                      .replaceAll(',', '.')) ??
+                                  0;
+                              final pr = double.tryParse(linePriceCtrl.text
+                                      .trim()
+                                      .replaceAll(',', '.')) ??
+                                  0;
+                              if (lbl.isEmpty || q <= 0 || pr <= 0) return;
+                              setD(() {
+                                lines.add(RestoInvoiceLine(
+                                    label: lbl, qty: q, unitPriceMru: pr));
+                                lineLabelCtrl.clear();
+                                lineQtyCtrl.text = '1';
+                                invScanMsg =
+                                    '✅ Ajouté : ${q.toStringAsFixed(q % 1 == 0 ? 0 : 2)}× $lbl — prêt pour article suivant';
+                              });
+                              invScanFocus.requestFocus();
+                            },
                             decoration: const InputDecoration(
-                                labelText: 'P.U MRU', isDense: true),
+                                labelText: 'P.U MRU [↵]', isDense: true),
                           ),
                         ),
                         IconButton.filledTonal(
                           icon: const Icon(Icons.add_rounded),
                           onPressed: () {
                             final lbl = lineLabelCtrl.text.trim();
-                            final q =
-                                double.tryParse(lineQtyCtrl.text.trim()) ?? 0;
-                            final pr =
-                                double.tryParse(linePriceCtrl.text.trim()) ??
-                                    0;
+                            final q = double.tryParse(lineQtyCtrl.text
+                                    .trim()
+                                    .replaceAll(',', '.')) ??
+                                0;
+                            final pr = double.tryParse(linePriceCtrl.text
+                                    .trim()
+                                    .replaceAll(',', '.')) ??
+                                0;
                             if (lbl.isEmpty || q <= 0 || pr <= 0) return;
                             setD(() {
                               lines.add(RestoInvoiceLine(
                                   label: lbl, qty: q, unitPriceMru: pr));
                               lineLabelCtrl.clear();
+                              lineQtyCtrl.text = '1';
+                              invScanMsg =
+                                  '✅ Ajouté : ${q.toStringAsFixed(q % 1 == 0 ? 0 : 2)}× $lbl';
                             });
+                            invScanFocus.requestFocus();
                           },
                         ),
                       ],
@@ -12030,6 +12440,11 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     lineLabelCtrl.dispose();
     lineQtyCtrl.dispose();
     linePriceCtrl.dispose();
+    invScanCtrl.dispose();
+    invScanFocus.dispose();
+    invLineLabelFocus.dispose();
+    invLineQtyFocus.dispose();
+    invLinePriceFocus.dispose();
   }
 
   // =========================================================================
