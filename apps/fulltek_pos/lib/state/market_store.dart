@@ -40,6 +40,17 @@ class MarketStore extends ChangeNotifier {
   String get _storageKey => 'fulltek_market_mdm_v1_$_tenantKey';
   String get _kioskStorageKey => 'fulltek_market_kiosk_v1_$_tenantKey';
   String _lastKioskRaw = '';
+  VoidCallback? onLocalChange;
+  bool _suppressCloudNotify = false;
+
+  bool get hasLocalSavedData {
+    try {
+      final raw = localStorageRead(_storageKey);
+      return raw != null && raw.trim().isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
 
   void bindTenant(String tenantCode) {
     final clean = tenantCode.trim().isEmpty ? 'default' : tenantCode.trim();
@@ -119,6 +130,121 @@ class MarketStore extends ChangeNotifier {
     inventorySessions.clear();
   }
 
+  void _applyJsonMap(Map m) {
+    final tList = m['taxonomy'];
+    if (tList is List && (tList.isNotEmpty || m['explicitEmpty'] == true)) {
+      taxonomy
+        ..clear()
+        ..addAll(tList
+            .whereType<Map>()
+            .map((e) =>
+                MarketTaxonomyNode.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final bList = m['brands'];
+    if (bList is List && (bList.isNotEmpty || m['explicitEmpty'] == true)) {
+      brands
+        ..clear()
+        ..addAll(bList
+            .whereType<Map>()
+            .map((e) => MarketBrand.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final aList = m['articles'];
+    if (aList is List && (aList.isNotEmpty || m['explicitEmpty'] == true)) {
+      articles
+        ..clear()
+        ..addAll(aList
+            .whereType<Map>()
+            .map((e) => MarketArticle.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final lList = m['lots'];
+    if (lList is List) {
+      lots
+        ..clear()
+        ..addAll(lList
+            .whereType<Map>()
+            .map((e) => MarketStockLot.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final mvList = m['movements'];
+    if (mvList is List) {
+      movements
+        ..clear()
+        ..addAll(mvList
+            .whereType<Map>()
+            .map((e) =>
+                MarketStockMovement.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final rcList = m['receipts'];
+    if (rcList is List) {
+      receipts
+        ..clear()
+        ..addAll(rcList
+            .whereType<Map>()
+            .map((e) =>
+                MarketGoodsReceipt.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final srList = m['saleRecords'];
+    if (srList is List) {
+      saleRecords
+        ..clear()
+        ..addAll(srList
+            .whereType<Map>()
+            .map((e) =>
+                MarketSaleLineRecord.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final prList = m['promotions'];
+    if (prList is List) {
+      promotions
+        ..clear()
+        ..addAll(prList
+            .whereType<Map>()
+            .map((e) => MarketPromotion.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final invList = m['inventorySessions'];
+    if (invList is List) {
+      inventorySessions
+        ..clear()
+        ..addAll(invList
+            .whereType<Map>()
+            .map((e) =>
+                MarketInventorySession.fromJson(Map<String, dynamic>.from(e))));
+    }
+    final vList = m['voidLogs'];
+    if (vList is List) {
+      voidLogs
+        ..clear()
+        ..addAll(vList
+            .whereType<Map>()
+            .map((e) => MarketVoidLog.fromJson(Map<String, dynamic>.from(e))));
+    }
+    if (m['posInputMode'] == 'KEYBOARD' || m['posInputMode'] == 'TOUCH') {
+      posInputMode = '${m['posInputMode']}';
+    }
+    if (m['kioskSeq'] is num) {
+      _kioskSeq = (m['kioskSeq'] as num).toInt();
+    }
+    final ktList = m['kioskTickets'];
+    if (ktList is List) {
+      kioskTickets
+        ..clear()
+        ..addAll(ktList
+            .whereType<Map>()
+            .map((e) =>
+                MarketKioskTicket.fromJson(Map<String, dynamic>.from(e))));
+    }
+    if (m['parkedSeq'] is num) {
+      _parkedSeq = (m['parkedSeq'] as num).toInt();
+    }
+    final pkList = m['parkedTickets'];
+    if (pkList is List) {
+      parkedTickets
+        ..clear()
+        ..addAll(pkList
+            .whereType<Map>()
+            .map((e) =>
+                MarketKioskTicket.fromJson(Map<String, dynamic>.from(e))));
+    }
+  }
+
   void _load() {
     _seedDefaults();
     try {
@@ -126,122 +252,7 @@ class MarketStore extends ChangeNotifier {
       if (raw != null && raw.trim().isNotEmpty) {
         final m = jsonDecode(raw);
         if (m is Map) {
-          final tList = m['taxonomy'];
-          if (tList is List && tList.isNotEmpty) {
-            taxonomy
-              ..clear()
-              ..addAll(tList
-                  .whereType<Map>()
-                  .map((e) =>
-                      MarketTaxonomyNode.fromJson(Map<String, dynamic>.from(e))));
-          }
-          final bList = m['brands'];
-          if (bList is List && bList.isNotEmpty) {
-            brands
-              ..clear()
-              ..addAll(bList
-                  .whereType<Map>()
-                  .map((e) => MarketBrand.fromJson(Map<String, dynamic>.from(e))));
-          }
-          final aList = m['articles'];
-          if (aList is List && aList.isNotEmpty) {
-            articles
-              ..clear()
-              ..addAll(aList
-                  .whereType<Map>()
-                  .map((e) =>
-                      MarketArticle.fromJson(Map<String, dynamic>.from(e))));
-          }
-          final lList = m['lots'];
-          if (lList is List) {
-            lots
-              ..clear()
-              ..addAll(lList
-                  .whereType<Map>()
-                  .map((e) =>
-                      MarketStockLot.fromJson(Map<String, dynamic>.from(e))));
-          }
-          final mvList = m['movements'];
-          if (mvList is List) {
-            movements
-              ..clear()
-              ..addAll(mvList
-                  .whereType<Map>()
-                  .map((e) => MarketStockMovement.fromJson(
-                      Map<String, dynamic>.from(e))));
-          }
-          final rcList = m['receipts'];
-          if (rcList is List) {
-            receipts
-              ..clear()
-              ..addAll(rcList
-                  .whereType<Map>()
-                  .map((e) => MarketGoodsReceipt.fromJson(
-                      Map<String, dynamic>.from(e))));
-          }
-          final srList = m['saleRecords'];
-          if (srList is List) {
-            saleRecords
-              ..clear()
-              ..addAll(srList
-                  .whereType<Map>()
-                  .map((e) => MarketSaleLineRecord.fromJson(
-                      Map<String, dynamic>.from(e))));
-          }
-          final prList = m['promotions'];
-          if (prList is List) {
-            promotions
-              ..clear()
-              ..addAll(prList
-                  .whereType<Map>()
-                  .map((e) =>
-                      MarketPromotion.fromJson(Map<String, dynamic>.from(e))));
-          }
-          final invList = m['inventorySessions'];
-          if (invList is List) {
-            inventorySessions
-              ..clear()
-              ..addAll(invList
-                  .whereType<Map>()
-                  .map((e) => MarketInventorySession.fromJson(
-                      Map<String, dynamic>.from(e))));
-          }
-          final vList = m['voidLogs'];
-          if (vList is List) {
-            voidLogs
-              ..clear()
-              ..addAll(vList
-                  .whereType<Map>()
-                  .map((e) =>
-                      MarketVoidLog.fromJson(Map<String, dynamic>.from(e))));
-          }
-          if (m['posInputMode'] == 'KEYBOARD' || m['posInputMode'] == 'TOUCH') {
-            posInputMode = '${m['posInputMode']}';
-          }
-          if (m['kioskSeq'] is num) {
-            _kioskSeq = (m['kioskSeq'] as num).toInt();
-          }
-          final ktList = m['kioskTickets'];
-          if (ktList is List) {
-            kioskTickets
-              ..clear()
-              ..addAll(ktList
-                  .whereType<Map>()
-                  .map((e) => MarketKioskTicket.fromJson(
-                      Map<String, dynamic>.from(e))));
-          }
-          if (m['parkedSeq'] is num) {
-            _parkedSeq = (m['parkedSeq'] as num).toInt();
-          }
-          final pkList = m['parkedTickets'];
-          if (pkList is List) {
-            parkedTickets
-              ..clear()
-              ..addAll(pkList
-                  .whereType<Map>()
-                  .map((e) => MarketKioskTicket.fromJson(
-                      Map<String, dynamic>.from(e))));
-          }
+          _applyJsonMap(m);
         }
       }
     } catch (_) {
@@ -251,32 +262,50 @@ class MarketStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Map<String, dynamic> exportSnapshot() => {
+        'taxonomy': taxonomy.map((e) => e.toJson()).toList(),
+        'brands': brands.map((e) => e.toJson()).toList(),
+        'articles': articles.map((e) => e.toJson()).toList(),
+        'lots': lots.map((e) => e.toJson()).toList(),
+        'movements': movements.take(500).map((e) => e.toJson()).toList(),
+        'receipts': receipts.take(200).map((e) => e.toJson()).toList(),
+        'saleRecords': saleRecords.take(1000).map((e) => e.toJson()).toList(),
+        'promotions': promotions.map((e) => e.toJson()).toList(),
+        'inventorySessions':
+            inventorySessions.take(200).map((e) => e.toJson()).toList(),
+        'voidLogs': voidLogs.take(300).map((e) => e.toJson()).toList(),
+        'posInputMode': posInputMode,
+        'kioskSeq': _kioskSeq,
+        'kioskTickets': kioskTickets.take(100).map((e) => e.toJson()).toList(),
+        'parkedSeq': _parkedSeq,
+        'parkedTickets':
+            parkedTickets.take(100).map((e) => e.toJson()).toList(),
+        'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
+        'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+      };
+
+  /// Hydrate le catalogue & stock Market depuis le serveur Cloud VPS (sans reboucler un push).
+  void importSnapshot(Map<String, dynamic> snapshot, {bool notify = true}) {
+    _suppressCloudNotify = true;
+    try {
+      _applyJsonMap(snapshot);
+      localStorageWrite(_storageKey, jsonEncode(exportSnapshot()));
+      _saveKioskTickets();
+    } catch (_) {
+    } finally {
+      _suppressCloudNotify = false;
+    }
+    if (notify) notifyListeners();
+  }
+
   void _save() {
     try {
-      localStorageWrite(
-        _storageKey,
-        jsonEncode({
-          'taxonomy': taxonomy.map((e) => e.toJson()).toList(),
-          'brands': brands.map((e) => e.toJson()).toList(),
-          'articles': articles.map((e) => e.toJson()).toList(),
-          'lots': lots.map((e) => e.toJson()).toList(),
-          'movements': movements.take(500).map((e) => e.toJson()).toList(),
-          'receipts': receipts.take(200).map((e) => e.toJson()).toList(),
-          'saleRecords': saleRecords.take(1000).map((e) => e.toJson()).toList(),
-          'promotions': promotions.map((e) => e.toJson()).toList(),
-          'inventorySessions':
-              inventorySessions.take(200).map((e) => e.toJson()).toList(),
-          'voidLogs': voidLogs.take(300).map((e) => e.toJson()).toList(),
-          'posInputMode': posInputMode,
-          'kioskSeq': _kioskSeq,
-          'kioskTickets': kioskTickets.take(100).map((e) => e.toJson()).toList(),
-          'parkedSeq': _parkedSeq,
-          'parkedTickets':
-              parkedTickets.take(100).map((e) => e.toJson()).toList(),
-        }),
-      );
+      localStorageWrite(_storageKey, jsonEncode(exportSnapshot()));
       _saveKioskTickets();
     } catch (_) {}
+    if (!_suppressCloudNotify) {
+      onLocalChange?.call();
+    }
   }
 
   void _saveKioskTickets() {

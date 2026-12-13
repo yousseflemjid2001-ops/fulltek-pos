@@ -154,6 +154,21 @@ const CORS_HEADERS = {
 // ── Single-Session Anti-Concurrent Login Lock (TTL 150s, Heartbeat ~40s) ──
 const POS_SESSION_TTL_MS = 150 * 1000;
 const _sessionTableReadyDbs = new WeakSet();
+const _marketMdmTableReadyDbs = new WeakSet();
+
+function ensureMarketMdmStateTable(database) {
+  if (_marketMdmTableReadyDbs.has(database)) return;
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS market_mdm_state (
+      tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      rev INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+  `);
+  _marketMdmTableReadyDbs.add(database);
+}
 
 function ensureActivePosSessionsTable(database) {
   if (_sessionTableReadyDbs.has(database)) return;
@@ -2224,6 +2239,69 @@ function createApp(options = {}) {
         if (req.method === 'GET' && p === '/api/pos/session/active') {
           const sessions = listActivePosSessions(database, currentTenant.id);
           return sendJson(res, 200, { ok: true, sessions });
+        }
+
+        // 2b-market-sync. Full·Tek Market Cloud MDM & Stock Sync (Articles, Familles, Lots, BR, Stock)
+        if (req.method === 'GET' && p === '/api/pos/market/state') {
+          ensureMarketMdmStateTable(database);
+          const row = database
+            .prepare('SELECT payload_json, rev, updated_by, updated_at FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
+            .get(currentTenant.id);
+          if (!row || !row.payload_json) {
+            return sendJson(res, 200, { ok: true, hasData: false, rev: 0, payload: null });
+          }
+          let payload = null;
+          try {
+            payload = JSON.parse(row.payload_json);
+          } catch {
+            payload = null;
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            hasData: Boolean(payload && typeof payload === 'object'),
+            rev: Number(row.rev || 1),
+            updatedBy: row.updated_by || '',
+            updatedAt: row.updated_at || '',
+            payload,
+          });
+        }
+
+        if ((req.method === 'POST' || req.method === 'PUT') && p === '/api/pos/market/state') {
+          ensureMarketMdmStateTable(database);
+          const b = (await readJsonBody(req, 6 * 1024 * 1024)) || {};
+          const payload = b.payload && typeof b.payload === 'object' ? b.payload : null;
+          if (!payload) {
+            return sendJson(res, 400, { error: 'payload objet requis' });
+          }
+          const updatedBy = String(b.terminalName || b.deviceId || 'POS Market').trim().slice(0, 120);
+          const nowIso = new Date().toISOString();
+          const serialized = JSON.stringify(payload);
+          const existing = database
+            .prepare('SELECT rev FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
+            .get(currentTenant.id);
+          const nextRev = existing ? Number(existing.rev || 1) + 1 : 1;
+          if (existing) {
+            database
+              .prepare(`
+                UPDATE market_mdm_state
+                SET payload_json = ?, rev = ?, updated_by = ?, updated_at = ?
+                WHERE tenant_id = ?
+              `)
+              .run(serialized, nextRev, updatedBy, nowIso, currentTenant.id);
+          } else {
+            database
+              .prepare(`
+                INSERT INTO market_mdm_state (tenant_id, payload_json, rev, updated_by, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+              `)
+              .run(currentTenant.id, serialized, nextRev, updatedBy, nowIso);
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            rev: nextRev,
+            updatedAt: nowIso,
+            bytes: serialized.length,
+          });
         }
       }
 

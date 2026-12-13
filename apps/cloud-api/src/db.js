@@ -1234,6 +1234,14 @@ function initSchema(database) {
     );
     CREATE INDEX IF NOT EXISTS idx_active_pos_sessions_tenant_seen
       ON active_pos_sessions(tenant_id, last_seen_at);
+
+    CREATE TABLE IF NOT EXISTS market_mdm_state (
+      tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      rev INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
   `);
 }
 

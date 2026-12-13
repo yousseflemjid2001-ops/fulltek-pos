@@ -132,6 +132,8 @@ class PosStore extends ChangeNotifier {
   // ── Single-Session Anti-Concurrent Login Lock (Multi-PC & Multi-Tab) ──
   String? _sessionDeviceIdCache;
   Timer? _sessionHeartbeatTimer;
+  Timer? _marketCloudPushDebounce;
+  bool _marketCloudSyncInFlight = false;
   String? _activeSessionKey;
   String? sessionLockNotice;
   bool lastLoginWasSessionConflict = false;
@@ -385,6 +387,72 @@ class PosStore extends ChangeNotifier {
     }
   }
 
+  void _scheduleMarketCloudPush() {
+    if (!_enablePersistence) return;
+    final jwt = cloudJwtToken;
+    if (jwt == null || jwt.isEmpty || accountOffline) return;
+    if (tenantModule != 'market' &&
+        !Uri.base.host.toLowerCase().contains('market.')) {
+      return;
+    }
+    _marketCloudPushDebounce?.cancel();
+    _marketCloudPushDebounce = Timer(
+      const Duration(milliseconds: 1200),
+      () => pushMarketCloudState(),
+    );
+  }
+
+  Future<bool> pushMarketCloudState() async {
+    final jwt = cloudJwtToken;
+    if (jwt == null || jwt.isEmpty || accountOffline) return false;
+    if (_marketCloudSyncInFlight) return false;
+    _marketCloudSyncInFlight = true;
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/market/state',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({
+          'deviceId': sessionDeviceId,
+          'terminalName': posTerminalName,
+          'payload': market.exportSnapshot(),
+        }),
+      );
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    } finally {
+      _marketCloudSyncInFlight = false;
+    }
+  }
+
+  Future<void> fetchMarketCloudState() async {
+    final jwt = cloudJwtToken;
+    if (jwt == null || jwt.isEmpty || accountOffline) return;
+    try {
+      final res = await _httpRequest(
+        'GET',
+        '$apiBaseUrl/api/pos/market/state',
+        headers: {'Authorization': 'Bearer $jwt'},
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      final d = jsonDecode(res.body);
+      if (d is! Map) return;
+      if (d['hasData'] == true && d['payload'] is Map) {
+        market.importSnapshot(
+          Map<String, dynamic>.from(d['payload'] as Map),
+          notify: true,
+        );
+      } else if (market.hasLocalSavedData) {
+        // First time syncing this Market tenant to Cloud: upload existing local articles/stock
+        await pushMarketCloudState();
+      }
+    } catch (_) {}
+  }
+
   Future<void> _verifyRestoredSession() async {
     final staffNow = _currentStaff;
     if (staffNow == null) return;
@@ -536,6 +604,7 @@ class PosStore extends ChangeNotifier {
   PosStore({HttpBridgeFn? httpRequest, bool? enablePersistence})
       : _httpRequest = httpRequest ?? httpBridgeRequest,
         _enablePersistence = enablePersistence ?? (kIsWeb || kOfflineOnlyMode) {
+    market.onLocalChange = _scheduleMarketCloudPush;
     _initSystemProfiles();
     deliveryZones = List<DeliveryZone>.from(DeliveryZone.nouakchottPresets);
     if (_enablePersistence) {
@@ -557,6 +626,10 @@ class PosStore extends ChangeNotifier {
           cloudJwtToken!.isNotEmpty &&
           !accountOffline) {
         Future.microtask(_fetchErpFinancialStateFromCloud);
+        if (tenantModule == 'market' ||
+            Uri.base.host.toLowerCase().contains('market.')) {
+          Future.microtask(fetchMarketCloudState);
+        }
       }
       Future.microtask(restorePrinterConfigFromBridge);
       if (kOfflineOnlyMode && !accountLoggedIn) {
@@ -2416,6 +2489,9 @@ class PosStore extends ChangeNotifier {
       _restorePayrollTransactions();
       _restoreDeliveryDrivers();
       await fetchCloudCatalog();
+      if (mod == 'market' || isMarketHost) {
+        await fetchMarketCloudState();
+      }
       notifyListeners();
       return null;
     } catch (_) {
@@ -15897,6 +15973,7 @@ TOTAL TEST :                     250 MRU
   @override
   void dispose() {
     _sessionHeartbeatTimer?.cancel();
+    _marketCloudPushDebounce?.cancel();
     _stopLanRelayPolling();
     _livePushDebounceTimer?.cancel();
     _cloudAutoSyncTimer?.cancel();
