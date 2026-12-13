@@ -10286,6 +10286,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     final lineQtyCtrl = TextEditingController(text: '1');
     final lineCostCtrl = TextEditingController(text: '150');
     final lineTotalCtrl = TextEditingController();
+    final lineLotCtrl = TextEditingController();
+    final lineExpiryCtrl = TextEditingController();
+    final lineLotMeta = <({String lotNumber, DateTime? expiryDate})>[];
     final lineQtyFocus = FocusNode();
     final lineCostFocus = FocusNode();
     final lineTotalFocus = FocusNode();
@@ -10910,7 +10913,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                     qty: q,
                                     unitCostMru: c,
                                   ));
+                                  while (lineLotMeta.length < lines.length - 1) {
+                                    lineLotMeta.add((lotNumber: '', expiryDate: null));
+                                  }
+                                  lineLotMeta.add((
+                                    lotNumber: lineLotCtrl.text.trim(),
+                                    expiryDate: DateTime.tryParse(lineExpiryCtrl.text.trim()),
+                                  ));
                                   lineTotalCtrl.clear();
+                                  lineLotCtrl.clear();
+                                  lineExpiryCtrl.clear();
                                   lineQtyCtrl.text = '1';
                                   purScanMsg =
                                       '✅ Ajouté : ${q.toStringAsFixed(q % 1 == 0 ? 0 : 2)}× ${ing.nameFr} — prêt pour article suivant';
@@ -10971,7 +10983,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                     qty: q,
                                     unitCostMru: c,
                                   ));
+                                  while (lineLotMeta.length < lines.length - 1) {
+                                    lineLotMeta.add((lotNumber: '', expiryDate: null));
+                                  }
+                                  lineLotMeta.add((
+                                    lotNumber: lineLotCtrl.text.trim(),
+                                    expiryDate: DateTime.tryParse(lineExpiryCtrl.text.trim()),
+                                  ));
                                   lineTotalCtrl.clear();
+                                  lineLotCtrl.clear();
+                                  lineExpiryCtrl.clear();
                                   lineQtyCtrl.text = '1';
                                   purScanMsg =
                                       '✅ Ajouté : ${q.toStringAsFixed(q % 1 == 0 ? 0 : 2)}× ${ing.nameFr} — prêt pour article suivant';
@@ -11017,9 +11038,66 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                   qty: q,
                                   unitCostMru: c,
                                 ));
+                                while (lineLotMeta.length < lines.length - 1) {
+                                  lineLotMeta.add((lotNumber: '', expiryDate: null));
+                                }
+                                lineLotMeta.add((
+                                  lotNumber: lineLotCtrl.text.trim(),
+                                  expiryDate: DateTime.tryParse(lineExpiryCtrl.text.trim()),
+                                ));
                                 lineTotalCtrl.clear();
+                                lineLotCtrl.clear();
+                                lineExpiryCtrl.clear();
                               });
                             },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: lineLotCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'N° Lot (optionnel)',
+                                hintText: 'ex: LOT-26A',
+                                prefixIcon: Icon(Icons.qr_code_2_rounded, size: 17),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: lineExpiryCtrl,
+                              decoration: InputDecoration(
+                                labelText: 'Date d’expiration / DLC (AAAA-MM-JJ)',
+                                hintText: 'ex: 2027-06-30',
+                                prefixIcon: const Icon(Icons.event_available_rounded, size: 17),
+                                isDense: true,
+                                suffixIcon: IconButton(
+                                  tooltip: 'Choisir sur le calendrier',
+                                  icon: const Icon(Icons.calendar_month_rounded, size: 18),
+                                  onPressed: () async {
+                                    final now = DateTime.now();
+                                    final picked = await showDatePicker(
+                                      context: ctx,
+                                      initialDate: DateTime.tryParse(lineExpiryCtrl.text.trim()) ??
+                                          now.add(const Duration(days: 90)),
+                                      firstDate: DateTime(now.year - 1),
+                                      lastDate: DateTime(now.year + 10),
+                                    );
+                                    if (picked != null) {
+                                      setD(() {
+                                        lineExpiryCtrl.text =
+                                            '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                                      });
+                                    }
+                                  },
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -11037,11 +11115,20 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           runSpacing: 4,
                           children: List.generate(lines.length, (i) {
                             final l = lines[i];
+                            final meta = i < lineLotMeta.length
+                                ? lineLotMeta[i]
+                                : (lotNumber: '', expiryDate: null);
+                            final dlcTag = meta.expiryDate != null
+                                ? ' · 📅 DLC ${meta.expiryDate!.day.toString().padLeft(2, '0')}/${meta.expiryDate!.month.toString().padLeft(2, '0')}/${meta.expiryDate!.year}'
+                                : '';
+                            final lotTag = meta.lotNumber.isNotEmpty
+                                ? ' · Lot ${meta.lotNumber}'
+                                : '';
                             return InputChip(
                               avatar: const Icon(Icons.edit_rounded, size: 14),
                               tooltip: 'Cliquer pour modifier Qté / Coût',
                               label: Text(
-                                '${l.name}: ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(2)} = ${l.lineTotalMru.toStringAsFixed(0)} MRU',
+                                '${l.name}: ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(2)} = ${l.lineTotalMru.toStringAsFixed(0)} MRU$lotTag$dlcTag',
                                 style: const TextStyle(fontSize: 11.5),
                               ),
                               onPressed: () async {
@@ -11442,16 +11529,22 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 ? 'CREDIT_401'
                                 : payMethod,
                             staffName: store.currentStaff?.name ?? 'Gérant',
-                            lines: lines
-                                .map((l) => MarketGoodsReceiptLine(
-                                      articleId: l.ingredientId,
-                                      articleName: l.name,
-                                      uomLabel: l.unit,
-                                      conversionFactor: 1.0,
-                                      qtyUom: l.qty,
-                                      unitCostUomHtMru: l.unitCostMru,
-                                    ))
-                                .toList(),
+                            lines: List.generate(lines.length, (i) {
+                              final l = lines[i];
+                              final meta = i < lineLotMeta.length
+                                  ? lineLotMeta[i]
+                                  : (lotNumber: '', expiryDate: null);
+                              return MarketGoodsReceiptLine(
+                                articleId: l.ingredientId,
+                                articleName: l.name,
+                                uomLabel: l.unit,
+                                conversionFactor: 1.0,
+                                qtyUom: l.qty,
+                                unitCostUomHtMru: l.unitCostMru,
+                                lotNumber: meta.lotNumber,
+                                expiryDate: meta.expiryDate,
+                              );
+                            }),
                           );
                         }
                         if (resumeDraft != null) {
@@ -11489,6 +11582,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     lineQtyCtrl.dispose();
     lineCostCtrl.dispose();
     lineTotalCtrl.dispose();
+    lineLotCtrl.dispose();
+    lineExpiryCtrl.dispose();
     purScanCtrl.dispose();
     purSearchCtrl.dispose();
     purScanFocus.dispose();
