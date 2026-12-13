@@ -14,6 +14,7 @@ import '../widgets/fulltek_logo.dart';
 import '../widgets/owner_notifications_widget.dart';
 import '../widgets/payment_receipt_dialog.dart';
 import '../widgets/pricing_assistants.dart';
+import '../widgets/touch_keyboard.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 import 'accounting_capital_panel.dart';
 import 'accounting_suite_panel.dart';
@@ -66,6 +67,8 @@ class BackOfficeScreen extends StatefulWidget {
 class _BackOfficeScreenState extends State<BackOfficeScreen> {
   int _sectionIndex = 0;
   String? _appliedInitialSectionId;
+  bool _prevTouchKbAutoOpen = false;
+  bool _boTouchKbEnabled = false;
   String _salesQuery = '';
   int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto, 3 = Mouvements & Retours Stock
   int _financeSubTab = 0; // 0 = Comptes Tiers (411/401), 1 = Paie & Prêts (421)
@@ -181,7 +184,16 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   @override
   void initState() {
     super.initState();
+    _prevTouchKbAutoOpen = TouchKeyboardController.instance.autoOpenEnabled;
+    TouchKeyboardController.instance.setAutoOpen(false);
+    TouchKeyboardController.instance.hide();
     Future.microtask(() => widget.store.fetchBackOfficeData());
+  }
+
+  @override
+  void dispose() {
+    TouchKeyboardController.instance.setAutoOpen(_prevTouchKbAutoOpen);
+    super.dispose();
   }
 
   void _toast(String msg, {bool isError = false}) {
@@ -847,6 +859,25 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                   child: OwnerNotificationBellButton(store: store),
                 ),
                 const SizedBox(width: 4),
+                IconButton(
+                  tooltip: _boTouchKbEnabled
+                      ? 'Désactiver le clavier tactile (optionnel)'
+                      : 'Activer le clavier tactile (dépannage)',
+                  onPressed: () {
+                    setState(() => _boTouchKbEnabled = !_boTouchKbEnabled);
+                    TouchKeyboardController.instance
+                        .setAutoOpen(_boTouchKbEnabled);
+                    if (_boTouchKbEnabled) {
+                      TouchKeyboardController.instance.openForCurrentFocus();
+                    } else {
+                      TouchKeyboardController.instance.hide();
+                    }
+                  },
+                  icon: Icon(
+                    Icons.keyboard_alt_outlined,
+                    color: _boTouchKbEnabled ? const Color(0xFF10B981) : p.textMuted,
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Synchroniser avec le serveur',
                   onPressed: () {
