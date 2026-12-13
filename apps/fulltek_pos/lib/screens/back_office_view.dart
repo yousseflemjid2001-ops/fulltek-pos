@@ -298,14 +298,34 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           // 3. CATALOGUE, STOCK & ACHATS
           if (isMarketMode)
             (
+              id: 'market_families',
+              categoryKey: 'stock',
+              label: tr('Familles, Rayons & Marques', 'العائلات والأقسام والماركات', 'Families, Aisles & Brands'),
+              icon: Icons.account_tree_rounded,
+              permission: PosPermission.boMenuStock,
+              view: Padding(
+                padding: const EdgeInsets.all(16),
+                child: MarketCatalogView(
+                  key: const ValueKey('mkt_cat_families'),
+                  store: store,
+                  initialTab: 1,
+                ),
+              ),
+            ),
+          if (isMarketMode)
+            (
               id: 'market_mdm',
               categoryKey: 'stock',
-              label: tr('Rayons, Familles & Articles Pro', 'الأقسام والمنتجات (سوبرماركت)', 'Aisles, Categories & Products Pro'),
+              label: tr('Articles Pro (Catalogue)', 'المنتجات (سوبرماركت)', 'Products Catalog Pro'),
               icon: Icons.storefront_rounded,
               permission: PosPermission.boMenuStock,
               view: Padding(
                 padding: const EdgeInsets.all(16),
-                child: MarketCatalogView(store: store),
+                child: MarketCatalogView(
+                  key: const ValueKey('mkt_cat_articles'),
+                  store: store,
+                  initialTab: 0,
+                ),
               ),
             ),
           if (!isMarketMode)

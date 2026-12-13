@@ -11,14 +11,19 @@ import '../widgets/pricing_assistants.dart';
 /// & Étape 2 (Fiche Article Supermarché Pro MDM en 5 Onglets).
 class MarketCatalogView extends StatefulWidget {
   final PosStore store;
-  const MarketCatalogView({super.key, required this.store});
+  final int initialTab; // 1 = Familles/Rayons/Marques (en premier), 0 = Articles Pro
+  const MarketCatalogView({
+    super.key,
+    required this.store,
+    this.initialTab = 1,
+  });
 
   @override
   State<MarketCatalogView> createState() => _MarketCatalogViewState();
 }
 
 class _MarketCatalogViewState extends State<MarketCatalogView> {
-  int _topTab = 0; // 0 = Articles MDM Pro, 1 = Rayons/Familles/Marques/TVA
+  late int _topTab; // 1 = Familles/Rayons/Marques, 0 = Articles MDM Pro
   String _search = '';
   String _filterRayonId = 'ALL';
   String _filterBrandId = 'ALL';
@@ -33,6 +38,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
   @override
   void initState() {
     super.initState();
+    _topTab = widget.initialTab;
     _mkt.bindTenant(widget.store.tenantCode);
     _mkt.addListener(_onChanged);
     if (_mkt.rayons.isNotEmpty) {
@@ -93,15 +99,15 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
               showSelectedIcon: false,
               segments: [
                 ButtonSegment(
-                  value: 0,
-                  icon: const Icon(Icons.inventory_2_rounded, size: 16),
-                  label: Text('Articles (${_mkt.articles.length})'),
-                ),
-                ButtonSegment(
                   value: 1,
                   icon: const Icon(Icons.account_tree_rounded, size: 16),
                   label: Text(
-                      'Rayons & Marques (${_mkt.rayons.length} · ${_mkt.brands.length})'),
+                      'Familles & Rayons (${_mkt.rayons.length} R · ${_mkt.taxonomy.where((t) => t.level == 2).length} F)'),
+                ),
+                ButtonSegment(
+                  value: 0,
+                  icon: const Icon(Icons.inventory_2_rounded, size: 16),
+                  label: Text('Articles (${_mkt.articles.length})'),
                 ),
               ],
               selected: {_topTab},
