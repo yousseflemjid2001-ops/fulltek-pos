@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
@@ -39,6 +40,191 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
   String _center(String s) {
     if (s.length >= 36) return s;
     return '${' ' * ((36 - s.length) ~/ 2)}$s';
+  }
+
+  String _modeLabel(String mode) => switch (mode) {
+        'CUSTOMER_PAYS' => 'Payé par Client',
+        'BOTH' => 'Mixte (Restaurant & Client)',
+        _ => 'Payé par Restaurant',
+      };
+
+  Color _modeColor(String mode) => switch (mode) {
+        'CUSTOMER_PAYS' => const Color(0xFF0284C7),
+        'BOTH' => const Color(0xFFD97706),
+        _ => const Color(0xFF7C3AED),
+      };
+
+  void _exportCsv({
+    required String dateIso,
+    required List<
+            ({
+              String name,
+              String phone,
+              String mode,
+              List<PosOrder> orders,
+              double totalSales,
+              double totalFees,
+              double paidOut,
+            })>
+        rows,
+  }) {
+    final buf = StringBuffer('\uFEFF');
+    buf.writeln(
+        'Date;Livreur;Telephone;Mode Reglement;Nb Livraisons;CA Livre (MRU);Frais Livraison (MRU);Deja Regle (MRU);Net a Regler (MRU)');
+    int sumOrders = 0;
+    double sumSales = 0, sumFees = 0, sumPaid = 0, sumDue = 0;
+    for (final r in rows) {
+      final due = (r.totalFees - r.paidOut).clamp(0.0, 1e12);
+      sumOrders += r.orders.length;
+      sumSales += r.totalSales;
+      sumFees += r.totalFees;
+      sumPaid += r.paidOut;
+      sumDue += due;
+      buf.writeln(
+          '$dateIso;"${r.name.replaceAll('"', "'")}";"${r.phone}";"${_modeLabel(r.mode)}";${r.orders.length};${r.totalSales.toStringAsFixed(0)};${r.totalFees.toStringAsFixed(0)};${r.paidOut.toStringAsFixed(0)};${due.toStringAsFixed(0)}');
+    }
+    buf.writeln(
+        '$dateIso;TOTAL GLOBAL;;; $sumOrders;${sumSales.toStringAsFixed(0)};${sumFees.toStringAsFixed(0)};${sumPaid.toStringAsFixed(0)};${sumDue.toStringAsFixed(0)}');
+    downloadTextFile('etat_livreurs_$dateIso.csv', buf.toString());
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF059669),
+          content: Text('📊 Export Excel / CSV téléchargé : etat_livreurs_$dateIso.csv'),
+        ),
+      );
+    }
+  }
+
+  void _exportPdfA4({
+    required String dateIso,
+    required List<
+            ({
+              String name,
+              String phone,
+              String mode,
+              List<PosOrder> orders,
+              double totalSales,
+              double totalFees,
+              double paidOut,
+            })>
+        rows,
+  }) {
+    int sumOrders = 0;
+    double sumSales = 0, sumFees = 0, sumPaid = 0, sumDue = 0;
+    final trs = StringBuffer();
+    for (final r in rows) {
+      final due = (r.totalFees - r.paidOut).clamp(0.0, 1e12);
+      sumOrders += r.orders.length;
+      sumSales += r.totalSales;
+      sumFees += r.totalFees;
+      sumPaid += r.paidOut;
+      sumDue += due;
+      trs.writeln('''
+        <tr>
+          <td><strong>${r.name}</strong>${r.phone.isNotEmpty ? '<br/><small style="color:#64748B">${r.phone}</small>' : ''}</td>
+          <td>${_modeLabel(r.mode)}</td>
+          <td style="text-align:center;font-weight:700;">${r.orders.length}</td>
+          <td style="text-align:right;">${r.totalSales.toStringAsFixed(0)} MRU</td>
+          <td style="text-align:right;font-weight:700;">${r.totalFees.toStringAsFixed(0)} MRU</td>
+          <td style="text-align:right;color:#059669;">${r.paidOut.toStringAsFixed(0)} MRU</td>
+          <td style="text-align:right;font-weight:800;color:${due > 0 ? '#D97706' : '#059669'};">${due.toStringAsFixed(0)} MRU</td>
+        </tr>
+      ''');
+    }
+    final html = '''
+      <div style="font-family:Arial,sans-serif;padding:8px;">
+        <h2 style="margin:0 0 4px 0;color:#0F172A;">${widget.store.tenantName} — État Quotidien des Livreurs</h2>
+        <p style="margin:0 0 14px 0;color:#475569;font-size:13px;">Date : <strong>$dateIso</strong> · Total livraisons : <strong>$sumOrders</strong></p>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+          <thead>
+            <tr style="background:#0F172A;color:#fff;">
+              <th style="padding:8px;text-align:left;">Livreur</th>
+              <th style="padding:8px;text-align:left;">Mode</th>
+              <th style="padding:8px;text-align:center;">Livr.</th>
+              <th style="padding:8px;text-align:right;">CA Livré</th>
+              <th style="padding:8px;text-align:right;">Frais Totaux</th>
+              <th style="padding:8px;text-align:right;">Déjà Réglé</th>
+              <th style="padding:8px;text-align:right;">Net à Régler</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${trs.toString()}
+            <tr style="background:#F1F5F9;font-weight:800;border-top:2px solid #0F172A;">
+              <td style="padding:9px;" colspan="2">TOTAL GLOBAL</td>
+              <td style="padding:9px;text-align:center;">$sumOrders</td>
+              <td style="padding:9px;text-align:right;">${sumSales.toStringAsFixed(0)} MRU</td>
+              <td style="padding:9px;text-align:right;">${sumFees.toStringAsFixed(0)} MRU</td>
+              <td style="padding:9px;text-align:right;color:#059669;">${sumPaid.toStringAsFixed(0)} MRU</td>
+              <td style="padding:9px;text-align:right;color:#D97706;">${sumDue.toStringAsFixed(0)} MRU</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    ''';
+    printReportA4Html('État Quotidien Livreurs ($dateIso)', html);
+  }
+
+  void _shareWhatsAppGlobal({
+    required String dateIso,
+    required List<
+            ({
+              String name,
+              String phone,
+              String mode,
+              List<PosOrder> orders,
+              double totalSales,
+              double totalFees,
+              double paidOut,
+            })>
+        rows,
+  }) {
+    final buf = StringBuffer()
+      ..writeln('🛵 *${widget.store.tenantName} — État Quotidien Livreurs*')
+      ..writeln('📅 Date : $dateIso')
+      ..writeln('────────────────────');
+    double sumFees = 0, sumPaid = 0, sumDue = 0;
+    for (final r in rows) {
+      final due = (r.totalFees - r.paidOut).clamp(0.0, 1e12);
+      sumFees += r.totalFees;
+      sumPaid += r.paidOut;
+      sumDue += due;
+      buf.writeln(
+          '• *${r.name}* (${_modeLabel(r.mode)}) : ${r.orders.length} livr. | Frais ${r.totalFees.toStringAsFixed(0)} MRU | Réglé ${r.paidOut.toStringAsFixed(0)} | *Net ${due.toStringAsFixed(0)} MRU*');
+    }
+    buf
+      ..writeln('────────────────────')
+      ..writeln(
+          '💰 *Total Frais :* ${sumFees.toStringAsFixed(0)} MRU\n✅ *Déjà Réglé :* ${sumPaid.toStringAsFixed(0)} MRU\n⏳ *Reste à Régler :* ${sumDue.toStringAsFixed(0)} MRU');
+    openExternalUrl(
+        'https://wa.me/?text=${Uri.encodeComponent(buf.toString())}');
+  }
+
+  void _shareWhatsAppDriver({
+    required String dateIso,
+    required String driverName,
+    required String phone,
+    required String mode,
+    required int ordersCount,
+    required double totalSales,
+    required double totalFees,
+    required double paidOut,
+  }) {
+    final due = (totalFees - paidOut).clamp(0.0, 1e12);
+    final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    final msg = [
+      '🛵 *${widget.store.tenantName} — État Livreur*',
+      '👤 Livreur : *$driverName*',
+      '📅 Date : $dateIso',
+      '📋 Mode : ${_modeLabel(mode)}',
+      '📦 Livraisons : $ordersCount',
+      '🧾 CA Livré : ${totalSales.toStringAsFixed(0)} MRU',
+      '💵 Total Frais : ${totalFees.toStringAsFixed(0)} MRU',
+      '✅ Déjà Réglé : ${paidOut.toStringAsFixed(0)} MRU',
+      '💰 *Net à Régler : ${due.toStringAsFixed(0)} MRU*',
+    ].join('\n');
+    final prefix = digits.isNotEmpty ? 'https://wa.me/$digits' : 'https://wa.me/';
+    openExternalUrl('$prefix?text=${Uri.encodeComponent(msg)}');
   }
 
   Future<void> _printDriverSlip({
@@ -421,6 +607,20 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                       ),
                       onSelected: (_) => setD(() => mode = 'CUSTOMER_PAYS'),
                     ),
+                    ChoiceChip(
+                      showCheckmark: false,
+                      selected: mode == 'BOTH',
+                      selectedColor: const Color(0xFFD97706),
+                      label: Text(
+                        'Mixte (Restaurant & Client selon commande)',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: mode == 'BOTH' ? Colors.white : p.textPrimary,
+                        ),
+                      ),
+                      onSelected: (_) => setD(() => mode = 'BOTH'),
+                    ),
                   ],
                 ),
               ],
@@ -601,19 +801,59 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                   label: Text(dateIso),
                 ),
                 const Spacer(),
-                _kpiPill('Livraisons', '$grandOrders', p.primary, p),
+                OutlinedButton.icon(
+                  onPressed: rows.isEmpty
+                      ? null
+                      : () => _exportCsv(dateIso: dateIso, rows: rows),
+                  icon: const Icon(Icons.table_chart_rounded,
+                      size: 15, color: Color(0xFF059669)),
+                  label: const Text('Excel / CSV'),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton.icon(
+                  onPressed: rows.isEmpty
+                      ? null
+                      : () => _exportPdfA4(dateIso: dateIso, rows: rows),
+                  icon: const Icon(Icons.picture_as_pdf_rounded,
+                      size: 15, color: Color(0xFFDC2626)),
+                  label: const Text('PDF'),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton.icon(
+                  onPressed: rows.isEmpty
+                      ? null
+                      : () => _shareWhatsAppGlobal(
+                            dateIso: dateIso,
+                            rows: rows,
+                          ),
+                  icon: const Icon(Icons.chat_rounded,
+                      size: 15, color: Color(0xFF16A34A)),
+                  label: const Text('WhatsApp'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                    child: _kpiPill('Livraisons', '$grandOrders', p.primary, p)),
                 const SizedBox(width: 8),
-                _kpiPill('Frais Totaux', '${grandFees.toStringAsFixed(0)} MRU',
-                    const Color(0xFF0EA5E9), p),
+                Expanded(
+                    child: _kpiPill('Frais Totaux',
+                        '${grandFees.toStringAsFixed(0)} MRU',
+                        const Color(0xFF0EA5E9), p)),
                 const SizedBox(width: 8),
-                _kpiPill('Déjà Réglé', '${grandPaid.toStringAsFixed(0)} MRU',
-                    const Color(0xFF10B981), p),
+                Expanded(
+                    child: _kpiPill('Déjà Réglé',
+                        '${grandPaid.toStringAsFixed(0)} MRU',
+                        const Color(0xFF10B981), p)),
                 const SizedBox(width: 8),
-                _kpiPill(
-                    'Reste à Régler',
-                    '${grandRemaining.toStringAsFixed(0)} MRU',
-                    const Color(0xFFF59E0B),
-                    p),
+                Expanded(
+                    child: _kpiPill(
+                        'Reste à Régler',
+                        '${grandRemaining.toStringAsFixed(0)} MRU',
+                        const Color(0xFFF59E0B),
+                        p)),
               ],
             ),
             const SizedBox(height: 12),
@@ -632,7 +872,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                         final r = rows[idx];
                         final due =
                             (r.totalFees - r.paidOut).clamp(0.0, 1e12);
-                        final isRestoPays = r.mode == 'RESTAURANT_PAYS';
+                        final modeCol = _modeColor(r.mode);
                         return Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -670,23 +910,17 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                                           padding: const EdgeInsets.symmetric(
                                               horizontal: 8, vertical: 2),
                                           decoration: BoxDecoration(
-                                            color: (isRestoPays
-                                                    ? const Color(0xFF7C3AED)
-                                                    : const Color(0xFF0EA5E9))
-                                                .withValues(alpha: 0.14),
+                                            color: modeCol.withValues(
+                                                alpha: 0.14),
                                             borderRadius:
                                                 BorderRadius.circular(999),
                                           ),
                                           child: Text(
-                                            isRestoPays
-                                                ? 'Payé par Restaurant'
-                                                : 'Payé par Client',
+                                            _modeLabel(r.mode),
                                             style: TextStyle(
                                               fontSize: 10.5,
                                               fontWeight: FontWeight.w800,
-                                              color: isRestoPays
-                                                  ? const Color(0xFF7C3AED)
-                                                  : const Color(0xFF0284C7),
+                                              color: modeCol,
                                             ),
                                           ),
                                         ),
@@ -721,7 +955,22 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                                           fontSize: 10.5, color: p.textMuted)),
                                 ],
                               ),
-                              const SizedBox(width: 12),
+                              const SizedBox(width: 10),
+                              IconButton(
+                                tooltip: 'Envoyer état par WhatsApp',
+                                onPressed: () => _shareWhatsAppDriver(
+                                  dateIso: dateIso,
+                                  driverName: r.name,
+                                  phone: r.phone,
+                                  mode: r.mode,
+                                  ordersCount: r.orders.length,
+                                  totalSales: r.totalSales,
+                                  totalFees: r.totalFees,
+                                  paidOut: r.paidOut,
+                                ),
+                                icon: const Icon(Icons.chat_rounded,
+                                    color: Color(0xFF16A34A), size: 20),
+                              ),
                               OutlinedButton.icon(
                                 onPressed: () => _printDriverSlip(
                                   driverName: r.name,
@@ -730,9 +979,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                                   totalOrdersMru: r.totalSales,
                                   totalFeesMru: r.totalFees,
                                   alreadyPaidMru: r.paidOut,
-                                  modeLabel: isRestoPays
-                                      ? 'Restaurant'
-                                      : 'Client direct',
+                                  modeLabel: _modeLabel(r.mode),
                                 ),
                                 icon: const Icon(Icons.print_rounded, size: 16),
                                 label: const Text('Imprimer'),
@@ -774,9 +1021,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                       separatorBuilder: (_, __) => const SizedBox(height: 8),
                       itemBuilder: (_, idx) {
                         final d = store.deliveryDrivers[idx];
-                        final isRestoPays =
-                            store.driverPaymentModeFor(d.name) ==
-                                'RESTAURANT_PAYS';
+                        final drvMode = store.driverPaymentModeFor(d.name);
                         return Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 10),
@@ -802,13 +1047,59 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                                           color: p.textPrimary),
                                     ),
                                     Text(
-                                      '${d.phone} · ${d.vehicle} · ${isRestoPays ? 'Payé par le Restaurant (Fin de journée)' : 'Payé directement par le Client'}',
+                                      '${d.phone} · ${d.vehicle} · ${_modeLabel(drvMode)}',
                                       style: TextStyle(
                                           fontSize: 12, color: p.textMuted),
                                     ),
                                   ],
                                 ),
                               ),
+                              PopupMenuButton<String>(
+                                tooltip: 'Changer mode de paiement',
+                                onSelected: (m) =>
+                                    store.setDriverPaymentMode(d.name, m),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'RESTAURANT_PAYS',
+                                    child: Text('Payé par Restaurant'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'CUSTOMER_PAYS',
+                                    child: Text('Payé par Client'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'BOTH',
+                                    child: Text('Mixte (Restaurant & Client)'),
+                                  ),
+                                ],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: _modeColor(drvMode)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        _modeLabel(drvMode),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: _modeColor(drvMode),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(Icons.arrow_drop_down_rounded,
+                                          size: 16,
+                                          color: _modeColor(drvMode)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
                               IconButton(
                                 tooltip: 'Supprimer',
                                 onPressed: () =>
