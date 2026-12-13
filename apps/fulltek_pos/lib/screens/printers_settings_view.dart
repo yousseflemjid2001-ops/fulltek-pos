@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/export_helper.dart';
 import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
@@ -21,6 +22,8 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
   final Map<String, TextEditingController> _targetCtrls = {};
   final Map<String, TextEditingController> _portCtrls = {};
   late final TextEditingController _lanUrlCtrl;
+  final ScrollController _tab0Scroll = ScrollController();
+  final ScrollController _tab1Scroll = ScrollController();
 
   TextEditingController _targetCtrlFor(String k) {
     return _targetCtrls.putIfAbsent(k, () {
@@ -143,6 +146,8 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
   @override
   void dispose() {
     _lanUrlCtrl.dispose();
+    _tab0Scroll.dispose();
+    _tab1Scroll.dispose();
     for (final c in _targetCtrls.values) {
       c.dispose();
     }
@@ -303,7 +308,65 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
         final p = FullTekThemes.paletteOf(context);
         final installerUrl = '${store.apiBaseUrl}/public/print-bridge/install.bat';
 
-        return Padding(
+        ScrollController activeScroll() =>
+            _sectionTab == 0 ? _tab0Scroll : _tab1Scroll;
+
+        void scrollBy(double delta) {
+          final sc = activeScroll();
+          if (!sc.hasClients) return;
+          final target =
+              (sc.offset + delta).clamp(0.0, sc.position.maxScrollExtent);
+          sc.animateTo(
+            target,
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOut,
+          );
+        }
+
+        return Focus(
+          onKeyEvent: (_, ev) {
+            if (ev is! KeyDownEvent && ev is! KeyRepeatEvent) {
+              return KeyEventResult.ignored;
+            }
+            final primary = FocusManager.instance.primaryFocus;
+            final fCtx = primary?.context;
+            final editing = fCtx != null &&
+                (fCtx.widget is EditableText ||
+                    fCtx.findAncestorWidgetOfExactType<EditableText>() != null);
+            if (editing) return KeyEventResult.ignored;
+            final lk = ev.logicalKey;
+            final pk = ev.physicalKey;
+            if (lk == LogicalKeyboardKey.arrowDown ||
+                pk == PhysicalKeyboardKey.arrowDown) {
+              scrollBy(140);
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.arrowUp ||
+                pk == PhysicalKeyboardKey.arrowUp) {
+              scrollBy(-140);
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.pageDown ||
+                pk == PhysicalKeyboardKey.pageDown) {
+              scrollBy(420);
+              return KeyEventResult.handled;
+            }
+            if (lk == LogicalKeyboardKey.pageUp ||
+                pk == PhysicalKeyboardKey.pageUp) {
+              scrollBy(-420);
+              return KeyEventResult.handled;
+            }
+            if (ev is KeyDownEvent &&
+                (lk == LogicalKeyboardKey.arrowRight ||
+                    pk == PhysicalKeyboardKey.arrowRight ||
+                    lk == LogicalKeyboardKey.arrowLeft ||
+                    pk == PhysicalKeyboardKey.arrowLeft)) {
+              setState(() => _sectionTab = _sectionTab == 0 ? 1 : 0);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -330,8 +393,14 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
               const SizedBox(height: 12),
               if (_sectionTab == 1)
                 Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
+                  child: Scrollbar(
+                    controller: _tab1Scroll,
+                    thumbVisibility: true,
+                    interactive: true,
+                    child: SingleChildScrollView(
+                      controller: _tab1Scroll,
+                      padding: const EdgeInsets.only(right: 10, bottom: 20),
+                      child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Container(
@@ -841,8 +910,20 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                       ],
                     ),
                   ),
+                  ),
                 )
-              else ...[
+              else
+                Expanded(
+                  child: Scrollbar(
+                    controller: _tab0Scroll,
+                    thumbVisibility: true,
+                    interactive: true,
+                    child: SingleChildScrollView(
+                      controller: _tab0Scroll,
+                      padding: const EdgeInsets.only(right: 10, bottom: 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
               // Top status & 1-click installer banner (Imprimantes uniquement)
               Container(
                 padding: const EdgeInsets.all(14),
@@ -1279,8 +1360,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
               const SizedBox(height: 12),
 
               // Dynamic Station Printer Cards (Caisse, Borne + Unlimited Prep Printers)
-              Expanded(
-                child: Builder(builder: (_) {
+              Builder(builder: (_) {
                   final orderedKeys = <String>[
                     'CAISSE',
                     'KIOSK',
@@ -1288,6 +1368,8 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                         .where((k) => k != 'CAISSE' && k != 'KIOSK'),
                   ];
                   return ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
                     itemCount: orderedKeys.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, idx) {
@@ -1557,10 +1639,14 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                   },
                 );
               }),
-            ),
-              ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
+        ),
         );
       },
     );
