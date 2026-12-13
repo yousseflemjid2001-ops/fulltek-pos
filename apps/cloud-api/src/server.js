@@ -151,6 +151,167 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type,Authorization',
 };
 
+// ── Single-Session Anti-Concurrent Login Lock (TTL 150s, Heartbeat ~40s) ──
+const POS_SESSION_TTL_MS = 150 * 1000;
+const _sessionTableReadyDbs = new WeakSet();
+
+function ensureActivePosSessionsTable(database) {
+  if (_sessionTableReadyDbs.has(database)) return;
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS active_pos_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      session_key TEXT NOT NULL,
+      staff_name TEXT NOT NULL DEFAULT '',
+      staff_role TEXT NOT NULL DEFAULT '',
+      device_id TEXT NOT NULL,
+      terminal_name TEXT NOT NULL DEFAULT '',
+      user_agent TEXT NOT NULL DEFAULT '',
+      claimed_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      UNIQUE(tenant_id, session_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_active_pos_sessions_tenant_seen
+      ON active_pos_sessions(tenant_id, last_seen_at);
+  `);
+  _sessionTableReadyDbs.add(database);
+}
+
+function cleanupExpiredPosSessions(database, tenantId) {
+  ensureActivePosSessionsTable(database);
+  const cutoffIso = new Date(Date.now() - POS_SESSION_TTL_MS).toISOString();
+  database
+    .prepare('DELETE FROM active_pos_sessions WHERE tenant_id = ? AND last_seen_at < ?')
+    .run(tenantId, cutoffIso);
+}
+
+function claimPosSession(database, {
+  tenantId,
+  sessionKey,
+  staffName = '',
+  staffRole = '',
+  deviceId,
+  terminalName = 'Poste POS',
+  userAgent = '',
+  force = false,
+}) {
+  cleanupExpiredPosSessions(database, tenantId);
+  const nowIso = new Date().toISOString();
+  const existing = database
+    .prepare('SELECT * FROM active_pos_sessions WHERE tenant_id = ? AND session_key = ? LIMIT 1')
+    .get(tenantId, sessionKey);
+
+  const isConflict = Boolean(existing && existing.device_id && existing.device_id !== deviceId);
+  if (isConflict && !force) {
+    return {
+      ok: false,
+      conflict: {
+        sessionKey: existing.session_key,
+        staffName: existing.staff_name || staffName,
+        staffRole: existing.staff_role || staffRole,
+        deviceId: existing.device_id,
+        terminalName: existing.terminal_name || 'Autre poste',
+        claimedAt: existing.claimed_at,
+        lastSeenAt: existing.last_seen_at,
+      },
+    };
+  }
+
+  if (existing) {
+    database
+      .prepare(`
+        UPDATE active_pos_sessions
+        SET staff_name = ?, staff_role = ?, device_id = ?, terminal_name = ?,
+            user_agent = ?, claimed_at = ?, last_seen_at = ?
+        WHERE id = ?
+      `)
+      .run(
+        staffName || existing.staff_name,
+        staffRole || existing.staff_role,
+        deviceId,
+        terminalName || existing.terminal_name,
+        userAgent,
+        isConflict ? nowIso : existing.claimed_at,
+        nowIso,
+        existing.id,
+      );
+  } else {
+    database
+      .prepare(`
+        INSERT INTO active_pos_sessions
+          (tenant_id, session_key, staff_name, staff_role, device_id, terminal_name, user_agent, claimed_at, last_seen_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(tenantId, sessionKey, staffName, staffRole, deviceId, terminalName, userAgent, nowIso, nowIso);
+  }
+
+  return { ok: true, kickedOther: isConflict && force };
+}
+
+function heartbeatPosSession(database, { tenantId, sessionKey, deviceId, terminalName = '' }) {
+  cleanupExpiredPosSessions(database, tenantId);
+  const nowIso = new Date().toISOString();
+  const existing = database
+    .prepare('SELECT * FROM active_pos_sessions WHERE tenant_id = ? AND session_key = ? LIMIT 1')
+    .get(tenantId, sessionKey);
+
+  if (!existing) {
+    // Re-claim silently if expired after brief network hiccup
+    database
+      .prepare(`
+        INSERT INTO active_pos_sessions
+          (tenant_id, session_key, staff_name, staff_role, device_id, terminal_name, user_agent, claimed_at, last_seen_at)
+        VALUES (?, ?, '', '', ?, ?, '', ?, ?)
+      `)
+      .run(tenantId, sessionKey, deviceId, terminalName || 'Poste POS', nowIso, nowIso);
+    return { ok: true };
+  }
+
+  if (existing.device_id !== deviceId) {
+    return {
+      ok: false,
+      takenOverBy: existing.terminal_name || 'Autre poste',
+    };
+  }
+
+  database
+    .prepare(`
+      UPDATE active_pos_sessions
+      SET last_seen_at = ?, terminal_name = COALESCE(NULLIF(?, ''), terminal_name)
+      WHERE id = ?
+    `)
+    .run(nowIso, terminalName, existing.id);
+  return { ok: true };
+}
+
+function releasePosSession(database, { tenantId, sessionKey = '*', deviceId }) {
+  ensureActivePosSessionsTable(database);
+  if (sessionKey === '*') {
+    const info = database
+      .prepare('DELETE FROM active_pos_sessions WHERE tenant_id = ? AND device_id = ?')
+      .run(tenantId, deviceId);
+    return Number(info?.changes || 0);
+  }
+  const info = database
+    .prepare('DELETE FROM active_pos_sessions WHERE tenant_id = ? AND session_key = ? AND device_id = ?')
+    .run(tenantId, sessionKey, deviceId);
+  return Number(info?.changes || 0);
+}
+
+function listActivePosSessions(database, tenantId) {
+  cleanupExpiredPosSessions(database, tenantId);
+  return database
+    .prepare(`
+      SELECT session_key AS sessionKey, staff_name AS staffName, staff_role AS staffRole,
+             device_id AS deviceId, terminal_name AS terminalName,
+             claimed_at AS claimedAt, last_seen_at AS lastSeenAt
+      FROM active_pos_sessions
+      WHERE tenant_id = ?
+      ORDER BY last_seen_at DESC
+    `)
+    .all(tenantId);
+}
+
 function nowHM() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -1839,6 +2000,7 @@ function createApp(options = {}) {
           .prepare('SELECT * FROM tenants WHERE LOWER(username) = LOWER(?)')
           .get(loginId);
         let userRow = null;
+        let isIndividualUserLogin = false;
 
         if (row && verifyPassword(b.password, row.password_hash)) {
           userRow = database
@@ -1859,10 +2021,38 @@ function createApp(options = {}) {
             return sendJson(res, 401, { error: 'Boutique introuvable pour ce compte' });
           }
           userRow = foundUser;
+          isIndividualUserLogin = true;
         }
 
         if (row.status === 'locked') {
           return sendJson(res, 403, { error: 'Tenant account is locked' });
+        }
+
+        // Anti-concurrent login lock for individual user accounts (or explicit account lock)
+        const deviceId = String(b.deviceId || '').trim();
+        const terminalName = String(b.terminalName || 'Poste POS').trim().slice(0, 120);
+        const forceTakeover = Boolean(b.force);
+        if (deviceId && (isIndividualUserLogin || Boolean(b.enforceAccountLock))) {
+          const accountKey = `account:${String(userRow?.username || row.username || loginId).trim().toLowerCase()}`;
+          const displayName = String(userRow?.full_name || userRow?.username || row.manager || row.username).trim();
+          const claim = claimPosSession(database, {
+            tenantId: row.id,
+            sessionKey: accountKey,
+            staffName: displayName,
+            staffRole: String(userRow?.role || 'OWNER'),
+            deviceId,
+            terminalName,
+            userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
+            force: forceTakeover,
+          });
+          if (!claim.ok) {
+            const otherTerm = claim.conflict?.terminalName || 'un autre poste';
+            return sendJson(res, 409, {
+              error: 'SESSION_CONFLICT',
+              message: `Ce compte (${displayName}) est déjà en cours d'utilisation sur un autre poste (${otherTerm}). Déconnectez l'autre poste d'abord.`,
+              conflict: claim.conflict,
+            });
+          }
         }
         const token = signJwt(
           {
@@ -1949,6 +2139,91 @@ function createApp(options = {}) {
             standardLimit,
           });
           if (handledPosQr) return;
+        }
+
+        // 2b-session. Single-Session Anti-Concurrent Login Lock (Resto / Market / Hotel)
+        if (req.method === 'POST' && p === '/api/pos/session/claim') {
+          const b = (await readJsonBody(req, 16 * 1024)) || {};
+          const sessionKey = String(b.sessionKey || '').trim().toLowerCase().slice(0, 120);
+          const deviceId = String(b.deviceId || '').trim().slice(0, 120);
+          const staffName = String(b.staffName || 'Utilisateur').trim().slice(0, 120);
+          const staffRole = String(b.staffRole || 'CASHIER').trim().slice(0, 40);
+          const terminalName = String(b.terminalName || 'Poste POS').trim().slice(0, 120);
+          const force = Boolean(b.force);
+          if (!sessionKey || !deviceId) {
+            return sendJson(res, 400, { error: 'sessionKey et deviceId requis' });
+          }
+          const claim = claimPosSession(database, {
+            tenantId: currentTenant.id,
+            sessionKey,
+            staffName,
+            staffRole,
+            deviceId,
+            terminalName,
+            userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
+            force,
+          });
+          if (!claim.ok) {
+            const otherTerm = claim.conflict?.terminalName || 'un autre poste';
+            return sendJson(res, 409, {
+              error: 'SESSION_CONFLICT',
+              message: `Cet utilisateur (${staffName}) est déjà en cours d'utilisation sur un autre poste (${otherTerm}). Déconnectez l'autre poste d'abord ou forcez la déconnexion.`,
+              conflict: claim.conflict,
+            });
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            sessionKey,
+            deviceId,
+            terminalName,
+            kickedOther: Boolean(claim.kickedOther),
+            ttlSeconds: Math.round(POS_SESSION_TTL_MS / 1000),
+          });
+        }
+
+        if (req.method === 'POST' && p === '/api/pos/session/heartbeat') {
+          const b = (await readJsonBody(req, 16 * 1024)) || {};
+          const sessionKey = String(b.sessionKey || '').trim().toLowerCase().slice(0, 120);
+          const deviceId = String(b.deviceId || '').trim().slice(0, 120);
+          const terminalName = String(b.terminalName || '').trim().slice(0, 120);
+          if (!sessionKey || !deviceId) {
+            return sendJson(res, 400, { error: 'sessionKey et deviceId requis' });
+          }
+          const hb = heartbeatPosSession(database, {
+            tenantId: currentTenant.id,
+            sessionKey,
+            deviceId,
+            terminalName,
+          });
+          if (!hb.ok) {
+            const otherTerm = hb.takenOverBy || 'un autre poste';
+            return sendJson(res, 409, {
+              error: 'SESSION_TAKEN_OVER',
+              message: `Votre session a été reprise sur un autre poste (${otherTerm}). Ce poste a été verrouillé pour protéger votre caisse X/Z.`,
+              takenOverBy: otherTerm,
+            });
+          }
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (req.method === 'POST' && p === '/api/pos/session/release') {
+          const b = (await readJsonBody(req, 16 * 1024)) || {};
+          const sessionKey = String(b.sessionKey || '*').trim().toLowerCase().slice(0, 120);
+          const deviceId = String(b.deviceId || '').trim().slice(0, 120);
+          if (!deviceId) {
+            return sendJson(res, 400, { error: 'deviceId requis' });
+          }
+          const released = releasePosSession(database, {
+            tenantId: currentTenant.id,
+            sessionKey,
+            deviceId,
+          });
+          return sendJson(res, 200, { ok: true, released });
+        }
+
+        if (req.method === 'GET' && p === '/api/pos/session/active') {
+          const sessions = listActivePosSessions(database, currentTenant.id);
+          return sendJson(res, 200, { ok: true, sessions });
         }
       }
 

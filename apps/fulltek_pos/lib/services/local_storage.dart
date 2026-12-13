@@ -5,3 +5,6 @@ import 'local_storage_stub.dart'
 String? localStorageRead(String key) => readLocalValue(key);
 void localStorageWrite(String key, String value) => writeLocalValue(key, value);
 void localStorageRemove(String key) => removeLocalValue(key);
+String? sessionStorageRead(String key) => readSessionValue(key);
+void sessionStorageWrite(String key, String value) =>
+    writeSessionValue(key, value);

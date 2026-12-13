@@ -1218,6 +1218,22 @@ function initSchema(database) {
       read_at TEXT DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (notification_id, tenant_id)
     );
+
+    CREATE TABLE IF NOT EXISTS active_pos_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      session_key TEXT NOT NULL,
+      staff_name TEXT NOT NULL DEFAULT '',
+      staff_role TEXT NOT NULL DEFAULT '',
+      device_id TEXT NOT NULL,
+      terminal_name TEXT NOT NULL DEFAULT '',
+      user_agent TEXT NOT NULL DEFAULT '',
+      claimed_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      UNIQUE(tenant_id, session_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_active_pos_sessions_tenant_seen
+      ON active_pos_sessions(tenant_id, last_seen_at);
   `);
 }
 

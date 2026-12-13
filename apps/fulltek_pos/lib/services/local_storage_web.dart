@@ -20,3 +20,17 @@ void removeLocalValue(String key) {
     html.window.localStorage.remove(key);
   } catch (_) {}
 }
+
+String? readSessionValue(String key) {
+  try {
+    return html.window.sessionStorage[key];
+  } catch (_) {
+    return null;
+  }
+}
+
+void writeSessionValue(String key, String value) {
+  try {
+    html.window.sessionStorage[key] = value;
+  } catch (_) {}
+}

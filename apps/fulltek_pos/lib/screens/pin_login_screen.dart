@@ -22,6 +22,9 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
   String _pin = '';
   String? _error;
   bool _checkingUpdate = false;
+  bool _submitting = false;
+  String? _conflictPin;
+  String? _conflictBadge;
   final _badgeCtrl = TextEditingController();
 
   @override
@@ -30,13 +33,29 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
     super.dispose();
   }
 
-  void _submitBadge() {
-    final ok = widget.store.loginWithBadge(_badgeCtrl.text);
-    if (!ok) {
-      setState(() {
-        _error = 'Badge magnétique non reconnu ou inactif.';
-      });
-    }
+  Future<void> _submitBadge({bool force = false, String? overrideBadge}) async {
+    if (_submitting) return;
+    final badge = (overrideBadge ?? _badgeCtrl.text).trim();
+    if (badge.isEmpty) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final err = await widget.store.loginWithBadgeAsync(badge, force: force);
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      if (err != null) {
+        _error = err;
+        if (widget.store.lastLoginWasSessionConflict) {
+          _conflictBadge = badge;
+          _conflictPin = null;
+        }
+      } else {
+        _conflictBadge = null;
+        _conflictPin = null;
+      }
+    });
     _badgeCtrl.clear();
   }
 
@@ -308,13 +327,121 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
     });
   }
 
-  void _submit() {
-    final ok = widget.store.loginWithPin(_pin);
-    if (!ok) {
-      setState(() {
-        _error = widget.store.i18n.t('pin_invalid');
+  Future<void> _submit({bool force = false, String? overridePin}) async {
+    if (_submitting) return;
+    final pinToTry = (overridePin ?? _pin).trim();
+    if (pinToTry.isEmpty) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final err = await widget.store.loginWithPinAsync(pinToTry, force: force);
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      if (err != null) {
+        _error = err;
+        if (widget.store.lastLoginWasSessionConflict) {
+          _conflictPin = pinToTry;
+          _conflictBadge = null;
+        } else {
+          _conflictPin = null;
+        }
         _pin = '';
-      });
+      } else {
+        _conflictPin = null;
+        _conflictBadge = null;
+      }
+    });
+  }
+
+  Future<void> _forceTakeoverWithManagerPin() async {
+    final store = widget.store;
+    // If the attempted PIN is already a Manager/Owner PIN, ask for direct confirmation
+    final attemptedPin = _conflictPin;
+    final alreadyManager = attemptedPin != null &&
+        store.staff.any((s) =>
+            s.isActive &&
+            s.pinCode == attemptedPin &&
+            store.staffCan(s, PosPermission.voidOrComp));
+
+    if (alreadyManager) {
+      await _submit(force: true, overridePin: attemptedPin);
+      return;
+    }
+
+    final pinCtrl = TextEditingController();
+    String? err;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.devices_other_rounded, color: Colors.deepOrange),
+              SizedBox(width: 8),
+              Expanded(child: Text('Forcer la déconnexion de l\'autre poste')),
+            ],
+          ),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'L\'autre poste sera immédiatement verrouillé pour éviter tout conflit X/Z. Saisissez le code PIN Propriétaire / Gérant pour confirmer :',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pinCtrl,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'Code PIN Propriétaire / Gérant *',
+                    errorText: err,
+                    prefixIcon: const Icon(Icons.admin_panel_settings_outlined),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Annuler'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () {
+                final mgr = store.verifyManagerPin(pinCtrl.text.trim());
+                if (mgr == null) {
+                  setD(() => err = 'Code PIN Propriétaire / Gérant incorrect.');
+                  return;
+                }
+                Navigator.of(ctx).pop(true);
+              },
+              icon: const Icon(Icons.logout_rounded, size: 16),
+              label: const Text('Forcer la reprise'),
+            ),
+          ],
+        ),
+      ),
+    );
+    pinCtrl.dispose();
+    if (ok != true || !mounted) return;
+    if (_conflictPin != null) {
+      await _submit(force: true, overridePin: _conflictPin);
+    } else if (_conflictBadge != null) {
+      await _submitBadge(force: true, overrideBadge: _conflictBadge);
+    } else {
+      // Market/Hotel auto-owner conflict: force-claim owner directly
+      final owner = store.staff.firstWhere(
+        (s) => s.role == PosRole.owner,
+        orElse: () => store.staff.first,
+      );
+      await _submit(force: true, overridePin: owner.pinCode);
     }
   }
 
@@ -1017,14 +1144,65 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
               );
             }),
           ),
-          if (_error != null) ...[
+          if ((_error ?? store.sessionLockNotice) != null) ...[
             const SizedBox(height: 12),
-            Text(
-              _error!,
-              style: TextStyle(
-                color: p.danger,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: p.danger.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.danger.withValues(alpha: 0.55)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        (store.lastLoginWasSessionConflict ||
+                                store.sessionLockNotice != null)
+                            ? Icons.devices_other_rounded
+                            : Icons.error_outline_rounded,
+                        color: p.danger,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _error ?? store.sessionLockNotice!,
+                          style: TextStyle(
+                            color: p.danger,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (store.lastLoginWasSessionConflict ||
+                      store.sessionLockNotice != null) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed:
+                          _submitting ? null : _forceTakeoverWithManagerPin,
+                      icon: const Icon(Icons.logout_rounded, size: 15),
+                      label: const Text(
+                        'Forcer la déconnexion de l\'autre poste',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: p.danger,
+                        side: BorderSide(color: p.danger),
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 8, horizontal: 10),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],

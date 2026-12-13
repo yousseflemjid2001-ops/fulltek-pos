@@ -4,6 +4,7 @@ import 'dart:io';
 bool get _isFlutterTest => Platform.environment['FLUTTER_TEST'] == 'true';
 
 final Map<String, String> _cache = {};
+final Map<String, String> _sessionCache = {};
 bool _loaded = false;
 
 File _dbFile() {
@@ -65,4 +66,10 @@ void removeLocalValue(String key) {
   _ensureLoaded();
   _cache.remove(key);
   _flushToDisk();
+}
+
+String? readSessionValue(String key) => _sessionCache[key];
+
+void writeSessionValue(String key, String value) {
+  _sessionCache[key] = value;
 }

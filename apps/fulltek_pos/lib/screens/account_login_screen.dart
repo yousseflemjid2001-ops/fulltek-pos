@@ -82,12 +82,16 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool force = false}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
-    final err = await widget.store.loginAccount(_userCtrl.text, _passCtrl.text);
+    final err = await widget.store.loginAccount(
+      _userCtrl.text,
+      _passCtrl.text,
+      force: force,
+    );
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -396,13 +400,60 @@ class _AccountLoginScreenState extends State<AccountLoginScreen>
                                           color:
                                               p.danger.withValues(alpha: 0.5)),
                                     ),
-                                    child: Text(
-                                      _error!,
-                                      key: const Key('account_error'),
-                                      style: TextStyle(
-                                          color: p.danger,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 12.5),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Icon(
+                                              store.lastLoginWasSessionConflict
+                                                  ? Icons.devices_other_rounded
+                                                  : Icons.error_outline_rounded,
+                                              color: p.danger,
+                                              size: 18,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                _error!,
+                                                key: const Key('account_error'),
+                                                style: TextStyle(
+                                                    color: p.danger,
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 12.5),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        if (store.lastLoginWasSessionConflict) ...[
+                                          const SizedBox(height: 8),
+                                          OutlinedButton.icon(
+                                            onPressed: _busy
+                                                ? null
+                                                : () => _submit(force: true),
+                                            icon: const Icon(
+                                                Icons.logout_rounded,
+                                                size: 16),
+                                            label: const Text(
+                                              'Forcer la déconnexion de l\'autre poste',
+                                              style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w800),
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: p.danger,
+                                              side: BorderSide(color: p.danger),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 8,
+                                                      horizontal: 10),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
                                 ],

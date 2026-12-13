@@ -129,6 +129,273 @@ class PosStore extends ChangeNotifier {
   Timer? _livePushDebounceTimer;
   bool _lanSyncInFlight = false;
 
+  // ── Single-Session Anti-Concurrent Login Lock (Multi-PC & Multi-Tab) ──
+  String? _sessionDeviceIdCache;
+  Timer? _sessionHeartbeatTimer;
+  String? _activeSessionKey;
+  String? sessionLockNotice;
+  bool lastLoginWasSessionConflict = false;
+
+  String get sessionDeviceId {
+    if (_sessionDeviceIdCache != null && _sessionDeviceIdCache!.isNotEmpty) {
+      return _sessionDeviceIdCache!;
+    }
+    final saved = sessionStorageRead('ft_pos_tab_device_id');
+    if (saved != null && saved.trim().isNotEmpty) {
+      _sessionDeviceIdCache = saved.trim();
+      return _sessionDeviceIdCache!;
+    }
+    final gen =
+        '$lanDeviceId-T${DateTime.now().millisecondsSinceEpoch % 100000}-${math.Random().nextInt(0xFFFF).toRadixString(16).padLeft(4, '0')}';
+    _sessionDeviceIdCache = gen;
+    sessionStorageWrite('ft_pos_tab_device_id', gen);
+    return gen;
+  }
+
+  String _staffSessionKey(StaffMember member) {
+    if (member.role == PosRole.owner) return 'staff:owner';
+    final cleanName = member.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '_');
+    final cleanPin = member.pinCode.trim();
+    return 'staff:${cleanName}_$cleanPin';
+  }
+
+  String get _localSessionLockKey =>
+      'ft_active_sessions_${tenantCode.trim().toUpperCase()}';
+
+  Map<String, dynamic> _readLocalSessionMap() {
+    try {
+      final raw = localStorageRead(_localSessionLockKey);
+      if (raw == null || raw.trim().isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return {};
+  }
+
+  void _writeLocalSessionMap(Map<String, dynamic> map) {
+    try {
+      localStorageWrite(_localSessionLockKey, jsonEncode(map));
+    } catch (_) {}
+  }
+
+  String? _checkOrClaimLocalTabLock(
+    String sessionKey, {
+    required String staffName,
+    bool force = false,
+  }) {
+    if (!_enablePersistence) return null;
+    const ttlMs = 150 * 1000;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final map = _readLocalSessionMap();
+    map.removeWhere((_, v) {
+      if (v is! Map) return true;
+      final last = (v['lastSeenMs'] as num?)?.toInt() ?? 0;
+      return (nowMs - last) > ttlMs;
+    });
+    final existing = map[sessionKey];
+    if (!force && existing is Map) {
+      final otherDev = '${existing['deviceId'] ?? ''}'.trim();
+      if (otherDev.isNotEmpty && otherDev != sessionDeviceId) {
+        final otherTerm = '${existing['terminalName'] ?? 'un autre onglet/poste'}'.trim();
+        return 'Cet utilisateur ($staffName) est déjà en cours d\'utilisation sur un autre onglet ou poste ($otherTerm). Fermez l\'autre session d\'abord.';
+      }
+    }
+    map[sessionKey] = {
+      'deviceId': sessionDeviceId,
+      'terminalName': posTerminalName,
+      'staffName': staffName,
+      'lastSeenMs': nowMs,
+    };
+    _writeLocalSessionMap(map);
+    return null;
+  }
+
+  void _releaseLocalTabLock({String? sessionKey}) {
+    if (!_enablePersistence) return;
+    final map = _readLocalSessionMap();
+    if (sessionKey == null || sessionKey == '*') {
+      map.removeWhere((_, v) =>
+          v is Map && '${v['deviceId'] ?? ''}'.trim() == sessionDeviceId);
+    } else {
+      final existing = map[sessionKey];
+      if (existing is Map &&
+          '${existing['deviceId'] ?? ''}'.trim() == sessionDeviceId) {
+        map.remove(sessionKey);
+      }
+    }
+    _writeLocalSessionMap(map);
+  }
+
+  Future<String?> claimStaffSession(
+    StaffMember member, {
+    bool force = false,
+  }) async {
+    lastLoginWasSessionConflict = false;
+    final key = _staffSessionKey(member);
+
+    // 1. Instant local cross-tab check (works even offline on same PC)
+    final localErr = _checkOrClaimLocalTabLock(
+      key,
+      staffName: member.name,
+      force: force,
+    );
+    if (localErr != null) {
+      lastLoginWasSessionConflict = true;
+      return localErr;
+    }
+
+    // 2. Cloud API cross-PC lock check
+    final jwt = cloudJwtToken;
+    if (jwt != null && jwt.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/session/claim',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $jwt',
+          },
+          body: jsonEncode({
+            'sessionKey': key,
+            'staffName': member.name,
+            'staffRole': member.role.name.toUpperCase(),
+            'deviceId': sessionDeviceId,
+            'terminalName': posTerminalName,
+            'force': force,
+          }),
+        );
+        if (res.statusCode == 409) {
+          _releaseLocalTabLock(sessionKey: key);
+          lastLoginWasSessionConflict = true;
+          try {
+            final d = jsonDecode(res.body) as Map<String, dynamic>;
+            final msg = '${d['message'] ?? ''}'.trim();
+            if (msg.isNotEmpty) return msg;
+          } catch (_) {}
+          return 'Cet utilisateur (${member.name}) est déjà en cours d\'utilisation sur un autre poste. Déconnectez l\'autre poste d\'abord.';
+        }
+      } catch (_) {
+        // Offline-first resilience: do not block cashier if internet is down
+      }
+    }
+
+    _activeSessionKey = key;
+    sessionLockNotice = null;
+    _startSessionHeartbeat();
+    return null;
+  }
+
+  void _startSessionHeartbeat() {
+    _sessionHeartbeatTimer?.cancel();
+    if (!_enablePersistence) return;
+    _sessionHeartbeatTimer = Timer.periodic(
+      const Duration(seconds: 40),
+      (_) => _sendSessionHeartbeat(),
+    );
+  }
+
+  Future<void> _sendSessionHeartbeat() async {
+    final key = _activeSessionKey;
+    final staffNow = _currentStaff;
+    if (key == null || key.isEmpty || staffNow == null) return;
+
+    // 1. Check & refresh local cross-tab lock
+    final map = _readLocalSessionMap();
+    final existing = map[key];
+    if (existing is Map) {
+      final ownerDev = '${existing['deviceId'] ?? ''}'.trim();
+      if (ownerDev.isNotEmpty && ownerDev != sessionDeviceId) {
+        final otherTerm = '${existing['terminalName'] ?? 'un autre onglet'}';
+        _handleSessionTakenOver(
+          'Votre session a été reprise sur un autre poste ($otherTerm). Ce poste a été verrouillé pour protéger votre caisse X/Z.',
+        );
+        return;
+      }
+    }
+    map[key] = {
+      'deviceId': sessionDeviceId,
+      'terminalName': posTerminalName,
+      'staffName': staffNow.name,
+      'lastSeenMs': DateTime.now().millisecondsSinceEpoch,
+    };
+    _writeLocalSessionMap(map);
+
+    // 2. Cloud API cross-PC heartbeat
+    final jwt = cloudJwtToken;
+    if (jwt == null || jwt.isEmpty || accountOffline) return;
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/session/heartbeat',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({
+          'sessionKey': key,
+          'deviceId': sessionDeviceId,
+          'terminalName': posTerminalName,
+        }),
+      );
+      if (res.statusCode == 409) {
+        String msg =
+            'Votre session a été reprise sur un autre poste. Ce poste a été verrouillé pour protéger votre caisse X/Z.';
+        try {
+          final d = jsonDecode(res.body) as Map<String, dynamic>;
+          final m = '${d['message'] ?? ''}'.trim();
+          if (m.isNotEmpty) msg = m;
+        } catch (_) {}
+        _handleSessionTakenOver(msg);
+      }
+    } catch (_) {}
+  }
+
+  void _handleSessionTakenOver(String notice) {
+    _sessionHeartbeatTimer?.cancel();
+    _activeSessionKey = null;
+    _currentStaff = null;
+    sessionLockNotice = notice;
+    notifyListeners();
+  }
+
+  void releaseCurrentSession({bool releaseAllForDevice = false}) {
+    _sessionHeartbeatTimer?.cancel();
+    final key = releaseAllForDevice ? '*' : (_activeSessionKey ?? '*');
+    _activeSessionKey = null;
+    _releaseLocalTabLock(sessionKey: key);
+
+    final jwt = cloudJwtToken;
+    if (jwt != null && jwt.isNotEmpty && !accountOffline) {
+      Future.microtask(() async {
+        try {
+          await _httpRequest(
+            'POST',
+            '$apiBaseUrl/api/pos/session/release',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $jwt',
+            },
+            body: jsonEncode({
+              'sessionKey': key,
+              'deviceId': sessionDeviceId,
+            }),
+          );
+        } catch (_) {}
+      });
+    }
+  }
+
+  Future<void> _verifyRestoredSession() async {
+    final staffNow = _currentStaff;
+    if (staffNow == null) return;
+    final err = await claimStaffSession(staffNow, force: false);
+    if (err != null) {
+      _currentStaff = null;
+      sessionLockNotice = err;
+      notifyListeners();
+    }
+  }
+
   String _nextUniqueOrderId() =>
       'ORD-$lanDeviceId-${++_ticketCounter}-${DateTime.now().millisecondsSinceEpoch % 10000}';
 
@@ -810,6 +1077,7 @@ class PosStore extends ChangeNotifier {
               (s) => s.role == PosRole.owner,
               orElse: () => staff.first,
             );
+            Future.microtask(() => _verifyRestoredSession());
           }
           if (tenantModule == 'market' ||
               Uri.base.host.toLowerCase().contains('market.')) {
@@ -2005,8 +2273,13 @@ class PosStore extends ChangeNotifier {
     }
   }
 
-  Future<String?> loginAccount(String username, String password) async {
+  Future<String?> loginAccount(
+    String username,
+    String password, {
+    bool force = false,
+  }) async {
     final u = username.trim();
+    lastLoginWasSessionConflict = false;
     if (u.isEmpty || password.isEmpty) {
       return 'Identifiant et mot de passe requis';
     }
@@ -2015,10 +2288,25 @@ class PosStore extends ChangeNotifier {
         'POST',
         '$apiBaseUrl/api/auth/login',
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': u, 'password': password}),
+        body: jsonEncode({
+          'username': u,
+          'password': password,
+          'deviceId': sessionDeviceId,
+          'terminalName': posTerminalName,
+          'force': force,
+        }),
       );
       if (res.statusCode == 401) {
         return 'Identifiant ou mot de passe incorrect';
+      }
+      if (res.statusCode == 409) {
+        lastLoginWasSessionConflict = true;
+        try {
+          final d = jsonDecode(res.body) as Map<String, dynamic>;
+          final msg = '${d['message'] ?? ''}'.trim();
+          if (msg.isNotEmpty) return msg;
+        } catch (_) {}
+        return 'Ce compte est déjà en cours d\'utilisation sur un autre poste. Déconnectez l\'autre poste d\'abord.';
       }
       if (res.statusCode == 502 ||
           res.statusCode == 503 ||
@@ -2102,12 +2390,20 @@ class PosStore extends ChangeNotifier {
             managerName: tenantName,
           );
         }
-        _currentStaff = staff.firstWhere(
+        final autoOwner = staff.firstWhere(
           (s) => s.role == PosRole.owner,
           orElse: () => staff.first,
         );
         if (mod == 'market' || isMarketHost) {
           market.bindTenant(tenantCode);
+        }
+        final conflictErr = await claimStaffSession(autoOwner, force: force);
+        if (conflictErr != null) {
+          _currentStaff = null;
+          sessionLockNotice = conflictErr;
+        } else {
+          _currentStaff = autoOwner;
+          sessionLockNotice = null;
         }
       }
       if (!enabledThemeCodes.contains(themeSpec.code)) {
@@ -2812,6 +3108,8 @@ class PosStore extends ChangeNotifier {
   }
 
   void logoutAccount() {
+    releaseCurrentSession(releaseAllForDevice: true);
+    sessionLockNotice = null;
     accountLoggedIn = false;
     cloudJwtToken = null;
     cloudConnected = false;
@@ -2826,6 +3124,61 @@ class PosStore extends ChangeNotifier {
       } catch (_) {}
     }
     super.notifyListeners();
+  }
+
+  Future<String?> loginWithPinAsync(String pin, {bool force = false}) async {
+    final idx = staff.indexWhere((s) => s.isActive && s.pinCode == pin.trim());
+    if (idx == -1) return i18n.t('pin_invalid');
+    final member = staff[idx];
+    final conflictErr = await claimStaffSession(member, force: force);
+    if (conflictErr != null) {
+      return conflictErr;
+    }
+    _currentStaff = member;
+    sessionLockNotice = null;
+    if (_activeOrderId == null) {
+      startCounterOrder();
+    }
+    if (cloudJwtToken != null &&
+        cloudJwtToken!.isNotEmpty &&
+        !accountOffline &&
+        catalogSource != 'cloud_api' &&
+        !isLoadingCatalog) {
+      Future.microtask(() => fetchCloudCatalog());
+    }
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> loginWithBadgeAsync(
+    String badgeUid, {
+    bool force = false,
+  }) async {
+    final clean = badgeUid.trim().toLowerCase();
+    if (clean.isEmpty) return 'Badge magnétique non reconnu ou inactif.';
+    final idx = staff.indexWhere(
+      (s) => s.isActive && s.badgeUid.trim().toLowerCase() == clean,
+    );
+    if (idx == -1) return 'Badge magnétique non reconnu ou inactif.';
+    final member = staff[idx];
+    final conflictErr = await claimStaffSession(member, force: force);
+    if (conflictErr != null) {
+      return conflictErr;
+    }
+    _currentStaff = member;
+    sessionLockNotice = null;
+    if (_activeOrderId == null) {
+      startCounterOrder();
+    }
+    if (cloudJwtToken != null &&
+        cloudJwtToken!.isNotEmpty &&
+        !accountOffline &&
+        catalogSource != 'cloud_api' &&
+        !isLoadingCatalog) {
+      Future.microtask(() => fetchCloudCatalog());
+    }
+    notifyListeners();
+    return null;
   }
 
   bool loginWithPin(String pin) {
@@ -2869,6 +3222,7 @@ class PosStore extends ChangeNotifier {
   }
 
   void lockPos() {
+    releaseCurrentSession();
     _currentStaff = null;
     notifyListeners();
   }
@@ -15535,6 +15889,7 @@ TOTAL TEST :                     250 MRU
 
   @override
   void dispose() {
+    _sessionHeartbeatTimer?.cancel();
     _stopLanRelayPolling();
     _livePushDebounceTimer?.cancel();
     _cloudAutoSyncTimer?.cancel();
