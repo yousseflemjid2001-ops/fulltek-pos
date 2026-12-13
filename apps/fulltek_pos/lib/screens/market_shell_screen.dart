@@ -481,6 +481,68 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                   ),
                 ),
                 const SizedBox(width: 6),
+                // 1-Click Lancement Rapide Back-Office ERP
+                Tooltip(
+                  message: isAr
+                      ? 'فتح الإدارة الخلفية (Back-Office ERP)'
+                      : 'Lancer le Back-Office ERP (Catalogue, Stock, Achats, Compta)',
+                  child: InkWell(
+                    key: const Key('market_quick_backoffice_btn'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _navigateTo(
+                      (_section == 'backoffice' &&
+                              _backOfficeInitialSectionId != 'team_fiscal')
+                          ? 'pos'
+                          : 'backoffice',
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: (_section == 'backoffice' &&
+                                _backOfficeInitialSectionId != 'team_fiscal')
+                            ? const Color(0xFF2563EB)
+                            : const Color(0xFF2563EB).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFF2563EB).withValues(
+                            alpha: (_section == 'backoffice' &&
+                                    _backOfficeInitialSectionId != 'team_fiscal')
+                                ? 1.0
+                                : 0.55,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.dashboard_customize_rounded,
+                            color: (_section == 'backoffice' &&
+                                    _backOfficeInitialSectionId != 'team_fiscal')
+                                ? Colors.white
+                                : const Color(0xFF2563EB),
+                            size: 16,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isAr ? 'الإدارة ERP' : 'Back-Office',
+                            style: TextStyle(
+                              color: (_section == 'backoffice' &&
+                                      _backOfficeInitialSectionId !=
+                                          'team_fiscal')
+                                  ? Colors.white
+                                  : const Color(0xFF2563EB),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 // 1-Click Clôture X / Z de Caisse
                 Tooltip(
                   message: isAr
