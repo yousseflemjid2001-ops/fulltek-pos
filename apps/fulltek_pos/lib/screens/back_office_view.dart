@@ -19,6 +19,7 @@ import '../widgets/whatsapp_share_chooser.dart';
 import 'accounting_capital_panel.dart';
 import 'accounting_suite_panel.dart';
 import 'closing_z_view.dart';
+import 'consumables_control_view.dart';
 import 'delivery_drivers_view.dart';
 import 'market_catalog_view.dart';
 import 'menu_stock_view.dart';
@@ -390,6 +391,14 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             icon: Icons.fact_check_rounded,
             permission: PosPermission.boInventoryWaste,
             view: _buildInventoryAndWaste(store, p),
+          ),
+          (
+            id: 'consumables_control',
+            categoryKey: 'stock',
+            label: tr('Consommables & Anti-Vol', 'المستهلكات ومكافحة السرقة', 'Consumables & Anti-Fraud'),
+            icon: Icons.verified_user_rounded,
+            permission: PosPermission.boInventoryWaste,
+            view: ConsumablesControlView(store: store),
           ),
           // 4. FINANCE & COMPTABILITÉ
           (
