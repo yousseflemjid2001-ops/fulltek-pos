@@ -1511,4 +1511,47 @@ class MarketStore extends ChangeNotifier {
     notifyListeners();
     return (refundedMru: refundMru, newStockBase: newStock);
   }
+
+  /// Purge sélective ou totale des données Full·Tek Market (appelée depuis PosStore.purgeDatabaseWithOptions).
+  void purgeMarketData({
+    bool purgeSales = false,
+    bool zeroStock = false,
+    bool purgePurchasesExpenses = false,
+    bool purgeCatalog = false,
+  }) {
+    if (purgeSales) {
+      saleRecords.clear();
+      kioskTickets.clear();
+      parkedTickets.clear();
+      voidLogs.clear();
+      _kioskSeq = 1001;
+      _parkedSeq = 1;
+    }
+    if (zeroStock) {
+      lots.clear();
+      movements.clear();
+      inventorySessions.clear();
+      for (int i = 0; i < articles.length; i++) {
+        articles[i] = articles[i].copyWith(currentStockBaseUnit: 0);
+      }
+    }
+    if (purgePurchasesExpenses) {
+      receipts.clear();
+      inventorySessions.clear();
+      movements.removeWhere((m) => m.type == 'RECEIPT' || m.type == 'INVENTORY');
+    }
+    if (purgeCatalog) {
+      articles.clear();
+      taxonomy.clear();
+      brands.clear();
+      promotions.clear();
+      lots.clear();
+      movements.clear();
+      receipts.clear();
+      inventorySessions.clear();
+    }
+    _save();
+    _saveKioskTickets();
+    notifyListeners();
+  }
 }

@@ -11,6 +11,7 @@ import 'market_kiosk_view.dart';
 import 'market_operations_view.dart';
 import 'market_pos_view.dart';
 import 'market_price_checker_view.dart';
+import 'menu_stock_view.dart';
 
 /// Dedicated Full·Tek Market Workspace Shell for `market.full-tek.com`.
 /// 100% isolated from Full·Tek Resto, with a unified "Fonctions" menu modal just like Resto!
@@ -188,6 +189,15 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
         active: _section == 'backoffice',
         badge: 0,
         onTap: () => _navigateTo('backoffice'),
+      ),
+      (
+        icon: Icons.delete_forever_rounded,
+        color: const Color(0xFFDC2626),
+        title: isAr ? 'تصفير وتنظيف قاعدة البيانات' : 'Purge & Mise à zéro',
+        subtitle: 'Purge totale ou avec options (conserver articles/clients)',
+        active: false,
+        badge: 0,
+        onTap: () => showPurgeDatabaseDialog(context, store),
       ),
     ];
 

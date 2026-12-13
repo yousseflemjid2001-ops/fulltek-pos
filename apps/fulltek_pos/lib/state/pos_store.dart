@@ -15019,6 +15019,13 @@ TOTAL TEST :                     250 MRU
       categories.clear();
       recipesBom.clear();
     }
+    // Synchronize purge with dedicated Full·Tek Market MDM & Stock store
+    market.purgeMarketData(
+      purgeSales: purgeSales,
+      zeroStock: zeroStock,
+      purgePurchasesExpenses: purgePurchasesExpenses,
+      purgeCatalog: purgeCatalog,
+    );
     // Persist updated state immediately so purged records never resurrect from local cache
     _saveOfflineCatalogCacheFromState();
     logAuditEvent(
