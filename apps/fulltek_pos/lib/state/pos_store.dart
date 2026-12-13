@@ -6077,6 +6077,30 @@ class PosStore extends ChangeNotifier {
   }) async {
     final clean = name.trim();
     if (clean.isEmpty) return 'Nom du fournisseur requis.';
+    // Contrôle strict anti-doublon (nom normalisé + téléphone)
+    final normName = clean.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final dupName = restoSuppliers
+        .where((s) =>
+            s.id != existingId &&
+            s.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ') ==
+                normName)
+        .firstOrNull;
+    if (dupName != null) {
+      final ref = '401-${dupName.id.toString().padLeft(4, '0')}';
+      return '⛔ Doublon interdit : le fournisseur « ${dupName.name} » existe déjà (Réf. $ref).';
+    }
+    final normPhone = phone.trim().replaceAll(RegExp(r'\s+'), '');
+    if (normPhone.isNotEmpty) {
+      final dupPhone = restoSuppliers
+          .where((s) =>
+              s.id != existingId &&
+              s.phone.trim().replaceAll(RegExp(r'\s+'), '') == normPhone)
+          .firstOrNull;
+      if (dupPhone != null) {
+        final ref = '401-${dupPhone.id.toString().padLeft(4, '0')}';
+        return '⛔ Ce numéro ($normPhone) appartient déjà au fournisseur « ${dupPhone.name} » (Réf. $ref).';
+      }
+    }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
         final method = existingId != null ? 'PATCH' : 'POST';
@@ -6108,7 +6132,10 @@ class PosStore extends ChangeNotifier {
         return 'Serveur injoignable.';
       }
     }
-    final localId = existingId ?? (DateTime.now().millisecondsSinceEpoch % 100000);
+    final nextSeq = restoSuppliers.isEmpty
+        ? 1
+        : (restoSuppliers.map((s) => s.id).reduce((a, b) => a > b ? a : b) + 1);
+    final localId = existingId ?? nextSeq;
     restoSuppliers.removeWhere((s) => s.id == localId);
     restoSuppliers.insert(
       0,

@@ -1494,10 +1494,38 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Text(sup.name,
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              color: p.textPrimary)),
+                                      Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: p.primary
+                                                  .withValues(alpha: 0.14),
+                                              borderRadius:
+                                                  BorderRadius.circular(5),
+                                            ),
+                                            child: Text(
+                                              '401-${sup.id.toString().padLeft(4, '0')}',
+                                              style: TextStyle(
+                                                fontFamily: 'monospace',
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: p.primary,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 7),
+                                          Expanded(
+                                            child: Text(sup.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    color: p.textPrimary)),
+                                          ),
+                                        ],
+                                      ),
                                       Text(
                                         '${sup.category} · $supPurchases facture(s)${sup.phone.isNotEmpty ? ' · ${sup.phone}' : ''}${sup.nif.isNotEmpty ? ' · NIF: ${sup.nif}' : ''}',
                                         style: TextStyle(
@@ -9435,10 +9463,42 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: Text(existing == null
-              ? 'Nouveau Fournisseur'
-              : 'Modifier ${existing.name}'),
+        builder: (ctx, setD) {
+          final nextAutoId = existing?.id ??
+              (store.restoSuppliers.isEmpty
+                  ? 1
+                  : (store.restoSuppliers
+                          .map((s) => s.id)
+                          .reduce((a, b) => a > b ? a : b) +
+                      1));
+          final autoRef = '401-${nextAutoId.toString().padLeft(4, '0')}';
+          return AlertDialog(
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(existing == null
+                    ? 'Nouveau Fournisseur'
+                    : 'Modifier ${existing.name}'),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'Réf. $autoRef',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF0284C7),
+                  ),
+                ),
+              ),
+            ],
+          ),
           content: SizedBox(
             width: 380,
             child: SingleChildScrollView(
@@ -9519,7 +9579,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                   : const Text('Enregistrer'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     nameCtrl.dispose();
