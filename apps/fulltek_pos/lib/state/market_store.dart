@@ -403,8 +403,22 @@ class MarketStore extends ChangeNotifier {
         12.0;
   }
 
+  String nextTaxonomyCode(int level) {
+    final prefix = level == 1 ? 'RAY' : (level == 2 ? 'FAM' : 'SF');
+    int maxSeq = taxonomy.where((t) => t.level == level).length;
+    for (final t in taxonomy.where((t) => t.level == level)) {
+      final m = RegExp(r'(\d+)$').firstMatch(t.code);
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n > maxSeq) maxSeq = n;
+      }
+    }
+    return '$prefix-${(maxSeq + 1).toString().padLeft(3, '0')}';
+  }
+
   MarketTaxonomyNode upsertTaxonomyNode({
     String? existingId,
+    String? code,
     required String nameFr,
     String nameAr = '',
     required int level,
@@ -414,10 +428,12 @@ class MarketStore extends ChangeNotifier {
     double targetMarginPercent = 15.0,
   }) {
     final cleanFr = nameFr.trim();
+    final cleanCode = (code ?? '').trim().toUpperCase();
     if (existingId != null) {
       final idx = taxonomy.indexWhere((t) => t.id == existingId);
       if (idx != -1) {
         final updated = taxonomy[idx].copyWith(
+          code: cleanCode.isNotEmpty ? cleanCode : taxonomy[idx].code,
           nameFr: cleanFr,
           nameAr: nameAr.trim(),
           level: level.clamp(1, 3),
@@ -434,10 +450,10 @@ class MarketStore extends ChangeNotifier {
       }
     }
     final prefix = level == 1 ? 'RAY' : (level == 2 ? 'FAM' : 'SF');
-    final seq = taxonomy.where((t) => t.level == level).length + 1;
+    final autoCode = cleanCode.isNotEmpty ? cleanCode : nextTaxonomyCode(level);
     final created = MarketTaxonomyNode(
-      id: '${prefix.toLowerCase()}-${DateTime.now().millisecondsSinceEpoch}-$seq',
-      code: '$prefix-${seq.toString().padLeft(2, '0')}',
+      id: '${prefix.toLowerCase()}-${DateTime.now().millisecondsSinceEpoch}-${taxonomy.length + 1}',
+      code: autoCode,
       nameFr: cleanFr,
       nameAr: nameAr.trim(),
       level: level.clamp(1, 3),

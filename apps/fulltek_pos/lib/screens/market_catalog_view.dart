@@ -597,12 +597,12 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
           ),
         ),
         const SizedBox(width: 10),
-        // Column 2: Sous-Familles (optionnel)
+        // Column 2: Sous-Familles (Optionnel)
         Expanded(
           flex: 3,
           child: _taxonomyColumn(
             p: p,
-            title: '2. Sous-Familles (${sousFamilles.length})',
+            title: 'Sous-Familles (Optionnel · ${sousFamilles.length})',
             onAdd: _selectedFamilleId == null
                 ? null
                 : () => _openTaxonomyDialog(
@@ -649,7 +649,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                   children: [
                     Expanded(
                       child: Text(
-                        '🏷️ Marques (${_mkt.brands.length})',
+                        '🏷️ Marques (Optionnel · ${_mkt.brands.length})',
                         style: TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 13,
@@ -862,8 +862,12 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final p = FullTekThemes.paletteOf(context);
     final labelLvl =
         level == 1 ? 'Rayon' : (level == 2 ? 'Famille' : 'Sous-Famille');
+    final codeCtrl = TextEditingController(
+      text: existing?.code ?? _mkt.nextTaxonomyCode(level),
+    );
     final frCtrl = TextEditingController(text: existing?.nameFr ?? '');
     final arCtrl = TextEditingController(text: existing?.nameAr ?? '');
+    bool translating = false;
     double vat = existing?.defaultVatPercent ??
         (_mkt.nodeById(parentId)?.defaultVatPercent ?? 0.0);
     final marginCtrl = TextEditingController(
@@ -876,88 +880,170 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          backgroundColor: p.surface,
-          title: Text(existing == null
-              ? 'Nouveau $labelLvl (Niveau $level)'
-              : 'Modifier $labelLvl · ${existing.code}'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: frCtrl,
-                  decoration: InputDecoration(
-                      labelText: 'Nom $labelLvl (FR) *', isDense: true),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: arCtrl,
-                  decoration: InputDecoration(
-                      labelText: 'Nom $labelLvl (AR)', isDense: true),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<double>(
-                        initialValue: (vat == 0 || vat == 16) ? vat : 0,
-                        isDense: true,
-                        decoration: const InputDecoration(
-                            labelText: 'TVA par défaut', isDense: true),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 0.0, child: Text('0 % (Exonéré RIM)')),
-                          DropdownMenuItem(
-                              value: 16.0, child: Text('16 % (Normal RIM)')),
-                        ],
-                        onChanged: (v) => setD(() => vat = v ?? 0.0),
-                      ),
+        builder: (ctx, setD) {
+          Future<void> translateTax({required bool toAr}) async {
+            final src = toAr ? frCtrl.text.trim() : arCtrl.text.trim();
+            if (src.isEmpty || translating) return;
+            setD(() => translating = true);
+            final res = await widget.store.translateMenuText(
+              src,
+              sourceLang: toAr ? 'fr' : 'ar',
+              targetLang: toAr ? 'ar' : 'fr',
+            );
+            if (!ctx.mounted) return;
+            setD(() {
+              translating = false;
+              if (res != null && res.isNotEmpty) {
+                if (toAr) {
+                  arCtrl.text = res;
+                } else {
+                  frCtrl.text = res;
+                }
+              }
+            });
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Text(existing == null
+                ? (level == 1
+                    ? 'Nouveau Rayon (Optionnel)'
+                    : (level == 2
+                        ? 'Nouvelle Famille'
+                        : 'Nouvelle Sous-Famille (Optionnel)'))
+                : 'Modifier $labelLvl · ${existing.code}'),
+            content: SizedBox(
+              width: 450,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: codeCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Référence $labelLvl (auto) *',
+                      prefixIcon: const Icon(Icons.tag_rounded, size: 18),
+                      isDense: true,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: marginCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Marge cible (%)',
-                          suffixText: '%',
-                          isDense: true,
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: frCtrl,
+                          autofocus: true,
+                          decoration: InputDecoration(
+                              labelText: 'Nom $labelLvl (FR) *',
+                              isDense: true),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                      const SizedBox(width: 6),
+                      Tooltip(
+                        message: 'Traduire automatiquement FR → AR (IA)',
+                        child: IconButton.filledTonal(
+                          onPressed: translating
+                              ? null
+                              : () => translateTax(toAr: true),
+                          icon: translating
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.auto_awesome_rounded,
+                                  size: 18),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: arCtrl,
+                          textDirection: TextDirection.rtl,
+                          decoration: InputDecoration(
+                              labelText: 'Nom $labelLvl (AR)', isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Tooltip(
+                        message: 'Traduire automatiquement AR → FR (IA)',
+                        child: IconButton.filledTonal(
+                          onPressed: translating
+                              ? null
+                              : () => translateTax(toAr: false),
+                          icon: const Icon(Icons.translate_rounded, size: 18),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<double>(
+                          initialValue: (vat == 0 || vat == 16) ? vat : 0,
+                          isDense: true,
+                          decoration: const InputDecoration(
+                              labelText: 'TVA par défaut', isDense: true),
+                          items: const [
+                            DropdownMenuItem(
+                                value: 0.0, child: Text('0 % (Exonéré RIM)')),
+                            DropdownMenuItem(
+                                value: 16.0, child: Text('16 % (Normal RIM)')),
+                          ],
+                          onChanged: (v) => setD(() => vat = v ?? 0.0),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: marginCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Marge cible (%)',
+                            suffixText: '%',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Annuler')),
-            FilledButton(
-              onPressed: () {
-                if (frCtrl.text.trim().isEmpty) return;
-                _mkt.upsertTaxonomyNode(
-                  existingId: existing?.id,
-                  nameFr: frCtrl.text.trim(),
-                  nameAr: arCtrl.text.trim(),
-                  level: level,
-                  parentId: parentId,
-                  defaultVatPercent: vat,
-                  targetMarginPercent:
-                      double.tryParse(marginCtrl.text.trim()) ?? 15.0,
-                );
-                Navigator.of(ctx).pop();
-                _toast('✅ $labelLvl enregistré.');
-              },
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton(
+                onPressed: () {
+                  if (frCtrl.text.trim().isEmpty) return;
+                  _mkt.upsertTaxonomyNode(
+                    existingId: existing?.id,
+                    code: codeCtrl.text.trim(),
+                    nameFr: frCtrl.text.trim(),
+                    nameAr: arCtrl.text.trim(),
+                    level: level,
+                    parentId: parentId,
+                    defaultVatPercent: vat,
+                    targetMarginPercent:
+                        double.tryParse(marginCtrl.text.trim()) ?? 15.0,
+                  );
+                  Navigator.of(ctx).pop();
+                  _toast('✅ $labelLvl (${codeCtrl.text.trim()}) enregistré.');
+                },
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
       ),
     );
+    codeCtrl.dispose();
     frCtrl.dispose();
     arCtrl.dispose();
     marginCtrl.dispose();
@@ -1321,13 +1407,60 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                             isDense: true),
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 4),
+                                    Tooltip(
+                                      message:
+                                          'Traduire FR → AR automatiquement (IA)',
+                                      child: IconButton.filledTonal(
+                                        onPressed: () async {
+                                          final src = nameFrCtrl.text.trim();
+                                          if (src.isEmpty) return;
+                                          final tr = await widget.store
+                                              .translateMenuText(
+                                            src,
+                                            sourceLang: 'fr',
+                                            targetLang: 'ar',
+                                          );
+                                          if (tr != null && tr.isNotEmpty) {
+                                            setD(() => nameArCtrl.text = tr);
+                                          }
+                                        },
+                                        icon: const Icon(
+                                            Icons.auto_awesome_rounded,
+                                            size: 17),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
                                     Expanded(
                                       child: TextField(
                                         controller: nameArCtrl,
+                                        textDirection: TextDirection.rtl,
                                         decoration: const InputDecoration(
                                             labelText: 'Désignation AR',
                                             isDense: true),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Tooltip(
+                                      message:
+                                          'Traduire AR → FR automatiquement (IA)',
+                                      child: IconButton.filledTonal(
+                                        onPressed: () async {
+                                          final src = nameArCtrl.text.trim();
+                                          if (src.isEmpty) return;
+                                          final tr = await widget.store
+                                              .translateMenuText(
+                                            src,
+                                            sourceLang: 'ar',
+                                            targetLang: 'fr',
+                                          );
+                                          if (tr != null && tr.isNotEmpty) {
+                                            setD(() => nameFrCtrl.text = tr);
+                                          }
+                                        },
+                                        icon: const Icon(
+                                            Icons.translate_rounded,
+                                            size: 17),
                                       ),
                                     ),
                                   ],
@@ -1352,7 +1485,8 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                         initialValue: brandId,
                                         isDense: true,
                                         decoration: const InputDecoration(
-                                            labelText: 'Marque', isDense: true),
+                                            labelText: 'Marque (Optionnel)',
+                                            isDense: true),
                                         items: [
                                           const DropdownMenuItem<String?>(
                                               value: null,
