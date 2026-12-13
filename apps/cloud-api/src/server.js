@@ -2303,6 +2303,64 @@ function createApp(options = {}) {
             bytes: serialized.length,
           });
         }
+
+        // 2b-consumables-sync. Consommables & Contrôle Anti-Vol Cloud Sync (Market & Resto)
+        if (req.method === 'GET' && p === '/api/pos/consumables/state') {
+          ensureMarketMdmStateTable(database);
+          database.exec(`
+            CREATE TABLE IF NOT EXISTS consumables_state (
+              tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+              payload_json TEXT NOT NULL DEFAULT '{}',
+              updated_at TEXT NOT NULL
+            );
+          `);
+          const row = database
+            .prepare('SELECT payload_json, updated_at FROM consumables_state WHERE tenant_id = ? LIMIT 1')
+            .get(currentTenant.id);
+          if (!row || !row.payload_json) {
+            return sendJson(res, 200, { ok: true, hasData: false, payload: null });
+          }
+          let payload = null;
+          try {
+            payload = JSON.parse(row.payload_json);
+          } catch {
+            payload = null;
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            hasData: Boolean(payload && typeof payload === 'object'),
+            updatedAt: row.updated_at || '',
+            payload,
+          });
+        }
+
+        if ((req.method === 'POST' || req.method === 'PUT') && p === '/api/pos/consumables/state') {
+          database.exec(`
+            CREATE TABLE IF NOT EXISTS consumables_state (
+              tenant_id INTEGER PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+              payload_json TEXT NOT NULL DEFAULT '{}',
+              updated_at TEXT NOT NULL
+            );
+          `);
+          const b = (await readJsonBody(req, 2 * 1024 * 1024)) || {};
+          const payload = b.payload && typeof b.payload === 'object' ? b.payload : null;
+          if (!payload) return sendJson(res, 400, { error: 'payload requis' });
+          const nowIso = new Date().toISOString();
+          const serialized = JSON.stringify(payload);
+          const existing = database
+            .prepare('SELECT tenant_id FROM consumables_state WHERE tenant_id = ? LIMIT 1')
+            .get(currentTenant.id);
+          if (existing) {
+            database
+              .prepare('UPDATE consumables_state SET payload_json = ?, updated_at = ? WHERE tenant_id = ?')
+              .run(serialized, nowIso, currentTenant.id);
+          } else {
+            database
+              .prepare('INSERT INTO consumables_state (tenant_id, payload_json, updated_at) VALUES (?, ?, ?)')
+              .run(currentTenant.id, serialized, nowIso);
+          }
+          return sendJson(res, 200, { ok: true, updatedAt: nowIso });
+        }
       }
 
       // 2b-ai-translate. POST /api/pos/translate — Instant FR <-> AR <-> EN Menu Translation

@@ -53,6 +53,18 @@ class MarketStore extends ChangeNotifier {
     }
   }
 
+  int get localUpdatedAtMs {
+    try {
+      final raw = localStorageRead(_storageKey);
+      if (raw == null || raw.trim().isEmpty) return 0;
+      final m = jsonDecode(raw);
+      if (m is Map && m['updatedAtMs'] is num) {
+        return (m['updatedAtMs'] as num).toInt();
+      }
+    } catch (_) {}
+    return 0;
+  }
+
   void bindTenant(String tenantCode) {
     final clean = tenantCode.trim().isEmpty ? 'default' : tenantCode.trim();
     if (_tenantKey == clean && taxonomy.isNotEmpty) return;

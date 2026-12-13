@@ -442,10 +442,15 @@ class PosStore extends ChangeNotifier {
       final d = jsonDecode(res.body);
       if (d is! Map) return;
       if (d['hasData'] == true && d['payload'] is Map) {
-        market.importSnapshot(
-          Map<String, dynamic>.from(d['payload'] as Map),
-          notify: true,
-        );
+        final cloudMap = Map<String, dynamic>.from(d['payload'] as Map);
+        final cloudTs = (cloudMap['updatedAtMs'] as num?)?.toInt() ?? 0;
+        final localTs = market.localUpdatedAtMs;
+        // Protection anti-écrasement : ne jamais écraser des données locales plus récentes
+        if (localTs > 0 && localTs > cloudTs) {
+          await pushMarketCloudState();
+        } else {
+          market.importSnapshot(cloudMap, notify: true);
+        }
       } else if (market.hasLocalSavedData) {
         // First time syncing this Market tenant to Cloud: upload existing local articles/stock
         await pushMarketCloudState();

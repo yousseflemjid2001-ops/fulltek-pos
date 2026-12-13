@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
+import '../services/http_bridge.dart';
 import '../services/local_storage.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -209,7 +210,10 @@ class _ConsumablesControlViewState extends State<ConsumablesControlView> {
   void initState() {
     super.initState();
     _load();
+    Future.microtask(_syncFromCloud);
   }
+
+  int _localUpdatedAtMs = 0;
 
   void _load() {
     _items.clear();
@@ -219,6 +223,7 @@ class _ConsumablesControlViewState extends State<ConsumablesControlView> {
       if (raw != null && raw.trim().isNotEmpty) {
         final d = jsonDecode(raw);
         if (d is Map) {
+          _localUpdatedAtMs = (d['updatedAtMs'] as num?)?.toInt() ?? 0;
           final il = d['items'];
           if (il is List) {
             _items.addAll(il
@@ -236,16 +241,78 @@ class _ConsumablesControlViewState extends State<ConsumablesControlView> {
     } catch (_) {}
   }
 
-  void _save() {
+  Map<String, dynamic> _exportJson() => {
+        'items': _items.map((e) => e.toJson()).toList(),
+        'movements': _movements.take(1000).map((e) => e.toJson()).toList(),
+        'updatedAtMs': _localUpdatedAtMs,
+      };
+
+  Future<void> _pushToCloud() async {
+    final jwt = widget.store.cloudJwtToken;
+    if (jwt == null || jwt.isEmpty || widget.store.accountOffline) return;
     try {
-      localStorageWrite(
-        _storageKey,
-        jsonEncode({
-          'items': _items.map((e) => e.toJson()).toList(),
-          'movements': _movements.take(1000).map((e) => e.toJson()).toList(),
-        }),
+      await httpBridgeRequest(
+        'POST',
+        '${widget.store.apiBaseUrl}/api/pos/consumables/state',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({'payload': _exportJson()}),
       );
     } catch (_) {}
+  }
+
+  Future<void> _syncFromCloud() async {
+    final jwt = widget.store.cloudJwtToken;
+    if (jwt == null || jwt.isEmpty || widget.store.accountOffline) return;
+    try {
+      final res = await httpBridgeRequest(
+        'GET',
+        '${widget.store.apiBaseUrl}/api/pos/consumables/state',
+        headers: {'Authorization': 'Bearer $jwt'},
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      final d = jsonDecode(res.body);
+      if (d is! Map) return;
+      if (d['hasData'] == true && d['payload'] is Map) {
+        final pMap = Map<String, dynamic>.from(d['payload'] as Map);
+        final cloudTs = (pMap['updatedAtMs'] as num?)?.toInt() ?? 0;
+        if (_localUpdatedAtMs > 0 && _localUpdatedAtMs > cloudTs) {
+          await _pushToCloud();
+          return;
+        }
+        final il = pMap['items'];
+        final ml = pMap['movements'];
+        if (!mounted) return;
+        setState(() {
+          _localUpdatedAtMs = cloudTs;
+          _items.clear();
+          _movements.clear();
+          if (il is List) {
+            _items.addAll(il
+                .whereType<Map>()
+                .map((e) => _ConsumableItem.fromJson(Map<String, dynamic>.from(e))));
+          }
+          if (ml is List) {
+            _movements.addAll(ml
+                .whereType<Map>()
+                .map((e) => _ConsumableMovement.fromJson(Map<String, dynamic>.from(e))));
+          }
+        });
+        localStorageWrite(_storageKey, jsonEncode(_exportJson()));
+      } else if (_items.isNotEmpty || _movements.isNotEmpty) {
+        await _pushToCloud();
+      }
+    } catch (_) {}
+  }
+
+  void _save() {
+    _localUpdatedAtMs = DateTime.now().millisecondsSinceEpoch;
+    try {
+      localStorageWrite(_storageKey, jsonEncode(_exportJson()));
+    } catch (_) {}
+    Future.microtask(_pushToCloud);
   }
 
   String _nextCode() {

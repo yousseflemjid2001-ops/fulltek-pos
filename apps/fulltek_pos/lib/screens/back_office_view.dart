@@ -11910,6 +11910,36 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     final invLinePriceFocus = FocusNode();
     int invSearchMatchIdx = 0;
     String? invScanMsg;
+    MarketArticle? selectedMarketArt;
+    String? activeTierBadge;
+
+    void applyTierPricingForQty(double q) {
+      final art = selectedMarketArt;
+      if (art == null) return;
+      if (art.wholesalePriceMru > 0 &&
+          art.wholesaleMinQty > 0 &&
+          q >= art.wholesaleMinQty) {
+        linePriceCtrl.text = art.wholesalePriceMru.toStringAsFixed(0);
+        if (art.wholesaleLabel.trim().isNotEmpty) {
+          lineLabelCtrl.text = art.wholesaleLabel.trim();
+        }
+        activeTierBadge =
+            '📦 TARIF GROS / CARTON (≥ ${art.wholesaleMinQty.toStringAsFixed(0)}) : ${art.wholesalePriceMru.toStringAsFixed(0)} MRU';
+      } else if (art.semiWholesalePriceMru > 0 &&
+          art.semiWholesaleMinQty > 0 &&
+          q >= art.semiWholesaleMinQty) {
+        linePriceCtrl.text = art.semiWholesalePriceMru.toStringAsFixed(0);
+        if (art.semiWholesaleLabel.trim().isNotEmpty) {
+          lineLabelCtrl.text = art.semiWholesaleLabel.trim();
+        }
+        activeTierBadge =
+            '📦 TARIF DEMI-GROS / PACK (≥ ${art.semiWholesaleMinQty.toStringAsFixed(0)}) : ${art.semiWholesalePriceMru.toStringAsFixed(0)} MRU';
+      } else {
+        linePriceCtrl.text = art.retailPriceMru.toStringAsFixed(0);
+        lineLabelCtrl.text = art.nameFr;
+        activeTierBadge = null;
+      }
+    }
     final lines = <RestoInvoiceLine>[
       if (dp != null && dp['lines'] is List)
         ...(dp['lines'] as List).whereType<Map>().map(
@@ -12075,7 +12105,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           Uri.base.host.toLowerCase().contains('market.');
                       final qInv = invScanCtrl.text.trim().toLowerCase();
                       final invMatches = qInv.isEmpty
-                          ? <({String label, String ref, double price})>[]
+                          ? <({String label, String ref, double price, MarketArticle? mktArt})>[]
                           : (isMkt
                               ? store.market.articles
                                   .where((a) =>
@@ -12091,6 +12121,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                             ? a.primaryBarcode
                                             : a.sku,
                                         price: a.retailPriceMru,
+                                        mktArt: a as MarketArticle?,
                                       ))
                                   .toList()
                               : store.menuItems
@@ -12103,6 +12134,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                         label: m.label(store.lang),
                                         ref: m.id,
                                         price: m.priceMru,
+                                        mktArt: null as MarketArticle?,
                                       ))
                                   .toList());
                       if (invSearchMatchIdx >= invMatches.length) {
@@ -12112,9 +12144,11 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         if (idx < 0 || idx >= invMatches.length) return;
                         final hit = invMatches[idx];
                         setD(() {
+                          selectedMarketArt = hit.mktArt;
                           lineLabelCtrl.text = hit.label;
                           linePriceCtrl.text = hit.price.toStringAsFixed(0);
                           lineQtyCtrl.text = '1';
+                          activeTierBadge = null;
                           invScanMsg =
                               '⚡ ${hit.label} → saisissez Qté [Entrée] → P.U [Entrée]';
                           invScanCtrl.clear();
@@ -12278,12 +12312,100 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           final a = store.market.articles
                               .firstWhere((x) => x.id == id);
                           setD(() {
+                            selectedMarketArt = a;
                             lineLabelCtrl.text = a.nameFr;
-                            linePriceCtrl.text =
-                                a.retailPriceMru.toStringAsFixed(0);
+                            final curQ = double.tryParse(lineQtyCtrl.text
+                                    .trim()
+                                    .replaceAll(',', '.')) ??
+                                1.0;
+                            applyTierPricingForQty(curQ > 0 ? curQ : 1.0);
                           });
                         },
                       ),
+                      if (selectedMarketArt != null &&
+                          (selectedMarketArt!.semiWholesalePriceMru > 0 ||
+                              selectedMarketArt!.wholesalePriceMru > 0 ||
+                              selectedMarketArt!.packagings.isNotEmpty)) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            ActionChip(
+                              label: Text(
+                                'Unité ×1 (${selectedMarketArt!.retailPriceMru.toStringAsFixed(0)} MRU)',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              onPressed: () => setD(() {
+                                lineQtyCtrl.text = '1';
+                                applyTierPricingForQty(1);
+                              }),
+                            ),
+                            if (selectedMarketArt!.semiWholesalePriceMru > 0 &&
+                                selectedMarketArt!.semiWholesaleMinQty > 0)
+                              ActionChip(
+                                backgroundColor: const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.14),
+                                label: Text(
+                                  'Demi-Gros ×${selectedMarketArt!.semiWholesaleMinQty.toStringAsFixed(0)} (${selectedMarketArt!.semiWholesalePriceMru.toStringAsFixed(0)} MRU)',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                                onPressed: () => setD(() {
+                                  final q =
+                                      selectedMarketArt!.semiWholesaleMinQty;
+                                  lineQtyCtrl.text = q.toStringAsFixed(0);
+                                  applyTierPricingForQty(q);
+                                }),
+                              ),
+                            if (selectedMarketArt!.wholesalePriceMru > 0 &&
+                                selectedMarketArt!.wholesaleMinQty > 0)
+                              ActionChip(
+                                backgroundColor: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.14),
+                                label: Text(
+                                  'Carton/Gros ×${selectedMarketArt!.wholesaleMinQty.toStringAsFixed(0)} (${selectedMarketArt!.wholesalePriceMru.toStringAsFixed(0)} MRU)',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                                onPressed: () => setD(() {
+                                  final q = selectedMarketArt!.wholesaleMinQty;
+                                  lineQtyCtrl.text = q.toStringAsFixed(0);
+                                  applyTierPricingForQty(q);
+                                }),
+                              ),
+                            ...selectedMarketArt!.packagings.map((pk) =>
+                                ActionChip(
+                                  label: Text(
+                                    '📦 ${pk.label} (×${pk.conversionFactor.toStringAsFixed(0)} · ${pk.sellingPriceMru.toStringAsFixed(0)} MRU)',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  onPressed: () => setD(() {
+                                    lineLabelCtrl.text =
+                                        '${selectedMarketArt!.nameFr} (${pk.label})';
+                                    lineQtyCtrl.text = '1';
+                                    linePriceCtrl.text =
+                                        pk.sellingPriceMru.toStringAsFixed(0);
+                                    activeTierBadge =
+                                        '📦 Conditionnement ${pk.label} : ${pk.sellingPriceMru.toStringAsFixed(0)} MRU';
+                                  }),
+                                )),
+                          ],
+                        ),
+                      ],
+                      if (activeTierBadge != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          activeTierBadge!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF059669),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                     ] else if (store.menuItems.isNotEmpty) ...[
                       DropdownButtonFormField<String>(
@@ -12351,6 +12473,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             focusNode: invLineQtyFocus,
                             textInputAction: TextInputAction.next,
                             keyboardType: TextInputType.number,
+                            onChanged: (v) {
+                              if (selectedMarketArt != null) {
+                                final q = double.tryParse(
+                                        v.trim().replaceAll(',', '.')) ??
+                                    0;
+                                if (q > 0) {
+                                  setD(() => applyTierPricingForQty(q));
+                                }
+                              }
+                            },
                             onSubmitted: (_) {
                               invLinePriceFocus.requestFocus();
                               linePriceCtrl.selection = TextSelection(
