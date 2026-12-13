@@ -1113,8 +1113,17 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final skuCtrl = TextEditingController(text: existing?.sku ?? _mkt.nextSku);
     final nameFrCtrl = TextEditingController(text: existing?.nameFr ?? '');
     final nameArCtrl = TextEditingController(text: existing?.nameAr ?? '');
-    final shortCtrl =
-        TextEditingController(text: existing?.shortTicketLabel ?? '');
+    final initNameFr = (existing?.nameFr ?? '').trim();
+    final initAutoShort =
+        initNameFr.length > 24 ? initNameFr.substring(0, 24) : initNameFr;
+    final shortCtrl = TextEditingController(
+      text: (existing?.shortTicketLabel.trim().isNotEmpty ?? false)
+          ? existing!.shortTicketLabel
+          : initAutoShort,
+    );
+    bool shortManuallyEdited = existing != null &&
+        existing.shortTicketLabel.trim().isNotEmpty &&
+        existing.shortTicketLabel.trim() != initAutoShort;
     final photoCtrl =
         TextEditingController(text: existing?.photoUrl ?? '');
     String? rayonId = existing?.rayonId ??
@@ -1402,6 +1411,14 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                     Expanded(
                                       child: TextField(
                                         controller: nameFrCtrl,
+                                        onChanged: (val) {
+                                          if (!shortManuallyEdited) {
+                                            final clean = val.trim();
+                                            shortCtrl.text = clean.length > 24
+                                                ? clean.substring(0, 24)
+                                                : clean;
+                                          }
+                                        },
                                         decoration: const InputDecoration(
                                             labelText: 'Désignation FR *',
                                             isDense: true),
@@ -1455,7 +1472,16 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                             targetLang: 'fr',
                                           );
                                           if (tr != null && tr.isNotEmpty) {
-                                            setD(() => nameFrCtrl.text = tr);
+                                            setD(() {
+                                              nameFrCtrl.text = tr;
+                                              if (!shortManuallyEdited) {
+                                                final clean = tr.trim();
+                                                shortCtrl.text =
+                                                    clean.length > 24
+                                                        ? clean.substring(0, 24)
+                                                        : clean;
+                                              }
+                                            });
                                           }
                                         },
                                         icon: const Icon(
@@ -1472,9 +1498,13 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                       child: TextField(
                                         controller: shortCtrl,
                                         maxLength: 24,
+                                        onChanged: (v) {
+                                          shortManuallyEdited =
+                                              v.trim().isNotEmpty;
+                                        },
                                         decoration: const InputDecoration(
                                             labelText:
-                                                'Libellé court Ticket 80mm',
+                                                'Libellé court Ticket 80mm (auto)',
                                             counterText: '',
                                             isDense: true),
                                       ),
