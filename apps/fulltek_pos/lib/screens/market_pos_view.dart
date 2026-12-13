@@ -3965,6 +3965,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     final p = FullTekThemes.paletteOf(context);
     int tab = 0; // 0: Par N° Ticket, 1: Par Article (Scan), 2: Journal Anti-Fraude
     int selectedSoldIdx = 0;
+    final f9Focus = FocusNode();
     final reasonCtrl = TextEditingController(text: 'Retour Client');
     final ticketSearchCtrl = TextEditingController();
     final artScanCtrl = TextEditingController();
@@ -4043,6 +4044,8 @@ class _MarketPosViewState extends State<MarketPosView> {
           }
 
           return Focus(
+            focusNode: f9Focus,
+            autofocus: true,
             onKeyEvent: (_, ev) {
               if (ev is! KeyDownEvent) return KeyEventResult.ignored;
               final lk = ev.logicalKey;
@@ -4055,11 +4058,19 @@ class _MarketPosViewState extends State<MarketPosView> {
               if (lk == LogicalKeyboardKey.arrowRight ||
                   pk == PhysicalKeyboardKey.arrowRight) {
                 setDlg(() => tab = (tab + 1) % 3);
+                if (tab == 2) {
+                  WidgetsBinding.instance
+                      .addPostFrameCallback((_) => f9Focus.requestFocus());
+                }
                 return KeyEventResult.handled;
               }
               if (lk == LogicalKeyboardKey.arrowLeft ||
                   pk == PhysicalKeyboardKey.arrowLeft) {
                 setDlg(() => tab = (tab + 2) % 3);
+                if (tab == 2) {
+                  WidgetsBinding.instance
+                      .addPostFrameCallback((_) => f9Focus.requestFocus());
+                }
                 return KeyEventResult.handled;
               }
               if (tab == 0 && sold.isNotEmpty) {
@@ -4161,7 +4172,11 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     fontWeight: FontWeight.w800, fontSize: 12),
                               ),
                             ),
-                            onSelected: (_) => setDlg(() => tab = 2),
+                            onSelected: (_) {
+                              setDlg(() => tab = 2);
+                              WidgetsBinding.instance.addPostFrameCallback(
+                                  (_) => f9Focus.requestFocus());
+                            },
                           ),
                         ),
                       ],
@@ -4529,6 +4544,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       ),
     );
     reasonCtrl.dispose();
+    f9Focus.dispose();
     ticketSearchCtrl.dispose();
     artScanCtrl.dispose();
     artQtyCtrl.dispose();
