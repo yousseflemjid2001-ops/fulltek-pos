@@ -605,6 +605,10 @@ class PosStore extends ChangeNotifier {
       : _httpRequest = httpRequest ?? httpBridgeRequest,
         _enablePersistence = enablePersistence ?? (kIsWeb || kOfflineOnlyMode) {
     market.onLocalChange = _scheduleMarketCloudPush;
+    market.onImmediateCloudChange = () {
+      _marketCloudPushDebounce?.cancel();
+      Future.microtask(pushMarketCloudState);
+    };
     _initSystemProfiles();
     deliveryZones = List<DeliveryZone>.from(DeliveryZone.nouakchottPresets);
     if (_enablePersistence) {
@@ -6488,6 +6492,7 @@ class PosStore extends ChangeNotifier {
             .map((m) => RestoB2bInvoice.fromJson(m.cast<String, dynamic>()))
             .toList();
         _mergeCloudOrdersAndRemakes(data);
+        _saveRestoSuppliers();
         await _fetchErpFinancialStateFromCloud();
       }
     } catch (_) {} finally {
@@ -6619,6 +6624,8 @@ class PosStore extends ChangeNotifier {
           } catch (_) {}
           return 'Erreur serveur (HTTP ${res.statusCode})';
         }
+        restoSuppliers.removeWhere((s) => s.id == id);
+        _saveRestoSuppliers();
         await fetchBackOfficeData();
         return null;
       } catch (_) {

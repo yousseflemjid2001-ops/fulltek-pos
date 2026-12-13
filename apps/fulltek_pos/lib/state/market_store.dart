@@ -41,6 +41,7 @@ class MarketStore extends ChangeNotifier {
   String get _kioskStorageKey => 'fulltek_market_kiosk_v1_$_tenantKey';
   String _lastKioskRaw = '';
   VoidCallback? onLocalChange;
+  VoidCallback? onImmediateCloudChange;
   bool _suppressCloudNotify = false;
 
   bool get hasLocalSavedData {
@@ -132,7 +133,7 @@ class MarketStore extends ChangeNotifier {
 
   void _applyJsonMap(Map m) {
     final tList = m['taxonomy'];
-    if (tList is List && (tList.isNotEmpty || m['explicitEmpty'] == true)) {
+    if (tList is List) {
       taxonomy
         ..clear()
         ..addAll(tList
@@ -141,7 +142,7 @@ class MarketStore extends ChangeNotifier {
                 MarketTaxonomyNode.fromJson(Map<String, dynamic>.from(e))));
     }
     final bList = m['brands'];
-    if (bList is List && (bList.isNotEmpty || m['explicitEmpty'] == true)) {
+    if (bList is List) {
       brands
         ..clear()
         ..addAll(bList
@@ -149,7 +150,7 @@ class MarketStore extends ChangeNotifier {
             .map((e) => MarketBrand.fromJson(Map<String, dynamic>.from(e))));
     }
     final aList = m['articles'];
-    if (aList is List && (aList.isNotEmpty || m['explicitEmpty'] == true)) {
+    if (aList is List) {
       articles
         ..clear()
         ..addAll(aList
@@ -298,13 +299,17 @@ class MarketStore extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
-  void _save() {
+  void _save({bool immediateCloud = false}) {
     try {
       localStorageWrite(_storageKey, jsonEncode(exportSnapshot()));
       _saveKioskTickets();
     } catch (_) {}
     if (!_suppressCloudNotify) {
-      onLocalChange?.call();
+      if (immediateCloud && onImmediateCloudChange != null) {
+        onImmediateCloudChange!.call();
+      } else {
+        onLocalChange?.call();
+      }
     }
   }
 
@@ -458,7 +463,7 @@ class MarketStore extends ChangeNotifier {
         .toSet();
     final toRemove = {id, ...childIds, ...grandChildIds};
     taxonomy.removeWhere((t) => toRemove.contains(t.id));
-    _save();
+    _save(immediateCloud: true);
     notifyListeners();
   }
 
@@ -499,7 +504,7 @@ class MarketStore extends ChangeNotifier {
 
   void deleteBrand(String id) {
     brands.removeWhere((b) => b.id == id);
-    _save();
+    _save(immediateCloud: true);
     notifyListeners();
   }
 
@@ -583,7 +588,7 @@ class MarketStore extends ChangeNotifier {
 
   void deleteArticle(String id) {
     articles.removeWhere((a) => a.id == id);
-    _save();
+    _save(immediateCloud: true);
     notifyListeners();
   }
 
@@ -1579,7 +1584,7 @@ class MarketStore extends ChangeNotifier {
       receipts.clear();
       inventorySessions.clear();
     }
-    _save();
+    _save(immediateCloud: true);
     _saveKioskTickets();
     notifyListeners();
   }
