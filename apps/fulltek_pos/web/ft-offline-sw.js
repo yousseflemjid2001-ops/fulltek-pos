@@ -5,7 +5,7 @@
 // still opens https://app.full-tek.com/ immediately from local cache, while staying
 // automatically up-to-date whenever Internet is available.
 
-const CACHE_NAME = 'fulltek-pos-offline-v30';
+const CACHE_NAME = 'fulltek-pos-offline-v31';
 const PRECACHE_URLS = [
   '/',
   '/index.html',

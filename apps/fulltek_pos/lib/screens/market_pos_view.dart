@@ -2571,7 +2571,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       'Masrivi',
       'BIM-Bank',
       for (final w in widget.store.activeWallets)
-        if (!['bankily', 'sedad', 'masrivi', 'bimbank', 'bim-bank']
+        if (!['bankily', 'sedad', 'masrivi', 'masrvi', 'bimbank', 'bim-bank']
             .contains(w.trim().toLowerCase()))
           w,
       'Carte Bancaire (TPE)',
@@ -2582,6 +2582,9 @@ class _MarketPosViewState extends State<MarketPosView> {
     String selectedMethod = 'Espèces';
     final amountCtrl = TextEditingController(text: total.toStringAsFixed(0));
     final refCtrl = TextEditingController();
+    final multiFocus = FocusNode();
+    final amountFocus = FocusNode();
+    final refFocus = FocusNode();
     final entries = <({String label, double amountMru, String? reference})>[];
     String? errorMsg;
 
@@ -2651,12 +2654,82 @@ class _MarketPosViewState extends State<MarketPosView> {
             });
           }
 
-          return Dialog(
-            backgroundColor: p.surface,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680, maxHeight: 640),
+          void selectMethodByDelta(int delta) {
+            if (methods.isEmpty) return;
+            final cur = methods.indexOf(selectedMethod);
+            final next =
+                ((cur < 0 ? 0 : cur) + delta + methods.length) % methods.length;
+            final m = methods[next];
+            setD(() => selectedMethod = m);
+            final curAmt =
+                double.tryParse(amountCtrl.text.trim().replaceAll(',', '.')) ??
+                    remaining;
+            broadcastForSelected(m, curAmt > 0 ? curAmt : remaining);
+          }
+
+          return Focus(
+            focusNode: multiFocus,
+            autofocus: true,
+            onKeyEvent: (_, ev) {
+              if (ev is! KeyDownEvent) return KeyEventResult.ignored;
+              final lk = ev.logicalKey;
+              final pk = ev.physicalKey;
+              if (lk == LogicalKeyboardKey.escape ||
+                  pk == PhysicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop(null);
+                return KeyEventResult.handled;
+              }
+              final alt = HardwareKeyboard.instance.isAltPressed;
+              final inRef = refFocus.hasFocus;
+              if (!inRef || alt) {
+                if (lk == LogicalKeyboardKey.arrowRight ||
+                    pk == PhysicalKeyboardKey.arrowRight) {
+                  selectMethodByDelta(1);
+                  return KeyEventResult.handled;
+                }
+                if (lk == LogicalKeyboardKey.arrowLeft ||
+                    pk == PhysicalKeyboardKey.arrowLeft) {
+                  selectMethodByDelta(-1);
+                  return KeyEventResult.handled;
+                }
+                if (lk == LogicalKeyboardKey.arrowDown ||
+                    pk == PhysicalKeyboardKey.arrowDown) {
+                  if (!amountFocus.hasFocus) {
+                    amountFocus.requestFocus();
+                    amountCtrl.selection = TextSelection(
+                      baseOffset: 0,
+                      extentOffset: amountCtrl.text.length,
+                    );
+                  } else {
+                    selectMethodByDelta(6);
+                  }
+                  return KeyEventResult.handled;
+                }
+                if (lk == LogicalKeyboardKey.arrowUp ||
+                    pk == PhysicalKeyboardKey.arrowUp) {
+                  selectMethodByDelta(-6);
+                  return KeyEventResult.handled;
+                }
+              }
+              if (lk == LogicalKeyboardKey.enter ||
+                  lk == LogicalKeyboardKey.numpadEnter ||
+                  pk == PhysicalKeyboardKey.enter ||
+                  pk == PhysicalKeyboardKey.numpadEnter) {
+                if (entries.isNotEmpty && remaining <= 0.01) {
+                  Navigator.of(ctx).pop(entries);
+                } else {
+                  addTranche();
+                }
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Dialog(
+              backgroundColor: p.surface,
+              shape:
+                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680, maxHeight: 640),
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -2864,6 +2937,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           flex: 3,
                           child: TextField(
                             controller: amountCtrl,
+                            focusNode: amountFocus,
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             style: const TextStyle(
@@ -2891,6 +2965,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                           flex: 2,
                           child: TextField(
                             controller: refCtrl,
+                            focusNode: refFocus,
+                            onSubmitted: (_) {
+                              if (entries.isNotEmpty && remaining <= 0.01) {
+                                Navigator.of(ctx).pop(entries);
+                              } else {
+                                addTranche();
+                              }
+                            },
                             decoration: InputDecoration(
                               labelText: 'Réf. / Tél (optionnel)',
                               filled: true,
@@ -3025,7 +3107,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           label: Text(
                             remaining > 0.01
                                 ? 'Il reste ${remaining.toStringAsFixed(0)} MRU'
-                                : 'Valider l’encaissement Mixte',
+                                : 'Valider l’encaissement Mixte [Entrée]',
                             style: const TextStyle(fontWeight: FontWeight.w900),
                           ),
                         ),
@@ -3035,6 +3117,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                 ),
               ),
             ),
+            ),
           );
         },
       ),
@@ -3042,6 +3125,9 @@ class _MarketPosViewState extends State<MarketPosView> {
 
     amountCtrl.dispose();
     refCtrl.dispose();
+    multiFocus.dispose();
+    amountFocus.dispose();
+    refFocus.dispose();
 
     if (result != null && result.isNotEmpty) {
       final summaryMode = result
