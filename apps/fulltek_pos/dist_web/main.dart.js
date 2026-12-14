@@ -152160,145 +152160,144 @@ return A.x(A.av(null,null,!0,null,new A.bIn(p),o,null,!0,!0,t.H),$async$BQ)
 case 2:q.e.bx()
 return A.A(null,r)}})
 return A.B($async$BQ,r)},
-R(b3){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c,b,a,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,b0=this,b1=null,b2=1e12
-b0.aRL()
-s=A.b2(b3)
-r=b0.f
+R(b4){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c,b,a,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,b0,b1=this,b2=null,b3=1e12
+b1.aRL()
+s=A.b2(b4)
+r=b1.f
 q=B.a.k(r.a.a)
-q=q.length!==0?q:B.a.k(b0.d.a.a)
-p=b0.a.c.b.a0u(q,60,b0.y)
+q=q.length!==0?q:B.a.k(b1.d.a.a)
+p=b1.a.c.b.a0u(q,60,b1.y)
 o=p.a
 n=p.b
-m=b0.ay>B.b.O(B.b.O(b0.gdP()-b0.gdO(),0,b2)-b0.ge2(),0,b2)?b0.ay-B.b.O(B.b.O(b0.gdP()-b0.gdO(),0,b2)-b0.ge2(),0,b2):0
-l=b0.gKA()
+m=b1.ay>B.b.O(B.b.O(b1.gdP()-b1.gdO(),0,b3)-b1.ge2(),0,b3)?b1.ay-B.b.O(B.b.O(b1.gdP()-b1.gdO(),0,b3)-b1.ge2(),0,b3):0
+l=b1.gKA()
 k=s.c
 j=A.n(14)
 i=s.e
 h=A.T(i,1)
-g=b0.d
+g=b1.d
 f=s.f
 e=s.d
 d=t.p
-c=A.a([A.F(b1,B.p,!0,b1,!0,B.l,b1,A.G(),g,b1,b1,b1,b1,b1,2,A.bk(b1,b1,b1,b1,b1,b1,b1,b1,!0,b1,b1,b1,b1,b1,b1,e,!0,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,"Scanner EAN, 15*code (multiplicateur), Balance (20...) ou Nom",b1,b1,b1,b1,b1,!0,b1,b1,b1,!0,!0,b1,A.a6(B.en,f,b1,b1),b1,b1,b1,b1,b1,b1,A.aC(b1,b1,b1,B.ae1,b1,b1,new A.bJb(b0),b1,b1,b1,"Valider scan",b1),b1,b1,b1,b1,b1),B.j,!0,b1,!0,b1,!1,b0.e,B.r,b1,b1,b1,B.bdu,b1,b1,b1,b1,b1,1,b1,b1,!1,"\u2022",b1,new A.bJc(b0),b1,b0.gaFd(),b1,!1,b1,b1,!1,b1,!0,b1,B.q,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,!0,B.o,b1,B.t,b1,b1,b1,b1)],d)
-if(b0.as==null){b=A.aM("^\\d+(?:[.,]\\d+)?\\s*[*xX]$",!0,!1,!1)
+c=A.a([A.F(b2,B.p,!0,b2,!0,B.l,b2,A.G(),g,b2,b2,b2,b2,b2,2,A.bk(b2,b2,b2,b2,b2,b2,b2,b2,!0,b2,b2,b2,b2,b2,b2,e,!0,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,"Scanner EAN, 15*code (multiplicateur), Balance (20...) ou Nom",b2,b2,b2,b2,b2,!0,b2,b2,b2,!0,!0,b2,A.a6(B.en,f,b2,b2),b2,b2,b2,b2,b2,b2,A.aC(b2,b2,b2,B.ae1,b2,b2,new A.bJb(b1),b2,b2,b2,"Valider scan",b2),b2,b2,b2,b2,b2),B.j,!0,b2,!0,b2,!1,b1.e,B.r,b2,b2,b2,B.bdu,b2,b2,b2,b2,b2,1,b2,b2,!1,"\u2022",b2,new A.bJc(b1),b2,b1.gaFd(),b2,!1,b2,b2,!1,b2,!0,b2,B.q,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,!0,B.o,b2,B.t,b2,b2,b2,b2)],d)
+if(b1.as==null){b=A.aM("^\\d+(?:[.,]\\d+)?\\s*[*xX]$",!0,!1,!1)
 a=B.a.k(g.a.a)
 b=b.b.test(a)}else b=!0
 if(b){b=B.a3.A(0.14)
 a=A.n(8)
 a0=A.T(B.a3.A(0.45),1)
-a1=b0.as
+a1=b1.as
 if(a1!=null)g="Multiplicateur \xd7"+(B.b.a7(a1,1)===0?B.b.j(a1,0):B.b.j(a1,3))+" pr\xeat \u2014 scannez le code-barres !"
 else g="Multiplicateur "+B.a.k(g.a.a)+" d\xe9tect\xe9 \u2014 scannez directement le produit !"
-g=A.a([B.EJ,B.Q,A.k(A.b(g,b1,b1,b1,b1,b1,B.R5,b1,b1,b1),1)],d)
-if(b0.as!=null)g.push(A.bm(!1,b1,!0,B.aYj,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,new A.bJd(b0),b1,b1,b1,b1,b1,b1,b1))
-B.d.B(c,A.a([B.W,A.v(b1,A.o(g,B.h,B.e,B.f,0,b1),B.i,b1,b1,new A.w(b,b1,a0,a,b1,b1,B.m),b1,b1,b1,b1,B.dE,b1,b1,b1)],d))}if(b0.a.c.b.z.length!==0)B.d.B(c,A.a([B.W,new A.cW(new A.bJo(b0,s),b1)],d))
+g=A.a([B.EJ,B.Q,A.k(A.b(g,b2,b2,b2,b2,b2,B.R5,b2,b2,b2),1)],d)
+if(b1.as!=null)g.push(A.bm(!1,b2,!0,B.aYj,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,new A.bJd(b1),b2,b2,b2,b2,b2,b2,b2))
+B.d.B(c,A.a([B.W,A.v(b2,A.o(g,B.h,B.e,B.f,0,b2),B.i,b2,b2,new A.w(b,b2,a0,a,b2,b2,B.m),b2,b2,b2,b2,B.dE,b2,b2,b2)],d))}if(b1.a.c.b.z.length!==0)B.d.B(c,A.a([B.W,new A.cW(new A.bJo(b1,s),b2)],d))
 c.push(B.D)
-g=A.a6(B.ch,f,b1,19)
+g=A.a6(B.ch,f,b2,19)
 b=s.x
-a=A.b("Ticket #MKT-"+b0.ch,b1,b1,b1,b1,b1,A.h(b1,b1,b,b1,b1,b1,b1,b1,b1,b1,b1,14,b1,b1,B.u,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1)
+a=A.b("Ticket #MKT-"+b1.ch,b2,b2,b2,b2,b2,A.h(b2,b2,b,b2,b2,b2,b2,b2,b2,b2,b2,14,b2,b2,B.u,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2)
 a0=f.A(0.14)
 a1=A.n(8)
-a2=b0.x
-c.push(A.o(A.a([g,B.Q,a,B.cQ,A.v(b1,A.b(""+a2.length+" ligne(s)",b1,b1,b1,b1,b1,A.h(b1,b1,f,b1,b1,b1,b1,b1,b1,b1,b1,11,b1,b1,B.C,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),B.i,b1,b1,new A.w(a0,b1,b1,a1,b1,b1,B.m),b1,b1,b1,b1,B.cn,b1,b1,b1)],d),B.h,B.e,B.f,0,b1))
+a2=b1.x
+c.push(A.o(A.a([g,B.Q,a,B.cQ,A.v(b2,A.b(""+a2.length+" ligne(s)",b2,b2,b2,b2,b2,A.h(b2,b2,f,b2,b2,b2,b2,b2,b2,b2,b2,11,b2,b2,B.C,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),B.i,b2,b2,new A.w(a0,b2,b2,a1,b2,b2,B.m),b2,b2,b2,b2,B.cn,b2,b2,b2)],d),B.h,B.e,B.f,0,b2))
 c.push(B.i3)
 g=a2.length
 if(g===0){g=s.y
-g=A.aX(A.t(A.a([A.a6(B.en,g.A(0.45),b1,44),B.D,A.b("Pr\xeat pour le scan code-barres",b1,b1,b1,b1,b1,A.h(b1,b1,b,b1,b1,b1,b1,b1,b1,b1,b1,13,b1,b1,B.C,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),B.aI,A.b("Scannez un produit ou utilisez le panneau fonctions / articles pes\xe9s",b1,b1,b1,b1,b1,A.h(b1,b1,g,b1,b1,b1,b1,b1,b1,b1,b1,11.5,b1,b1,b1,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),B.az,b1,b1)],d),B.h,B.e,B.B,0,B.k),b1,b1)}else g=A.bw(new A.bJv(b0,l,s),g,b1,b1,b1,new A.bJw(s),!1)
+g=A.aX(A.t(A.a([A.a6(B.en,g.A(0.45),b2,44),B.D,A.b("Pr\xeat pour le scan code-barres",b2,b2,b2,b2,b2,A.h(b2,b2,b,b2,b2,b2,b2,b2,b2,b2,b2,13,b2,b2,B.C,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),B.aI,A.b("Scannez un produit ou utilisez le panneau fonctions / articles pes\xe9s",b2,b2,b2,b2,b2,A.h(b2,b2,g,b2,b2,b2,b2,b2,b2,b2,b2,11.5,b2,b2,b2,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),B.az,b2,b2)],d),B.h,B.e,B.B,0,B.k),b2,b2)}else g=A.bw(new A.bJv(b1,l,s),g,b2,b2,b2,new A.bJw(s),!1)
 c.push(A.k(g,1))
 c.push(B.D)
 g=A.n(10)
 a=A.T(i,1)
 a0=s.y
-a1=A.a([A.o(A.a([A.b("Total HT \xb7 TVA (16%)",b1,b1,b1,b1,b1,A.h(b1,b1,a0,b1,b1,b1,b1,b1,b1,b1,b1,11.5,b1,b1,b1,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),A.b(B.b.j(B.b.O(B.b.O(b0.gdP()-b0.gdO(),0,b2)-b0.ge2(),0,b2)-b0.gLd(),0)+" \xb7 "+B.b.j(b0.gLd(),0)+" MRU",b1,b1,b1,b1,b1,A.h(b1,b1,b,b1,b1,b1,b1,b1,b1,b1,b1,11.5,b1,b1,B.U,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1)],d),B.h,B.aD,B.f,0,b1)],d)
-if(b0.gdO()>0.01)B.d.B(a1,A.a([B.cr,A.o(A.a([B.aXf,A.b("-"+B.b.j(b0.gdO(),0)+" MRU",b1,b1,b1,b1,b1,B.aRk,b1,b1,b1)],d),B.h,B.aD,B.f,0,b1)],d))
-if(b0.ge2()>0.01){a3=b0.ax>0.01?"Remise Globale (Montant)":"Remise Globale (-"+B.b.j(b0.at,0)+"%)"
+a1=A.a([A.o(A.a([A.b("Total HT \xb7 TVA (16%)",b2,b2,b2,b2,b2,A.h(b2,b2,a0,b2,b2,b2,b2,b2,b2,b2,b2,11.5,b2,b2,b2,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),A.b(B.b.j(B.b.O(B.b.O(b1.gdP()-b1.gdO(),0,b3)-b1.ge2(),0,b3)-b1.gLd(),0)+" \xb7 "+B.b.j(b1.gLd(),0)+" MRU",b2,b2,b2,b2,b2,A.h(b2,b2,b,b2,b2,b2,b2,b2,b2,b2,b2,11.5,b2,b2,B.U,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2)],d),B.h,B.aD,B.f,0,b2)],d)
+if(b1.gdO()>0.01)B.d.B(a1,A.a([B.cr,A.o(A.a([B.aXf,A.b("-"+B.b.j(b1.gdO(),0)+" MRU",b2,b2,b2,b2,b2,B.aRk,b2,b2,b2)],d),B.h,B.aD,B.f,0,b2)],d))
+if(b1.ge2()>0.01){a3=b1.ax>0.01?"Remise Globale (Montant)":"Remise Globale (-"+B.b.j(b1.at,0)+"%)"
 a4=s.Q
-B.d.B(a1,A.a([B.cr,A.o(A.a([A.b(a3,b1,b1,b1,b1,b1,A.h(b1,b1,a4,b1,b1,b1,b1,b1,b1,b1,b1,11.5,b1,b1,b1,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),A.b("-"+B.b.j(b0.ge2(),0)+" MRU",b1,b1,b1,b1,b1,A.h(b1,b1,a4,b1,b1,b1,b1,b1,b1,b1,b1,11.5,b1,b1,B.C,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1)],d),B.h,B.aD,B.f,0,b1)],d))}a1.push(B.u1)
-a1.push(A.o(A.a([A.b("NET \xc0 PAYER",b1,b1,b1,b1,b1,A.h(b1,b1,b,b1,b1,b1,b1,b1,b1,b1,b1,14,b1,b1,B.u,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),A.b(B.b.j(B.b.O(B.b.O(b0.gdP()-b0.gdO(),0,b2)-b0.ge2(),0,b2),0)+" MRU",b1,b1,b1,b1,b1,A.h(b1,b1,f,b1,b1,b1,b1,b1,b1,b1,b1,22,b1,b1,B.u,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1)],d),B.h,B.aD,B.f,0,b1))
-a3=b0.ay
-if(a3>0)B.d.B(a1,A.a([B.aI,A.o(A.a([A.b("Re\xe7u Cash : "+B.b.j(a3,0)+" MRU",b1,b1,b1,b1,b1,A.h(b1,b1,a0,b1,b1,b1,b1,b1,b1,b1,b1,11.5,b1,b1,b1,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),A.b("Rendu : "+B.b.j(m,0)+" MRU",b1,b1,b1,b1,b1,B.aOi,b1,b1,b1)],d),B.h,B.aD,B.f,0,b1)],d))
-c.push(A.v(b1,A.t(a1,B.h,B.e,B.f,0,B.k),B.i,b1,b1,new A.w(e,b1,a,g,b1,b1,B.m),b1,b1,b1,b1,B.ai,b1,b1,b1))
-j=A.k(A.v(b1,A.t(c,B.A,B.e,B.f,0,B.k),B.i,b1,b1,new A.w(k,b1,h,j,b1,b1,B.m),b1,b1,b1,b1,B.ai,b1,b1,b1),4)
-h=A.n(14)
-g=A.T(i,1)
-c=A.k(A.b("Fonctions Caisse Supermarch\xe9",b1,b1,b1,b1,b1,A.h(b1,b1,b,b1,b1,b1,b1,b1,b1,b1,b1,12.5,b1,b1,B.u,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),1)
-a=A.n(6)
-a1=f.A(0.14)
-a3=A.n(6)
-a3=A.o(A.a([c,A.bm(!1,a,!0,A.v(b1,A.o(A.a([A.a6(B.jc,f,b1,13),B.aJ,A.b("F1\u2013F12",b1,b1,b1,b1,b1,A.h(b1,b1,f,b1,b1,b1,b1,b1,b1,b1,b1,10.5,b1,b1,B.u,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1)],d),B.h,B.e,B.B,0,b1),B.i,b1,b1,new A.w(a1,b1,b1,a3,b1,b1,B.m),b1,b1,b1,b1,B.ho,b1,b1,b1),b1,!0,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b0.gaMd(),b1,b1,b1,b1,b1,b1,b1)],d),B.h,B.e,B.f,0,b1)
-a1=b0.gaHU()
-a=A.k(b0.wh(B.aM,!0,B.E6,"Qt\xe9 [F5]",a1),1)
-c=A.k(b0.wh(f,!0,B.en,"Code/Nom [F2]",b0.gaK0()),1)
-c=A.o(A.a([a,B.bR,c,B.bR,A.k(b0.wh(B.dB,!0,B.vK,"Remise [F8]",a2.length===0?b1:b0.gaKt()),1)],d),B.h,B.e,B.f,0,b1)
-a=A.k(b0.wh(B.b0,!0,B.vx,"Attente [F6]",a2.length===0?b1:b0.gaN_()),1)
-a4=b0.a.c.b
-a4=A.k(b0.wh(B.hZ,!0,B.kL,"Rappel ("+(a4.Q.length+a4.z.length)+") [F7]",b0.ga8A()),1)
-a=A.o(A.a([a,B.bR,a4,B.bR,A.k(b0.wh(B.bf,!0,B.hs,"Transf. [F10]",a2.length===0?b1:b0.gaL2()),1)],d),B.h,B.e,B.f,0,b1)
-a4=A.k(b0.tf(B.aY,!0,34,B.mQ,"Prix [F3]",b0.gaM_()),1)
-a5=A.k(b0.tf(B.bn,!0,34,B.kE,"Annul. [F9]",b0.gaKb()),1)
-a6=A.k(b0.tf(B.i1,!0,34,B.DQ,"Suppr. [Del]",a2.length===0?b1:b0.gaHT()),1)
-c=A.a([a3,B.W,c,B.h0,a,B.h0,A.o(A.a([a4,B.aJ,a5,B.aJ,a6,B.aJ,A.k(b0.tf(B.aV,!0,34,B.kI,"Vider [F12]",a2.length===0?b1:b0.gaTC()),1)],d),B.h,B.e,B.f,0,b1),B.W],d)
-if(b0.a.c.b.ch==="KEYBOARD"){a=A.n(12)
-a1=A.T(B.a3.A(0.45),1)
-a3=A.o(A.a([B.ahl,B.Q,A.b("Encaissement 100% Clavier (Sans Tactile)",b1,b1,b1,b1,b1,A.h(b1,b1,b,b1,b1,b1,b1,b1,b1,b1,b1,12,b1,b1,B.u,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1)],d),B.h,B.e,B.f,0,b1)
-a4=B.b.O(B.b.O(b0.gdP()-b0.gdO(),0,b2)-b0.ge2(),0,b2)>0?"Ex: "+B.b.j(B.b.O(B.b.O(b0.gdP()-b0.gdO(),0,b2)-b0.ge2(),0,b2),0)+" ou 2000":"Tapez le montant remis par le client"
-a4=A.F(b1,B.p,!1,b1,!0,B.l,b1,A.G(),b0.r,b1,b1,b1,b1,b1,2,A.bk(b1,b1,b1,b1,b1,b1,b1,b1,!0,b1,b1,b1,b1,b1,b1,k,!0,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,a4,b1,b1,b1,b1,b1,b1,b1,b1,"Montant Re\xe7u Cash (MRU) [F4] \u2192 Entr\xe9e valide",!0,!0,b1,B.abD,b1,b1,b1,b1,b1,b1,A.bT(!1,B.b_1,B.i,b1,b1,b1,b1,b1,a2.length===0?b1:new A.bJx(b0),b1,b1),b1,b1,b1,b1,b1),B.j,!0,b1,!0,b1,!1,b0.w,B.r,b1,b1,b1,b1,b1,B.ax,b1,b1,b1,1,b1,b1,!1,"\u2022",b1,new A.bJy(b0),b1,new A.bJz(b0),b1,!1,b1,b1,!1,b1,!0,b1,B.q,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,B.aMY,!0,B.o,b1,B.t,b1,b1,b1,b1)
-a5=A.n(10)
+B.d.B(a1,A.a([B.cr,A.o(A.a([A.b(a3,b2,b2,b2,b2,b2,A.h(b2,b2,a4,b2,b2,b2,b2,b2,b2,b2,b2,11.5,b2,b2,b2,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),A.b("-"+B.b.j(b1.ge2(),0)+" MRU",b2,b2,b2,b2,b2,A.h(b2,b2,a4,b2,b2,b2,b2,b2,b2,b2,b2,11.5,b2,b2,B.C,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2)],d),B.h,B.aD,B.f,0,b2)],d))}a1.push(B.u1)
+a1.push(A.o(A.a([A.b("NET \xc0 PAYER",b2,b2,b2,b2,b2,A.h(b2,b2,b,b2,b2,b2,b2,b2,b2,b2,b2,14,b2,b2,B.u,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),A.b(B.b.j(B.b.O(B.b.O(b1.gdP()-b1.gdO(),0,b3)-b1.ge2(),0,b3),0)+" MRU",b2,b2,b2,b2,b2,A.h(b2,b2,f,b2,b2,b2,b2,b2,b2,b2,b2,22,b2,b2,B.u,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2)],d),B.h,B.aD,B.f,0,b2))
+a3=b1.ay
+if(a3>0)B.d.B(a1,A.a([B.aI,A.o(A.a([A.b("Re\xe7u Cash : "+B.b.j(a3,0)+" MRU",b2,b2,b2,b2,b2,A.h(b2,b2,a0,b2,b2,b2,b2,b2,b2,b2,b2,11.5,b2,b2,b2,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),A.b("Rendu : "+B.b.j(m,0)+" MRU",b2,b2,b2,b2,b2,B.aOi,b2,b2,b2)],d),B.h,B.aD,B.f,0,b2)],d))
+c.push(A.v(b2,A.t(a1,B.h,B.e,B.f,0,B.k),B.i,b2,b2,new A.w(e,b2,a,g,b2,b2,B.m),b2,b2,b2,b2,B.ai,b2,b2,b2))
+a5=A.k(A.v(b2,A.t(c,B.A,B.e,B.f,0,B.k),B.i,b2,b2,new A.w(k,b2,h,j,b2,b2,B.m),b2,b2,b2,b2,B.ai,b2,b2,b2),4)
+j=A.n(14)
+h=A.T(i,1)
+g=A.k(A.b("Fonctions Caisse Supermarch\xe9",b2,b2,b2,b2,b2,A.h(b2,b2,b,b2,b2,b2,b2,b2,b2,b2,b2,12.5,b2,b2,B.u,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),1)
+c=A.n(6)
+a=f.A(0.14)
+a1=A.n(6)
+a1=A.o(A.a([g,A.bm(!1,c,!0,A.v(b2,A.o(A.a([A.a6(B.jc,f,b2,13),B.aJ,A.b("F1\u2013F12",b2,b2,b2,b2,b2,A.h(b2,b2,f,b2,b2,b2,b2,b2,b2,b2,b2,10.5,b2,b2,B.u,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2)],d),B.h,B.e,B.B,0,b2),B.i,b2,b2,new A.w(a,b2,b2,a1,b2,b2,B.m),b2,b2,b2,b2,B.ho,b2,b2,b2),b2,!0,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b1.gaMd(),b2,b2,b2,b2,b2,b2,b2)],d),B.h,B.e,B.f,0,b2)
+a=b1.gaHU()
+c=A.k(b1.wh(B.aM,!0,B.E6,"Qt\xe9 [F5]",a),1)
+g=A.k(b1.wh(f,!0,B.en,"Code/Nom [F2]",b1.gaK0()),1)
+g=A.o(A.a([c,B.bR,g,B.bR,A.k(b1.wh(B.dB,!0,B.vK,"Remise [F8]",a2.length===0?b2:b1.gaKt()),1)],d),B.h,B.e,B.f,0,b2)
+c=A.k(b1.wh(B.b0,!0,B.vx,"Attente [F6]",a2.length===0?b2:b1.gaN_()),1)
+a3=b1.a.c.b
+a3=A.k(b1.wh(B.hZ,!0,B.kL,"Rappel ("+(a3.Q.length+a3.z.length)+") [F7]",b1.ga8A()),1)
+c=A.o(A.a([c,B.bR,a3,B.bR,A.k(b1.wh(B.bf,!0,B.hs,"Transf. [F10]",a2.length===0?b2:b1.gaL2()),1)],d),B.h,B.e,B.f,0,b2)
+a3=A.k(b1.tf(B.aY,!0,34,B.mQ,"Prix [F3]",b1.gaM_()),1)
+a4=A.k(b1.tf(B.bn,!0,34,B.kE,"Annul. [F9]",b1.gaKb()),1)
+a6=A.k(b1.tf(B.i1,!0,34,B.DQ,"Suppr. [Del]",a2.length===0?b2:b1.gaHT()),1)
+g=A.a([a1,B.W,g,B.h0,c,B.h0,A.o(A.a([a3,B.aJ,a4,B.aJ,a6,B.aJ,A.k(b1.tf(B.aV,!0,34,B.kI,"Vider [F12]",a2.length===0?b2:b1.gaTC()),1)],d),B.h,B.e,B.f,0,b2),B.W],d)
+if(b1.a.c.b.ch==="KEYBOARD"){c=A.n(12)
+a=A.T(B.a3.A(0.45),1)
+a1=A.o(A.a([B.ahl,B.Q,A.b("Encaissement 100% Clavier (Sans Tactile)",b2,b2,b2,b2,b2,A.h(b2,b2,b,b2,b2,b2,b2,b2,b2,b2,b2,12,b2,b2,B.u,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2)],d),B.h,B.e,B.f,0,b2)
+a3=B.b.O(B.b.O(b1.gdP()-b1.gdO(),0,b3)-b1.ge2(),0,b3)>0?"Ex: "+B.b.j(B.b.O(B.b.O(b1.gdP()-b1.gdO(),0,b3)-b1.ge2(),0,b3),0)+" ou 2000":"Tapez le montant remis par le client"
+a3=A.F(b2,B.p,!1,b2,!0,B.l,b2,A.G(),b1.r,b2,b2,b2,b2,b2,2,A.bk(b2,b2,b2,b2,b2,b2,b2,b2,!0,b2,b2,b2,b2,b2,b2,k,!0,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,a3,b2,b2,b2,b2,b2,b2,b2,b2,"Montant Re\xe7u Cash (MRU) [F4] \u2192 Entr\xe9e valide",!0,!0,b2,B.abD,b2,b2,b2,b2,b2,b2,A.bT(!1,B.b_1,B.i,b2,b2,b2,b2,b2,a2.length===0?b2:new A.bJx(b1),b2,b2),b2,b2,b2,b2,b2),B.j,!0,b2,!0,b2,!1,b1.w,B.r,b2,b2,b2,b2,b2,B.ax,b2,b2,b2,1,b2,b2,!1,"\u2022",b2,new A.bJy(b1),b2,new A.bJz(b1),b2,!1,b2,b2,!1,b2,!0,b2,B.q,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,B.aMY,!0,B.o,b2,B.t,b2,b2,b2,b2)
+a4=A.n(10)
 a6=A.T(i,1)
-c.push(A.k(A.v(b1,A.t(A.a([a3,B.D,a4,B.x,new A.cW(new A.bJA(b0,m,s),b1),B.D,A.k(A.v(b1,A.aP(new A.cW(new A.bJB(s),b1),b1,B.j,b1,b1,b1,B.N),B.i,b1,b1,new A.w(k,b1,a6,a5,b1,b1,B.m),b1,b1,b1,b1,B.c5,b1,b1,b1),1)],d),B.A,B.b8,B.f,0,B.k),B.i,b1,b1,new A.w(e,b1,a1,a,b1,b1,B.m),b1,b1,b1,b1,B.ao,b1,b1,b1),1))}else{a=A.n(9)
-a3=A.T(i,1)
-a4=b0.Q
-a5=a4.length===0
-if(a5)a4="Tapez Qt\xe9/Poids (ex: 1.3 ou 4) puis scannez / touchez"
-a6=a5?11.5:17
-a4=A.a([A.k(A.b(a4,b1,1,B.J,b1,b1,A.h(b1,b1,a5?a0:b,b1,b1,b1,b1,b1,"monospace",b1,b1,a6,b1,b1,B.u,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),1)],d)
-if(b0.Q.length!==0)B.d.B(a4,A.a([A.ax(!1,B.aTb,b1,b1,b1,b1,b1,b1,a1,b1,A.hy(b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,B.ae)),A.ax(!1,B.aTv,b1,b1,b1,b1,b1,b1,new A.bJe(b0),b1,A.hy(b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,B.ae)),A.ax(!1,B.aXZ,b1,b1,b1,b1,b1,b1,new A.bJf(b0),b1,A.hy(b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,B.ae))],d))
-a=A.v(b1,A.o(a4,B.h,B.e,B.f,0,b1),B.i,b1,b1,new A.w(e,b1,a3,a,b1,b1,B.m),b1,b1,b1,b1,B.bt,b1,b1,b1)
-a1=A.a([],d)
-for(a3=t.nx,a7=0;a7<4;++a7){a4=B.d.eA(B.awg[a7],new A.bJg(b0,s),a3)
-a4=A.p(a4,a4.$ti.i("P.E"))
-a1.push(new A.ca(1,B.aE,new A.ab(B.a5M,A.o(a4,B.h,B.e,B.f,0,b1),b1),b1))}B.d.B(c,A.a([a,B.W,A.k(A.t(a1,B.h,B.e,B.f,0,B.k),1)],d))}c.push(B.h0)
+g.push(A.k(A.v(b2,A.t(A.a([a1,B.D,a3,B.x,new A.cW(new A.bJA(b1,m,s),b2),B.D,A.k(A.v(b2,A.aP(new A.cW(new A.bJB(s),b2),b2,B.j,b2,b2,b2,B.N),B.i,b2,b2,new A.w(k,b2,a6,a4,b2,b2,B.m),b2,b2,b2,b2,B.c5,b2,b2,b2),1)],d),B.A,B.b8,B.f,0,B.k),B.i,b2,b2,new A.w(e,b2,a,c,b2,b2,B.m),b2,b2,b2,b2,B.ao,b2,b2,b2),1))}else{c=A.n(9)
+a1=A.T(i,1)
+a3=b1.Q
+a4=a3.length===0
+if(a4)a3="Tapez Qt\xe9/Poids (ex: 1.3 ou 4) puis scannez / touchez"
+a6=a4?11.5:17
+a3=A.a([A.k(A.b(a3,b2,1,B.J,b2,b2,A.h(b2,b2,a4?a0:b,b2,b2,b2,b2,b2,"monospace",b2,b2,a6,b2,b2,B.u,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),1)],d)
+if(b1.Q.length!==0)B.d.B(a3,A.a([A.ax(!1,B.aTb,b2,b2,b2,b2,b2,b2,a,b2,A.hy(b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,B.ae)),A.ax(!1,B.aTv,b2,b2,b2,b2,b2,b2,new A.bJe(b1),b2,A.hy(b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,B.ae)),A.ax(!1,B.aXZ,b2,b2,b2,b2,b2,b2,new A.bJf(b1),b2,A.hy(b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,B.ae))],d))
+c=A.v(b2,A.o(a3,B.h,B.e,B.f,0,b2),B.i,b2,b2,new A.w(e,b2,a1,c,b2,b2,B.m),b2,b2,b2,b2,B.bt,b2,b2,b2)
 a=A.a([],d)
-for(a1=A.cxb(A.a([B.aEd,B.aFM,B.aF_,B.aFz,B.aFZ,B.aEY],t.nX),0,t.B3),a3=J.bg(a1.a),a1=a1.b,a4=new A.AG(a3,a1);a4.F();){a5={}
-a6=a4.c
-a6=a6>=0?new A.ah(a1+a6,a3.gX(a3)):A.b3(A.dW())
-a5.a=null
+for(a1=t.nx,a7=0;a7<4;++a7){a3=B.d.eA(B.awg[a7],new A.bJg(b1,s),a1)
+a3=A.p(a3,a3.$ti.i("P.E"))
+a.push(new A.ca(1,B.aE,new A.ab(B.a5M,A.o(a3,B.h,B.e,B.f,0,b2),b2),b2))}B.d.B(g,A.a([c,B.W,A.k(A.t(a,B.h,B.e,B.f,0,B.k),1)],d))}g.push(B.h0)
+c=A.a([],d)
+for(a=A.cxb(A.a([B.aEd,B.aFM,B.aF_,B.aFz,B.aFZ,B.aEY],t.nX),0,t.B3),a1=J.bg(a.a),a=a.b,a3=new A.AG(a1,a);a3.F();){a4={}
+a6=a3.c
+a6=a6>=0?new A.ah(a+a6,a1.gX(a1)):A.b3(A.dW())
+a4.a=null
 a8=a6.b
-a5.a=a8
+a4.a=a8
 a9=A.a([],d)
 if(a6.a>0)a9.push(B.bR)
 a6=new A.bx(8,8)
-a6=A.c8(b1,b1,e,b1,b1,b1,b1,b1,b1,b,b1,b1,B.a_,b1,new A.bn(new A.db(a6,a6,a6,a6),B.K),new A.az(i,1,B.M,-1),b1,b1,b1,b1)
-a5=a2.length===0?b1:new A.bJh(a5,b0)
-a9.push(new A.ca(1,B.aE,new A.cP(b1,30,A.dA(A.b(a8.a,b1,1,b1,b1,b1,B.cH,b1,b1,b1),b1,a5,a6),b1),b1))
-B.d.B(a,a9)}c.push(A.o(a,B.h,B.e,B.f,0,b1))
-c.push(B.W)
-a=A.k(b0.wO(B.a3,"Esp\xe8ces [F4]",a2.length===0?b1:new A.bJi(b0)),1)
-a1=A.k(b0.wO(B.b0,"Bankily [Alt+1/B]",a2.length===0?b1:new A.bJj(b0)),1)
-c.push(A.o(A.a([a,B.Q,a1,B.Q,A.k(b0.wO(B.aM,"Sedad [Alt+2/S]",a2.length===0?b1:new A.bJk(b0)),1)],d),B.h,B.e,B.f,0,b1))
-c.push(B.W)
-a=A.k(b0.wO(B.dV,"Masrivi [Alt+3/M]",a2.length===0?b1:new A.bJl(b0)),1)
-a1=A.k(b0.wO(B.eF,"Bimbank [Alt+4/K]",a2.length===0?b1:new A.bJm(b0)),1)
-c.push(A.o(A.a([a,B.Q,a1,B.Q,A.k(b0.wO(B.hZ,"Mixte / Autres [F11]",a2.length===0?b1:b0.gaLC()),1)],d),B.h,B.e,B.f,0,b1))
-h=A.k(A.v(b1,A.t(c,B.A,B.e,B.f,0,B.k),B.i,b1,b1,new A.w(k,b1,g,h,b1,b1,B.m),b1,b1,b1,b1,B.ai,b1,b1,b1),4)
-g=A.n(14)
+a6=A.c8(b2,b2,e,b2,b2,b2,b2,b2,b2,b,b2,b2,B.a_,b2,new A.bn(new A.db(a6,a6,a6,a6),B.K),new A.az(i,1,B.M,-1),b2,b2,b2,b2)
+a4=a2.length===0?b2:new A.bJh(a4,b1)
+a9.push(new A.ca(1,B.aE,new A.cP(b2,30,A.dA(A.b(a8.a,b2,1,b2,b2,b2,B.cH,b2,b2,b2),b2,a4,a6),b2),b2))
+B.d.B(c,a9)}g.push(A.o(c,B.h,B.e,B.f,0,b2))
+g.push(B.W)
+c=A.k(b1.wO(B.a3,"Esp\xe8ces [F4]",a2.length===0?b2:new A.bJi(b1)),1)
+a=A.k(b1.wO(B.b0,"Bankily [Alt+1/B]",a2.length===0?b2:new A.bJj(b1)),1)
+g.push(A.o(A.a([c,B.Q,a,B.Q,A.k(b1.wO(B.aM,"Sedad [Alt+2/S]",a2.length===0?b2:new A.bJk(b1)),1)],d),B.h,B.e,B.f,0,b2))
+g.push(B.W)
+c=A.k(b1.wO(B.dV,"Masrivi [Alt+3/M]",a2.length===0?b2:new A.bJl(b1)),1)
+a=A.k(b1.wO(B.eF,"Bimbank [Alt+4/K]",a2.length===0?b2:new A.bJm(b1)),1)
+g.push(A.o(A.a([c,B.Q,a,B.Q,A.k(b1.wO(B.hZ,"Mixte / Autres [F11]",a2.length===0?b2:b1.gaLC()),1)],d),B.h,B.e,B.f,0,b2))
+b0=A.k(A.v(b2,A.t(g,B.A,B.e,B.f,0,B.k),B.i,b2,b2,new A.w(k,b2,h,j,b2,b2,B.m),b2,b2,b2,b2,B.ai,b2,b2,b2),4)
+j=A.n(14)
 i=A.T(i,1)
-b=A.o(A.a([B.ady,B.Q,A.k(A.b("Articles au Poids & Recherche Rapide",b1,1,B.J,b1,b1,A.h(b1,b1,b,b1,b1,b1,b1,b1,b1,b1,b1,12.5,b1,b1,B.u,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),1)],d),B.h,B.e,B.f,0,b1)
-f=A.a6(B.kO,f,b1,18)
-r=A.a([b,B.W,A.F(b1,B.p,!1,b1,!0,B.l,b1,A.G(),r,b1,b1,b1,b1,b1,2,A.bk(b1,b1,b1,B.c_,b1,b1,b1,b1,!0,b1,b1,b1,b1,b1,b1,e,!0,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,"Rechercher par nom (2\u20134 lettres)...",b1,b1,b1,b1,b1,!0,b1,b1,b1,!0,!0,b1,f,b1,b1,b1,b1,b1,b1,r.a.a.length!==0?A.aC(b1,b1,b1,B.pO,b1,b1,new A.bJn(b0),b1,b1,b1,"Effacer",b1):b1,b1,b1,b1,b1,b1),B.j,!0,b1,!0,b1,!1,b1,B.r,b1,b1,b1,B.bds,b1,b1,b1,b1,b1,1,b1,b1,!1,"\u2022",b1,new A.bJp(b0),b1,new A.bJq(b0,o),b1,!1,b1,b1,!1,b1,!0,b1,B.q,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,b1,!0,B.o,b1,B.t,b1,b1,b1,b1)],d)
-f=o.length
-if(n>f)r.push(new A.ab(B.oU,A.b("Top "+f+" sur "+n+" r\xe9sultats \u2014 tapez 1\u20132 lettres de plus",b1,b1,b1,b1,b1,A.h(b1,b1,a0,b1,b1,b1,b1,b1,b1,b1,b1,10,b1,b1,B.U,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),b1,b1,b1),b1))
+h=b1.awC(b4)
+b=A.o(A.a([B.ady,B.Q,A.k(A.b("Articles au Poids & Recherche Rapide",b2,1,B.J,b2,b2,A.h(b2,b2,b,b2,b2,b2,b2,b2,b2,b2,b2,12.5,b2,b2,B.u,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),1)],d),B.h,B.e,B.f,0,b2)
+f=A.a6(B.kO,f,b2,18)
+r=A.a([h,B.D,b,B.W,A.F(b2,B.p,!1,b2,!0,B.l,b2,A.G(),r,b2,b2,b2,b2,b2,2,A.bk(b2,b2,b2,B.c_,b2,b2,b2,b2,!0,b2,b2,b2,b2,b2,b2,e,!0,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,"Rechercher par nom (2\u20134 lettres)...",b2,b2,b2,b2,b2,!0,b2,b2,b2,!0,!0,b2,f,b2,b2,b2,b2,b2,b2,r.a.a.length!==0?A.aC(b2,b2,b2,B.pO,b2,b2,new A.bJn(b1),b2,b2,b2,"Effacer",b2):b2,b2,b2,b2,b2,b2),B.j,!0,b2,!0,b2,!1,b2,B.r,b2,b2,b2,B.bds,b2,b2,b2,b2,b2,1,b2,b2,!1,"\u2022",b2,new A.bJp(b1),b2,new A.bJq(b1,o),b2,!1,b2,b2,!1,b2,!0,b2,B.q,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,b2,!0,B.o,b2,B.t,b2,b2,b2,b2)],d)
+h=o.length
+if(n>h)r.push(new A.ab(B.oU,A.b("Top "+h+" sur "+n+" r\xe9sultats \u2014 tapez 1\u20132 lettres de plus",b2,b2,b2,b2,b2,A.h(b2,b2,a0,b2,b2,b2,b2,b2,b2,b2,b2,10,b2,b2,B.U,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),b2,b2,b2),b2))
 r.push(B.W)
-r.push(new A.cW(new A.bJr(b0,s),b1))
+r.push(new A.cW(new A.bJr(b1,s),b2))
 r.push(B.D)
-f=o.length
-r.push(A.k(f===0?A.aX(A.b("Aucun article dans ce filtre.\nTouchez \xab Tout \xbb ou scannez un code-barres.",b1,b1,b1,b1,b1,A.h(b1,b1,a0,b1,b1,b1,b1,b1,b1,b1,b1,11.5,b1,b1,b1,b1,b1,!0,b1,b1,b1,b1,b1,b1,b1,b1),B.az,b1,b1),b1,b1):A.bw(new A.bJs(b0,o,s),f,b1,b1,b1,new A.bJt(),!1),1))
+h=o.length
+r.push(A.k(h===0?A.aX(A.b("Aucun article dans ce filtre.\nTouchez \xab Tout \xbb ou scannez un code-barres.",b2,b2,b2,b2,b2,A.h(b2,b2,a0,b2,b2,b2,b2,b2,b2,b2,b2,11.5,b2,b2,b2,b2,b2,!0,b2,b2,b2,b2,b2,b2,b2,b2),B.az,b2,b2),b2,b2):A.bw(new A.bJs(b1,o,s),h,b2,b2,b2,new A.bJt(),!1),1))
 r.push(B.D)
-f=A.k(b0.tf(B.aY,!0,36,B.dX,"R\xe8glements",new A.bJu(b0)),1)
-r.push(A.o(A.a([f,B.Q,A.k(b0.tf(B.dB,!0,36,B.fe,"Ticket [Ctrl+P]",b0.CW==null?b1:b0.gaOz()),1)],d),B.h,B.e,B.f,0,b1))
-r.push(B.D)
-r.push(b0.awC(b3))
-return new A.ab(B.ai,A.o(A.a([j,B.X,h,B.X,A.k(A.v(b1,A.t(r,B.A,B.e,B.f,0,B.k),B.i,b1,b1,new A.w(k,b1,i,g,b1,b1,B.m),b1,b1,b1,b1,B.ai,b1,b1,b1),3)],d),B.A,B.e,B.f,0,b1),b1)},
+h=A.k(b1.tf(B.aY,!0,36,B.dX,"R\xe8glements",new A.bJu(b1)),1)
+r.push(A.o(A.a([h,B.Q,A.k(b1.tf(B.dB,!0,36,B.fe,"Ticket [Ctrl+P]",b1.CW==null?b2:b1.gaOz()),1)],d),B.h,B.e,B.f,0,b2))
+return new A.ab(B.ai,A.o(A.a([A.k(A.v(b2,A.t(r,B.A,B.e,B.f,0,B.k),B.i,b2,b2,new A.w(k,b2,i,j,b2,b2,B.m),b2,b2,b2,b2,B.ai,b2,b2,b2),3),B.X,a5,B.X,b0],d),B.A,B.e,B.f,0,b2),b2)},
 Jt(a){return this.aL4(a)},
 aL4(a){var s=0,r=A.C(t.H),q=this,p,o,n,m,l,k,j,i,h,g,f,e,d
 var $async$Jt=A.D(function(b,c){if(b===1)return A.z(c,r)

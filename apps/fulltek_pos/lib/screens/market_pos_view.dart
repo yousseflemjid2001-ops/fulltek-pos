@@ -5077,15 +5077,10 @@ class _MarketPosViewState extends State<MarketPosView> {
         (_tenderedCashMru > _netTotal) ? (_tenderedCashMru - _netTotal) : 0.0;
     final activeLine = _selectedLine;
 
-    return Padding(
-      padding: const EdgeInsets.all(10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // ═════════════════════════════════════════════════════════════════
-          // ZONE 1 (LEFT, flex: 4): SCANNER CODE-BARRES + TICKET EN COURS
-          // ═════════════════════════════════════════════════════════════════
-          Expanded(
+    // ═════════════════════════════════════════════════════════════════
+    // ZONE MILIEU (flex: 4): SCANNER CODE-BARRES + TICKET EN COURS
+    // ═════════════════════════════════════════════════════════════════
+    final Widget zoneCart = Expanded(
             flex: 4,
             child: Container(
               padding: const EdgeInsets.all(10),
@@ -5558,14 +5553,13 @@ class _MarketPosViewState extends State<MarketPosView> {
                 ],
               ),
             ),
-          ),
-          const SizedBox(width: 10),
+          );
 
-          // ═════════════════════════════════════════════════════════════════
-          // ZONE 2 (CENTER, flex: 4): GRAND PANNEAU BOUTONS DE FONCTION CAISSE
-          // + PAVÉ NUMÉRIQUE TACTILE + RÈGLEMENTS EXPRESS
-          // ═════════════════════════════════════════════════════════════════
-          Expanded(
+    // ═════════════════════════════════════════════════════════════════
+    // ZONE DROITE (flex: 4): GRAND PANNEAU BOUTONS DE FONCTION CAISSE
+    // + PAVÉ NUMÉRIQUE TACTILE + RÈGLEMENTS EXPRESS
+    // ═════════════════════════════════════════════════════════════════
+    final Widget zoneControls = Expanded(
             flex: 4,
             child: Container(
               padding: const EdgeInsets.all(10),
@@ -6254,14 +6248,13 @@ class _MarketPosViewState extends State<MarketPosView> {
                 ],
               ),
             ),
-          ),
-          const SizedBox(width: 10),
+          );
 
-          // ═════════════════════════════════════════════════════════════════
-          // ZONE 3 (RIGHT, flex: 3): ACCÈS MANUEL COMPACT — PRIORITÉ AU POIDS
-          // (Fruits, Légumes, Boucherie, Articles sans code-barres)
-          // ═════════════════════════════════════════════════════════════════
-          Expanded(
+    // ═════════════════════════════════════════════════════════════════
+    // ZONE GAUCHE (flex: 3): LOGO MAGASIN EN HAUT + FAMILLES & ARTICLES
+    // (Fruits, Légumes, Boucherie, Articles sans code-barres)
+    // ═════════════════════════════════════════════════════════════════
+    final Widget zoneQuickAndLogo = Expanded(
             flex: 3,
             child: Container(
               padding: const EdgeInsets.all(10),
@@ -6273,6 +6266,9 @@ class _MarketPosViewState extends State<MarketPosView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Logo du Supermarché en HAUT de la colonne gauche
+                  _buildStoreLogoCard(context),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       const Icon(Icons.scale_rounded,
@@ -6527,13 +6523,21 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  // Espace dédié au Logo du Supermarché / Épicerie
-                  _buildStoreLogoCard(context),
                 ],
               ),
             ),
-          ),
+          );
+
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          zoneQuickAndLogo, // GAUCHE : Logo en haut + Familles & Articles en bas
+          const SizedBox(width: 10),
+          zoneCart, // MILIEU : Scanner + Ticket / Panier + Net à payer
+          const SizedBox(width: 10),
+          zoneControls, // DROITE : Fonctions Caisse + Pavé Numérique + Paiements
         ],
       ),
     );
