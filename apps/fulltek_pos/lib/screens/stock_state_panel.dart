@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/stock_families_store.dart';
@@ -27,6 +28,26 @@ class _StockStatePanelState extends State<StockStatePanel> {
   String _stockFilter = 'ALL'; // ALL | POSITIVE | LOW
   String _familyFilter = 'ALL'; // ALL | NONE | <familyCode>
   String _search = '';
+  final ScrollController _pageScrollCtrl = ScrollController();
+  final ScrollController _hScrollCtrl = ScrollController();
+
+  @override
+  void dispose() {
+    _pageScrollCtrl.dispose();
+    _hScrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollPageBy(double delta) {
+    if (!_pageScrollCtrl.hasClients) return;
+    final target = (_pageScrollCtrl.offset + delta)
+        .clamp(0.0, _pageScrollCtrl.position.maxScrollExtent);
+    _pageScrollCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 140),
+      curve: Curves.easeOut,
+    );
+  }
 
   String _fmtDateTime(DateTime d) {
     final l = d.toLocal();
@@ -424,9 +445,39 @@ $dateLabel · ${rows.length} article(s)
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return Focus(
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.arrowDown) {
+          _scrollPageBy(120);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.arrowUp) {
+          _scrollPageBy(-120);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.pageDown) {
+          _scrollPageBy(360);
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.pageUp) {
+          _scrollPageBy(-360);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Scrollbar(
+        controller: _pageScrollCtrl,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _pageScrollCtrl,
+          padding: const EdgeInsets.only(right: 10, bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
         // 1. Date & Time Selector + Valuation Mode + Exports
         Container(
           padding: const EdgeInsets.all(12),
@@ -606,23 +657,28 @@ $dateLabel · ${rows.length} article(s)
           ],
         ),
         const SizedBox(height: 10),
-        // 3. Stock Table
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: p.border),
-            ),
-            child: rows.isEmpty
-                ? Center(
+        // 3. Stock Table (pleine page fluide avec scroll vertical global + horizontal)
+        Container(
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.border),
+          ),
+          child: rows.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Center(
                     child: Text('Aucun article trouvé pour ce filtre.',
                         style: TextStyle(color: p.textMuted)),
-                  )
-                : SingleChildScrollView(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: DataTable(
+                  ),
+                )
+              : Scrollbar(
+                  controller: _hScrollCtrl,
+                  thumbVisibility: true,
+                  child: SingleChildScrollView(
+                    controller: _hScrollCtrl,
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
                         headingRowHeight: 38,
                         dataRowMinHeight: 38,
                         dataRowMaxHeight: 46,
@@ -751,12 +807,14 @@ $dateLabel · ${rows.length} article(s)
                             ],
                           ]);
                         }).toList(),
-                      ),
                     ),
                   ),
+                ),
+        ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
