@@ -1515,7 +1515,10 @@ class MarketPromotion {
   bool isActiveNow([DateTime? now]) {
     if (!active) return false;
     final t = now ?? DateTime.now();
-    if (startDate != null && t.isBefore(startDate!)) return false;
+    if (startDate != null &&
+        t.isBefore(DateTime(startDate!.year, startDate!.month, startDate!.day, 0, 0, 0))) {
+      return false;
+    }
     if (endDate != null &&
         t.isAfter(DateTime(endDate!.year, endDate!.month, endDate!.day, 23, 59, 59))) {
       return false;

@@ -2705,6 +2705,20 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                 ? 'Rayon : ${_mkt.nodeById(pr.targetId)?.nameFr ?? pr.targetId}'
                                 : 'Article : ${_mkt.articles.where((a) => a.id == pr.targetId).firstOrNull?.nameFr ?? pr.targetId}';
                             final isLive = pr.isActiveNow();
+                            final periodLabel = () {
+                              if (pr.startDate != null && pr.endDate != null) {
+                                final s = _fmtDate(pr.startDate!);
+                                final e = _fmtDate(pr.endDate!);
+                                return s == e ? ' · Le $s' : ' · Du $s au $e';
+                              }
+                              if (pr.startDate != null) {
+                                return ' · Dès le ${_fmtDate(pr.startDate!)}';
+                              }
+                              if (pr.endDate != null) {
+                                return ' · Jusqu’au ${_fmtDate(pr.endDate!)}';
+                              }
+                              return '';
+                            }();
                             return ListTile(
                               dense: true,
                               leading: Container(
@@ -2736,7 +2750,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                     color: p.textPrimary),
                               ),
                               subtitle: Text(
-                                '$targetName · ${pr.includePackagings ? '📦 +Cartons/Packs' : 'Unité seule'}${pr.endDate != null ? ' · Jusqu’au ${_fmtDate(pr.endDate!)}' : ''}',
+                                '$targetName · ${pr.includePackagings ? '📦 +Cartons/Packs' : 'Unité seule'}$periodLabel',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -3017,6 +3031,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                 ? existing.fixedUnitPriceMru.toStringAsFixed(0)
                 : existing.fixedUnitPriceMru.toString())
             : '20');
+    DateTime? startDate = existing?.startDate;
     DateTime? endDate = existing?.endDate;
     bool includePackagings = existing?.includePackagings ?? false;
 
@@ -3197,34 +3212,147 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                   ),
                 ),
                 const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Période de validité (Aujourd’hui ou Intervalle)',
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.textMuted),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      avatar: const Icon(Icons.today_rounded, size: 15),
+                      label: const Text('Aujourd’hui',
+                          style: TextStyle(fontSize: 11.5)),
+                      onPressed: () {
+                        final now = DateTime.now();
+                        final today = DateTime(now.year, now.month, now.day);
+                        setDlg(() {
+                          startDate = today;
+                          endDate = today;
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: const Text('7 jours',
+                          style: TextStyle(fontSize: 11.5)),
+                      onPressed: () {
+                        final now = DateTime.now();
+                        final today = DateTime(now.year, now.month, now.day);
+                        setDlg(() {
+                          startDate = today;
+                          endDate = today.add(const Duration(days: 6));
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: const Text('15 jours',
+                          style: TextStyle(fontSize: 11.5)),
+                      onPressed: () {
+                        final now = DateTime.now();
+                        final today = DateTime(now.year, now.month, now.day);
+                        setDlg(() {
+                          startDate = today;
+                          endDate = today.add(const Duration(days: 14));
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: const Text('Sans limite',
+                          style: TextStyle(fontSize: 11.5)),
+                      onPressed: () => setDlg(() {
+                        startDate = null;
+                        endDate = null;
+                      }),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 Row(
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: ctx,
-                          initialDate: endDate ??
-                              DateTime.now().add(const Duration(days: 15)),
-                          firstDate: DateTime.now()
-                              .subtract(const Duration(days: 1)),
-                          lastDate:
-                              DateTime.now().add(const Duration(days: 730)),
-                        );
-                        if (picked != null) setDlg(() => endDate = picked);
-                      },
-                      icon: const Icon(Icons.event_rounded, size: 16),
-                      label: Text(endDate == null
-                          ? 'Date fin (Optionnel)'
-                          : 'Fin : ${_fmtDate(endDate!)}'),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final today = DateTime(now.year, now.month, now.day);
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: startDate ?? today,
+                            firstDate:
+                                today.subtract(const Duration(days: 365)),
+                            lastDate: today.add(const Duration(days: 730)),
+                          );
+                          if (picked != null) {
+                            setDlg(() {
+                              startDate = picked;
+                              if (endDate != null &&
+                                  endDate!.isBefore(picked)) {
+                                endDate = picked;
+                              }
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                        label: Text(
+                          startDate == null
+                              ? 'Début (Opt.)'
+                              : 'Du : ${_fmtDate(startDate!)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ),
-                    if (endDate != null) ...[
-                      const SizedBox(width: 6),
+                    if (startDate != null)
+                      IconButton(
+                        tooltip: 'Retirer la date de début',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        onPressed: () => setDlg(() => startDate = null),
+                      ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final today = DateTime(now.year, now.month, now.day);
+                          final minEnd = startDate ?? today;
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: (endDate != null &&
+                                    !endDate!.isBefore(minEnd))
+                                ? endDate!
+                                : minEnd.add(const Duration(days: 7)),
+                            firstDate: minEnd,
+                            lastDate: today.add(const Duration(days: 730)),
+                          );
+                          if (picked != null) setDlg(() => endDate = picked);
+                        },
+                        icon: const Icon(Icons.event_rounded, size: 16),
+                        label: Text(
+                          endDate == null
+                              ? 'Fin (Opt.)'
+                              : 'Au : ${_fmtDate(endDate!)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    if (endDate != null)
                       IconButton(
                         tooltip: 'Retirer la date de fin',
-                        icon: const Icon(Icons.close_rounded, size: 17),
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close_rounded, size: 16),
                         onPressed: () => setDlg(() => endDate = null),
                       ),
-                    ],
                   ],
                 ),
               ],
@@ -3257,7 +3385,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                       double.tryParse(pctCtrl.text.replaceAll(',', '.')) ?? 0,
                   fixedUnitPriceMru:
                       double.tryParse(fixedCtrl.text.replaceAll(',', '.')) ?? 0,
-                  startDate: existing?.startDate,
+                  startDate: startDate,
                   endDate: endDate,
                   active: existing?.active ?? true,
                   includePackagings: includePackagings,
