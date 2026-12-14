@@ -204,6 +204,9 @@ class MarketCsvReplenishService {
       }
     }
 
+    if (created > 0 || updated > 0) {
+      mkt.flushImmediateCloudSync();
+    }
     return (created: created, updated: updated, skipped: skipped, errors: errors);
   }
 
@@ -481,6 +484,9 @@ class MarketCsvReplenishService {
       }
     }
 
+    if (created > 0 || updated > 0) {
+      mkt.flushImmediateCloudSync();
+    }
     return (
       created: created,
       updated: updated,

@@ -66,11 +66,20 @@ class MarketStore extends ChangeNotifier {
     return 0;
   }
 
+  bool _loadedForTenant = false;
+
   void bindTenant(String tenantCode) {
     final clean = tenantCode.trim().isEmpty ? 'default' : tenantCode.trim();
-    if (_tenantKey == clean && taxonomy.isNotEmpty) return;
+    if (_tenantKey == clean && _loadedForTenant) return;
     _tenantKey = clean;
+    _loadedForTenant = true;
     _load();
+  }
+
+  /// Force une sauvegarde locale + push Cloud immédiat (ex: fin d'import CSV massif).
+  void flushImmediateCloudSync() {
+    _save(immediateCloud: true);
+    notifyListeners();
   }
 
   void _seedDefaults() {

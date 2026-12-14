@@ -402,10 +402,18 @@ class PosStore extends ChangeNotifier {
     );
   }
 
+  bool _marketCloudSyncPending = false;
+
   Future<bool> pushMarketCloudState() async {
     final jwt = cloudJwtToken;
     if (jwt == null || jwt.isEmpty || accountOffline) return false;
-    if (_marketCloudSyncInFlight) return false;
+    if (tenantCode.trim().isNotEmpty) {
+      market.bindTenant(tenantCode);
+    }
+    if (_marketCloudSyncInFlight) {
+      _marketCloudSyncPending = true;
+      return false;
+    }
     _marketCloudSyncInFlight = true;
     try {
       final res = await _httpRequest(
@@ -426,12 +434,19 @@ class PosStore extends ChangeNotifier {
       return false;
     } finally {
       _marketCloudSyncInFlight = false;
+      if (_marketCloudSyncPending) {
+        _marketCloudSyncPending = false;
+        Future.microtask(pushMarketCloudState);
+      }
     }
   }
 
   Future<void> fetchMarketCloudState() async {
     final jwt = cloudJwtToken;
     if (jwt == null || jwt.isEmpty || accountOffline) return;
+    if (tenantCode.trim().isNotEmpty) {
+      market.bindTenant(tenantCode);
+    }
     try {
       final res = await _httpRequest(
         'GET',
@@ -637,6 +652,9 @@ class PosStore extends ChangeNotifier {
         Future.microtask(_fetchErpFinancialStateFromCloud);
         if (tenantModule == 'market' ||
             Uri.base.host.toLowerCase().contains('market.')) {
+          if (tenantCode.trim().isNotEmpty) {
+            market.bindTenant(tenantCode);
+          }
           Future.microtask(fetchMarketCloudState);
         }
       }
