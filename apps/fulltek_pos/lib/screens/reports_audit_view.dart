@@ -394,18 +394,46 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
     final tvaAmt = tvaRate > 0 ? (grandTotal * tvaRate / (100 + tvaRate)) : 0.0;
     final htAmt = grandTotal - tvaAmt;
 
+    final isMarket = store.tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
     final rowsHtml = StringBuffer();
     for (final o in orders) {
-      for (final line in o.items) {
-        rowsHtml.writeln(
-          '<tr>'
-          '<td>${_esc(o.ticketNumber)}</td>'
-          '<td>${_esc(line.item.nameFr)}</td>'
-          '<td class="num">${line.quantity}</td>'
-          '<td class="num">${line.unitPriceWithModifiers.toStringAsFixed(0)} MRU</td>'
-          '<td class="num">${line.isComp ? 'OFFERT' : '${line.lineTotal.toStringAsFixed(0)} MRU'}</td>'
-          '</tr>',
-        );
+      final mktSales = isMarket
+          ? store.market.saleRecords
+              .where((r) => r.ticketNumber == o.ticketNumber)
+              .toList()
+          : const [];
+      if (isMarket && mktSales.isNotEmpty) {
+        for (final r in mktSales) {
+          final liveArt = store.market.articles
+              .where((a) => a.id == r.articleId)
+              .firstOrNull;
+          final liveName = liveArt?.nameFr ?? r.articleName;
+          final qtyStr = r.qtySold == r.qtySold.roundToDouble()
+              ? r.qtySold.toStringAsFixed(0)
+              : r.qtySold.toStringAsFixed(2);
+          rowsHtml.writeln(
+            '<tr>'
+            '<td>${_esc(o.ticketNumber)}</td>'
+            '<td>${_esc(liveName)}</td>'
+            '<td class="num">$qtyStr</td>'
+            '<td class="num">${r.unitPriceTtcMru.toStringAsFixed(0)} MRU</td>'
+            '<td class="num">${r.lineTotalTtcMru.toStringAsFixed(0)} MRU</td>'
+            '</tr>',
+          );
+        }
+      } else {
+        for (final line in o.items) {
+          rowsHtml.writeln(
+            '<tr>'
+            '<td>${_esc(o.ticketNumber)}</td>'
+            '<td>${_esc(line.item.nameFr)}</td>'
+            '<td class="num">${line.quantity}</td>'
+            '<td class="num">${line.unitPriceWithModifiers.toStringAsFixed(0)} MRU</td>'
+            '<td class="num">${line.isComp ? 'OFFERT' : '${line.lineTotal.toStringAsFixed(0)} MRU'}</td>'
+            '</tr>',
+          );
+        }
       }
     }
 
@@ -422,7 +450,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
     <div class="meta">Client : <b>${_esc(clientName)}</b>${clientNif.isNotEmpty ? ' · NIF: ${_esc(clientNif)}' : ''}</div>
   </div>
 </div>
-<h2>Détail des prestations (${orders.length} ticket(s) caisse)</h2>
+<h2>${isMarket ? 'Détail des articles' : 'Détail des prestations'} (${orders.length} ticket(s) caisse)</h2>
 <table>
   <thead><tr><th>N° Ticket</th><th>Désignation</th><th class="num">Qté</th><th class="num">P.U.</th><th class="num">Total</th></tr></thead>
   <tbody>
@@ -431,7 +459,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
     <tr class="total-row"><td colspan="4" class="num">TOTAL NET À PAYER (TTC)</td><td class="num">${grandTotal.toStringAsFixed(0)} MRU</td></tr>
   </tbody>
 </table>
-<p class="meta">Facture acquittée en caisse · Générée par Full-Tek Resto POS.</p>
+<p class="meta">Facture acquittée en caisse · Générée par ${isMarket ? 'Full-Tek Market POS' : 'Full-Tek Resto POS'}.</p>
 ''';
 
     final printed = printReportA4Html('Facture $invNo', html);
