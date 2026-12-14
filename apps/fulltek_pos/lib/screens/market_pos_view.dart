@@ -7042,60 +7042,64 @@ class _MarketPosViewState extends State<MarketPosView> {
     }
 
     return Container(
-      height: 82,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      height: 164,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: p.surfaceAlt,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: p.primary.withValues(alpha: 0.30)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.primary.withValues(alpha: 0.35), width: 1.3),
       ),
-      child: Row(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: p.border),
-            ),
-            child: logoWidget ??
-                Icon(
-                  Icons.storefront_rounded,
-                  size: 36,
-                  color: p.primary.withValues(alpha: 0.75),
-                ),
-          ),
-          const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  storeName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 13.5,
-                    color: p.textPrimary,
-                    height: 1.15,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  logoWidget != null
-                      ? 'Logo magasin actif'
-                      : 'Logo configurable dans Back-Office ERP',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10, color: p.textMuted),
-                ),
-              ],
+            child: Center(
+              child: logoWidget != null
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 112,
+                        child: logoWidget,
+                      ),
+                    )
+                  : Container(
+                      width: 82,
+                      height: 82,
+                      decoration: BoxDecoration(
+                        color: p.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Icon(
+                        Icons.storefront_rounded,
+                        size: 48,
+                        color: p.primary.withValues(alpha: 0.8),
+                      ),
+                    ),
             ),
           ),
+          const SizedBox(height: 6),
+          Text(
+            storeName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.w900,
+              fontSize: 15.5,
+              color: p.textPrimary,
+              letterSpacing: 0.2,
+            ),
+          ),
+          if (logoWidget == null)
+            Text(
+              'Logo configurable dans Back-Office ERP',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 10, color: p.textMuted),
+            ),
         ],
       ),
     );
