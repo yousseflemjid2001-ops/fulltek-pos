@@ -392,7 +392,10 @@ class _ConsumablesControlViewState extends State<ConsumablesControlView> {
         int count = 0;
         for (final r in mktSalesInPeriod) {
           final art = mkt.articles.where((a) => a.id == r.articleId).firstOrNull;
-          if (art != null && art.isWeighed) {
+          if (art != null &&
+              (art.isWeighed ||
+                  art.baseUnit.trim().toLowerCase() == 'kg' ||
+                  art.baseUnit.trim().toLowerCase() == 'g')) {
             count++;
           }
         }

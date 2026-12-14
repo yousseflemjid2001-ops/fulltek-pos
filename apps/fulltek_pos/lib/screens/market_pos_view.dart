@@ -808,71 +808,149 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   Future<void> _openPackChooserDialog(MarketArticle art) async {
     final p = FullTekThemes.paletteOf(context);
+    final totalOptions = 1 + art.packagings.length;
+    int selectedIdx = 0;
+    final dlgFocus = FocusNode();
+
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.surface,
-        title: Text('📦 Choisir Conditionnement — ${art.nameFr}'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: p.border),
-                ),
-                leading: const Icon(Icons.looks_one_rounded),
-                title: Text('Unité (1 ${art.baseUnit})',
-                    style: const TextStyle(fontWeight: FontWeight.w800)),
-                trailing: Text(
-                  '${art.retailPriceMru.toStringAsFixed(0)} MRU',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      color: p.primary,
-                      fontSize: 14),
-                ),
-                onTap: () {
-                  _addLine(article: art, qty: 1);
-                  Navigator.of(ctx).pop();
-                },
-              ),
-              ...art.packagings.map((pk) => Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: ListTile(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          void confirmSelection(int idx) {
+            if (idx == 0) {
+              _addLine(article: art, qty: 1);
+            } else if (idx > 0 && idx - 1 < art.packagings.length) {
+              _addLine(
+                  article: art, packaging: art.packagings[idx - 1], qty: 1);
+            }
+            Navigator.of(ctx).pop();
+          }
+
+          return Focus(
+            focusNode: dlgFocus,
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event is! KeyDownEvent) return KeyEventResult.ignored;
+              final key = event.logicalKey;
+              if (key == LogicalKeyboardKey.arrowDown ||
+                  key == LogicalKeyboardKey.tab) {
+                setDlg(() => selectedIdx = (selectedIdx + 1) % totalOptions);
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.arrowUp) {
+                setDlg(() => selectedIdx =
+                    (selectedIdx - 1 + totalOptions) % totalOptions);
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.enter ||
+                  key == LogicalKeyboardKey.numpadEnter ||
+                  key == LogicalKeyboardKey.space) {
+                confirmSelection(selectedIdx);
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop();
+                return KeyEventResult.handled;
+              }
+              final ch = event.character;
+              if (ch != null && ch.length == 1) {
+                final numKey = int.tryParse(ch);
+                if (numKey != null &&
+                    numKey >= 1 &&
+                    numKey <= totalOptions) {
+                  confirmSelection(numKey - 1);
+                  return KeyEventResult.handled;
+                }
+              }
+              return KeyEventResult.ignored;
+            },
+            child: AlertDialog(
+              backgroundColor: p.surface,
+              title: Text('📦 Choisir Conditionnement — ${art.nameFr}'),
+              content: SizedBox(
+                width: 400,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      selected: selectedIdx == 0,
+                      selectedTileColor: p.primary.withValues(alpha: 0.14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(color: p.primary.withValues(alpha: 0.4)),
+                        side: BorderSide(
+                          color: selectedIdx == 0 ? p.primary : p.border,
+                          width: selectedIdx == 0 ? 2 : 1,
+                        ),
                       ),
-                      leading: Icon(Icons.inventory_2_rounded, color: p.primary),
-                      title: Text(
-                        '${pk.label} (×${pk.conversionFactor.toStringAsFixed(0)} ${art.baseUnit})',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: pk.barcode.isNotEmpty
-                          ? Text('EAN: ${pk.barcode}',
-                              style: const TextStyle(
-                                  fontFamily: 'monospace', fontSize: 11))
-                          : null,
+                      leading: Icon(Icons.looks_one_rounded,
+                          color: selectedIdx == 0 ? p.primary : p.textMuted),
+                      title: Text('Unité (1 ${art.baseUnit})',
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
                       trailing: Text(
-                        '${pk.sellingPriceMru.toStringAsFixed(0)} MRU',
+                        '${art.retailPriceMru.toStringAsFixed(0)} MRU',
                         style: TextStyle(
                             fontWeight: FontWeight.w900,
                             color: p.primary,
                             fontSize: 14),
                       ),
-                      onTap: () {
-                        _addLine(article: art, packaging: pk, qty: 1);
-                        Navigator.of(ctx).pop();
-                      },
+                      onTap: () => confirmSelection(0),
                     ),
-                  )),
-            ],
-          ),
-        ),
+                    ...art.packagings.asMap().entries.map((entry) {
+                      final optIdx = entry.key + 1;
+                      final pk = entry.value;
+                      final isSel = selectedIdx == optIdx;
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: ListTile(
+                          selected: isSel,
+                          selectedTileColor:
+                              p.primary.withValues(alpha: 0.14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(
+                              color: isSel
+                                  ? p.primary
+                                  : p.primary.withValues(alpha: 0.35),
+                              width: isSel ? 2 : 1,
+                            ),
+                          ),
+                          leading: Icon(Icons.inventory_2_rounded,
+                              color: p.primary),
+                          title: Text(
+                            '${pk.label} (×${pk.conversionFactor.toStringAsFixed(0)} ${art.baseUnit})',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          subtitle: pk.barcode.isNotEmpty
+                              ? Text('EAN: ${pk.barcode}',
+                                  style: const TextStyle(
+                                      fontFamily: 'monospace', fontSize: 11))
+                              : null,
+                          trailing: Text(
+                            '${pk.sellingPriceMru.toStringAsFixed(0)} MRU',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                color: p.primary,
+                                fontSize: 14),
+                          ),
+                          onTap: () => confirmSelection(optIdx),
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 10),
+                    Text(
+                      '⌨️ ↑↓ Naviguer · Entrée Valider · 1-$totalOptions Raccourci · Échap Annuler',
+                      style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
+    dlgFocus.dispose();
     _scanFocus.requestFocus();
   }
 
