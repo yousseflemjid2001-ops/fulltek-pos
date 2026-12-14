@@ -7,7 +7,10 @@ import '../state/pos_store.dart';
 /// 2. Automatic Min/Max Replenishment Engine & Printable A4 Supplier Purchase Order (BC)
 class MarketCsvReplenishService {
   static const String csvHeader =
-      'SKU;NOM_FR;NOM_AR;EAN13;PLU;TYPE;UNITE;RAYON;MARQUE;PRIX_ACHAT_HT;PMP_HT;TVA_PCT;PRIX_DETAIL_TTC;PRIX_DEMI_GROS;PRIX_GROS;STOCK_ACTUEL;STOCK_MIN;STOCK_MAX;ALLEE';
+      'SKU;NOM_FR;NOM_AR;EAN13;PLU;TYPE;UNITE;FAMILLE;RAYON;MARQUE;PRIX_ACHAT_HT;PMP_HT;TVA_PCT;PRIX_DETAIL_TTC;PRIX_DEMI_GROS;PRIX_GROS;STOCK_ACTUEL;STOCK_MIN;STOCK_MAX;ALLEE';
+
+  static const String familiesCsvHeader =
+      'CODE;NOM_FR;NOM_AR;TVA_PCT;MARGE_CIBLE_PCT;RAYON';
 
   static String _esc(String s) {
     final clean = s.replaceAll('\r', ' ').replaceAll('\n', ' ').trim();
@@ -22,6 +25,7 @@ class MarketCsvReplenishService {
     final buf = StringBuffer('\uFEFF');
     buf.writeln(csvHeader);
     for (final a in mkt.articles) {
+      final famille = mkt.nodeById(a.familleId)?.nameFr ?? '';
       final rayon = mkt.nodeById(a.rayonId)?.nameFr ?? '';
       final brand = mkt.brandById(a.brandId)?.name ?? '';
       buf.writeln([
@@ -32,6 +36,7 @@ class MarketCsvReplenishService {
         _esc(a.pluCode),
         _esc(a.articleType),
         _esc(a.baseUnit),
+        _esc(famille),
         _esc(rayon),
         _esc(brand),
         a.purchasePriceHtMru.toStringAsFixed(2),
@@ -52,8 +57,152 @@ class MarketCsvReplenishService {
   /// Generates a ready-to-fill Excel CSV template with 2 sample lines.
   static String buildImportTemplateCsv() {
     return '\uFEFF$csvHeader\n'
-        'ART-00100;Huile Végétale 5L;زيت نباتي 5 لتر;6130009000100;;STANDARD;pcs;Épicerie Salée;Tijirit;310;310;0;360;350;340;40;10;60;Allée 1 · A\n'
-        'ART-00101;Bananes Fraîches;موز طازج;;0109;WEIGHED;kg;Fruits, Légumes & Boucherie (Pesés);;90;90;0;130;0;0;25;5;40;Zone Frais\n';
+        'ART-000100;Huile Végétale 5L;زيت نباتي 5 لتر;6130009000100;;STANDARD;pcs;Huiles & Épicerie;Épicerie Salée;Tijirit;310;310;0;360;350;340;40;10;60;Allée 1 · A\n'
+        'ART-000101;Bananes Fraîches;موز طازج;;0109;WEIGHED;kg;Fruits & Légumes;Produits Frais;;90;90;0;130;0;0;25;5;40;Zone Frais\n';
+  }
+
+  /// Exports all Market Families (level 2) to an Excel-compatible UTF-8 BOM semicolon CSV.
+  static String exportFamiliesCsv(MarketStore mkt) {
+    final buf = StringBuffer('\uFEFF');
+    buf.writeln(familiesCsvHeader);
+    final fams = mkt.taxonomy.where((t) => t.level == 2).toList();
+    for (final f in fams) {
+      final parentRayon = mkt.nodeById(f.parentId)?.nameFr ?? '';
+      buf.writeln([
+        _esc(f.code),
+        _esc(f.nameFr),
+        _esc(f.nameAr),
+        f.defaultVatPercent.toStringAsFixed(0),
+        f.targetMarginPercent.toStringAsFixed(1),
+        _esc(parentRayon),
+      ].join(';'));
+    }
+    return buf.toString();
+  }
+
+  /// Generates a ready-to-fill Excel CSV template for Families.
+  static String buildFamiliesTemplateCsv() {
+    return '\uFEFF$familiesCsvHeader\n'
+        'FAM-001;Produits Laitiers;منتجات الألبان;0;18;Frais\n'
+        'FAM-002;Boissons & Eaux;مشروبات ومياه;16;22;\n'
+        'FAM-003;Épicerie Salée;بقالة مالحة;0;15;\n';
+  }
+
+  /// Mass-imports Families (level 2) from CSV text (Excel `;` or `,`), upserting by CODE or NOM_FR.
+  static ({int created, int updated, int skipped, List<String> errors})
+      importFamiliesCsv(MarketStore mkt, String rawCsv) {
+    final cleaned = rawCsv.replaceFirst('\uFEFF', '').trim();
+    if (cleaned.isEmpty) {
+      return (created: 0, updated: 0, skipped: 0, errors: ['Fichier CSV vide.']);
+    }
+    final lines = cleaned
+        .split(RegExp(r'\r?\n'))
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    if (lines.length < 2) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: ['Aucune famille trouvée sous l’en-tête.']
+      );
+    }
+    final headerLine = lines.first;
+    final sep = ';'.allMatches(headerLine).length >=
+            ','.allMatches(headerLine).length
+        ? ';'
+        : ',';
+    final headers = _parseCsvLine(headerLine, sep)
+        .map((h) => h.toUpperCase().trim())
+        .toList();
+
+    int col(List<String> aliases) {
+      for (final a in aliases) {
+        final idx = headers.indexOf(a);
+        if (idx != -1) return idx;
+      }
+      return -1;
+    }
+
+    final cCode = col(['CODE', 'REF', 'ID']);
+    final cNameFr = col(['NOM_FR', 'NOM', 'FAMILLE', 'DESIGNATION', 'NAME']);
+    final cNameAr = col(['NOM_AR', 'NAME_AR']);
+    final cVat = col(['TVA_PCT', 'TVA', 'VAT']);
+    final cMargin = col(['MARGE_CIBLE_PCT', 'MARGE', 'MARGIN']);
+    final cRayon = col(['RAYON', 'PARENT', 'DEPARTEMENT']);
+
+    if (cNameFr == -1) {
+      return (
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        errors: [
+          'Colonne obligatoire NOM_FR (ou NOM / FAMILLE) introuvable dans l’en-tête.'
+        ]
+      );
+    }
+
+    String cell(List<String> row, int idx) =>
+        (idx >= 0 && idx < row.length) ? row[idx].trim() : '';
+
+    int created = 0;
+    int updated = 0;
+    int skipped = 0;
+    final errors = <String>[];
+
+    for (int i = 1; i < lines.length; i++) {
+      final row = _parseCsvLine(lines[i], sep);
+      final nameFr = cell(row, cNameFr);
+      if (nameFr.isEmpty) {
+        skipped++;
+        continue;
+      }
+      final codeRaw = cell(row, cCode);
+      final nameAr = cell(row, cNameAr);
+      final vat = _parseNum(cell(row, cVat), 0);
+      final margin = _parseNum(cell(row, cMargin), 15);
+
+      String? rayonId;
+      final rayonName = cell(row, cRayon);
+      if (rayonName.isNotEmpty) {
+        final existingR = mkt.rayons
+            .where((r) => r.nameFr.toLowerCase() == rayonName.toLowerCase())
+            .firstOrNull;
+        if (existingR != null) {
+          rayonId = existingR.id;
+        } else {
+          rayonId = mkt
+              .upsertTaxonomyNode(nameFr: rayonName, level: 1, parentId: null)
+              .id;
+        }
+      }
+
+      final existingF = mkt.taxonomy
+          .where((t) =>
+              t.level == 2 &&
+              ((codeRaw.isNotEmpty &&
+                      t.code.toLowerCase() == codeRaw.toLowerCase()) ||
+                  t.nameFr.toLowerCase() == nameFr.toLowerCase()))
+          .firstOrNull;
+
+      mkt.upsertTaxonomyNode(
+        existingId: existingF?.id,
+        code: codeRaw.isNotEmpty ? codeRaw : existingF?.code,
+        nameFr: nameFr,
+        nameAr: nameAr.isNotEmpty ? nameAr : (existingF?.nameAr ?? ''),
+        level: 2,
+        parentId: rayonId ?? existingF?.parentId,
+        defaultVatPercent: vat,
+        targetMarginPercent: margin,
+      );
+      if (existingF != null) {
+        updated++;
+      } else {
+        created++;
+      }
+    }
+
+    return (created: created, updated: updated, skipped: skipped, errors: errors);
   }
 
   /// Parses a single CSV line handling quoted fields and either `;` or `,`.
@@ -135,7 +284,8 @@ class MarketCsvReplenishService {
     final cPlu = col(['PLU', 'PLU_CODE']);
     final cType = col(['TYPE', 'ARTICLE_TYPE']);
     final cUnit = col(['UNITE', 'UNIT', 'BASE_UNIT']);
-    final cRayon = col(['RAYON', 'CATEGORIE', 'CATEGORY']);
+    final cFamille = col(['FAMILLE', 'FAMILY', 'CATEGORIE', 'CATEGORY']);
+    final cRayon = col(['RAYON', 'DEPARTEMENT']);
     final cBrand = col(['MARQUE', 'BRAND']);
     final cBuy = col(['PRIX_ACHAT_HT', 'ACHAT', 'COST']);
     final cPmp = col(['PMP_HT', 'PMP']);
@@ -193,6 +343,26 @@ class MarketCsvReplenishService {
         } else {
           rayonId = mkt
               .upsertTaxonomyNode(nameFr: rayonName, level: 1, parentId: null)
+              .id;
+        }
+      }
+
+      // Resolve or create Famille (level 2)
+      String? familleId;
+      final familleName = cell(row, cFamille);
+      if (familleName.isNotEmpty) {
+        final existingF = mkt.taxonomy
+            .where((t) =>
+                t.level == 2 &&
+                t.nameFr.toLowerCase() == familleName.toLowerCase())
+            .firstOrNull;
+        if (existingF != null) {
+          familleId = existingF.id;
+          rayonId ??= existingF.parentId;
+        } else {
+          familleId = mkt
+              .upsertTaxonomyNode(
+                  nameFr: familleName, level: 2, parentId: rayonId)
               .id;
         }
       }
@@ -257,6 +427,7 @@ class MarketCsvReplenishService {
             articleType: artType,
             baseUnit: unit,
             rayonId: rayonId ?? existing.rayonId,
+            familleId: familleId ?? existing.familleId,
             brandId: brandId ?? existing.brandId,
             purchasePriceHtMru: buyHt,
             pmpCostMru: pmpHt > 0 ? pmpHt : buyHt,
@@ -284,6 +455,7 @@ class MarketCsvReplenishService {
             shortTicketLabel:
                 nameFr.length > 22 ? nameFr.substring(0, 22) : nameFr,
             rayonId: rayonId,
+            familleId: familleId,
             brandId: brandId,
             articleType: artType,
             primaryBarcode: ean,

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/market_models.dart';
+import '../services/export_helper.dart';
+import '../services/market_csv_replenish_service.dart';
 import '../services/web_file_picker.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
@@ -250,6 +252,30 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                 ],
                 onChanged: (v) => setState(() => _filterType = v ?? 'ALL'),
               ),
+            ),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.download_rounded, size: 17),
+              label: const Text('Export Excel'),
+              onPressed: () {
+                final csv = MarketCsvReplenishService.exportCatalogCsv(_mkt);
+                final ok =
+                    downloadTextFile('fulltek_market_articles.csv', csv);
+                _toast(
+                  ok
+                      ? '✅ ${_mkt.articles.length} article(s) exporté(s) (.CSV Excel).'
+                      : 'Téléchargement non supporté sur cette plateforme.',
+                  isError: !ok,
+                );
+              },
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF0EA5E9),
+                side: const BorderSide(color: Color(0xFF0EA5E9)),
+              ),
+              icon: const Icon(Icons.upload_file_rounded, size: 17),
+              label: const Text('Import Articles'),
+              onPressed: () => _openCsvImportDialog(isFamilies: false),
             ),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
@@ -582,14 +608,170 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
   // TAB 1 — ÉTAPE 1 : ARBORESCENCE 3 NIVEAUX, MARQUES & TVA MAURITANIE
   // ═══════════════════════════════════════════════════════════════════════════
 
+  Future<void> _openCsvImportDialog({required bool isFamilies}) async {
+    final p = FullTekThemes.paletteOf(context);
+    final csvCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Text(isFamilies
+            ? '📥 Importer une liste de Familles (Excel / CSV)'
+            : '📥 Importer une liste d’Articles (Excel / CSV)'),
+        content: SizedBox(
+          width: 620,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                isFamilies
+                    ? 'Colonnes : CODE;NOM_FR;NOM_AR;TVA_PCT;MARGE_CIBLE_PCT;RAYON (séparateur ; ou ,)'
+                    : 'Colonnes : SKU;NOM_FR;NOM_AR;EAN13;PLU;TYPE;UNITE;FAMILLE;RAYON;MARQUE;PRIX_ACHAT_HT;PMP_HT;TVA_PCT;PRIX_DETAIL_TTC;PRIX_DEMI_GROS;PRIX_GROS;STOCK_ACTUEL;STOCK_MIN;STOCK_MAX;ALLEE',
+                style: TextStyle(fontSize: 11, color: p.textMuted),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF0EA5E9),
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.folder_open_rounded, size: 17),
+                    label: const Text('Choisir fichier .CSV sur PC'),
+                    onPressed: () async {
+                      final txt = await pickCsvTextFile();
+                      if (txt != null && txt.trim().isNotEmpty) {
+                        csvCtrl.text = txt;
+                      }
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.description_outlined, size: 17),
+                    label: const Text('Télécharger Modèle Excel (.CSV)'),
+                    onPressed: () {
+                      final tpl = isFamilies
+                          ? MarketCsvReplenishService.buildFamiliesTemplateCsv()
+                          : MarketCsvReplenishService.buildImportTemplateCsv();
+                      final fname = isFamilies
+                          ? 'modele_familles_fulltek.csv'
+                          : 'modele_articles_fulltek.csv';
+                      final ok = downloadTextFile(fname, tpl);
+                      _toast(
+                        ok
+                            ? '✅ Modèle $fname téléchargé.'
+                            : 'Téléchargement non disponible.',
+                        isError: !ok,
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: csvCtrl,
+                maxLines: 10,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                decoration: const InputDecoration(
+                  hintText:
+                      'Choisissez un fichier .CSV ci-dessus ou collez directement vos lignes Excel / CSV ici...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Annuler'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF10B981),
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.check_circle_rounded, size: 17),
+            label: Text(
+                isFamilies ? 'Importer Familles' : 'Importer Articles'),
+            onPressed: () {
+              final res = isFamilies
+                  ? MarketCsvReplenishService.importFamiliesCsv(
+                      _mkt, csvCtrl.text)
+                  : MarketCsvReplenishService.importCatalogCsv(
+                      _mkt, csvCtrl.text);
+              Navigator.of(ctx).pop();
+              if (res.created == 0 && res.updated == 0) {
+                _toast(
+                  res.errors.isNotEmpty
+                      ? '❌ ${res.errors.first}'
+                      : 'Aucune ligne importée.',
+                  isError: true,
+                );
+              } else {
+                _toast(
+                  '✅ Import réussi : ${res.created} créé(s), ${res.updated} mis à jour${res.skipped > 0 ? ', ${res.skipped} ignoré(s)' : ''}.',
+                );
+              }
+            },
+          ),
+        ],
+      ),
+    );
+    csvCtrl.dispose();
+  }
+
   Widget _buildTaxonomyBrandsTab(PosPalette p) {
     final rayons = _mkt.rayons;
     final familles = _mkt.famillesOf(_selectedRayonId);
     final sousFamilles = _mkt.sousFamillesOf(_selectedFamilleId);
 
-    return Row(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              OutlinedButton.icon(
+                icon: const Icon(Icons.download_rounded, size: 17),
+                label: const Text('Export Familles (Excel)'),
+                onPressed: () {
+                  final csv =
+                      MarketCsvReplenishService.exportFamiliesCsv(_mkt);
+                  final ok =
+                      downloadTextFile('fulltek_market_familles.csv', csv);
+                  _toast(
+                    ok
+                        ? '✅ ${familles.length} famille(s) exportée(s) (.CSV Excel).'
+                        : 'Téléchargement non disponible.',
+                    isError: !ok,
+                  );
+                },
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0EA5E9),
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.upload_file_rounded, size: 17),
+                label: const Text('Import Familles (CSV)'),
+                onPressed: () => _openCsvImportDialog(isFamilies: true),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
         // Column 1: Familles (toujours créables directement, SANS obligation de Rayon !)
         Expanded(
           flex: 3,
@@ -742,6 +924,9 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
               ],
             ),
           ),
+        ),
+      ],
+    ),
         ),
       ],
     );

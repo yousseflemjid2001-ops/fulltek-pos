@@ -69,3 +69,32 @@ Future<String?> platformPickLogoImageDataUrl({int maxBytes = 600000}) async {
   input.click();
   return completer.future;
 }
+
+Future<String?> platformPickCsvTextFile() async {
+  final completer = Completer<String?>();
+  final input = html.FileUploadInputElement()
+    ..accept = '.csv,.txt,text/csv,text/plain'
+    ..multiple = false;
+
+  input.onChange.listen((_) {
+    final files = input.files;
+    if (files == null || files.isEmpty) {
+      if (!completer.isCompleted) completer.complete(null);
+      return;
+    }
+    final reader = html.FileReader();
+    reader.onLoadEnd.listen((_) {
+      final res = reader.result;
+      if (!completer.isCompleted) {
+        completer.complete(res is String ? res : null);
+      }
+    });
+    reader.onError.listen((_) {
+      if (!completer.isCompleted) completer.complete(null);
+    });
+    reader.readAsText(files.first, 'UTF-8');
+  });
+
+  input.click();
+  return completer.future;
+}
