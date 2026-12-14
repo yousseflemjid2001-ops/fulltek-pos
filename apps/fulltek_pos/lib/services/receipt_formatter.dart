@@ -196,7 +196,11 @@ class ReceiptFormatter {
     if (order.isTraining) {
       buf.writeln('*** TICKET FORMATION - NON VALIDE ***');
     }
-    buf.writeln(_center('FULL-TEK RESTO POS'));
+    final isMarketTicket =
+        order.ticketNumber.toUpperCase().startsWith('MKT-') ||
+            Uri.base.host.toLowerCase().contains('market.');
+    buf.writeln(
+        _center(isMarketTicket ? 'FULL-TEK MARKET POS' : 'FULL-TEK RESTO POS'));
     final cleanStore = storeName.trim();
     if (cleanStore.isNotEmpty) {
       buf.writeln(_center(cleanStore));

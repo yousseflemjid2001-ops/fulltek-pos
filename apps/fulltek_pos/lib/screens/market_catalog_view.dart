@@ -626,8 +626,8 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
             children: [
               Text(
                 isFamilies
-                    ? 'Colonnes : CODE;NOM_FR;NOM_AR;TVA_PCT;MARGE_CIBLE_PCT;RAYON (séparateur ; ou ,)'
-                    : 'Colonnes : SKU;NOM_FR;NOM_AR;EAN13;PLU;TYPE;UNITE;FAMILLE;RAYON;MARQUE;PRIX_ACHAT_HT;PMP_HT;TVA_PCT;PRIX_DETAIL_TTC;PRIX_DEMI_GROS;PRIX_GROS;STOCK_ACTUEL;STOCK_MIN;STOCK_MAX;ALLEE',
+                    ? 'Colonnes : CODE;NOM_FR;NOM_AR;TVA_PCT;MARGE_CIBLE_PCT;RAYON\n💡 Arabe sur Excel FR : copiez-collez directement depuis Excel (Ctrl+C → Ctrl+V) OU enregistrez en « CSV UTF-8 » / « Texte Unicode ».'
+                    : 'Colonnes : SKU;NOM_FR;NOM_AR;EAN13;PLU;TYPE;UNITE;FAMILLE;RAYON;MARQUE;PRIX_ACHAT_HT;PMP_HT;TVA_PCT;PRIX_DETAIL_TTC;PRIX_DEMI_GROS;PRIX_GROS;STOCK_ACTUEL;STOCK_MIN;STOCK_MAX;ALLEE\n💡 Arabe sur Excel FR : copiez-collez directement depuis Excel (Ctrl+C → Ctrl+V) OU enregistrez en « CSV UTF-8 » / « Texte Unicode ».',
                 style: TextStyle(fontSize: 11, color: p.textMuted),
               ),
               const SizedBox(height: 10),

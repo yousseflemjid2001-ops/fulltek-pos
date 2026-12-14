@@ -11696,17 +11696,24 @@ TOTAL TEST :                     250 MRU
     final pm = resolveMethod(cleanLabel);
 
     final unitPrice = quantity > 0 ? (amountMru / quantity) : amountMru;
-    final catId = serviceTag == 'PARKING' ? 'cat-parking' : 'cat-attractions';
+    final isMarketSale = serviceTag.toUpperCase().startsWith('MARKET');
+    final catId = serviceTag == 'PARKING'
+        ? 'cat-parking'
+        : (isMarketSale ? 'cat-market' : 'cat-attractions');
     final syntheticItem = MenuItem(
       id: 'srv-${serviceTag.toLowerCase()}-${now.millisecondsSinceEpoch}',
       sku: ticketId,
       categoryId: catId,
       nameFr: itemLabel,
-      nameAr: serviceTag == 'PARKING' ? 'تذكرة موقف سيارات' : 'تذكرة ألعاب أطفال',
+      nameAr: serviceTag == 'PARKING'
+          ? 'تذكرة موقف سيارات'
+          : (isMarketSale ? '' : 'تذكرة ألعاب أطفال'),
       nameEn: itemLabel,
       priceMru: isFree ? 0.0 : unitPrice,
       kitchenStation: 'CAISSE',
-      icon: serviceTag == 'PARKING' ? '🅿️' : '🎡',
+      icon: serviceTag == 'PARKING'
+          ? '🅿️'
+          : (isMarketSale ? '🛒' : '🎡'),
     );
     final line = OrderItem(
       lineId: 'srv-line-${now.millisecondsSinceEpoch}',
@@ -11753,7 +11760,9 @@ TOTAL TEST :                     250 MRU
       items: [line],
       payments: payments,
       isTraining: trainingMode,
-      orderComment: serviceTag == 'PARKING' ? 'Poste Parking' : 'Espace Enfants',
+      orderComment: serviceTag == 'PARKING'
+          ? 'Poste Parking'
+          : (isMarketSale ? null : 'Espace Enfants'),
     );
 
     _completedOrders.insert(0, closed);

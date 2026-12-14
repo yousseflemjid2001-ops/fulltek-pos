@@ -108,10 +108,12 @@ class MarketCsvReplenishService {
       );
     }
     final headerLine = lines.first;
-    final sep = ';'.allMatches(headerLine).length >=
-            ','.allMatches(headerLine).length
-        ? ';'
-        : ',';
+    final tabCount = '\t'.allMatches(headerLine).length;
+    final semiCount = ';'.allMatches(headerLine).length;
+    final commaCount = ','.allMatches(headerLine).length;
+    final sep = (tabCount >= semiCount && tabCount >= commaCount && tabCount > 0)
+        ? '\t'
+        : (semiCount >= commaCount ? ';' : ',');
     final headers = _parseCsvLine(headerLine, sep)
         .map((h) => h.toUpperCase().trim())
         .toList();
@@ -261,10 +263,12 @@ class MarketCsvReplenishService {
     }
 
     final headerLine = lines.first;
-    final sep = ';'.allMatches(headerLine).length >=
-            ','.allMatches(headerLine).length
-        ? ';'
-        : ',';
+    final tabCount = '\t'.allMatches(headerLine).length;
+    final semiCount = ';'.allMatches(headerLine).length;
+    final commaCount = ','.allMatches(headerLine).length;
+    final sep = (tabCount >= semiCount && tabCount >= commaCount && tabCount > 0)
+        ? '\t'
+        : (semiCount >= commaCount ? ';' : ',');
     final headers = _parseCsvLine(headerLine, sep)
         .map((h) => h.toUpperCase().trim())
         .toList();
