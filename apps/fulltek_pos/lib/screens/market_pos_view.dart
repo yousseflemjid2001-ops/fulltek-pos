@@ -5402,42 +5402,65 @@ class _MarketPosViewState extends State<MarketPosView> {
                                           ],
                                         ),
                                       ),
-                                      if (!l.article.isWeighed) ...[
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          constraints: const BoxConstraints(),
-                                          padding: const EdgeInsets.all(3),
-                                          icon: const Icon(
-                                              Icons.remove_circle_outline,
-                                              size: 18),
-                                          onPressed: () {
-                                            setState(() {
-                                              if (l.qty > 1) {
-                                                l.qty -= 1;
-                                              } else {
-                                                _cart.removeAt(idx);
-                                              }
-                                            });
-                                          },
-                                        ),
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          constraints: const BoxConstraints(),
-                                          padding: const EdgeInsets.all(3),
-                                          icon: const Icon(
-                                              Icons.add_circle_outline,
-                                              size: 18),
-                                          onPressed: () =>
-                                              setState(() => l.qty += 1),
-                                        ),
-                                      ],
+                                      SizedBox(
+                                        width: 54,
+                                        child: l.article.isWeighed
+                                            ? const SizedBox.shrink()
+                                            : Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  IconButton(
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    constraints:
+                                                        const BoxConstraints(),
+                                                    padding:
+                                                        const EdgeInsets.all(3),
+                                                    icon: const Icon(
+                                                        Icons
+                                                            .remove_circle_outline,
+                                                        size: 18),
+                                                    onPressed: () {
+                                                      setState(() {
+                                                        if (l.qty > 1) {
+                                                          l.qty -= 1;
+                                                        } else {
+                                                          _cart.removeAt(idx);
+                                                        }
+                                                      });
+                                                    },
+                                                  ),
+                                                  IconButton(
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    constraints:
+                                                        const BoxConstraints(),
+                                                    padding:
+                                                        const EdgeInsets.all(3),
+                                                    icon: const Icon(
+                                                        Icons
+                                                            .add_circle_outline,
+                                                        size: 18),
+                                                    onPressed: () => setState(
+                                                        () => l.qty += 1),
+                                                  ),
+                                                ],
+                                              ),
+                                      ),
                                       const SizedBox(width: 4),
-                                      Text(
-                                        '${l.lineTotalTtc.toStringAsFixed(0)} MRU',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 13,
-                                          color: p.textPrimary,
+                                      SizedBox(
+                                        width: 82,
+                                        child: Text(
+                                          '${l.lineTotalTtc.toStringAsFixed(0)} MRU',
+                                          textAlign: TextAlign.right,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 13,
+                                            color: p.textPrimary,
+                                          ),
                                         ),
                                       ),
                                     ],

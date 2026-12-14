@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../services/fullscreen_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
@@ -28,6 +29,7 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
   String _section = 'pos';
   int _opsTabIndex = 0;
   String? _backOfficeInitialSectionId;
+  bool _isFullscreen = isFullscreenActive();
 
   @override
   void initState() {
@@ -830,6 +832,32 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                   ),
                 ),
                 const SizedBox(width: 6),
+                IconButton(
+                  tooltip: _isFullscreen
+                      ? (isAr ? 'خروج من ملء الشاشة' : 'Quitter plein écran')
+                      : (isAr ? 'ملء الشاشة' : 'Plein écran'),
+                  style: IconButton.styleFrom(
+                    foregroundColor: _isFullscreen ? p.primary : p.textPrimary,
+                    backgroundColor: _isFullscreen
+                        ? p.primary.withValues(alpha: 0.16)
+                        : p.surfaceAlt.withValues(alpha: 0.65),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
+                  ),
+                  icon: Icon(
+                    _isFullscreen
+                        ? Icons.fullscreen_exit_rounded
+                        : Icons.fullscreen_rounded,
+                    size: 19,
+                  ),
+                  onPressed: () async {
+                    await toggleFullscreen();
+                    if (mounted) {
+                      setState(() => _isFullscreen = isFullscreenActive());
+                    }
+                  },
+                ),
+                const SizedBox(width: 4),
                 IconButton(
                   tooltip: isAr ? 'تسجيل الخروج' : 'Déconnexion',
                   style: IconButton.styleFrom(
