@@ -109,9 +109,28 @@ class _StockStatePanelState extends State<StockStatePanel> {
     return 0.0;
   }
 
+  bool _isMarketMode(PosStore store) =>
+      store.tenantModule == 'market' ||
+      Uri.base.host.toLowerCase().contains('market.');
+
   /// Reverse-replays stock movements strictly AFTER [targetTime] to compute
-  /// the exact historical stock of every ingredient at [targetTime].
+  /// the exact historical stock of every ingredient / Market article at [targetTime].
   Map<String, double> _computeStockAtTime(PosStore store, DateTime targetTime) {
+    if (_isMarketMode(store)) {
+      final mkt = store.market;
+      final result = <String, double>{
+        for (final a in mkt.articles) a.id: a.currentStockBaseUnit,
+      };
+      if (_datePreset == 'NOW') return result;
+      for (final mv in mkt.movements) {
+        if (!mv.createdAt.toLocal().isAfter(targetTime)) continue;
+        if (!result.containsKey(mv.articleId)) continue;
+        result[mv.articleId] =
+            ((result[mv.articleId] ?? 0) - mv.qtyDeltaBase).clamp(0.0, 1e12);
+      }
+      return result;
+    }
+
     final result = <String, double>{
       for (final ing in store.ingredients) ing.id: ing.currentStock,
     };
@@ -186,10 +205,21 @@ class _StockStatePanelState extends State<StockStatePanel> {
     final isNow = _datePreset == 'NOW';
     final dateLabel =
         isNow ? 'Stock Actuel (${_fmtDateTime(DateTime.now())})' : 'Stock au ${_fmtDateTime(targetTime)}';
+    final isMarket = _isMarketMode(store);
     final stockMap = _computeStockAtTime(store, targetTime);
 
-    final families = StockFamiliesStore.loadFamilies(store.tenantCode);
-    final famMap = StockFamiliesStore.loadAssignments(store.tenantCode);
+    final families = isMarket
+        ? store.market.taxonomy
+            .where((t) => t.level == 2)
+            .map((f) => StockFamily(
+                  code: f.code.trim().isNotEmpty ? f.code.trim() : f.id,
+                  name: f.nameFr,
+                ))
+            .toList()
+        : StockFamiliesStore.loadFamilies(store.tenantCode);
+    final famMap = isMarket
+        ? const <String, String>{}
+        : StockFamiliesStore.loadAssignments(store.tenantCode);
     final validFamilyCodes = families.map((f) => f.code).toSet();
     final effectiveFamFilter = (_familyFilter == 'ALL' ||
             _familyFilter == 'NONE' ||
@@ -198,30 +228,73 @@ class _StockStatePanelState extends State<StockStatePanel> {
         : 'ALL';
 
     final q = _search.trim().toLowerCase();
-    final rows = store.ingredients.map((ing) {
-      final qtyAtDate = stockMap[ing.id] ?? ing.currentStock;
-      final dpa = store.lastPurchasePriceByIngId[ing.id] ?? ing.pmpCostMru;
-      final pmp = ing.pmpCostMru;
-      final sale = _sellingPriceFor(store, ing);
-      final fam = StockFamiliesStore.familyFor(
-        store.tenantCode,
-        ingredientId: ing.id,
-        sku: ing.sku,
-        cachedFamilies: families,
-        cachedMap: famMap,
-      );
-      return (
-        ing: ing,
-        fam: fam,
-        qtyAtDate: qtyAtDate,
-        dpa: dpa,
-        pmp: pmp,
-        sale: sale,
-        valDpa: qtyAtDate * dpa,
-        valPmp: qtyAtDate * pmp,
-        valSale: qtyAtDate * sale,
-      );
-    }).where((r) {
+    final rawRows = isMarket
+        ? store.market.articles.map((a) {
+            final qtyAtDate = stockMap[a.id] ?? a.currentStockBaseUnit;
+            final dpa = a.purchasePriceHtMru > 0
+                ? a.purchasePriceHtMru
+                : a.pmpCostMru;
+            final pmp = a.pmpCostMru > 0
+                ? a.pmpCostMru
+                : a.purchasePriceHtMru;
+            final sale = a.retailPriceMru;
+            final famNode = store.market.nodeById(a.familleId);
+            final fam = famNode != null
+                ? StockFamily(
+                    code: famNode.code.trim().isNotEmpty
+                        ? famNode.code.trim()
+                        : famNode.id,
+                    name: famNode.nameFr,
+                  )
+                : null;
+            final ing = Ingredient(
+              id: a.id,
+              sku: a.sku,
+              barcode: a.primaryBarcode,
+              nameFr: a.nameFr,
+              nameAr: a.nameAr,
+              unit: a.baseUnit,
+              pmpCostMru: pmp,
+              currentStock: a.currentStockBaseUnit,
+              minStock: a.minStockAlert,
+            );
+            return (
+              ing: ing,
+              fam: fam,
+              qtyAtDate: qtyAtDate,
+              dpa: dpa,
+              pmp: pmp,
+              sale: sale,
+              valDpa: qtyAtDate * dpa,
+              valPmp: qtyAtDate * pmp,
+              valSale: qtyAtDate * sale,
+            );
+          })
+        : store.ingredients.map((ing) {
+            final qtyAtDate = stockMap[ing.id] ?? ing.currentStock;
+            final dpa = store.lastPurchasePriceByIngId[ing.id] ?? ing.pmpCostMru;
+            final pmp = ing.pmpCostMru;
+            final sale = _sellingPriceFor(store, ing);
+            final fam = StockFamiliesStore.familyFor(
+              store.tenantCode,
+              ingredientId: ing.id,
+              sku: ing.sku,
+              cachedFamilies: families,
+              cachedMap: famMap,
+            );
+            return (
+              ing: ing,
+              fam: fam,
+              qtyAtDate: qtyAtDate,
+              dpa: dpa,
+              pmp: pmp,
+              sale: sale,
+              valDpa: qtyAtDate * dpa,
+              valPmp: qtyAtDate * pmp,
+              valSale: qtyAtDate * sale,
+            );
+          });
+    final rows = rawRows.where((r) {
       if (effectiveFamFilter == 'NONE' && r.fam != null) return false;
       if (effectiveFamFilter != 'ALL' &&
           effectiveFamFilter != 'NONE' &&
