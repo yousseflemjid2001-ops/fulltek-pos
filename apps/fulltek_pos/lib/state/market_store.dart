@@ -1247,6 +1247,8 @@ class MarketStore extends ChangeNotifier {
     required MarketArticle article,
     required double qty,
     required double unitPriceMru,
+    bool isPackaging = false,
+    double packMultiplier = 1.0,
     DateTime? now,
   }) {
     MarketPromotion? best;
@@ -1256,6 +1258,8 @@ class MarketStore extends ChangeNotifier {
         article: article,
         qty: qty,
         unitPriceMru: unitPriceMru,
+        isPackaging: isPackaging,
+        packMultiplier: packMultiplier,
         now: now,
       );
       if (d > bestAmt + 0.001) {

@@ -457,11 +457,12 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   /// M4: Automatic Supermarket Promotions savings across all cart lines.
   double get _autoPromoMru => _cart.fold<double>(0.0, (s, l) {
-        if (l.packaging != null) return s;
         final hit = _mkt.bestPromoForLine(
           article: l.article,
           qty: l.qty,
           unitPriceMru: l.effectiveUnitPriceMru,
+          isPackaging: l.packaging != null,
+          packMultiplier: l.packaging?.conversionFactor ?? 1.0,
         );
         return s + (hit?.discountMru ?? 0.0);
       });
@@ -1611,13 +1612,13 @@ class _MarketPosViewState extends State<MarketPosView> {
         paymentMethod: methodLabel,
         staffName: store.currentStaff?.name ?? 'Caisse',
         lines: _cart.map((l) {
-          final promoHit = l.packaging == null
-              ? _mkt.bestPromoForLine(
-                  article: l.article,
-                  qty: l.qty,
-                  unitPriceMru: l.effectiveUnitPriceMru,
-                )
-              : null;
+          final promoHit = _mkt.bestPromoForLine(
+            article: l.article,
+            qty: l.qty,
+            unitPriceMru: l.effectiveUnitPriceMru,
+            isPackaging: l.packaging != null,
+            packMultiplier: l.packaging?.conversionFactor ?? 1.0,
+          );
           final netAfterPromo =
               (l.lineTotalTtc - (promoHit?.discountMru ?? 0.0))
                   .clamp(0.0, 1e12);
@@ -3377,13 +3378,13 @@ class _MarketPosViewState extends State<MarketPosView> {
       paymentMethod: paymentMethodLabel,
       staffName: widget.store.currentStaff?.name ?? 'Caisse',
       lines: _cart.map((l) {
-        final promoHit = l.packaging == null
-            ? _mkt.bestPromoForLine(
-                article: l.article,
-                qty: l.qty,
-                unitPriceMru: l.effectiveUnitPriceMru,
-              )
-            : null;
+        final promoHit = _mkt.bestPromoForLine(
+          article: l.article,
+          qty: l.qty,
+          unitPriceMru: l.effectiveUnitPriceMru,
+          isPackaging: l.packaging != null,
+          packMultiplier: l.packaging?.conversionFactor ?? 1.0,
+        );
         final lineNetAfterPromo =
             (l.lineTotalTtc - (promoHit?.discountMru ?? 0.0)).clamp(0.0, 1e12);
         final finalLineTotal = lineNetAfterPromo * discountFactor;
@@ -5155,13 +5156,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                               final l = _cart[idx];
                               final isSelected =
                                   activeLine?.lineId == l.lineId;
-                              final promoHit = l.packaging == null
-                                  ? _mkt.bestPromoForLine(
-                                      article: l.article,
-                                      qty: l.qty,
-                                      unitPriceMru: l.effectiveUnitPriceMru,
-                                    )
-                                  : null;
+                              final promoHit = _mkt.bestPromoForLine(
+                                article: l.article,
+                                qty: l.qty,
+                                unitPriceMru: l.effectiveUnitPriceMru,
+                                isPackaging: l.packaging != null,
+                                packMultiplier:
+                                    l.packaging?.conversionFactor ?? 1.0,
+                              );
                               return InkWell(
                                 onTap: () => setState(
                                     () => _selectedLineId = l.lineId),

@@ -1494,6 +1494,7 @@ class MarketPromotion {
   final DateTime? startDate;
   final DateTime? endDate;
   final bool active;
+  final bool includePackagings; // true = s'applique aussi aux cartons/packs
 
   const MarketPromotion({
     required this.id,
@@ -1508,6 +1509,7 @@ class MarketPromotion {
     this.startDate,
     this.endDate,
     this.active = true,
+    this.includePackagings = false,
   });
 
   bool isActiveNow([DateTime? now]) {
@@ -1532,9 +1534,14 @@ class MarketPromotion {
     required MarketArticle article,
     required double qty,
     required double unitPriceMru,
+    bool isPackaging = false,
+    double packMultiplier = 1.0,
     DateTime? now,
   }) {
     if (!isActiveNow(now) || !matchesArticle(article) || !article.allowDiscount) {
+      return 0.0;
+    }
+    if (isPackaging && !includePackagings) {
       return 0.0;
     }
     if (qty <= 0 || unitPriceMru <= 0) return 0.0;
@@ -1548,8 +1555,11 @@ class MarketPromotion {
         final pct = discountPercent.clamp(0.0, 100.0);
         return (qty * unitPriceMru) * (pct / 100.0);
       case 'FIXED_PRICE':
-        if (fixedUnitPriceMru > 0 && fixedUnitPriceMru < unitPriceMru) {
-          return (unitPriceMru - fixedUnitPriceMru) * qty;
+        final effectiveFixed = isPackaging && packMultiplier > 1.0
+            ? fixedUnitPriceMru * packMultiplier
+            : fixedUnitPriceMru;
+        if (effectiveFixed > 0 && effectiveFixed < unitPriceMru) {
+          return (unitPriceMru - effectiveFixed) * qty;
         }
         return 0.0;
       default:
@@ -1578,6 +1588,7 @@ class MarketPromotion {
     DateTime? startDate,
     DateTime? endDate,
     bool? active,
+    bool? includePackagings,
   }) =>
       MarketPromotion(
         id: id,
@@ -1592,6 +1603,7 @@ class MarketPromotion {
         startDate: startDate ?? this.startDate,
         endDate: endDate ?? this.endDate,
         active: active ?? this.active,
+        includePackagings: includePackagings ?? this.includePackagings,
       );
 
   Map<String, dynamic> toJson() => {
@@ -1607,6 +1619,7 @@ class MarketPromotion {
         'startDate': startDate?.toIso8601String(),
         'endDate': endDate?.toIso8601String(),
         'active': active,
+        'includePackagings': includePackagings,
       };
 
   factory MarketPromotion.fromJson(Map<String, dynamic> j) => MarketPromotion(
@@ -1625,6 +1638,7 @@ class MarketPromotion {
         endDate:
             j['endDate'] != null ? DateTime.tryParse('${j['endDate']}') : null,
         active: j['active'] != false,
+        includePackagings: j['includePackagings'] == true,
       );
 }
 

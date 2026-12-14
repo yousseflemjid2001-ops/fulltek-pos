@@ -2679,7 +2679,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                           backgroundColor: const Color(0xFF10B981),
                           foregroundColor: Colors.white,
                         ),
-                        onPressed: _openNewPromotionDialog,
+                        onPressed: () => _openNewPromotionDialog(),
                         icon: const Icon(Icons.add_rounded, size: 17),
                         label: const Text('Nouvelle Promo'),
                       ),
@@ -2736,7 +2736,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                     color: p.textPrimary),
                               ),
                               subtitle: Text(
-                                '$targetName${pr.endDate != null ? ' · Jusqu’au ${_fmtDate(pr.endDate!)}' : ''}',
+                                '$targetName · ${pr.includePackagings ? '📦 +Cartons/Packs' : 'Unité seule'}${pr.endDate != null ? ' · Jusqu’au ${_fmtDate(pr.endDate!)}' : ''}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -2745,6 +2745,13 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  IconButton(
+                                    tooltip: 'Modifier cette promotion',
+                                    icon: Icon(Icons.edit_outlined,
+                                        size: 18, color: p.accent),
+                                    onPressed: () =>
+                                        _openNewPromotionDialog(existing: pr),
+                                  ),
                                   Switch(
                                     value: pr.active,
                                     activeThumbColor: const Color(0xFF10B981),
@@ -2752,6 +2759,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                         _mkt.togglePromotion(pr.id),
                                   ),
                                   IconButton(
+                                    tooltip: 'Supprimer',
                                     icon: Icon(Icons.delete_outline_rounded,
                                         size: 18, color: p.danger),
                                     onPressed: () {
@@ -2979,30 +2987,53 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     );
   }
 
-  Future<void> _openNewPromotionDialog() async {
-    if (_mkt.articles.isEmpty) return;
+  Future<void> _openNewPromotionDialog({MarketPromotion? existing}) async {
+    if (_mkt.articles.isEmpty && existing == null) return;
     final p = FullTekThemes.paletteOf(context);
-    final nameCtrl = TextEditingController();
-    String type = 'BUY_X_GET_Y';
-    String scope = 'ARTICLE';
-    String targetId = _mkt.articles.first.id;
-    final buyCtrl = TextEditingController(text: '2');
-    final freeCtrl = TextEditingController(text: '1');
-    final pctCtrl = TextEditingController(text: '15');
-    final fixedCtrl = TextEditingController(text: '20');
-    DateTime? endDate;
+    final isEdit = existing != null;
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    String type = existing?.type ?? 'BUY_X_GET_Y';
+    String scope = existing?.targetScope ?? 'ARTICLE';
+    String targetId = existing?.targetId ?? (_mkt.articles.firstOrNull?.id ?? '');
+    if (scope == 'RAYON' && !_mkt.rayons.any((r) => r.id == targetId)) {
+      targetId = _mkt.rayons.firstOrNull?.id ?? '';
+    } else if (scope == 'ARTICLE' &&
+        !_mkt.articles.any((a) => a.id == targetId)) {
+      targetId = _mkt.articles.firstOrNull?.id ?? '';
+    }
+    final buyCtrl =
+        TextEditingController(text: '${existing?.buyQty ?? 2}');
+    final freeCtrl =
+        TextEditingController(text: '${existing?.freeQty ?? 1}');
+    final pctCtrl = TextEditingController(
+        text: existing != null
+            ? (existing.discountPercent % 1 == 0
+                ? existing.discountPercent.toStringAsFixed(0)
+                : existing.discountPercent.toString())
+            : '15');
+    final fixedCtrl = TextEditingController(
+        text: existing != null
+            ? (existing.fixedUnitPriceMru % 1 == 0
+                ? existing.fixedUnitPriceMru.toStringAsFixed(0)
+                : existing.fixedUnitPriceMru.toString())
+            : '20');
+    DateTime? endDate = existing?.endDate;
+    bool includePackagings = existing?.includePackagings ?? false;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           backgroundColor: p.surface,
-          title: const Text('🎁 Nouvelle Promotion Supermarché'),
+          title: Text(isEdit
+              ? '✏️ Modifier la Promotion'
+              : '🎁 Nouvelle Promotion Supermarché'),
           content: SizedBox(
             width: 520,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                 TextField(
                   controller: nameCtrl,
                   decoration: const InputDecoration(
@@ -3131,6 +3162,41 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                         isDense: true),
                   ),
                 const SizedBox(height: 10),
+                Container(
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: includePackagings
+                          ? const Color(0xFF10B981).withValues(alpha: 0.5)
+                          : p.border,
+                    ),
+                  ),
+                  child: CheckboxListTile(
+                    dense: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    activeColor: const Color(0xFF10B981),
+                    value: includePackagings,
+                    onChanged: (v) =>
+                        setDlg(() => includePackagings = v ?? false),
+                    title: Text(
+                      '📦 Inclure la vente par Carton / Pack',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      includePackagings
+                          ? 'Activé : la promo s’applique aussi aux cartons et packs.'
+                          : 'Désactivé : la promo s’applique uniquement à l’unité (détail).',
+                      style: TextStyle(fontSize: 11, color: p.textMuted),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     OutlinedButton.icon(
@@ -3139,7 +3205,8 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                           context: ctx,
                           initialDate: endDate ??
                               DateTime.now().add(const Duration(days: 15)),
-                          firstDate: DateTime.now(),
+                          firstDate: DateTime.now()
+                              .subtract(const Duration(days: 1)),
                           lastDate:
                               DateTime.now().add(const Duration(days: 730)),
                         );
@@ -3150,9 +3217,18 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                           ? 'Date fin (Optionnel)'
                           : 'Fin : ${_fmtDate(endDate!)}'),
                     ),
+                    if (endDate != null) ...[
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: 'Retirer la date de fin',
+                        icon: const Icon(Icons.close_rounded, size: 17),
+                        onPressed: () => setDlg(() => endDate = null),
+                      ),
+                    ],
                   ],
                 ),
               ],
+            ),
             ),
           ),
           actions: [
@@ -3167,7 +3243,8 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
               onPressed: () {
                 if (targetId.isEmpty) return;
                 final promo = MarketPromotion(
-                  id: 'promo-${DateTime.now().millisecondsSinceEpoch}',
+                  id: existing?.id ??
+                      'promo-${DateTime.now().millisecondsSinceEpoch}',
                   name: nameCtrl.text.trim().isEmpty
                       ? 'Offre Spéciale'
                       : nameCtrl.text.trim(),
@@ -3180,14 +3257,19 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                       double.tryParse(pctCtrl.text.replaceAll(',', '.')) ?? 0,
                   fixedUnitPriceMru:
                       double.tryParse(fixedCtrl.text.replaceAll(',', '.')) ?? 0,
+                  startDate: existing?.startDate,
                   endDate: endDate,
-                  active: true,
+                  active: existing?.active ?? true,
+                  includePackagings: includePackagings,
                 );
                 _mkt.upsertPromotion(promo);
                 Navigator.of(ctx).pop();
-                _toast('✅ Promotion « ${promo.name} » activée en caisse.');
+                _toast(isEdit
+                    ? '✅ Promotion « ${promo.name} » modifiée.'
+                    : '✅ Promotion « ${promo.name} » activée en caisse.');
               },
-              child: const Text('Activer Promotion'),
+              child: Text(
+                  isEdit ? 'Enregistrer Modifications' : 'Activer Promotion'),
             ),
           ],
         ),
