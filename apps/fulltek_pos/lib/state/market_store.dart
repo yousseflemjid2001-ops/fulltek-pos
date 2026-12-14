@@ -19,6 +19,7 @@ class MarketStore extends ChangeNotifier {
   final List<MarketKioskTicket> kioskTickets = [];
   final List<MarketKioskTicket> parkedTickets = [];
   final List<MarketVoidLog> voidLogs = [];
+  final Set<String> pendingPriceLabelArticleIds = {};
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
   String posInputMode = 'TOUCH'; // 'TOUCH' | 'KEYBOARD' (sans écran tactile)
@@ -256,6 +257,12 @@ class MarketStore extends ChangeNotifier {
             .map((e) =>
                 MarketKioskTicket.fromJson(Map<String, dynamic>.from(e))));
     }
+    final pplList = m['pendingPriceLabelArticleIds'];
+    if (pplList is List) {
+      pendingPriceLabelArticleIds
+        ..clear()
+        ..addAll(pplList.map((e) => '$e').where((e) => e.isNotEmpty));
+    }
   }
 
   void _load() {
@@ -293,6 +300,7 @@ class MarketStore extends ChangeNotifier {
         'parkedSeq': _parkedSeq,
         'parkedTickets':
             parkedTickets.take(100).map((e) => e.toJson()).toList(),
+        'pendingPriceLabelArticleIds': pendingPriceLabelArticleIds.toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       };
@@ -575,9 +583,14 @@ class MarketStore extends ChangeNotifier {
   MarketArticle upsertArticle(MarketArticle article, {String initialLotNumber = ''}) {
     final idx = articles.indexWhere((a) => a.id == article.id);
     if (idx != -1) {
+      final prev = articles[idx];
+      if ((prev.retailPriceMru - article.retailPriceMru).abs() > 0.001) {
+        pendingPriceLabelArticleIds.add(article.id);
+      }
       articles[idx] = article;
     } else {
       articles.insert(0, article);
+      pendingPriceLabelArticleIds.add(article.id);
     }
 
     // If an expiration date (DLC) was entered directly in Article Creation/Edition,
@@ -631,6 +644,101 @@ class MarketStore extends ChangeNotifier {
     _save();
     notifyListeners();
     return article;
+  }
+
+  /// Vide la file automatique « Prix modifiés » (tout ou seulement les articles imprimés).
+  void clearPendingPriceLabels([Iterable<String>? articleIds]) {
+    if (articleIds == null) {
+      if (pendingPriceLabelArticleIds.isEmpty) return;
+      pendingPriceLabelArticleIds.clear();
+    } else {
+      bool removed = false;
+      for (final id in articleIds) {
+        if (pendingPriceLabelArticleIds.remove(id)) removed = true;
+      }
+      if (!removed) return;
+    }
+    _save();
+    notifyListeners();
+  }
+
+  /// Génère en masse des codes-barres internes GS1 EAN-13 (préfixe 29 + clé Modulo-10)
+  /// pour tous les articles standards sans code-barres (et leurs cartons/packs optionnels).
+  int generateMissingInternalBarcodes({bool includePackagings = true}) {
+    final used = <String>{};
+    for (final a in articles) {
+      if (a.primaryBarcode.trim().isNotEmpty) used.add(a.primaryBarcode.trim());
+      for (final pk in a.packagings) {
+        if (pk.barcode.trim().isNotEmpty) used.add(pk.barcode.trim());
+      }
+    }
+    int seed = (DateTime.now().millisecondsSinceEpoch % 8000000) + 100000;
+    String nextUniqueEan() {
+      String candidate;
+      do {
+        seed++;
+        candidate = generateInternalEan13(seed);
+      } while (used.contains(candidate));
+      used.add(candidate);
+      return candidate;
+    }
+
+    int generated = 0;
+    for (int i = 0; i < articles.length; i++) {
+      final a = articles[i];
+      if (a.isWeighed) continue;
+      String newPrimary = a.primaryBarcode.trim();
+      bool changed = false;
+      if (newPrimary.isEmpty) {
+        newPrimary = nextUniqueEan();
+        generated++;
+        changed = true;
+      }
+      List<MarketPackagingUnit> newPacks = a.packagings;
+      if (includePackagings && a.packagings.isNotEmpty) {
+        bool packChanged = false;
+        final updatedPacks = <MarketPackagingUnit>[];
+        for (final pk in a.packagings) {
+          if (pk.barcode.trim().isEmpty) {
+            updatedPacks.add(MarketPackagingUnit(
+              id: pk.id,
+              label: pk.label,
+              labelAr: pk.labelAr,
+              conversionFactor: pk.conversionFactor,
+              barcode: nextUniqueEan(),
+              sellingPriceMru: pk.sellingPriceMru,
+              purchasePriceMru: pk.purchasePriceMru,
+            ));
+            generated++;
+            packChanged = true;
+          } else {
+            updatedPacks.add(pk);
+          }
+        }
+        if (packChanged) {
+          newPacks = updatedPacks;
+          changed = true;
+        }
+      }
+      if (changed) {
+        articles[i] = a.copyWith(
+          primaryBarcode: newPrimary,
+          packagings: newPacks,
+        );
+      }
+    }
+    if (generated > 0) {
+      _save(immediateCloud: true);
+      notifyListeners();
+    }
+    return generated;
+  }
+
+  /// Retourne la DLC la plus proche parmi les lots FEFO actifs d'un article.
+  DateTime? nextExpiryForArticle(String articleId) {
+    final active = activeLotsSortedFefo
+        .where((l) => l.articleId == articleId && l.expiryDate != null);
+    return active.isEmpty ? null : active.first.expiryDate;
   }
 
   /// Protège l'intégrité comptable & stock : interdit de supprimer un article déjà mouvementé

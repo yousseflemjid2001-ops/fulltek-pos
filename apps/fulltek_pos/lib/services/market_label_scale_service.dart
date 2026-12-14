@@ -81,7 +81,7 @@ class MarketLabelScaleService {
     }
     final body = digits.length > 12
         ? digits.substring(0, 12)
-        : '200${digits.padLeft(9, '0')}';
+        : '29${digits.padLeft(10, '0')}';
     return '$body${computeEan13CheckDigit(body)}';
   }
 
@@ -178,8 +178,15 @@ class MarketLabelScaleService {
     return clean;
   }
 
-  /// Generates a complete printable HTML sheet of Gondola / Thermal / Promo Shelf Labels.
-  /// [format]: 'A4_GONDOLA' | 'THERMAL_58X40' | 'A4_PROMO'
+  /// Generates a complete printable HTML sheet of Gondola / Thermal / Promo / Internal Barcode Labels.
+  /// [format]:
+  /// - 'A4_GONDOLA'     : Planche A4 Gondoles Standard (3×8 = 24 étiquettes 70×37mm)
+  /// - 'A4_PROMO'       : Planche A4 Promo Prix Barré (Jaune/Rouge)
+  /// - 'A4_STICKERS_40' : Planche A4 Autocollants Code-Barres (4×10 = 40 étiquettes)
+  /// - 'THERMAL_40X30'  : Thermique Autocollant 40×30mm
+  /// - 'THERMAL_50X30'  : Thermique Autocollant 50×30mm
+  /// - 'THERMAL_58X40'  : Thermique 58×40mm
+  /// - 'THERMAL_60X40'  : Thermique 60×40mm
   static String buildShelfLabelsHtml({
     required List<
             ({MarketArticle article, int copies, double? promoPriceMru})>
@@ -187,95 +194,228 @@ class MarketLabelScaleService {
     required String format,
     required String storeName,
     String Function(MarketArticle)? rayonResolver,
+    DateTime? Function(MarketArticle)? expiryResolver,
+    String? Function(MarketArticle)? promoEndDateResolver,
+    bool showPrice = true,
+    bool showDlc = true,
+    bool includePackagings = false,
   }) {
-    final isThermal = format == 'THERMAL_58X40';
+    final isThermal40 = format == 'THERMAL_40X30';
+    final isThermal50 = format == 'THERMAL_50X30';
+    final isThermal58 = format == 'THERMAL_58X40';
+    final isThermal60 = format == 'THERMAL_60X40';
+    final isThermal = isThermal40 || isThermal50 || isThermal58 || isThermal60;
+    final isSticker40 = format == 'A4_STICKERS_40';
+    final isCompactSticker = isThermal40 || isThermal50 || isSticker40;
     final isPromo = format == 'A4_PROMO';
+    final now = DateTime.now();
+    final printDateStr =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
     final cards = StringBuffer();
+
+    String fmtDlc(DateTime d) =>
+        '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+    void writeCard({
+      required String nameFr,
+      required String nameAr,
+      required String sku,
+      required String aisle,
+      required String rayon,
+      required String unitLabel,
+      required double vatPct,
+      required String pluCode,
+      required String rawCode,
+      required double regularPrice,
+      required double? promoPrice,
+      required String? promoEndStr,
+      required DateTime? dlc,
+      required int copies,
+      String packBadge = '',
+    }) {
+      final svgW = isThermal40
+          ? 122.0
+          : (isThermal50 || isSticker40 ? 142.0 : (isThermal ? 158.0 : 168.0));
+      final svgH = isThermal40
+          ? 34.0
+          : (isThermal50 || isSticker40 ? 38.0 : (isThermal ? 42.0 : 44.0));
+      final svg = buildEan13Svg(rawCode, width: svgW, height: svgH);
+      final hasPromo = isPromo &&
+          promoPrice != null &&
+          promoPrice > 0 &&
+          promoPrice < regularPrice;
+      final displayPrice = hasPromo ? promoPrice : regularPrice;
+      final pctOff = hasPromo && regularPrice > 0
+          ? (((regularPrice - displayPrice) / regularPrice) * 100).round()
+          : 0;
+      final savedMru = hasPromo ? (regularPrice - displayPrice) : 0.0;
+      final dlcStr = (showDlc && dlc != null) ? 'DLC: ${fmtDlc(dlc)}' : '';
+
+      for (int c = 0; c < copies.clamp(1, 200); c++) {
+        if (isCompactSticker) {
+          cards.write('''
+<div class="lbl sticker">
+  <div class="top-row">
+    <span class="store">${_escHtml(storeName)}</span>
+    ${packBadge.isNotEmpty ? '<span class="pk-tag">${_escHtml(packBadge)}</span>' : '<span class="sku">${_escHtml(sku)}</span>'}
+  </div>
+  <div class="name">${_escHtml(nameFr)}${nameAr.trim().isNotEmpty ? ' · <span dir="rtl">${_escHtml(nameAr)}</span>' : ''}</div>
+  <div class="bc">$svg</div>
+  <div class="st-foot">
+    <span>${dlcStr.isNotEmpty ? _escHtml(dlcStr) : _escHtml(unitLabel)}</span>
+    ${showPrice ? '<span class="st-price">${displayPrice.toStringAsFixed(0)} MRU</span>' : '<span>${_escHtml(sku)}</span>'}
+  </div>
+</div>
+''');
+        } else {
+          cards.write('''
+<div class="lbl ${isPromo ? 'promo' : ''}">
+  <div class="top-row ${isPromo ? 'promo-bar' : ''}">
+    <span class="store">${isPromo ? '🔥 OFFRE PROMO' : _escHtml(storeName)}</span>
+    <span class="sku">${isPromo && (promoEndStr ?? '').isNotEmpty ? 'JUSQU’AU ${_escHtml(promoEndStr!)}' : _escHtml(printDateStr)}</span>
+  </div>
+  <div class="name">${_escHtml(nameFr)}${packBadge.isNotEmpty ? ' <span class="pk-tag">${_escHtml(packBadge)}</span>' : ''}</div>
+  ${nameAr.trim().isNotEmpty ? '<div class="name-ar" dir="rtl">${_escHtml(nameAr)}</div>' : ''}
+  <div class="mid-row">
+    <div class="meta">
+      ${rayon.isNotEmpty ? '<div class="rayon">${_escHtml(rayon)}</div>' : ''}
+      <div class="unit">${_escHtml(sku)} · ${_escHtml(unitLabel)}${aisle.isNotEmpty ? ' · ${_escHtml(aisle)}' : ''}</div>
+      ${dlcStr.isNotEmpty ? '<div class="dlc">${_escHtml(dlcStr)}</div>' : (pluCode.isNotEmpty ? '<div class="plu">PLU Balance : ${_escHtml(pluCode)}</div>' : '<div class="unit">TVA ${vatPct.toStringAsFixed(0)}%</div>')}
+    </div>
+    ${showPrice ? '''
+    <div class="price-box">
+      ${hasPromo ? '<div class="old-price">${regularPrice.toStringAsFixed(0)} MRU <span class="badge">-$pctOff%</span></div><div class="saved">-${savedMru.toStringAsFixed(0)} MRU</div>' : (isPromo ? '<div class="badge">PROMO</div>' : '')}
+      <div class="price">${displayPrice.toStringAsFixed(0)} <span>MRU</span></div>
+    </div>''' : ''}
+  </div>
+  <div class="bc">$svg</div>
+</div>
+''');
+        }
+      }
+    }
 
     for (final entry in items) {
       final a = entry.article;
-      final copies = entry.copies.clamp(1, 100);
+      final copies = entry.copies.clamp(1, 200);
       final rawCode = a.primaryBarcode.trim().isNotEmpty
           ? a.primaryBarcode.trim()
           : (a.pluCode.trim().isNotEmpty
               ? generateSampleScaleBarcode(pluCode: a.pluCode, weightKg: 1.0)
               : a.sku);
-      final svg = buildEan13Svg(
-        rawCode,
-        width: isThermal ? 155 : 168,
-        height: isThermal ? 42 : 46,
-      );
       final rayon = rayonResolver?.call(a) ?? '';
-      final hasPromo = isPromo &&
-          entry.promoPriceMru != null &&
-          entry.promoPriceMru! > 0 &&
-          entry.promoPriceMru! < a.retailPriceMru;
-      final displayPrice = hasPromo ? entry.promoPriceMru! : a.retailPriceMru;
-      final pctOff = hasPromo && a.retailPriceMru > 0
-          ? (((a.retailPriceMru - displayPrice) / a.retailPriceMru) * 100)
-              .round()
-          : 0;
+      final dlc = expiryResolver?.call(a) ?? a.defaultExpiryDate;
+      final promoEnd = promoEndDateResolver?.call(a);
 
-      for (int c = 0; c < copies; c++) {
-        cards.write('''
-<div class="lbl ${isPromo ? 'promo' : ''}">
-  <div class="top-row">
-    <span class="store">${_escHtml(storeName)}</span>
-    <span class="sku">${_escHtml(a.sku)}${a.aisleLocation.isNotEmpty ? ' · ${_escHtml(a.aisleLocation)}' : ''}</span>
-  </div>
-  <div class="name">${_escHtml(a.nameFr)}</div>
-  ${a.nameAr.trim().isNotEmpty ? '<div class="name-ar" dir="rtl">${_escHtml(a.nameAr)}</div>' : ''}
-  <div class="mid-row">
-    <div class="meta">
-      ${rayon.isNotEmpty ? '<div class="rayon">${_escHtml(rayon)}</div>' : ''}
-      <div class="unit">Unité : ${_escHtml(a.baseUnit)} · TVA ${a.vatPercent.toStringAsFixed(0)}%</div>
-      ${a.pluCode.isNotEmpty ? '<div class="plu">PLU Balance : ${_escHtml(a.pluCode)}</div>' : ''}
-    </div>
-    <div class="price-box">
-      ${hasPromo ? '<div class="old-price">${a.retailPriceMru.toStringAsFixed(0)} MRU <span class="badge">-$pctOff%</span></div>' : (isPromo ? '<div class="badge">PROMO</div>' : '')}
-      <div class="price">${displayPrice.toStringAsFixed(0)} <span>MRU</span></div>
-    </div>
-  </div>
-  <div class="bc">$svg</div>
-</div>
-''');
+      writeCard(
+        nameFr: a.nameFr,
+        nameAr: a.nameAr,
+        sku: a.sku,
+        aisle: a.aisleLocation,
+        rayon: rayon,
+        unitLabel: 'Unité : ${a.baseUnit}',
+        vatPct: a.vatPercent,
+        pluCode: a.pluCode,
+        rawCode: rawCode,
+        regularPrice: a.retailPriceMru,
+        promoPrice: entry.promoPriceMru,
+        promoEndStr: promoEnd,
+        dlc: dlc,
+        copies: copies,
+      );
+
+      if (includePackagings && a.packagings.isNotEmpty) {
+        for (final pk in a.packagings) {
+          final pkCode = pk.barcode.trim().isNotEmpty ? pk.barcode.trim() : rawCode;
+          writeCard(
+            nameFr: '${a.nameFr} (${pk.label})',
+            nameAr: pk.labelAr.trim().isNotEmpty ? pk.labelAr : a.nameAr,
+            sku: a.sku,
+            aisle: a.aisleLocation,
+            rayon: rayon,
+            unitLabel: '×${pk.conversionFactor.toStringAsFixed(0)} ${a.baseUnit}',
+            vatPct: a.vatPercent,
+            pluCode: '',
+            rawCode: pkCode,
+            regularPrice: pk.sellingPriceMru,
+            promoPrice: null,
+            promoEndStr: null,
+            dlc: dlc,
+            copies: 1,
+            packBadge: 'CARTON ×${pk.conversionFactor.toStringAsFixed(0)}',
+          );
+        }
       }
     }
 
-    final pageCss = isThermal
+    final pageCss = isThermal40
         ? '''
-@page { size: 58mm 40mm; margin: 1mm; }
+@page { size: 40mm 30mm; margin: 0.8mm; }
 body { margin: 0; padding: 0; font-family: Arial, sans-serif; }
 .grid { display: block; }
-.lbl { width: 55mm; height: 37mm; box-sizing: border-box; border: 0.4mm solid #111; border-radius: 2mm; padding: 1.5mm 2mm; page-break-after: always; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+.lbl.sticker { width: 38mm; height: 28mm; box-sizing: border-box; border: 0.3mm solid #111; border-radius: 1.5mm; padding: 1mm 1.5mm; page-break-after: always; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+.name { font-size: 7pt; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.st-foot { display: flex; justify-content: space-between; align-items: center; font-size: 6.5pt; font-weight: 700; border-top: 0.2mm dashed #64748b; padding-top: 0.5mm; }
+.st-price { font-size: 8.5pt; font-weight: 900; color: #000; }
+'''
+        : isThermal50
+            ? '''
+@page { size: 50mm 30mm; margin: 0.8mm; }
+body { margin: 0; padding: 0; font-family: Arial, sans-serif; }
+.grid { display: block; }
+.lbl.sticker { width: 48mm; height: 28mm; box-sizing: border-box; border: 0.35mm solid #111; border-radius: 1.5mm; padding: 1mm 1.8mm; page-break-after: always; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+.name { font-size: 7.8pt; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.st-foot { display: flex; justify-content: space-between; align-items: center; font-size: 7pt; font-weight: 700; border-top: 0.25mm dashed #64748b; padding-top: 0.6mm; }
+.st-price { font-size: 9.5pt; font-weight: 900; color: #000; }
+'''
+            : (isThermal58 || isThermal60)
+                ? '''
+@page { size: ${isThermal60 ? '60mm' : '58mm'} 40mm; margin: 1mm; }
+body { margin: 0; padding: 0; font-family: Arial, sans-serif; }
+.grid { display: block; }
+.lbl { width: ${isThermal60 ? '57mm' : '55mm'}; height: 37mm; box-sizing: border-box; border: 0.4mm solid #111; border-radius: 2mm; padding: 1.5mm 2mm; page-break-after: always; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
 .name { font-size: 9pt; font-weight: 800; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .name-ar { font-size: 8pt; color: #333; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .price { font-size: 16pt; font-weight: 900; color: #000; }
 .price span { font-size: 8pt; font-weight: 700; }
 '''
-        : '''
-@page { size: A4 portrait; margin: 8mm; }
+                : isSticker40
+                    ? '''
+@page { size: A4 portrait; margin: 6mm; }
 body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; background: #fff; color: #0f172a; }
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
-.lbl { box-sizing: border-box; border: 1px solid #cbd5e1; border-top: 3px solid #10b981; border-radius: 6px; padding: 6px 8px; height: 39mm; display: flex; flex-direction: column; justify-content: space-between; break-inside: avoid; }
-.lbl.promo { border: 2px solid #dc2626; border-top: 6px solid #dc2626; background: #fef9c3; }
-.name { font-size: 10.5pt; font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.name-ar { font-size: 9pt; color: #334155; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.price { font-size: 19pt; font-weight: 900; color: #0f172a; line-height: 1; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.5mm; }
+.lbl.sticker { box-sizing: border-box; border: 0.8px solid #94a3b8; border-radius: 4px; padding: 3px 5px; height: 26mm; display: flex; flex-direction: column; justify-content: space-between; break-inside: avoid; overflow: hidden; }
+.name { font-size: 7.5pt; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.st-foot { display: flex; justify-content: space-between; align-items: center; font-size: 6.8pt; font-weight: 700; border-top: 1px dashed #cbd5e1; padding-top: 2px; }
+.st-price { font-size: 8.8pt; font-weight: 900; color: #059669; }
+'''
+                    : '''
+@page { size: A4 portrait; margin: 7mm; }
+body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; background: #fff; color: #0f172a; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3.5mm; }
+.lbl { box-sizing: border-box; border: 1.5px solid #0f172a; border-radius: 5px; padding: 5px 7px; height: 37mm; display: flex; flex-direction: column; justify-content: space-between; break-inside: avoid; overflow: hidden; }
+.lbl.promo { border: 2px solid #dc2626; background: #fef9c3; }
+.name { font-size: 9.8pt; font-weight: 900; line-height: 1.12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name-ar { font-size: 8.8pt; color: #334155; line-height: 1.08; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.price { font-size: 18pt; font-weight: 900; color: #0f172a; line-height: 1; }
 .lbl.promo .price { color: #dc2626; }
-.price span { font-size: 9pt; font-weight: 800; }
+.price span { font-size: 8.5pt; font-weight: 800; }
 ''';
 
     return '''
 <style>
 $pageCss
-.top-row { display: flex; justify-content: space-between; font-size: 7pt; color: #475569; font-weight: 700; }
+.top-row { display: flex; justify-content: space-between; font-size: 6.8pt; color: #475569; font-weight: 800; }
+.top-row.promo-bar { background: #dc2626; color: #fff; margin: -5px -7px 2px -7px; padding: 2.5px 7px; font-size: 7.2pt; }
+.pk-tag { background: #0ea5e9; color: #fff; font-size: 6.2pt; font-weight: 900; padding: 1px 4px; border-radius: 3px; }
 .mid-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 4px; }
-.meta { font-size: 7pt; color: #475569; line-height: 1.25; }
+.meta { font-size: 6.8pt; color: #475569; line-height: 1.2; }
 .plu { font-weight: 800; color: #0369a1; }
+.dlc { font-weight: 800; color: #b45309; }
 .price-box { text-align: right; }
-.old-price { font-size: 8.5pt; text-decoration: line-through; color: #64748b; font-weight: 700; }
-.badge { display: inline-block; background: #dc2626; color: #fff; font-size: 7.5pt; font-weight: 900; padding: 1px 4px; border-radius: 3px; text-decoration: none; }
+.old-price { font-size: 8pt; text-decoration: line-through; color: #64748b; font-weight: 700; }
+.saved { font-size: 6.8pt; font-weight: 900; color: #dc2626; }
+.badge { display: inline-block; background: #dc2626; color: #fff; font-size: 7pt; font-weight: 900; padding: 1px 4px; border-radius: 3px; text-decoration: none; }
 .bc { text-align: center; line-height: 0; }
 </style>
 <div class="grid">$cards</div>

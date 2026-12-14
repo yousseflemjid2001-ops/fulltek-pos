@@ -48,8 +48,12 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
   String _stockCardTypeFilter = 'ALL'; // ALL | RECEPTION | SALE | ADJUSTMENT
 
   // M3 State — Labels & Scales
-  String _labelFormat = 'A4_GONDOLA'; // A4_GONDOLA | THERMAL_58X40 | A4_PROMO
+  String _labelFormat = 'A4_GONDOLA'; // A4_GONDOLA | A4_PROMO | A4_STICKERS_40 | THERMAL_40X30 | THERMAL_50X30 | THERMAL_58X40 | THERMAL_60X40
   String _labelRayonFilter = 'ALL';
+  String _labelModeFilter = 'ALL'; // ALL | NO_EAN | PRICE_CHANGED | WITH_PACKS
+  bool _labelShowPrice = true;
+  bool _labelShowDlc = true;
+  bool _labelIncludePacks = false;
   double _labelPromoDiscountPct = 15.0;
   final Map<String, int> _labelCopies = {}; // articleId -> copies (>=1 selected)
   String _scaleBrand = 'DIBAL'; // DIBAL | RONGTA | ACLAS
@@ -569,6 +573,58 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                     ),
                                   );
                                 }).toList(),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      setState(() {
+                                        _labelCopies.clear();
+                                        for (final l in br.lines) {
+                                          _labelCopies[l.articleId] = 1;
+                                        }
+                                        _labelFormat = 'A4_GONDOLA';
+                                        _labelModeFilter = 'ALL';
+                                        _tabIndex = 3;
+                                      });
+                                      _toast(
+                                          '🏷️ ${br.lines.length} article(s) du ${br.id} chargés pour impression Gondoles.');
+                                    },
+                                    icon: const Icon(Icons.local_offer_outlined,
+                                        size: 16),
+                                    label: const Text('🏷️ Étiquettes Prix (×1)'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xFF10B981),
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    onPressed: () {
+                                      setState(() {
+                                        _labelCopies.clear();
+                                        for (final l in br.lines) {
+                                          final q = (l.qtyUom * l.conversionFactor)
+                                              .round()
+                                              .clamp(1, 200);
+                                          _labelCopies[l.articleId] = q;
+                                        }
+                                        _labelFormat = 'THERMAL_50X30';
+                                        _labelModeFilter = 'ALL';
+                                        _tabIndex = 3;
+                                      });
+                                      _toast(
+                                          '🏷️ Étiquettes Code-Barres pré-remplies avec les quantités reçues du ${br.id}.');
+                                    },
+                                    icon: const Icon(Icons.qr_code_2_rounded,
+                                        size: 16),
+                                    label: const Text('Autocollants (Qté BR)'),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -2071,8 +2127,30 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
   // ═══════════════════════════════════════════════════════════════════════════
 
   Widget _buildLabelsAndScalesTab(PosPalette p) {
+    final noEanCount = _mkt.articles
+        .where((a) => !a.isWeighed && a.primaryBarcode.trim().isEmpty)
+        .length;
+    final priceChangedIds = _mkt.pendingPriceLabelArticleIds
+        .where((id) => _mkt.articles.any((a) => a.id == id))
+        .toSet();
+    final withPacksCount =
+        _mkt.articles.where((a) => a.packagings.isNotEmpty).length;
+
     final filteredArticles = _mkt.articles.where((a) {
-      if (_labelRayonFilter != 'ALL' && a.rayonId != _labelRayonFilter) {
+      if (_labelRayonFilter != 'ALL' &&
+          a.rayonId != _labelRayonFilter &&
+          a.familleId != _labelRayonFilter) {
+        return false;
+      }
+      if (_labelModeFilter == 'NO_EAN' &&
+          (a.isWeighed || a.primaryBarcode.trim().isNotEmpty)) {
+        return false;
+      }
+      if (_labelModeFilter == 'PRICE_CHANGED' &&
+          !priceChangedIds.contains(a.id)) {
+        return false;
+      }
+      if (_labelModeFilter == 'WITH_PACKS' && a.packagings.isEmpty) {
         return false;
       }
       return true;
@@ -2083,10 +2161,22 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     for (final a in _mkt.articles) {
       final qty = _labelCopies[a.id] ?? 0;
       if (qty > 0) {
-        final promoPrice = _labelFormat == 'A4_PROMO'
-            ? (a.retailPriceMru * (1 - _labelPromoDiscountPct / 100.0))
-                .roundToDouble()
-            : null;
+        double? promoPrice;
+        if (_labelFormat == 'A4_PROMO') {
+          final hit = _mkt.bestPromoForLine(
+            article: a,
+            qty: 1,
+            unitPriceMru: a.retailPriceMru,
+          );
+          if (hit != null && hit.discountMru > 0.01) {
+            promoPrice =
+                (a.retailPriceMru - hit.discountMru).clamp(0.0, a.retailPriceMru);
+          } else {
+            promoPrice =
+                (a.retailPriceMru * (1 - _labelPromoDiscountPct / 100.0))
+                    .roundToDouble();
+          }
+        }
         selectedEntries.add(
           (article: a, copies: qty, promoPriceMru: promoPrice),
         );
@@ -2113,25 +2203,53 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
         items: selectedEntries,
         format: _labelFormat,
         storeName: storeName,
-        rayonResolver: (a) => _mkt.nodeById(a.rayonId)?.nameFr ?? '',
+        rayonResolver: (a) =>
+            _mkt.nodeById(a.familleId)?.nameFr ??
+            _mkt.nodeById(a.rayonId)?.nameFr ??
+            '',
+        expiryResolver: (a) => _mkt.nextExpiryForArticle(a.id),
+        promoEndDateResolver: (a) {
+          final hit = _mkt.bestPromoForLine(
+            article: a,
+            qty: 1,
+            unitPriceMru: a.retailPriceMru,
+          );
+          final end = hit?.promo.endDate;
+          return end != null ? _fmtDate(end) : null;
+        },
+        showPrice: _labelShowPrice,
+        showDlc: _labelShowDlc,
+        includePackagings: _labelIncludePacks,
       );
-      final title = _labelFormat == 'THERMAL_58X40'
-          ? 'Étiquettes Thermiques 58×40 — $storeName'
-          : (_labelFormat == 'A4_PROMO'
-              ? 'Étiquettes Promo A4 — $storeName'
-              : 'Planche Étiquettes Gondoles A4 — $storeName');
+      final title = switch (_labelFormat) {
+        'THERMAL_40X30' => 'Autocollants Thermiques 40×30 — $storeName',
+        'THERMAL_50X30' => 'Autocollants Thermiques 50×30 — $storeName',
+        'THERMAL_58X40' => 'Étiquettes Thermiques 58×40 — $storeName',
+        'THERMAL_60X40' => 'Étiquettes Thermiques 60×40 — $storeName',
+        'A4_STICKERS_40' => 'Planche A4 Autocollants Code-Barres (×40) — $storeName',
+        'A4_PROMO' => 'Étiquettes Promo A4 Prix Barré — $storeName',
+        _ => 'Planche Étiquettes Gondoles A4 (70×37mm) — $storeName',
+      };
       if (downloadOnly) {
         final ok = downloadTextFile(
           'etiquettes_${_labelFormat.toLowerCase()}.html',
           '<!DOCTYPE html><html><head><meta charset="utf-8"><title>$title</title></head><body>$html</body></html>',
           mimeType: 'text/html;charset=utf-8',
         );
+        if (ok) {
+          _mkt.clearPendingPriceLabels(
+              selectedEntries.map((e) => e.article.id));
+        }
         _toast(ok
             ? '✅ Fichier HTML téléchargé ($totalLabelsCount étiquettes).'
             : 'Téléchargement HTML non supporté sur cette plateforme.',
             isError: !ok);
       } else {
         final ok = printReportA4Html(title, html);
+        if (ok) {
+          _mkt.clearPendingPriceLabels(
+              selectedEntries.map((e) => e.article.id));
+        }
         _toast(ok
             ? '🖨️ Fenêtre d’impression ouverte ($totalLabelsCount étiquettes).'
             : 'Impression navigateur non disponible.',
@@ -2172,13 +2290,39 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Étiquettes Gondoles & Code-Barres EAN-13 ($totalLabelsCount sélect.)',
+                              'Étiquettes Prix & Codes-Barres Internes ($totalLabelsCount sélect.)',
                               style: TextStyle(
                                   fontWeight: FontWeight.w900,
                                   fontSize: 13,
                                   color: p.textPrimary),
                             ),
                           ),
+                          if (noEanCount > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFF59E0B),
+                                  foregroundColor: Colors.black,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () {
+                                  final n = _mkt
+                                      .generateMissingInternalBarcodes();
+                                  _toast(n > 0
+                                      ? '✅ $n code(s)-barres EAN-13 interne (29…) généré(s) et synchronisé(s) !'
+                                      : 'Tous les articles ont déjà un code-barres.');
+                                },
+                                icon: const Icon(Icons.bolt_rounded, size: 15),
+                                label: Text(
+                                    'Générer EAN-13 (29…) [$noEanCount]',
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800)),
+                              ),
+                            ),
                           TextButton(
                             onPressed: () {
                               setState(() {
@@ -2199,46 +2343,69 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
+                      // Smart Filters: Tous | Sans EAN | Prix Modifiés | Avec Cartons
                       Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                        spacing: 6,
+                        runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           ChoiceChip(
-                            label: const Text('Planche A4 (70×38mm)'),
-                            selected: _labelFormat == 'A4_GONDOLA',
+                            visualDensity: VisualDensity.compact,
+                            label: Text('Tous (${_mkt.articles.length})',
+                                style: const TextStyle(fontSize: 11)),
+                            selected: _labelModeFilter == 'ALL',
                             onSelected: (_) =>
-                                setState(() => _labelFormat = 'A4_GONDOLA'),
+                                setState(() => _labelModeFilter = 'ALL'),
                           ),
                           ChoiceChip(
-                            label: const Text('Thermique 58×40mm'),
-                            selected: _labelFormat == 'THERMAL_58X40',
+                            visualDensity: VisualDensity.compact,
+                            label: Text('⚠️ Sans EAN ($noEanCount)',
+                                style: const TextStyle(fontSize: 11)),
+                            selected: _labelModeFilter == 'NO_EAN',
                             onSelected: (_) =>
-                                setState(() => _labelFormat = 'THERMAL_58X40'),
+                                setState(() => _labelModeFilter = 'NO_EAN'),
                           ),
                           ChoiceChip(
-                            label: const Text('Promo A4 (Jaune/Rouge)'),
-                            selected: _labelFormat == 'A4_PROMO',
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                                '🔄 Prix Modifiés (${priceChangedIds.length})',
+                                style: const TextStyle(fontSize: 11)),
+                            selected: _labelModeFilter == 'PRICE_CHANGED',
+                            onSelected: (_) => setState(
+                                () => _labelModeFilter = 'PRICE_CHANGED'),
+                          ),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text('📦 Avec Cartons ($withPacksCount)',
+                                style: const TextStyle(fontSize: 11)),
+                            selected: _labelModeFilter == 'WITH_PACKS',
                             onSelected: (_) =>
-                                setState(() => _labelFormat = 'A4_PROMO'),
+                                setState(() => _labelModeFilter = 'WITH_PACKS'),
                           ),
                           SizedBox(
-                            width: 170,
+                            width: 165,
                             child: DropdownButtonHideUnderline(
                               child: DropdownButton<String>(
                                 value: _labelRayonFilter,
                                 isDense: true,
                                 isExpanded: true,
                                 style: TextStyle(
-                                    fontSize: 12, color: p.textPrimary),
+                                    fontSize: 11.5, color: p.textPrimary),
                                 items: [
                                   const DropdownMenuItem(
                                       value: 'ALL',
-                                      child: Text('Tous les rayons')),
+                                      child: Text('Toutes Familles / Rayons')),
+                                  ..._mkt.taxonomy
+                                      .where((t) => t.level == 2)
+                                      .map((f) => DropdownMenuItem(
+                                        value: f.id,
+                                        child: Text('📁 ${f.nameFr}',
+                                            overflow: TextOverflow.ellipsis),
+                                      )),
                                   ..._mkt.rayons.map((r) => DropdownMenuItem(
                                         value: r.id,
-                                        child: Text(r.nameFr,
+                                        child: Text('🏷️ ${r.nameFr}',
                                             overflow: TextOverflow.ellipsis),
                                       )),
                                 ],
@@ -2250,13 +2417,111 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                               ),
                             ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      // Format selector (7 formats from PDF)
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Gondole A4 (70×37)',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelFormat == 'A4_GONDOLA',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'A4_GONDOLA'),
+                          ),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('🔥 Promo A4 (Prix Barré)',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelFormat == 'A4_PROMO',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'A4_PROMO'),
+                          ),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Autocollants A4 (×40)',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelFormat == 'A4_STICKERS_40',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'A4_STICKERS_40'),
+                          ),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Therm. 40×30',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelFormat == 'THERMAL_40X30',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'THERMAL_40X30'),
+                          ),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Therm. 50×30',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelFormat == 'THERMAL_50X30',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'THERMAL_50X30'),
+                          ),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Therm. 58×40',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelFormat == 'THERMAL_58X40',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'THERMAL_58X40'),
+                          ),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Therm. 60×40',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelFormat == 'THERMAL_60X40',
+                            onSelected: (_) =>
+                                setState(() => _labelFormat = 'THERMAL_60X40'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      // Options toggles
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          FilterChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Prix MRU',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelShowPrice,
+                            onSelected: (v) =>
+                                setState(() => _labelShowPrice = v),
+                          ),
+                          FilterChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('DLC / Lot FEFO',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelShowDlc,
+                            onSelected: (v) =>
+                                setState(() => _labelShowDlc = v),
+                          ),
+                          FilterChip(
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('📦 +Étiquettes Cartons',
+                                style: TextStyle(fontSize: 11)),
+                            selected: _labelIncludePacks,
+                            onSelected: (v) =>
+                                setState(() => _labelIncludePacks = v),
+                          ),
                           if (_labelFormat == 'A4_PROMO')
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text('Remise :',
+                                Text('Remise par défaut :',
                                     style: TextStyle(
-                                        fontSize: 11.5, color: p.textMuted)),
+                                        fontSize: 11, color: p.textMuted)),
                                 const SizedBox(width: 4),
                                 DropdownButton<double>(
                                   value: _labelPromoDiscountPct,
