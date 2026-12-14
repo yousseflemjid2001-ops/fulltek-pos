@@ -3244,155 +3244,227 @@ class _MarketPosViewState extends State<MarketPosView> {
 
     if (!mounted) return;
     final p = FullTekThemes.paletteOf(context);
+    int focusedBtn = 2; // 0 = Écran Client, 1 = Annuler, 2 = Valider (par défaut)
+    final qrDlgFocus = FocusNode();
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.qr_code_2_rounded,
-                  color: Color(0xFF10B981), size: 24),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          void openCfd() {
+            widget.store.openCustomerDisplay();
+            Future<void>.delayed(const Duration(milliseconds: 350), () {
+              if (_cfdShowingQr) {
+                widget.store.broadcastCustomerDisplayWalletQr(
+                  walletCode: walletCode,
+                  walletLabel: paymentMethodLabel,
+                  amountMru: total,
+                );
+              }
+            });
+          }
+
+          return Focus(
+            focusNode: qrDlgFocus,
+            autofocus: true,
+            onKeyEvent: (_, event) {
+              if (event is! KeyDownEvent) return KeyEventResult.ignored;
+              final key = event.logicalKey;
+              if (key == LogicalKeyboardKey.arrowRight ||
+                  key == LogicalKeyboardKey.tab) {
+                setDlg(() => focusedBtn = (focusedBtn + 1) % 3);
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.arrowLeft) {
+                setDlg(() => focusedBtn = (focusedBtn - 1 + 3) % 3);
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.escape) {
+                Navigator.of(ctx).pop(false);
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.enter ||
+                  key == LogicalKeyboardKey.numpadEnter ||
+                  key == LogicalKeyboardKey.space) {
+                if (focusedBtn == 0) {
+                  openCfd();
+                } else if (focusedBtn == 1) {
+                  Navigator.of(ctx).pop(false);
+                } else {
+                  Navigator.of(ctx).pop(true);
+                }
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: AlertDialog(
+              backgroundColor: p.surface,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18)),
+              title: Row(
                 children: [
-                  Text(
-                    'Règlement $paymentMethodLabel',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 16,
-                      color: p.textPrimary,
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
                     ),
+                    child: const Icon(Icons.qr_code_2_rounded,
+                        color: Color(0xFF10B981), size: 24),
                   ),
-                  Text(
-                    'QR Code affiché sur l’Écran Client (2e écran)',
-                    style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Règlement $paymentMethodLabel',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 16,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          'QR Code affiché sur l’Écran Client (2e écran)',
+                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 410,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.45)),
-                ),
+              content: SizedBox(
+                width: 410,
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'MONTANT À SCANNER & PAYER',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.6,
-                        color: p.textMuted,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.45)),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            'MONTANT À SCANNER & PAYER',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                              color: p.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${total.toStringAsFixed(0)} MRU',
+                            style: const TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF10B981),
+                            ),
+                          ),
+                          if (accNum.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'Compte marchand : $accNum',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${total.toStringAsFixed(0)} MRU',
-                      style: const TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF10B981),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.tv_rounded,
+                              size: 18, color: Color(0xFF0EA5E9)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Le client scanne le QR Code sur l’écran arrière et effectue le paiement. Appuyez sur [Entrée] pour valider.',
+                              style:
+                                  TextStyle(fontSize: 12, color: p.textPrimary),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    if (accNum.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Compte marchand : $accNum',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                    ],
+                    const SizedBox(height: 8),
+                    Text(
+                      '⌨️ ←→ Choisir · Entrée Confirmer · Échap Annuler',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: p.surfaceAlt,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.border),
+              actions: [
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    side: focusedBtn == 0
+                        ? BorderSide(color: p.primary, width: 2)
+                        : null,
+                    backgroundColor: focusedBtn == 0
+                        ? p.primary.withValues(alpha: 0.12)
+                        : null,
+                  ),
+                  onPressed: openCfd,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: const Text('Écran Client'),
                 ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.tv_rounded,
-                        size: 18, color: Color(0xFF0EA5E9)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Le client scanne le QR Code sur l’écran arrière et effectue le paiement. Cliquez sur « Valider » une fois confirmé.',
-                        style: TextStyle(fontSize: 12, color: p.textPrimary),
-                      ),
-                    ),
-                  ],
+                TextButton(
+                  style: TextButton.styleFrom(
+                    side: focusedBtn == 1
+                        ? BorderSide(color: p.danger, width: 2)
+                        : null,
+                    backgroundColor: focusedBtn == 1
+                        ? p.danger.withValues(alpha: 0.12)
+                        : null,
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Annuler'),
                 ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: () {
-              widget.store.openCustomerDisplay();
-              Future<void>.delayed(const Duration(milliseconds: 350), () {
-                if (_cfdShowingQr) {
-                  widget.store.broadcastCustomerDisplayWalletQr(
-                    walletCode: walletCode,
-                    walletLabel: paymentMethodLabel,
-                    amountMru: total,
-                  );
-                }
-              });
-            },
-            icon: const Icon(Icons.open_in_new_rounded, size: 16),
-            label: const Text('Écran Client'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton.icon(
-            autofocus: true,
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF10B981),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    foregroundColor: Colors.white,
+                    side: focusedBtn == 2
+                        ? const BorderSide(color: Colors.white, width: 2.5)
+                        : null,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  icon: const Icon(Icons.check_circle_rounded, size: 18),
+                  label: const Text('Valider l’encaissement [↵]'),
+                ),
+              ],
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.check_circle_rounded, size: 18),
-            label: const Text('Valider l’encaissement'),
-          ),
-        ],
+          );
+        },
       ),
     );
+    qrDlgFocus.dispose();
 
     if (confirmed == true) {
       await _completeMarketCheckout(paymentMethodLabel);

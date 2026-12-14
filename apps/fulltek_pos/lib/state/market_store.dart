@@ -569,7 +569,7 @@ class MarketStore extends ChangeNotifier {
         if (n > maxSeq) maxSeq = n;
       }
     }
-    return 'ART-${(maxSeq + 1).toString().padLeft(5, '0')}';
+    return 'ART-${(maxSeq + 1).toString().padLeft(6, '0')}';
   }
 
   MarketArticle upsertArticle(MarketArticle article, {String initialLotNumber = ''}) {
