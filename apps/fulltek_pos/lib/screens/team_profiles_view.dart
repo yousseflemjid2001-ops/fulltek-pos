@@ -378,11 +378,27 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
   }
 
   Widget _buildProfilesMatrix(
-    List<PosProfile> profiles,
-    PosProfile activeProfile,
+    List<PosProfile> allProfiles,
+    PosProfile initialActiveProfile,
     PosStore store,
     PosPalette p,
   ) {
+    final isMarket = store.tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    final profiles = isMarket
+        ? allProfiles
+            .where((prof) =>
+                prof.baseRole != PosRole.waiter &&
+                prof.baseRole != PosRole.kitchen)
+            .toList()
+        : allProfiles;
+    final activeProfile = profiles.any((e) => e.id == initialActiveProfile.id)
+        ? initialActiveProfile
+        : (profiles.isNotEmpty ? profiles.first : initialActiveProfile);
+    final visibleAllPerms =
+        PosPermissionMeta.visiblePermissions(isMarket: isMarket);
+    final visibleBoMods =
+        PosPermissionMeta.visibleBackOfficeModules(isMarket: isMarket);
     final wide = MediaQuery.of(context).size.width >= 820;
 
     final profileSelector = ListView.separated(
@@ -442,7 +458,7 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                                 ),
                               ),
                               child: Text(
-                                'BO ${PosPermissionMeta.backOfficeModulePermissions.where(prof.can).length}/${PosPermissionMeta.backOfficeModulePermissions.length}',
+                                'BO ${visibleBoMods.where(prof.can).length}/${visibleBoMods.length}',
                                 style: const TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w900,
@@ -453,7 +469,7 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                         ],
                       ),
                       Text(
-                        '${prof.permissions.length}/${PosPermission.values.length} options · $usersCount utilisateur(s)',
+                        '${visibleAllPerms.where(prof.can).length}/${visibleAllPerms.length} options · $usersCount utilisateur(s)',
                         style: TextStyle(fontSize: 11.5, color: p.textMuted),
                       ),
                     ],
@@ -543,12 +559,12 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
           const SizedBox(height: 8),
           Expanded(
             child: Builder(builder: (_) {
-              final posPerms = PosPermission.values
+              final posPerms = visibleAllPerms
                   .where((e) => !e.isBackOfficePermission)
                   .toList();
               final boPerms = [
                 PosPermission.accessBackOffice,
-                ...PosPermissionMeta.backOfficeModulePermissions,
+                ...visibleBoMods,
               ];
 
               Widget buildPermSwitch(PosPermission perm) {
@@ -557,7 +573,7 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                   key: Key('perm_toggle_${activeProfile.id}_${perm.name}'),
                   dense: true,
                   title: Text(
-                    perm.labelFr,
+                    perm.labelFor(isMarket: isMarket),
                     style: TextStyle(
                       fontWeight: perm == PosPermission.accessBackOffice
                           ? FontWeight.w900
@@ -575,20 +591,17 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                               activeProfile.permissions);
                           if (v) {
                             next.add(perm);
-                            if (PosPermissionMeta.backOfficeModulePermissions
-                                .contains(perm)) {
+                            if (visibleBoMods.contains(perm)) {
                               next.add(PosPermission.accessBackOffice);
                             }
                             if (perm == PosPermission.accessBackOffice &&
-                                !PosPermissionMeta.backOfficeModulePermissions
-                                    .any(next.contains)) {
+                                !visibleBoMods.any(next.contains)) {
                               next.add(PosPermission.boDashboard);
                             }
                           } else {
                             next.remove(perm);
                             if (perm == PosPermission.accessBackOffice) {
-                              next.removeAll(PosPermissionMeta
-                                  .backOfficeModulePermissions);
+                              next.removeAll(visibleBoMods);
                             }
                           }
                           store.saveProfile(
@@ -645,19 +658,16 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                       ? null
                       : TextButton(
                           onPressed: () {
-                            final allBoEnabled = PosPermissionMeta
-                                .backOfficeModulePermissions
-                                .every(activeProfile.can);
+                            final allBoEnabled =
+                                visibleBoMods.every(activeProfile.can);
                             final next = Set<PosPermission>.from(
                                 activeProfile.permissions);
                             if (allBoEnabled) {
                               next.remove(PosPermission.accessBackOffice);
-                              next.removeAll(PosPermissionMeta
-                                  .backOfficeModulePermissions);
+                              next.removeAll(visibleBoMods);
                             } else {
                               next.add(PosPermission.accessBackOffice);
-                              next.addAll(PosPermissionMeta
-                                  .backOfficeModulePermissions);
+                              next.addAll(visibleBoMods);
                             }
                             store.saveProfile(
                               existingId: activeProfile.id,
@@ -667,8 +677,7 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                             );
                           },
                           child: Text(
-                            PosPermissionMeta.backOfficeModulePermissions
-                                    .every(activeProfile.can)
+                            visibleBoMods.every(activeProfile.can)
                                 ? 'Tout retirer'
                                 : 'Tout cocher BO',
                             style: const TextStyle(
@@ -683,7 +692,9 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
 
               final posSection = <Widget>[
                 sectionBanner(
-                  'Droits Caisse POS (Salle, Vente & Encaissement)',
+                  isMarket
+                      ? 'Droits Caisse Market (Scan, Prix, Lots, Promos & Encaissement)'
+                      : 'Droits Caisse POS (Salle, Vente & Encaissement)',
                   Icons.point_of_sale_rounded,
                   p.primary,
                 ),

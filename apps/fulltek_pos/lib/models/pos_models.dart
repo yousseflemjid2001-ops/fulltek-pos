@@ -50,6 +50,13 @@ enum PosPermission {
   boSalesJournal,
   boKarni,
   boProfilesUsers,
+  // Market-specific permissions
+  boConsumablesControl,
+  marketEditPrice,
+  marketGoodsReceiptsLots,
+  marketLabelsScales,
+  marketPromosInventory,
+  marketImportExportPurge,
 }
 
 extension PosPermissionMeta on PosPermission {
@@ -65,11 +72,75 @@ extension PosPermissionMeta on PosPermission {
     PosPermission.boSalesJournal,
     PosPermission.boKarni,
     PosPermission.boProfilesUsers,
+    PosPermission.boConsumablesControl,
   ];
+
+  static const Set<PosPermission> _restoOnlyPermissions = {
+    PosPermission.openTable,
+    PosPermission.serveTable,
+    PosPermission.editCovers,
+    PosPermission.takeOrders,
+    PosPermission.splitBill,
+    PosPermission.manageReservations,
+    PosPermission.boRecipesFoodCost,
+  };
+
+  static const Set<PosPermission> _marketOnlyPermissions = {
+    PosPermission.marketEditPrice,
+    PosPermission.marketGoodsReceiptsLots,
+    PosPermission.marketLabelsScales,
+    PosPermission.marketPromosInventory,
+    PosPermission.marketImportExportPurge,
+  };
+
+  static List<PosPermission> visiblePermissions({required bool isMarket}) {
+    return PosPermission.values.where((p) {
+      if (isMarket && _restoOnlyPermissions.contains(p)) return false;
+      if (!isMarket && _marketOnlyPermissions.contains(p)) return false;
+      return true;
+    }).toList();
+  }
+
+  static List<PosPermission> visibleBackOfficeModules(
+      {required bool isMarket}) {
+    return backOfficeModulePermissions.where((p) {
+      if (isMarket && _restoOnlyPermissions.contains(p)) return false;
+      if (!isMarket && _marketOnlyPermissions.contains(p)) return false;
+      return true;
+    }).toList();
+  }
 
   bool get isBackOfficePermission =>
       this == PosPermission.accessBackOffice ||
       backOfficeModulePermissions.contains(this);
+
+  String labelFor({required bool isMarket}) {
+    if (!isMarket) return labelFr;
+    return switch (this) {
+      PosPermission.voidOrComp => 'Annulation / Retour Client [F9]',
+      PosPermission.manageKarni => 'Crédit Client & Transfert Compte [F10]',
+      PosPermission.manageMenuStock => 'Gestion Catalogue Articles & Stock',
+      PosPermission.boSuppliersPurchases =>
+        'BO · Fournisseurs 401, Réceptions & Achats',
+      PosPermission.boB2bInvoices =>
+        'BO · Devis, Bordereaux (BL) & Factures B2B',
+      PosPermission.boMenuStock =>
+        'BO · Catalogue Articles Pro, Familles & Marques',
+      PosPermission.boKarni => 'BO · Clients 411, Comptes & Crédit',
+      PosPermission.boConsumablesControl =>
+        'BO · Consommables & Contrôle Anti-Vol',
+      PosPermission.marketEditPrice => 'Modifier le prix en caisse [F3]',
+      PosPermission.marketGoodsReceiptsLots =>
+        'Réceptions BR & Alertes Lots / DLC (FEFO)',
+      PosPermission.marketLabelsScales =>
+        'Étiquettes Prix / Code-Barres & Balances PLU',
+      PosPermission.marketPromosInventory =>
+        'Promotions Auto & Inventaire au Scan',
+      PosPermission.marketImportExportPurge =>
+        'Import / Export Excel & Purge Stock',
+      _ => labelFr,
+    };
+  }
 
   String get labelFr => switch (this) {
         PosPermission.openTable => 'Ouverture de table',
@@ -100,6 +171,17 @@ extension PosPermissionMeta on PosPermission {
         PosPermission.boSalesJournal => 'BO · Journal des Ventes Caisse',
         PosPermission.boKarni => 'BO · Clients & Carnet Karni',
         PosPermission.boProfilesUsers => 'BO · Profils, Utilisateurs & Fiscalité',
+        PosPermission.boConsumablesControl =>
+          'BO · Consommables & Contrôle Anti-Vol',
+        PosPermission.marketEditPrice => 'Modifier le prix en caisse [F3]',
+        PosPermission.marketGoodsReceiptsLots =>
+          'Réceptions BR & Alertes Lots / DLC (FEFO)',
+        PosPermission.marketLabelsScales =>
+          'Étiquettes Prix / Code-Barres & Balances PLU',
+        PosPermission.marketPromosInventory =>
+          'Promotions Auto & Inventaire au Scan',
+        PosPermission.marketImportExportPurge =>
+          'Import / Export Excel & Purge Stock',
       };
 }
 
