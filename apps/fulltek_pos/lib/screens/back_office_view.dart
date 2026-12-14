@@ -10289,6 +10289,24 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     final lineLotCtrl = TextEditingController();
     final lineExpiryCtrl = TextEditingController();
     final lineLotMeta = <({String lotNumber, DateTime? expiryDate})>[];
+    DateTime? parseFlexDlc(String raw) {
+      final s = raw.trim();
+      if (s.isEmpty) return null;
+      final iso = DateTime.tryParse(s);
+      if (iso != null) return iso;
+      final m = RegExp(r'^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$')
+          .firstMatch(s);
+      if (m != null) {
+        final d = int.tryParse(m.group(1)!) ?? 0;
+        final mo = int.tryParse(m.group(2)!) ?? 0;
+        var y = int.tryParse(m.group(3)!) ?? 0;
+        if (y < 100) y += 2000;
+        if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2000) {
+          return DateTime(y, mo, d);
+        }
+      }
+      return null;
+    }
     final lineQtyFocus = FocusNode();
     final lineCostFocus = FocusNode();
     final lineTotalFocus = FocusNode();
@@ -10918,7 +10936,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                   }
                                   lineLotMeta.add((
                                     lotNumber: lineLotCtrl.text.trim(),
-                                    expiryDate: DateTime.tryParse(lineExpiryCtrl.text.trim()),
+                                    expiryDate: parseFlexDlc(lineExpiryCtrl.text),
                                   ));
                                   lineTotalCtrl.clear();
                                   lineLotCtrl.clear();
@@ -10988,7 +11006,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                   }
                                   lineLotMeta.add((
                                     lotNumber: lineLotCtrl.text.trim(),
-                                    expiryDate: DateTime.tryParse(lineExpiryCtrl.text.trim()),
+                                    expiryDate: parseFlexDlc(lineExpiryCtrl.text),
                                   ));
                                   lineTotalCtrl.clear();
                                   lineLotCtrl.clear();
@@ -11072,30 +11090,30 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             child: TextField(
                               controller: lineExpiryCtrl,
                               decoration: InputDecoration(
-                                labelText: 'Date d’expiration / DLC (AAAA-MM-JJ)',
-                                hintText: 'ex: 2027-06-30',
-                                prefixIcon: const Icon(Icons.event_available_rounded, size: 17),
-                                isDense: true,
-                                suffixIcon: IconButton(
-                                  tooltip: 'Choisir sur le calendrier',
-                                  icon: const Icon(Icons.calendar_month_rounded, size: 18),
-                                  onPressed: () async {
-                                    final now = DateTime.now();
-                                    final picked = await showDatePicker(
-                                      context: ctx,
-                                      initialDate: DateTime.tryParse(lineExpiryCtrl.text.trim()) ??
-                                          now.add(const Duration(days: 90)),
-                                      firstDate: DateTime(now.year - 1),
-                                      lastDate: DateTime(now.year + 10),
-                                    );
-                                    if (picked != null) {
-                                      setD(() {
-                                        lineExpiryCtrl.text =
-                                            '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-                                      });
-                                    }
-                                  },
-                                ),
+                                  labelText: 'Date d’expiration / DLC (JJ/MM/AAAA ou AAAA-MM-JJ)',
+                                  hintText: 'ex: 16/05/2027 ou 2027-05-16',
+                                  prefixIcon: const Icon(Icons.event_available_rounded, size: 17),
+                                  isDense: true,
+                                  suffixIcon: IconButton(
+                                    tooltip: 'Choisir sur le calendrier',
+                                    icon: const Icon(Icons.calendar_month_rounded, size: 18),
+                                    onPressed: () async {
+                                      final now = DateTime.now();
+                                      final picked = await showDatePicker(
+                                        context: ctx,
+                                        initialDate: parseFlexDlc(lineExpiryCtrl.text) ??
+                                            now.add(const Duration(days: 90)),
+                                        firstDate: DateTime(now.year - 1),
+                                        lastDate: DateTime(now.year + 10),
+                                      );
+                                      if (picked != null) {
+                                        setD(() {
+                                          lineExpiryCtrl.text =
+                                              '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                                        });
+                                      }
+                                    },
+                                  ),
                               ),
                             ),
                           ),
@@ -11266,6 +11284,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               onDeleted: () => setD(() {
                                 userOverrodeTotal = false;
                                 lines.removeAt(i);
+                                if (i < lineLotMeta.length) {
+                                  lineLotMeta.removeAt(i);
+                                }
                               }),
                             );
                           }),
@@ -11521,6 +11542,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           return;
                         }
                         if (isMarketMode && lines.isNotEmpty) {
+                          final fallbackLot = lineLotCtrl.text.trim();
+                          final fallbackDlc = parseFlexDlc(lineExpiryCtrl.text);
                           store.market.recordGoodsReceipt(
                             supplierId: '${supId ?? ''}',
                             supplierName: supNameCtrl.text.trim(),
@@ -11534,6 +11557,12 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               final meta = i < lineLotMeta.length
                                   ? lineLotMeta[i]
                                   : (lotNumber: '', expiryDate: null);
+                              final isLast = i == lines.length - 1;
+                              final lotNum = meta.lotNumber.isNotEmpty
+                                  ? meta.lotNumber
+                                  : (isLast ? fallbackLot : '');
+                              final dlc = meta.expiryDate ??
+                                  (isLast ? fallbackDlc : null);
                               return MarketGoodsReceiptLine(
                                 articleId: l.ingredientId,
                                 articleName: l.name,
@@ -11541,8 +11570,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 conversionFactor: 1.0,
                                 qtyUom: l.qty,
                                 unitCostUomHtMru: l.unitCostMru,
-                                lotNumber: meta.lotNumber,
-                                expiryDate: meta.expiryDate,
+                                lotNumber: lotNum,
+                                expiryDate: dlc,
                               );
                             }),
                           );

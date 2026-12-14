@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../models/backoffice_models.dart';
 import '../models/market_models.dart';
 import '../services/export_helper.dart';
 import '../services/market_csv_replenish_service.dart';
@@ -1183,20 +1184,53 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                   ),
                   onPressed: draftLines.isEmpty
                       ? null
-                      : () {
+                      : () async {
+                          final supName = supplierCtrl.text.trim().isEmpty
+                              ? 'Fournisseur Général'
+                              : supplierCtrl.text.trim();
+                          final matchedSup = widget.store.restoSuppliers
+                              .where((s) =>
+                                  s.name.trim().toLowerCase() ==
+                                  supName.toLowerCase())
+                              .firstOrNull;
                           final br = _mkt.recordGoodsReceipt(
-                            supplierName: supplierCtrl.text.trim().isEmpty
-                                ? 'Fournisseur Général'
-                                : supplierCtrl.text.trim(),
+                            supplierId: matchedSup != null
+                                ? '${matchedSup.id}'
+                                : '',
+                            supplierName: supName,
                             invoiceRef: invoiceCtrl.text.trim(),
                             paymentMode: paymentMode,
                             lines: List<MarketGoodsReceiptLine>.from(draftLines),
                             staffName:
                                 widget.store.currentStaff?.name ?? 'Gérant',
                           );
-                          Navigator.of(ctx).pop();
+                          await widget.store.createRestoPurchase(
+                            supplierId: matchedSup?.id,
+                            supplierName: supName,
+                            totalTtcMru: br.totalHtMru,
+                            paidMru: paymentMode == 'CREDIT_401'
+                                ? 0
+                                : br.totalHtMru,
+                            freightMru: 0,
+                            includeTva: false,
+                            payMethod: paymentMode == 'CREDIT_401'
+                                ? 'À terme (Crédit Fournisseur)'
+                                : paymentMode,
+                            notes:
+                                '${br.id}${invoiceCtrl.text.trim().isNotEmpty ? ' · ${invoiceCtrl.text.trim()}' : ''}',
+                            items: draftLines
+                                .map((l) => RestoPurchaseLine(
+                                      ingredientId: l.articleId,
+                                      name: l.articleName,
+                                      unit: l.uomLabel,
+                                      qty: l.qtyUom * l.conversionFactor,
+                                      unitCostMru: l.unitCostBaseHtMru,
+                                    ))
+                                .toList(),
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
                           _toast(
-                              '✅ ${br.id} validé — Stock, PMP et Lots mis à jour (${br.totalHtMru.toStringAsFixed(0)} MRU HT).');
+                              '✅ ${br.id} validé — Stock, PMP, Lots FEFO & Compte Fournisseur 401 mis à jour (${br.totalHtMru.toStringAsFixed(0)} MRU).');
                         },
                   icon: const Icon(Icons.check_circle_rounded, size: 18),
                   label: const Text('Valider Réception & Mettre à jour Stock'),

@@ -1108,7 +1108,12 @@ class MarketStore extends ChangeNotifier {
   }
 
   List<MarketStockLot> get activeLotsSortedFefo {
-    final res = lots.where((l) => l.remainingQtyBase > 0.0001).toList();
+    final validArticleIds = articles.map((a) => a.id).toSet();
+    final res = lots
+        .where((l) =>
+            l.remainingQtyBase > 0.0001 &&
+            validArticleIds.contains(l.articleId))
+        .toList();
     res.sort((a, b) {
       if (a.expiryDate == null && b.expiryDate == null) {
         return b.receivedAt.compareTo(a.receivedAt);
