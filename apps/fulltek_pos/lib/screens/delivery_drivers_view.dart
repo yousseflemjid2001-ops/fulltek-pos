@@ -82,10 +82,16 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
     return '${' ' * ((36 - s.length) ~/ 2)}$s';
   }
 
+  bool get _isMarket =>
+      widget.store.tenantModule == 'market' ||
+      Uri.base.host.toLowerCase().contains('market.');
+
+  String get _entityLabel => _isMarket ? 'Magasin' : 'Restaurant';
+
   String _modeLabel(String mode) => switch (mode) {
         'CUSTOMER_PAYS' => 'Payé par Client',
-        'BOTH' => 'Mixte (Restaurant & Client)',
-        _ => 'Payé par Restaurant',
+        'BOTH' => 'Mixte ($_entityLabel & Client)',
+        _ => 'Payé par $_entityLabel',
       };
 
   Color _modeColor(String mode) => switch (mode) {
@@ -620,7 +626,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                       selected: mode == 'RESTAURANT_PAYS',
                       selectedColor: const Color(0xFF10B981),
                       label: Text(
-                        'Restaurant paie le livreur (Fin de journée)',
+                        '$_entityLabel paie le livreur (Fin de journée)',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w800,
@@ -652,7 +658,7 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                       selected: mode == 'BOTH',
                       selectedColor: const Color(0xFFD97706),
                       label: Text(
-                        'Mixte (Restaurant & Client selon commande)',
+                        'Mixte ($_entityLabel & Client selon commande)',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w800,
@@ -1132,18 +1138,18 @@ class _DeliveryDriversViewState extends State<DeliveryDriversView> {
                                 tooltip: 'Changer mode de paiement',
                                 onSelected: (m) =>
                                     store.setDriverPaymentMode(d.name, m),
-                                itemBuilder: (_) => const [
+                                itemBuilder: (_) => [
                                   PopupMenuItem(
                                     value: 'RESTAURANT_PAYS',
-                                    child: Text('Payé par Restaurant'),
+                                    child: Text('Payé par $_entityLabel'),
                                   ),
-                                  PopupMenuItem(
+                                  const PopupMenuItem(
                                     value: 'CUSTOMER_PAYS',
                                     child: Text('Payé par Client'),
                                   ),
                                   PopupMenuItem(
                                     value: 'BOTH',
-                                    child: Text('Mixte (Restaurant & Client)'),
+                                    child: Text('Mixte ($_entityLabel & Client)'),
                                   ),
                                 ],
                                 child: Container(
