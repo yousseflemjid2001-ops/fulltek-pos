@@ -8780,15 +8780,13 @@ class PosStore extends ChangeNotifier {
         );
       }
     } else {
-      // Mode A : Retenue mois en cours — vérifier le net disponible sur salaire
-      if (amount > emp.remainingMonthlyAvailableMru + 0.01 &&
-          !isManager &&
-          !hasValidPin) {
+      // Mode A : Retenue mois en cours — blocage strict anti-dépassement salaire (dérogation uniquement par PIN Gérant/Propriétaire)
+      if (amount > emp.remainingMonthlyAvailableMru + 0.01 && !hasValidPin) {
         return (
           order: null,
           payrollTx: null,
           error:
-              '⚠️ Plafond salaire dépassé pour ${emp.name} (Disponible : ${emp.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU · Ticket : ${amount.toStringAsFixed(0)} MRU). Utilisez l\'échelonnement multi-mois ou un PIN Gérant.',
+              '⛔ Plafond salaire dépassé pour ${emp.name} (Salaire net disponible : ${emp.remainingMonthlyAvailableMru.toStringAsFixed(0)} MRU · Ticket : ${amount.toStringAsFixed(0)} MRU). Saisissez le PIN Propriétaire/Gérant pour déroger ou utilisez l\'échelonnement multi-mois.',
         );
       }
     }

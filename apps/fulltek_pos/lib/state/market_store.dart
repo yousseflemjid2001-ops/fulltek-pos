@@ -20,6 +20,8 @@ class MarketStore extends ChangeNotifier {
   final List<MarketKioskTicket> parkedTickets = [];
   final List<MarketVoidLog> voidLogs = [];
   final List<MarketTerminal> terminals = [];
+  final List<MarketDraftOrder> draftOrders = [];
+  bool reserveStockOnDraftInvoices = false; // Option activable par client
   final Set<String> pendingPriceLabelArticleIds = {};
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
@@ -364,6 +366,15 @@ class MarketStore extends ChangeNotifier {
     } else if (terminals.isEmpty) {
       terminals.addAll(defaultMarketTerminals());
     }
+    reserveStockOnDraftInvoices = m['reserveStockOnDraftInvoices'] == true;
+    final drList = m['draftOrders'];
+    if (drList is List) {
+      draftOrders
+        ..clear()
+        ..addAll(drList
+            .whereType<Map>()
+            .map((e) => MarketDraftOrder.fromJson(Map<String, dynamic>.from(e))));
+    }
     // Keep per-device selected terminal strictly local to this PC/browser
     try {
       final savedTermId = localStorageRead(_terminalStorageKey);
@@ -412,6 +423,8 @@ class MarketStore extends ChangeNotifier {
             parkedTickets.take(100).map((e) => e.toJson()).toList(),
         'pendingPriceLabelArticleIds': pendingPriceLabelArticleIds.toList(),
         'terminals': terminals.map((e) => e.toJson()).toList(),
+        'reserveStockOnDraftInvoices': reserveStockOnDraftInvoices,
+        'draftOrders': draftOrders.take(200).map((e) => e.toJson()).toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       };
@@ -1684,7 +1697,22 @@ class MarketStore extends ChangeNotifier {
   double get totalShrinkageValueMru =>
       inventorySessions.fold<double>(0.0, (s, inv) => s + inv.totalShrinkageMru);
 
-  /// Records a Cycle Count / Shrinkage Inventory Session:
+  String get nextLossVoucherNumber {
+    final existingCount =
+        inventorySessions.where((s) => s.isLossVoucher).length;
+    return 'BPP-${(existingCount + 1).toString().padLeft(4, '0')}';
+  }
+
+  List<MarketInventorySession> get casseAvariesSessions =>
+      inventorySessions.where((s) => s.isLossVoucher).toList();
+
+  double get casseAvariesTotalValueMru => casseAvariesSessions.fold<double>(
+      0.0, (s, inv) => s + inv.totalShrinkageMru);
+
+  double get casseAvariesTotalQtyBase => casseAvariesSessions.fold<double>(
+      0.0, (s, inv) => s + inv.totalLostQtyBase);
+
+  /// Records a Cycle Count / Shrinkage Inventory Session or Bon de Passage en Perte (BPP-XXXX -> Dépôt CASSE ET AVARIES):
   /// - Sets each article's base-unit stock to countedQtyBase
   /// - Logs ADJUSTMENT or LOSS movement on Stock Card for every non-zero variance
   /// - Adjusts FEFO lots when stock is reduced (casse / périmé / démarque)
@@ -1692,15 +1720,25 @@ class MarketStore extends ChangeNotifier {
     required List<MarketInventoryCountLine> lines,
     String note = '',
     String staffName = 'Gérant',
+    bool isLossVoucher = false,
+    String sourceDepot = 'CENTRAL',
+    String destDepot = '',
   }) {
     final now = DateTime.now();
-    final invId = nextInventoryNumber;
+    final autoLoss = isLossVoucher ||
+        (lines.isNotEmpty &&
+            lines.every((l) => l.reason != 'INVENTAIRE' && l.varianceQty < 0));
+    final invId = autoLoss ? nextLossVoucherNumber : nextInventoryNumber;
+    final resolvedDest =
+        destDepot.trim().isNotEmpty ? destDepot.trim() : (autoLoss ? 'CASSE ET AVARIES' : '');
     final session = MarketInventorySession(
       id: invId,
       note: note.trim(),
       staffName: staffName,
       countedAt: now,
       lines: lines,
+      sourceDepot: sourceDepot.trim().isEmpty ? 'CENTRAL' : sourceDepot.trim(),
+      destDepot: resolvedDest,
     );
 
     for (int i = 0; i < lines.length; i++) {
@@ -1763,9 +1801,195 @@ class MarketStore extends ChangeNotifier {
     }
 
     inventorySessions.insert(0, session);
-    _save();
+    _save(immediateCloud: true);
     notifyListeners();
     return session;
+  }
+
+  /// Génère le HTML A4 officiel du « BON DE PASSAGE EN PERTE N° BPP-XXXX » (Dépôt Source → CASSE ET AVARIES).
+  String formatLossVoucherA4Html(
+    MarketInventorySession inv, {
+    required String storeName,
+  }) {
+    final d = inv.countedAt.toLocal();
+    final dateStr =
+        '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    final rows = StringBuffer();
+    double totQty = 0;
+    double totVal = 0;
+    for (final l in inv.lines) {
+      final qty = l.varianceQty.abs();
+      final val = qty * l.unitCostMru;
+      totQty += qty;
+      totVal += val;
+      final art = articleById(l.articleId);
+      final unit = art?.baseUnit ?? 'pcs';
+      rows.writeln('''
+      <tr>
+        <td>${l.sku}</td>
+        <td><b>${l.articleName}</b> <span style="color:#64748b;font-size:11px;">(${l.reason})</span></td>
+        <td style="text-align:right;font-weight:700;">${qty.toStringAsFixed(qty == qty.roundToDouble() ? 0 : 2)}</td>
+        <td style="text-align:center;">$unit</td>
+        <td style="text-align:right;">${l.unitCostMru.toStringAsFixed(0)} MRU</td>
+        <td style="text-align:right;font-weight:700;color:#be123c;">${val.toStringAsFixed(0)} MRU</td>
+      </tr>''');
+    }
+    return '''
+<div style="font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;padding:12px;">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;">
+    <div>
+      <div style="font-size:18px;font-weight:900;letter-spacing:0.3px;">$storeName</div>
+      <div style="font-size:12px;color:#475569;">Full·Tek Market ERP · Gestion des Pertes &amp; Avaries</div>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:17px;font-weight:900;color:#be123c;">BON DE PASSAGE EN PERTE N° ${inv.id}</div>
+      <div style="font-size:12px;color:#334155;">Date : $dateStr</div>
+    </div>
+  </div>
+  <div style="display:flex;gap:14px;margin-bottom:14px;font-size:12.5px;">
+    <div style="flex:1;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:8px 10px;">
+      <b>Dépôt Source :</b> ${inv.sourceDepot}
+    </div>
+    <div style="flex:1;background:#fff1f2;border:1px solid #fecdd3;border-radius:6px;padding:8px 10px;color:#9f1239;">
+      <b>Dépôt Destination :</b> ${inv.destDepot.isEmpty ? 'CASSE ET AVARIES' : inv.destDepot}
+    </div>
+    <div style="flex:1;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:8px 10px;">
+      <b>Opérateur :</b> ${inv.staffName.isEmpty ? 'Caisse' : inv.staffName}
+    </div>
+  </div>
+  <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:14px;">
+    <thead>
+      <tr style="background:#0f172a;color:#ffffff;">
+        <th style="padding:7px;text-align:left;">Réf.</th>
+        <th style="padding:7px;text-align:left;">Désignation &amp; Motif</th>
+        <th style="padding:7px;text-align:right;">Qté</th>
+        <th style="padding:7px;text-align:center;">Unité</th>
+        <th style="padding:7px;text-align:right;">PMP</th>
+        <th style="padding:7px;text-align:right;">Tot. Valeur</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.toString()}
+    </tbody>
+    <tfoot>
+      <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a;">
+        <td colspan="2" style="padding:8px;">TOTAL BON DE PERTE</td>
+        <td style="padding:8px;text-align:right;">${totQty.toStringAsFixed(totQty == totQty.roundToDouble() ? 0 : 2)}</td>
+        <td></td>
+        <td></td>
+        <td style="padding:8px;text-align:right;color:#be123c;font-size:14px;">${totVal.toStringAsFixed(0)} MRU</td>
+      </tr>
+    </tfoot>
+  </table>
+  <div style="display:flex;gap:18px;margin-top:24px;">
+    <div style="flex:1;border:1px solid #94a3b8;border-radius:8px;padding:10px;min-height:92px;">
+      <div style="font-size:11.5px;font-weight:800;color:#475569;margin-bottom:6px;">Notes / Justifications :</div>
+      <div style="font-size:12px;color:#0f172a;">${inv.note.isEmpty ? '—' : inv.note}</div>
+    </div>
+    <div style="flex:1;border:1px solid #94a3b8;border-radius:8px;padding:10px;min-height:92px;">
+      <div style="font-size:11.5px;font-weight:800;color:#475569;margin-bottom:8px;">Signature et cachet :</div>
+      <div style="font-size:12px;color:#334155;">Responsable magasin : ...............................................</div>
+    </div>
+  </div>
+  <div style="margin-top:18px;padding-top:8px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:11px;color:#64748b;">
+    <span>Fait par ${inv.staffName.isEmpty ? 'Full·Tek Market' : inv.staffName}</span>
+    <span>Imprimé le $dateStr · Full·Tek Market POS &amp; ERP</span>
+  </div>
+</div>
+''';
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // OPTION STOCK RÉSERVÉ : FACTURES / BL OUVERTS (B2B / RESTO)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  void setReserveStockOnDraftInvoices(bool enabled) {
+    if (reserveStockOnDraftInvoices == enabled) return;
+    reserveStockOnDraftInvoices = enabled;
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  List<MarketDraftOrder> get openDraftOrders =>
+      draftOrders.where((d) => d.isOpen).toList();
+
+  double reservedQtyForArticle(String articleId) {
+    if (!reserveStockOnDraftInvoices) return 0.0;
+    double sum = 0.0;
+    for (final d in draftOrders) {
+      if (!d.isOpen) continue;
+      for (final l in d.lines) {
+        if (l.articleId == articleId) sum += l.qtyBase;
+      }
+    }
+    return sum;
+  }
+
+  double availableStockForArticle(MarketArticle art) =>
+      (art.currentStockBaseUnit - reservedQtyForArticle(art.id))
+          .clamp(0.0, 1e9);
+
+  MarketDraftOrder createDraftOrder({
+    required String customerName,
+    required List<MarketDraftOrderLine> lines,
+    String note = '',
+    String staffName = 'Gérant',
+  }) {
+    final now = DateTime.now();
+    final docNo = 'BL-${(1001 + draftOrders.length).toString()}';
+    final draft = MarketDraftOrder(
+      id: 'draft-${now.microsecondsSinceEpoch}',
+      docNumber: docNo,
+      customerName: customerName.trim().isEmpty ? 'Client B2B' : customerName.trim(),
+      status: 'OPEN',
+      note: note.trim(),
+      staffName: staffName,
+      createdAt: now,
+      lines: lines,
+    );
+    draftOrders.insert(0, draft);
+    _save(immediateCloud: true);
+    notifyListeners();
+    return draft;
+  }
+
+  bool validateDraftOrder(String draftId, {String staffName = 'Gérant'}) {
+    final idx = draftOrders.indexWhere((d) => d.id == draftId);
+    if (idx == -1 || !draftOrders[idx].isOpen) return false;
+    final draft = draftOrders[idx];
+    deductStockForSaleLines(
+      ticketNumber: draft.docNumber,
+      paymentMethod: 'Facture B2B (${draft.customerName})',
+      staffName: staffName,
+      lines: draft.lines
+          .map((l) => (
+                articleId: l.articleId,
+                qtySold: l.qtyBase,
+                baseUnitsQty: l.qtyBase,
+                unitPriceTtcMru: l.unitPriceMru,
+                lineTotalTtcMru: l.lineTotalMru,
+              ))
+          .toList(),
+    );
+    draftOrders[idx] = draft.copyWith(
+      status: 'VALIDATED',
+      closedAt: DateTime.now(),
+    );
+    _save(immediateCloud: true);
+    notifyListeners();
+    return true;
+  }
+
+  bool cancelDraftOrder(String draftId) {
+    final idx = draftOrders.indexWhere((d) => d.id == draftId);
+    if (idx == -1 || !draftOrders[idx].isOpen) return false;
+    draftOrders[idx] = draftOrders[idx].copyWith(
+      status: 'CANCELLED',
+      closedAt: DateTime.now(),
+    );
+    _save(immediateCloud: true);
+    notifyListeners();
+    return true;
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

@@ -1843,13 +1843,15 @@ class MarketInventoryCountLine {
       );
 }
 
-/// Validated Inventory / Shrinkage Session (INV-1001...).
+/// Validated Inventory / Shrinkage Session (INV-1001... or BPP-0001... for Bon de Passage en Perte).
 class MarketInventorySession {
   final String id;
   final String note;
   final String staffName;
   final DateTime countedAt;
   final List<MarketInventoryCountLine> lines;
+  final String sourceDepot;
+  final String destDepot; // 'CASSE ET AVARIES' for loss vouchers
 
   const MarketInventorySession({
     required this.id,
@@ -1857,7 +1859,13 @@ class MarketInventorySession {
     this.staffName = '',
     required this.countedAt,
     required this.lines,
+    this.sourceDepot = 'CENTRAL',
+    this.destDepot = '',
   });
+
+  bool get isLossVoucher =>
+      id.toUpperCase().startsWith('BPP-') ||
+      destDepot.toUpperCase().contains('CASSE');
 
   double get totalVarianceValueMru =>
       lines.fold<double>(0.0, (s, l) => s + l.varianceValueMru);
@@ -1866,12 +1874,18 @@ class MarketInventorySession {
       .where((l) => l.varianceValueMru < 0)
       .fold<double>(0.0, (s, l) => s + l.varianceValueMru.abs());
 
+  double get totalLostQtyBase => lines
+      .where((l) => l.varianceQty < 0)
+      .fold<double>(0.0, (s, l) => s + l.varianceQty.abs());
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'note': note,
         'staffName': staffName,
         'countedAt': countedAt.toIso8601String(),
         'lines': lines.map((l) => l.toJson()).toList(),
+        'sourceDepot': sourceDepot,
+        'destDepot': destDepot,
       };
 
   factory MarketInventorySession.fromJson(Map<String, dynamic> j) =>
@@ -1885,6 +1899,126 @@ class MarketInventorySession {
             .whereType<Map>()
             .map((m) => MarketInventoryCountLine.fromJson(
                 Map<String, dynamic>.from(m)))
+            .toList(),
+        sourceDepot: '${j['sourceDepot'] ?? 'CENTRAL'}',
+        destDepot: '${j['destDepot'] ?? ''}',
+      );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// OPTION STOCK RÉSERVÉ : FACTURES / BL B2B & RESTO OUVERTS (EN ATTENTE)
+// ═════════════════════════════════════════════════════════════════════════════
+
+class MarketDraftOrderLine {
+  final String articleId;
+  final String sku;
+  final String articleName;
+  final String baseUnit;
+  final double qtyBase;
+  final double unitPriceMru;
+
+  const MarketDraftOrderLine({
+    required this.articleId,
+    required this.sku,
+    required this.articleName,
+    this.baseUnit = 'pcs',
+    required this.qtyBase,
+    required this.unitPriceMru,
+  });
+
+  double get lineTotalMru => qtyBase * unitPriceMru;
+
+  Map<String, dynamic> toJson() => {
+        'articleId': articleId,
+        'sku': sku,
+        'articleName': articleName,
+        'baseUnit': baseUnit,
+        'qtyBase': qtyBase,
+        'unitPriceMru': unitPriceMru,
+      };
+
+  factory MarketDraftOrderLine.fromJson(Map<String, dynamic> j) =>
+      MarketDraftOrderLine(
+        articleId: '${j['articleId'] ?? ''}',
+        sku: '${j['sku'] ?? ''}',
+        articleName: '${j['articleName'] ?? ''}',
+        baseUnit: '${j['baseUnit'] ?? 'pcs'}',
+        qtyBase: ((j['qtyBase'] ?? 0) as num).toDouble(),
+        unitPriceMru: ((j['unitPriceMru'] ?? 0) as num).toDouble(),
+      );
+}
+
+class MarketDraftOrder {
+  final String id;
+  final String docNumber; // ex: 'BL-1001'
+  final String customerName;
+  final String status; // 'OPEN' | 'VALIDATED' | 'CANCELLED'
+  final String note;
+  final String staffName;
+  final DateTime createdAt;
+  final DateTime? closedAt;
+  final List<MarketDraftOrderLine> lines;
+
+  const MarketDraftOrder({
+    required this.id,
+    required this.docNumber,
+    required this.customerName,
+    this.status = 'OPEN',
+    this.note = '',
+    this.staffName = '',
+    required this.createdAt,
+    this.closedAt,
+    required this.lines,
+  });
+
+  bool get isOpen => status == 'OPEN';
+
+  double get totalMru => lines.fold<double>(0.0, (s, l) => s + l.lineTotalMru);
+
+  MarketDraftOrder copyWith({
+    String? status,
+    DateTime? closedAt,
+    String? note,
+    List<MarketDraftOrderLine>? lines,
+  }) =>
+      MarketDraftOrder(
+        id: id,
+        docNumber: docNumber,
+        customerName: customerName,
+        status: status ?? this.status,
+        note: note ?? this.note,
+        staffName: staffName,
+        createdAt: createdAt,
+        closedAt: closedAt ?? this.closedAt,
+        lines: lines ?? this.lines,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'docNumber': docNumber,
+        'customerName': customerName,
+        'status': status,
+        'note': note,
+        'staffName': staffName,
+        'createdAt': createdAt.toIso8601String(),
+        'closedAt': closedAt?.toIso8601String(),
+        'lines': lines.map((l) => l.toJson()).toList(),
+      };
+
+  factory MarketDraftOrder.fromJson(Map<String, dynamic> j) => MarketDraftOrder(
+        id: '${j['id'] ?? ''}',
+        docNumber: '${j['docNumber'] ?? ''}',
+        customerName: '${j['customerName'] ?? ''}',
+        status: '${j['status'] ?? 'OPEN'}',
+        note: '${j['note'] ?? ''}',
+        staffName: '${j['staffName'] ?? ''}',
+        createdAt: DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
+        closedAt:
+            j['closedAt'] != null ? DateTime.tryParse('${j['closedAt']}') : null,
+        lines: ((j['lines'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) =>
+                MarketDraftOrderLine.fromJson(Map<String, dynamic>.from(m)))
             .toList(),
       );
 }

@@ -295,6 +295,27 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
               label: const Text('Purge Totale / Options'),
               onPressed: () => showPurgeDatabaseDialog(context, widget.store),
             ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _mkt.reserveStockOnDraftInvoices
+                    ? const Color(0xFF0EA5E9)
+                    : p.textPrimary,
+                side: BorderSide(
+                  color: _mkt.reserveStockOnDraftInvoices
+                      ? const Color(0xFF0EA5E9)
+                      : p.border,
+                ),
+              ),
+              icon: Icon(
+                _mkt.reserveStockOnDraftInvoices
+                    ? Icons.lock_clock_rounded
+                    : Icons.assignment_outlined,
+                size: 18,
+              ),
+              label: Text(
+                  'BL/Fact. Ouverts (${_mkt.openDraftOrders.length})${_mkt.reserveStockOnDraftInvoices ? ' · Réserv. ON' : ''}'),
+              onPressed: _openDraftOrdersReserveDialog,
+            ),
             FilledButton.icon(
               icon: const Icon(Icons.add_rounded, size: 18),
               label: const Text('Nouvel Article Pro'),
@@ -514,42 +535,72 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   ),
                                   Expanded(
                                     flex: 1,
-                                    child: Center(
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: (!a.trackStock
-                                                  ? Colors.blueGrey
-                                                  : (a.isLowStock
-                                                      ? p.danger
-                                                      : p.success))
-                                              .withValues(alpha: 0.14),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                        ),
-                                        child: Text(
-                                          a.trackStock
-                                              ? a.currentStockBaseUnit
-                                                  .toStringAsFixed(
-                                                      a.currentStockBaseUnit %
-                                                                  1 ==
-                                                              0
-                                                          ? 0
-                                                          : 1)
-                                              : '∞',
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: !a.trackStock
-                                                ? Colors.blueGrey
-                                                : (a.isLowStock
-                                                    ? p.danger
-                                                    : p.success),
+                                    child: Builder(builder: (_) {
+                                      final resQty =
+                                          _mkt.reservedQtyForArticle(a.id);
+                                      final avail =
+                                          _mkt.availableStockForArticle(a);
+                                      final isLow = a.trackStock &&
+                                          avail <= a.minStockAlert;
+                                      return Center(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: (!a.trackStock
+                                                    ? Colors.blueGrey
+                                                    : (isLow
+                                                        ? p.danger
+                                                        : (resQty > 0
+                                                            ? const Color(
+                                                                0xFFF59E0B)
+                                                            : p.success)))
+                                                .withValues(alpha: 0.14),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                a.trackStock
+                                                    ? (resQty > 0
+                                                        ? 'Dispo ${avail.toStringAsFixed(avail % 1 == 0 ? 0 : 1)}'
+                                                        : a.currentStockBaseUnit
+                                                            .toStringAsFixed(a
+                                                                        .currentStockBaseUnit %
+                                                                    1 ==
+                                                                0
+                                                            ? 0
+                                                            : 1))
+                                                    : '∞',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: !a.trackStock
+                                                      ? Colors.blueGrey
+                                                      : (isLow
+                                                          ? p.danger
+                                                          : (resQty > 0
+                                                              ? const Color(
+                                                                  0xFFD97706)
+                                                              : p.success)),
+                                                ),
+                                              ),
+                                              if (resQty > 0)
+                                                Text(
+                                                  'Phys ${a.currentStockBaseUnit.toStringAsFixed(0)} · Rés ${resQty.toStringAsFixed(0)}',
+                                                  style: TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: p.textMuted,
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ),
-                                      ),
-                                    ),
+                                      );
+                                    }),
                                   ),
                                   SizedBox(
                                     width: 118,
@@ -722,6 +773,338 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
       ),
     );
     csvCtrl.dispose();
+  }
+
+  /// Dialogue de gestion des Factures / BL Ouverts (B2B / Resto) + Option Stock Réservé activable.
+  Future<void> _openDraftOrdersReserveDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    final custCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    final qtyCtrl = TextEditingController(text: '1');
+    String? pickArtId;
+    final newLines = <MarketDraftOrderLine>[];
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final openDrafts = _mkt.openDraftOrders;
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                const Icon(Icons.lock_clock_rounded, color: Color(0xFF0EA5E9)),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'BL / Factures Ouverts & Option Stock Réservé',
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 640,
+              height: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Interrupteur Option Client : Réserver le stock dès le BL / Facture ouvert
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: _mkt.reserveStockOnDraftInvoices
+                            ? const Color(0xFF0EA5E9).withValues(alpha: 0.12)
+                            : p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _mkt.reserveStockOnDraftInvoices
+                              ? const Color(0xFF0EA5E9)
+                              : p.border,
+                        ),
+                      ),
+                      child: SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Option : Réserver le stock dès la facture / BL ouvert (B2B / Resto)',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 12.5),
+                        ),
+                        subtitle: Text(
+                          _mkt.reserveStockOnDraftInvoices
+                              ? 'ACTIF : Stock Disponible = Physique − Réservé. Empêche de vendre à un 2e client un stock déjà sorti sur facture en attente de validation.'
+                              : 'INACTIF (mode classique) : le stock n’est déduit qu’à la validation définitive de la facture.',
+                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                        ),
+                        value: _mkt.reserveStockOnDraftInvoices,
+                        onChanged: (v) {
+                          _mkt.setReserveStockOnDraftInvoices(v);
+                          setDlg(() {});
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    // Formulaire rapide : Nouveau BL / Facture Ouvert
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            '+ Nouveau BL / Facture Ouvert (En attente de validation)',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 12),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: custCtrl,
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Client / Restaurant B2B *',
+                                    hintText: 'Ex: Resto Oasis, Hôtel...',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: noteCtrl,
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Note (optionnel)',
+                                    hintText: 'Ex: Validation demain matin',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: DropdownButtonFormField<String>(
+                                  value: pickArtId,
+                                  isDense: true,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Article à sortir / réserver',
+                                  ),
+                                  items: _mkt.articles
+                                      .map((a) => DropdownMenuItem(
+                                            value: a.id,
+                                            child: Text(
+                                              '${a.nameFr} (Dispo: ${_mkt.availableStockForArticle(a).toStringAsFixed(0)} ${a.baseUnit})',
+                                              overflow: TextOverflow.ellipsis,
+                                              style:
+                                                  const TextStyle(fontSize: 12),
+                                            ),
+                                          ))
+                                      .toList(),
+                                  onChanged: (v) => setDlg(() => pickArtId = v),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                width: 72,
+                                child: TextField(
+                                  controller: qtyCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Qté',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              FilledButton(
+                                onPressed: pickArtId == null
+                                    ? null
+                                    : () {
+                                        final art = _mkt.articleById(pickArtId!);
+                                        final q = double.tryParse(qtyCtrl.text
+                                                .trim()
+                                                .replaceAll(',', '.')) ??
+                                            0;
+                                        if (art == null || q <= 0) return;
+                                        setDlg(() {
+                                          newLines.add(MarketDraftOrderLine(
+                                            articleId: art.id,
+                                            sku: art.sku,
+                                            articleName: art.nameFr,
+                                            baseUnit: art.baseUnit,
+                                            qtyBase: q,
+                                            unitPriceMru: art.retailPriceMru,
+                                          ));
+                                          pickArtId = null;
+                                          qtyCtrl.text = '1';
+                                        });
+                                      },
+                                child: const Text('+ Ligne'),
+                              ),
+                            ],
+                          ),
+                          if (newLines.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            ...newLines.map((l) => ListTile(
+                                  dense: true,
+                                  visualDensity: VisualDensity.compact,
+                                  title: Text(
+                                    '${l.qtyBase.toStringAsFixed(0)} ${l.baseUnit} × ${l.articleName}',
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                  trailing: IconButton(
+                                    icon: Icon(Icons.close_rounded,
+                                        size: 16, color: p.danger),
+                                    onPressed: () =>
+                                        setDlg(() => newLines.remove(l)),
+                                  ),
+                                )),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: FilledButton.icon(
+                                icon: const Icon(Icons.save_rounded, size: 16),
+                                label: const Text('Enregistrer BL Ouvert'),
+                                onPressed: () {
+                                  if (custCtrl.text.trim().isEmpty) {
+                                    _toast('Saisissez le nom du client/resto.',
+                                        isError: true);
+                                    return;
+                                  }
+                                  final created = _mkt.createDraftOrder(
+                                    customerName: custCtrl.text.trim(),
+                                    lines: List.of(newLines),
+                                    note: noteCtrl.text.trim(),
+                                    staffName:
+                                        widget.store.currentStaff?.name ??
+                                            'Gérant',
+                                  );
+                                  newLines.clear();
+                                  custCtrl.clear();
+                                  noteCtrl.clear();
+                                  setDlg(() {});
+                                  if (mounted) setState(() {});
+                                  _toast(
+                                      '✅ ${created.docNumber} créé (${_mkt.reserveStockOnDraftInvoices ? 'Stock réservé immédiatement' : 'En attente de validation'}).');
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'BL / Factures actuellement ouverts (${openDrafts.length})',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12.5,
+                          color: p.textPrimary),
+                    ),
+                    const SizedBox(height: 6),
+                    if (openDrafts.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          'Aucun BL / facture ouvert en attente.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: p.textMuted, fontSize: 12),
+                        ),
+                      )
+                    else
+                      ...openDrafts.map((d) => Card(
+                            color: p.surfaceAlt,
+                            margin: const EdgeInsets.only(bottom: 6),
+                            child: ListTile(
+                              dense: true,
+                              title: Text(
+                                '${d.docNumber} · ${d.customerName} (${d.totalMru.toStringAsFixed(0)} MRU)',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12.5,
+                                    color: p.textPrimary),
+                              ),
+                              subtitle: Text(
+                                '${d.lines.map((l) => '${l.qtyBase.toStringAsFixed(0)}× ${l.articleName}').join(', ')}'
+                                '${d.note.isNotEmpty ? ' · ${d.note}' : ''}',
+                                style:
+                                    TextStyle(fontSize: 11, color: p.textMuted),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xFF10B981),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 4),
+                                    ),
+                                    onPressed: () {
+                                      _mkt.validateDraftOrder(
+                                        d.id,
+                                        staffName:
+                                            widget.store.currentStaff?.name ??
+                                                'Gérant',
+                                      );
+                                      setDlg(() {});
+                                      if (mounted) setState(() {});
+                                      _toast(
+                                          '✅ ${d.docNumber} validé — Stock physique déduit.');
+                                    },
+                                    child: const Text('Valider',
+                                        style: TextStyle(fontSize: 11.5)),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    tooltip: 'Annuler et libérer le stock',
+                                    icon: Icon(Icons.cancel_outlined,
+                                        size: 18, color: p.danger),
+                                    onPressed: () {
+                                      _mkt.cancelDraftOrder(d.id);
+                                      setDlg(() {});
+                                      if (mounted) setState(() {});
+                                      _toast(
+                                          '🔓 ${d.docNumber} annulé — Stock réservé libéré.');
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    custCtrl.dispose();
+    noteCtrl.dispose();
+    qtyCtrl.dispose();
   }
 
   Widget _buildTaxonomyBrandsTab(PosPalette p) {

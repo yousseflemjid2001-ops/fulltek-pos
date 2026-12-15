@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
+import '../services/export_helper.dart';
 import '../services/customer_display_bridge.dart';
 import '../services/receipt_formatter.dart';
 import '../state/market_store.dart';
@@ -3765,6 +3766,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     }
 
     String selectedReason = 'CASSE';
+    bool printBonA4 = true;
     final searchCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     String searchQuery = '';
@@ -3842,7 +3844,49 @@ class _MarketPosViewState extends State<MarketPosView> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. Motif de perte
+                    // 1. Dépôt Source -> CASSE ET AVARIES + Motif de perte
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.warehouse_rounded,
+                              size: 16, color: Color(0xFFBE123C)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Dépôt : CENTRAL  →  CASSE ET AVARIES (Unifié Back-Office)',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Checkbox(
+                                value: printBonA4,
+                                visualDensity: VisualDensity.compact,
+                                onChanged: (v) =>
+                                    setDlg(() => printBonA4 = v ?? true),
+                              ),
+                              const Text('Bon A4',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                     Text(
                       'Motif de la perte :',
                       style: TextStyle(
@@ -4124,7 +4168,19 @@ class _MarketPosViewState extends State<MarketPosView> {
         lines: lines,
         note: noteText.isEmpty ? 'Passage en perte depuis Caisse' : noteText,
         staffName: staffName,
+        isLossVoucher: true,
+        sourceDepot: 'CENTRAL',
+        destDepot: 'CASSE ET AVARIES',
       );
+      if (printBonA4) {
+        printReportA4Html(
+          'Bon de Passage en Perte ${invSession.id}',
+          _mkt.formatLossVoucherA4Html(
+            invSession,
+            storeName: widget.store.tenantName,
+          ),
+        );
+      }
       widget.store.logAuditEvent(
         action: 'PASSAGE EN PERTE ($selectedReason)',
         ticketNumber: invSession.id,

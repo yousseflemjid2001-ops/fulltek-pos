@@ -3127,7 +3127,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                   color: p.textPrimary),
                             ),
                             Text(
-                              'Démarque totale cumulée : ${_mkt.totalShrinkageValueMru.toStringAsFixed(0)} MRU (PMP)',
+                              'Démarque totale cumulée : ${_mkt.totalShrinkageValueMru.toStringAsFixed(0)} MRU (PMP) · Dépôt CASSE ET AVARIES : ${_mkt.casseAvariesSessions.length} bon(s) · ${_mkt.casseAvariesTotalValueMru.toStringAsFixed(0)} MRU',
                               style:
                                   TextStyle(fontSize: 11, color: p.textMuted),
                             ),
@@ -3214,10 +3214,31 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                             : const Color(0xFF10B981),
                                       ),
                                     ),
+                                    if (inv.isLossVoucher || isNeg) ...[
+                                      const SizedBox(width: 6),
+                                      IconButton(
+                                        tooltip:
+                                            'Imprimer Bon de Passage en Perte A4',
+                                        icon: const Icon(Icons.print_rounded,
+                                            size: 18,
+                                            color: Color(0xFFBE123C)),
+                                        onPressed: () {
+                                          printReportA4Html(
+                                            'Bon de Passage en Perte ${inv.id}',
+                                            _mkt.formatLossVoucherA4Html(
+                                              inv,
+                                              storeName:
+                                                  widget.store.tenantName,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
                                   ],
                                 ),
                                 subtitle: Text(
-                                  '${_fmtDateTime(inv.countedAt)} · ${inv.lines.length} ligne(s) · Par ${inv.staffName}',
+                                  '${_fmtDateTime(inv.countedAt)} · ${inv.lines.length} ligne(s) · Par ${inv.staffName}'
+                                  '${inv.destDepot.isNotEmpty ? ' · Dépôt ${inv.sourceDepot} → ${inv.destDepot}' : ''}',
                                   style: TextStyle(
                                       fontSize: 11, color: p.textMuted),
                                 ),

@@ -38,6 +38,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
   // Tab 0 — Aperçu des ventes & Facturation tickets
   String _salesStatusFilter = 'all'; // all | open | closed
   String _salesStaffFilter = 'ALL';
+  String _salesTerminalFilter = 'ALL'; // ALL (Consolidé) | C1 | C2 | C3...
   String _salesQuery = '';
   String? _selectedOrderId;
   final Set<String> _checkedOrderIds = {};
@@ -555,11 +556,31 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
       ...combined.map((e) => (e.order.cashierName ?? e.order.staffName).trim()),
     }.where((s) => s.isNotEmpty).toList();
 
+    final allTerminals = <String>[
+      'ALL',
+      ...{
+        ...store.market.activeTerminals.map((t) => t.code),
+        ...combined.map((e) {
+          final raw = e.order.ticketNumber.trim().toUpperCase();
+          final dash = raw.indexOf('-');
+          final pref = dash > 0 ? raw.substring(0, dash) : 'C1';
+          return (pref == 'FT' || pref == 'MKT') ? 'C1' : pref;
+        }),
+      }.where((c) => c.isNotEmpty),
+    ];
+
     final q = _salesQuery.trim().toLowerCase();
     final filtered = combined.where((entry) {
       final o = entry.order;
       final dt = o.paidAt ?? o.createdAt;
       if (!_inSelectedPeriod(dt)) return false;
+      final rawTk = o.ticketNumber.trim().toUpperCase();
+      final dash = rawTk.indexOf('-');
+      final rawPref = dash > 0 ? rawTk.substring(0, dash) : 'C1';
+      final termCode = (rawPref == 'FT' || rawPref == 'MKT') ? 'C1' : rawPref;
+      if (_salesTerminalFilter != 'ALL' && termCode != _salesTerminalFilter) {
+        return false;
+      }
       final seller = (o.serverName ?? o.cashierName ?? o.staffName).trim();
       final cashier = (o.cashierName ?? o.staffName).trim();
       if (_salesStaffFilter != 'ALL' &&
@@ -1010,6 +1031,22 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
               label: Text('Clôturées (${closedOrders.length})'),
             ),
             DropdownButton<String>(
+              value: allTerminals.contains(_salesTerminalFilter)
+                  ? _salesTerminalFilter
+                  : 'ALL',
+              items: allTerminals
+                  .map((t) => DropdownMenuItem(
+                        value: t,
+                        child: Text(t == 'ALL'
+                            ? '🖥️ Terminal : Tous (Consolidé)'
+                            : '🖥️ Terminal : $t'),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _salesTerminalFilter = v);
+              },
+            ),
+            DropdownButton<String>(
               value: allSellers.contains(_salesStaffFilter)
                   ? _salesStaffFilter
                   : 'ALL',
@@ -1374,6 +1411,21 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
         final k = 'Année ${dt.year}';
         buckets[k] = (buckets[k] ?? 0) + o.netTotal;
       }
+    } else if (_chartType == 'terminal') {
+      for (final t in store.market.activeTerminals) {
+        buckets['${t.code} · ${t.name}'] = 0.0;
+      }
+      for (final o in orders) {
+        final raw = o.ticketNumber.trim().toUpperCase();
+        final dash = raw.indexOf('-');
+        final rawPref = dash > 0 ? raw.substring(0, dash) : 'C1';
+        final code = (rawPref == 'FT' || rawPref == 'MKT') ? 'C1' : rawPref;
+        final match = store.market.terminals
+            .where((t) => t.code == code)
+            .firstOrNull;
+        final label = match != null ? '${match.code} · ${match.name}' : code;
+        buckets[label] = (buckets[label] ?? 0) + o.netTotal;
+      }
     } else {
       // seller: 2 modes distincts (Effort Vendeurs/Serveurs vs Encaissement Flouss par Caissier)
       for (final s in store.staff.where((s) => s.isActive)) {
@@ -1467,6 +1519,11 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
               selected: _chartType == 'seller',
               onSelected: (_) => setState(() => _chartType = 'seller'),
               label: const Text('👤 Résultats par Vendeur'),
+            ),
+            ChoiceChip(
+              selected: _chartType == 'terminal',
+              onSelected: (_) => setState(() => _chartType = 'terminal'),
+              label: const Text('🖥️ CA par Terminal (C1/C2/C3 + Consolidé)'),
             ),
           ],
         ),

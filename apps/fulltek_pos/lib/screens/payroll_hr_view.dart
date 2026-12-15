@@ -407,6 +407,11 @@ class _PayrollHrViewState extends State<PayrollHrView> {
               setD(() => err = 'Saisissez un montant valide.');
               return;
             }
+            if (!convertOverflowToLoan && overflowAmt > 0.01) {
+              setD(() => err =
+                  '⛔ Plafond salaire dépassé ! Disponible ce mois : ${availableNow.toStringAsFixed(0)} MRU (Avance demandée : ${amt.toStringAsFixed(0)} MRU). Réduisez le montant ou activez « Convertir le surplus en Prêt ».');
+              return;
+            }
             PayrollTransaction? tx;
             if (convertOverflowToLoan && overflowAmt > 0.01) {
               final inst = double.tryParse(instCtrl.text.trim()) ?? 2000;
