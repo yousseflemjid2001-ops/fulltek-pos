@@ -243,6 +243,10 @@ class _MarketPosViewState extends State<MarketPosView> {
       _openMarketCashDrawer();
       return true;
     }
+    if (ctrl && (pk == PhysicalKeyboardKey.keyL || lk == LogicalKeyboardKey.keyL)) {
+      _openMarketStockLossDialog();
+      return true;
+    }
 
     if (shift && !alt && !ctrl) {
       if (lk == LogicalKeyboardKey.f1 || pk == PhysicalKeyboardKey.f1) {
@@ -3691,6 +3695,415 @@ class _MarketPosViewState extends State<MarketPosView> {
     });
   }
 
+  /// Passage en Perte (Casse / Périmé / Vol / Conso interne) directement depuis la Caisse Market.
+  /// - Si le panier contient déjà des articles scannés, ils sont pré-chargés automatiquement.
+  /// - Permet aussi de scanner/rechercher un article directement dans la fenêtre.
+  Future<void> _openMarketStockLossDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    final bool fromCart = _cart.isNotEmpty;
+    final Map<String, ({MarketArticle article, double qtyBase})> lossItems = {};
+    if (fromCart) {
+      for (final line in _cart) {
+        final prev = lossItems[line.article.id];
+        final addQty = line.baseUnitsToDeduct;
+        lossItems[line.article.id] = (
+          article: line.article,
+          qtyBase: (prev?.qtyBase ?? 0.0) + addQty,
+        );
+      }
+    }
+
+    String selectedReason = 'CASSE';
+    final searchCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    String searchQuery = '';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final q = searchQuery.trim().toLowerCase();
+          final matches = q.isEmpty
+              ? const <MarketArticle>[]
+              : _mkt.articles
+                  .where((a) =>
+                      a.nameFr.toLowerCase().contains(q) ||
+                      a.nameAr.toLowerCase().contains(q) ||
+                      a.sku.toLowerCase().contains(q) ||
+                      a.primaryBarcode.toLowerCase().contains(q) ||
+                      a.aliasBarcodes.any((b) => b.toLowerCase().contains(q)))
+                  .take(6)
+                  .toList();
+
+          void addArticleToLoss(MarketArticle art, {double delta = 1.0}) {
+            setDlg(() {
+              final prev = lossItems[art.id];
+              final nextQty = ((prev?.qtyBase ?? 0.0) + delta).clamp(0.0, 1e9);
+              if (nextQty <= 0.0001) {
+                lossItems.remove(art.id);
+              } else {
+                lossItems[art.id] = (article: art, qtyBase: nextQty);
+              }
+            });
+          }
+
+          final totalPmpMru = lossItems.values.fold<double>(
+            0.0,
+            (s, e) => s + (e.qtyBase * e.article.effectiveCostMru),
+          );
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                const Icon(Icons.report_problem_rounded,
+                    color: Color(0xFFBE123C)),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Passage en Perte / Casse (Stock Market)',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                if (fromCart)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFBE123C).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: const Text(
+                      'Depuis le panier',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFBE123C),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 1. Motif de perte
+                    Text(
+                      'Motif de la perte :',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final m in const [
+                          ('CASSE', '💥 Casse / Abîmé'),
+                          ('PERIME', '📅 Périmé (DLC)'),
+                          ('VOL_DEMARQUE', '🚨 Vol / Démarque'),
+                          ('CONSO_INTERNE', '☕ Conso. Interne'),
+                        ])
+                          ChoiceChip(
+                            label: Text(m.$2,
+                                style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700)),
+                            selected: selectedReason == m.$1,
+                            selectedColor:
+                                const Color(0xFFBE123C).withValues(alpha: 0.22),
+                            onSelected: (_) =>
+                                setDlg(() => selectedReason = m.$1),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    // 2. Scan / Recherche rapide d'un article à passer en perte
+                    TextField(
+                      controller: searchCtrl,
+                      autofocus: !fromCart,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.qr_code_scanner_rounded,
+                            size: 18),
+                        hintText:
+                            'Scanner EAN-13 ou chercher un article par nom/SKU...',
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                        suffixIcon: searchCtrl.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 16),
+                                onPressed: () {
+                                  searchCtrl.clear();
+                                  setDlg(() => searchQuery = '');
+                                },
+                              )
+                            : null,
+                      ),
+                      onChanged: (v) => setDlg(() => searchQuery = v),
+                      onSubmitted: (raw) {
+                        final code = raw.trim();
+                        if (code.isEmpty) return;
+                        final found = _mkt.findByBarcode(code)?.article ??
+                            _mkt.articles
+                                .where((a) =>
+                                    a.sku.toLowerCase() == code.toLowerCase())
+                                .firstOrNull;
+                        if (found != null) {
+                          addArticleToLoss(found, delta: 1.0);
+                          searchCtrl.clear();
+                          setDlg(() => searchQuery = '');
+                        } else if (matches.length == 1) {
+                          addArticleToLoss(matches.first, delta: 1.0);
+                          searchCtrl.clear();
+                          setDlg(() => searchQuery = '');
+                        }
+                      },
+                    ),
+                    if (matches.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          children: matches
+                              .map((a) => ListTile(
+                                    dense: true,
+                                    visualDensity: VisualDensity.compact,
+                                    title: Text(a.nameFr,
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textPrimary)),
+                                    subtitle: Text(
+                                      '${a.sku} · Stock: ${a.currentStockBaseUnit.toStringAsFixed(a.isWeighed ? 2 : 0)} ${a.baseUnit} · PMP: ${a.effectiveCostMru.toStringAsFixed(0)} MRU',
+                                      style: TextStyle(
+                                          fontSize: 10.5, color: p.textMuted),
+                                    ),
+                                    trailing: IconButton(
+                                      icon: const Icon(Icons.add_circle_rounded,
+                                          color: Color(0xFFBE123C)),
+                                      onPressed: () {
+                                        addArticleToLoss(a, delta: 1.0);
+                                        searchCtrl.clear();
+                                        setDlg(() => searchQuery = '');
+                                      },
+                                    ),
+                                  ))
+                              .toList(),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+
+                    // 3. Liste des articles à passer en perte
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: lossItems.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Text(
+                                'Aucun article sélectionné.\nScannez ou recherchez un article ci-dessus.',
+                                textAlign: TextAlign.center,
+                                style:
+                                    TextStyle(color: p.textMuted, fontSize: 12),
+                              ),
+                            )
+                          : ListView(
+                              shrinkWrap: true,
+                              children: lossItems.values.map((entry) {
+                                final art = entry.article;
+                                final step = art.isWeighed ? 0.5 : 1.0;
+                                final linePmp =
+                                    entry.qtyBase * art.effectiveCostMru;
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(art.nameFr,
+                                      style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.textPrimary)),
+                                  subtitle: Text(
+                                    'Stock actuel : ${art.currentStockBaseUnit.toStringAsFixed(art.isWeighed ? 2 : 0)} ${art.baseUnit} · Coût perte : ${linePmp.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                        fontSize: 10.5, color: p.textMuted),
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(
+                                            Icons.remove_circle_outline,
+                                            size: 20),
+                                        onPressed: () => addArticleToLoss(art,
+                                            delta: -step),
+                                      ),
+                                      Text(
+                                        '${entry.qtyBase.toStringAsFixed(art.isWeighed ? 2 : 0)} ${art.baseUnit}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 12.5,
+                                          color: Color(0xFFBE123C),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(
+                                            Icons.add_circle_outline,
+                                            size: 20),
+                                        onPressed: () =>
+                                            addArticleToLoss(art, delta: step),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // 4. Note / Justification
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: 'Note / Détail (optionnel)',
+                        hintText: 'Ex: Emballage déchiré, DLC dépassée...',
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFBE123C).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: const Color(0xFFBE123C)
+                                .withValues(alpha: 0.35)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Valeur estimée de la perte (PMP) · ${lossItems.length} article(s)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            '${totalPmpMru.toStringAsFixed(0)} MRU',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFBE123C),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Annuler'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFBE123C),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: lossItems.isEmpty
+                    ? null
+                    : () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.check_circle_rounded, size: 17),
+                label: const Text('Valider Passage en Perte'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed == true && lossItems.isNotEmpty) {
+      final staffName = widget.store.currentStaff?.name ?? 'Caisse';
+      final lines = lossItems.values.map((e) {
+        final art = e.article;
+        final expected = art.currentStockBaseUnit;
+        final counted = (expected - e.qtyBase).clamp(0.0, 1e9);
+        return MarketInventoryCountLine(
+          articleId: art.id,
+          sku: art.sku,
+          articleName: art.nameFr,
+          expectedQtyBase: expected,
+          countedQtyBase: counted,
+          unitCostMru: art.effectiveCostMru,
+          reason: selectedReason,
+        );
+      }).toList();
+
+      final totalPmpMru = lossItems.values.fold<double>(
+        0.0,
+        (s, e) => s + (e.qtyBase * e.article.effectiveCostMru),
+      );
+      final noteText = noteCtrl.text.trim();
+      final invSession = _mkt.recordInventorySession(
+        lines: lines,
+        note: noteText.isEmpty ? 'Passage en perte depuis Caisse' : noteText,
+        staffName: staffName,
+      );
+      widget.store.logAuditEvent(
+        action: 'PASSAGE EN PERTE ($selectedReason)',
+        ticketNumber: invSession.id,
+        comment:
+            '${lines.length} article(s) · -${totalPmpMru.toStringAsFixed(0)} MRU (PMP)${noteText.isNotEmpty ? ' · $noteText' : ''}',
+      );
+      if (fromCart && mounted) {
+        setState(() {
+          _cart.clear();
+          _discountPercent = 0;
+          _discountFixedMru = 0;
+          _tenderedCashMru = 0;
+          _cashReceivedCtrl.clear();
+        });
+        _syncMarketCfdCart(force: true);
+      }
+      if (mounted) {
+        _toast(
+          '✅ Passage en perte ${invSession.id} enregistré (${lines.length} art. · ${totalPmpMru.toStringAsFixed(0)} MRU PMP)',
+        );
+      }
+    }
+
+    searchCtrl.dispose();
+    noteCtrl.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scanFocus.requestFocus();
+    });
+  }
+
   /// Active/Désactive l'impression automatique du ticket client (Éco-papier · Admin/Gérant).
   void _toggleMarketReceiptTicketOff() {
     final next = !widget.store.receiptTicketOff;
@@ -5052,6 +5465,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       ('Alt+5 / C', 'Encaissement rapide Click / Carte (ou Shift+F5)'),
       ('Ctrl + P', 'Réimprimer le dernier ticket encaissé'),
       ('Ctrl + T', 'Ouvrir le tiroir-caisse (sans vente · journalisé)'),
+      ('Ctrl + L', 'Passage en Perte (Casse / Périmé / Vol / Conso interne)'),
     ];
     await showDialog<void>(
       context: context,
@@ -6582,7 +6996,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           ),
                   ),
                   const SizedBox(height: 8),
-                  // Boutons Règlements + Ouverture Tiroir-Caisse + Ticket ON/OFF + Réimpression
+                  // Boutons Règlements + Passage en Perte + Tiroir + Ticket ON/OFF + Réimpression
                   Row(
                     children: [
                       Expanded(
@@ -6598,10 +7012,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 5),
                       Expanded(
                         child: _funcBtn(
-                          icon: Icons.point_of_sale_rounded,
-                          label: 'Tiroir [Ctrl+T]',
-                          color: const Color(0xFFD97706),
-                          onTap: _openMarketCashDrawer,
+                          icon: Icons.report_problem_rounded,
+                          label: 'Perte [Ctrl+L]',
+                          color: const Color(0xFFBE123C),
+                          onTap: _openMarketStockLossDialog,
                           compact: true,
                           height: 34,
                         ),
@@ -6613,12 +7027,23 @@ class _MarketPosViewState extends State<MarketPosView> {
                     children: [
                       Expanded(
                         child: _funcBtn(
+                          icon: Icons.point_of_sale_rounded,
+                          label: 'Tiroir',
+                          color: const Color(0xFFD97706),
+                          onTap: _openMarketCashDrawer,
+                          compact: true,
+                          height: 34,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _funcBtn(
                           icon: widget.store.receiptTicketOff
                               ? Icons.print_disabled_rounded
                               : Icons.receipt_rounded,
                           label: widget.store.receiptTicketOff
-                              ? 'Ticket : OFF'
-                              : 'Ticket : ON',
+                              ? 'Ticket OFF'
+                              : 'Ticket ON',
                           color: widget.store.receiptTicketOff
                               ? const Color(0xFFDC2626)
                               : const Color(0xFF10B981),
@@ -6627,11 +7052,11 @@ class _MarketPosViewState extends State<MarketPosView> {
                           height: 34,
                         ),
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.print_rounded,
-                          label: 'Réimpr. [Ctrl+P]',
+                          label: 'Réimpr.',
                           color: const Color(0xFF0284C7),
                           onTap: _lastReceiptText == null
                               ? null
