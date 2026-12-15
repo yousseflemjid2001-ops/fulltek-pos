@@ -3620,6 +3620,23 @@ class _MarketPosViewState extends State<MarketPosView> {
             (splitPayments?.any(
                     (e) => e.label.toLowerCase().contains('esp')) ??
                 false);
+    if (widget.store.receiptTicketOff) {
+      final caisseCfg = widget.store.stationPrinters['CAISSE'];
+      if (hasCashPayment && caisseCfg != null && caisseCfg['openDrawer'] == true) {
+        await widget.store.openCashDrawerNow();
+      }
+      if (!mounted) return;
+      _toast(
+        '✅ Ticket $ticketNo encaissé (${total.toStringAsFixed(0)} MRU)'
+        '${changeDue > 0 ? ' · Rendu ${changeDue.toStringAsFixed(0)} MRU' : ''}'
+        ' · Ticket OFF (Ctrl+P pour imprimer)',
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scanFocus.requestFocus();
+      });
+      return;
+    }
+
     await widget.store.sendDirectPrintJob(
       stationKey: 'CAISSE',
       text: receiptText,
@@ -3669,6 +3686,23 @@ class _MarketPosViewState extends State<MarketPosView> {
         ],
       ),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scanFocus.requestFocus();
+    });
+  }
+
+  /// Active/Désactive l'impression automatique du ticket client (Éco-papier · Admin/Gérant).
+  void _toggleMarketReceiptTicketOff() {
+    final next = !widget.store.receiptTicketOff;
+    final err = widget.store.setReceiptTicketOff(next);
+    if (err != null) {
+      _toast('🔒 $err', isError: true);
+    } else {
+      setState(() {});
+      _toast(next
+          ? '🚫 Ticket Caisse OFF (Éco-papier — Ctrl+P reste disponible).'
+          : '✅ Ticket Caisse ON (Impression automatique activée).');
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scanFocus.requestFocus();
     });
@@ -6548,7 +6582,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           ),
                   ),
                   const SizedBox(height: 8),
-                  // Boutons Règlements + Ouverture Tiroir-Caisse + Imprimer Dernier Ticket
+                  // Boutons Règlements + Ouverture Tiroir-Caisse + Ticket ON/OFF + Réimpression
                   Row(
                     children: [
                       Expanded(
@@ -6558,7 +6592,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFF059669),
                           onTap: () => _openMarketTreasuryDialog(0),
                           compact: true,
-                          height: 36,
+                          height: 34,
                         ),
                       ),
                       const SizedBox(width: 5),
@@ -6569,20 +6603,41 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFFD97706),
                           onTap: _openMarketCashDrawer,
                           compact: true,
-                          height: 36,
+                          height: 34,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _funcBtn(
+                          icon: widget.store.receiptTicketOff
+                              ? Icons.print_disabled_rounded
+                              : Icons.receipt_rounded,
+                          label: widget.store.receiptTicketOff
+                              ? 'Ticket : OFF'
+                              : 'Ticket : ON',
+                          color: widget.store.receiptTicketOff
+                              ? const Color(0xFFDC2626)
+                              : const Color(0xFF10B981),
+                          onTap: _toggleMarketReceiptTicketOff,
+                          compact: true,
+                          height: 34,
                         ),
                       ),
                       const SizedBox(width: 5),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.print_rounded,
-                          label: 'Ticket [Ctrl+P]',
+                          label: 'Réimpr. [Ctrl+P]',
                           color: const Color(0xFF0284C7),
                           onTap: _lastReceiptText == null
                               ? null
                               : _reprintLastTicket,
                           compact: true,
-                          height: 36,
+                          height: 34,
                         ),
                       ),
                     ],
