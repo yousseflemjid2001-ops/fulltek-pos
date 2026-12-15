@@ -19,10 +19,89 @@ class MarketStore extends ChangeNotifier {
   final List<MarketKioskTicket> kioskTickets = [];
   final List<MarketKioskTicket> parkedTickets = [];
   final List<MarketVoidLog> voidLogs = [];
+  final List<MarketTerminal> terminals = [];
   final Set<String> pendingPriceLabelArticleIds = {};
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
   String posInputMode = 'TOUCH'; // 'TOUCH' | 'KEYBOARD' (sans écran tactile)
+  String _activeTerminalId = 'term-c1';
+  bool hasConfirmedTerminalThisSession = false;
+
+  String get _terminalStorageKey => 'fulltek_market_terminal_id_$_tenantKey';
+
+  MarketTerminal get activeTerminal {
+    if (terminals.isEmpty) {
+      terminals.addAll(defaultMarketTerminals());
+    }
+    for (final t in terminals) {
+      if (t.id == _activeTerminalId && t.active) return t;
+    }
+    for (final t in terminals) {
+      if (t.active) return t;
+    }
+    return terminals.first;
+  }
+
+  List<MarketTerminal> get activeTerminals {
+    if (terminals.isEmpty) {
+      terminals.addAll(defaultMarketTerminals());
+    }
+    return terminals.where((t) => t.active).toList();
+  }
+
+  void selectActiveTerminal(String terminalId, {bool markConfirmed = true}) {
+    final exists = terminals.any((t) => t.id == terminalId);
+    if (!exists) return;
+    _activeTerminalId = terminalId;
+    if (markConfirmed) hasConfirmedTerminalThisSession = true;
+    try {
+      localStorageWrite(_terminalStorageKey, terminalId);
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  String nextTicketNumberForActiveTerminal() {
+    final t = activeTerminal;
+    final idx = terminals.indexWhere((e) => e.id == t.id);
+    final seq = t.nextTicketSeq;
+    if (idx != -1) {
+      terminals[idx] = t.copyWith(nextTicketSeq: seq + 1);
+      _save();
+    }
+    return '${t.code}-$seq';
+  }
+
+  void upsertTerminal(MarketTerminal terminal) {
+    final cleanCode = terminal.code.trim().toUpperCase();
+    final updated = terminal.copyWith(
+      code: cleanCode.isEmpty ? 'C${terminals.length + 1}' : cleanCode,
+      name: terminal.name.trim().isEmpty
+          ? 'Caisse ${terminals.length + 1}'
+          : terminal.name.trim(),
+    );
+    final idx = terminals.indexWhere((t) => t.id == updated.id);
+    if (idx == -1) {
+      terminals.add(updated);
+    } else {
+      terminals[idx] = updated;
+    }
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  bool deleteTerminal(String id) {
+    if (terminals.length <= 1) return false;
+    terminals.removeWhere((t) => t.id == id);
+    if (_activeTerminalId == id && terminals.isNotEmpty) {
+      _activeTerminalId = terminals.first.id;
+      try {
+        localStorageWrite(_terminalStorageKey, _activeTerminalId);
+      } catch (_) {}
+    }
+    _save(immediateCloud: true);
+    notifyListeners();
+    return true;
+  }
 
   bool get isKeyboardMode => posInputMode == 'KEYBOARD';
 
@@ -83,6 +162,9 @@ class MarketStore extends ChangeNotifier {
   }
 
   void _seedDefaults() {
+    terminals
+      ..clear()
+      ..addAll(defaultMarketTerminals());
     taxonomy
       ..clear()
       ..addAll(defaultMarketTaxonomy());
@@ -272,6 +354,25 @@ class MarketStore extends ChangeNotifier {
         ..clear()
         ..addAll(pplList.map((e) => '$e').where((e) => e.isNotEmpty));
     }
+    final termList = m['terminals'];
+    if (termList is List && termList.isNotEmpty) {
+      terminals
+        ..clear()
+        ..addAll(termList
+            .whereType<Map>()
+            .map((e) => MarketTerminal.fromJson(Map<String, dynamic>.from(e))));
+    } else if (terminals.isEmpty) {
+      terminals.addAll(defaultMarketTerminals());
+    }
+    // Keep per-device selected terminal strictly local to this PC/browser
+    try {
+      final savedTermId = localStorageRead(_terminalStorageKey);
+      if (savedTermId != null &&
+          savedTermId.trim().isNotEmpty &&
+          terminals.any((t) => t.id == savedTermId.trim())) {
+        _activeTerminalId = savedTermId.trim();
+      }
+    } catch (_) {}
   }
 
   void _load() {
@@ -310,6 +411,7 @@ class MarketStore extends ChangeNotifier {
         'parkedTickets':
             parkedTickets.take(100).map((e) => e.toJson()).toList(),
         'pendingPriceLabelArticleIds': pendingPriceLabelArticleIds.toList(),
+        'terminals': terminals.map((e) => e.toJson()).toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       };
@@ -1192,6 +1294,7 @@ class MarketStore extends ChangeNotifier {
             lineCostMru: line.baseUnitsQty * costPerBase,
             paymentMethod: paymentMethod,
             soldAt: now,
+            terminalCode: activeTerminal.code,
           ),
         );
         changed = true;

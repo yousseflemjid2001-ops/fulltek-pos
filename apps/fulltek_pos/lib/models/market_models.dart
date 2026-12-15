@@ -1420,6 +1420,7 @@ class MarketSaleLineRecord {
   final double lineCostMru;
   final String paymentMethod;
   final DateTime soldAt;
+  final String terminalCode;
 
   const MarketSaleLineRecord({
     required this.id,
@@ -1436,6 +1437,7 @@ class MarketSaleLineRecord {
     required this.lineCostMru,
     required this.paymentMethod,
     required this.soldAt,
+    this.terminalCode = 'C1',
   });
 
   double get lineMarginMru => lineTotalTtcMru - lineCostMru;
@@ -1455,6 +1457,7 @@ class MarketSaleLineRecord {
         'lineCostMru': lineCostMru,
         'paymentMethod': paymentMethod,
         'soldAt': soldAt.toIso8601String(),
+        'terminalCode': terminalCode,
       };
 
   factory MarketSaleLineRecord.fromJson(Map<String, dynamic> j) =>
@@ -1473,8 +1476,86 @@ class MarketSaleLineRecord {
         lineCostMru: ((j['lineCostMru'] ?? 0) as num).toDouble(),
         paymentMethod: '${j['paymentMethod'] ?? 'Espèces'}',
         soldAt: DateTime.tryParse('${j['soldAt'] ?? ''}') ?? DateTime.now(),
+        terminalCode: '${j['terminalCode'] ?? 'C1'}',
       );
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// MULTI-TERMINAUX MARKET (CAISSE 1 / C1, CAISSE 2 / C2, CAISSE 3 / C3...)
+// ═════════════════════════════════════════════════════════════════════════════
+
+class MarketTerminal {
+  final String id;
+  final String code; // 'C1', 'C2', 'C3'...
+  final String name; // 'Caisse 1 (Principale)', 'Caisse 2', ...
+  final String location; // 'Entrée', 'Express', 'Étage'...
+  final bool active;
+  final int nextTicketSeq;
+
+  const MarketTerminal({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.location = 'Magasin',
+    this.active = true,
+    this.nextTicketSeq = 1001,
+  });
+
+  MarketTerminal copyWith({
+    String? code,
+    String? name,
+    String? location,
+    bool? active,
+    int? nextTicketSeq,
+  }) =>
+      MarketTerminal(
+        id: id,
+        code: code ?? this.code,
+        name: name ?? this.name,
+        location: location ?? this.location,
+        active: active ?? this.active,
+        nextTicketSeq: nextTicketSeq ?? this.nextTicketSeq,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'name': name,
+        'location': location,
+        'active': active,
+        'nextTicketSeq': nextTicketSeq,
+      };
+
+  factory MarketTerminal.fromJson(Map<String, dynamic> j) => MarketTerminal(
+        id: '${j['id'] ?? 'term-c1'}',
+        code: '${j['code'] ?? 'C1'}'.trim().toUpperCase(),
+        name: '${j['name'] ?? 'Caisse 1'}',
+        location: '${j['location'] ?? 'Magasin'}',
+        active: j['active'] != false,
+        nextTicketSeq: ((j['nextTicketSeq'] ?? 1001) as num).toInt(),
+      );
+}
+
+List<MarketTerminal> defaultMarketTerminals() => const [
+      MarketTerminal(
+        id: 'term-c1',
+        code: 'C1',
+        name: 'Caisse 1 (Principale)',
+        location: 'Comptoir Principal',
+      ),
+      MarketTerminal(
+        id: 'term-c2',
+        code: 'C2',
+        name: 'Caisse 2',
+        location: 'Sortie Droite',
+      ),
+      MarketTerminal(
+        id: 'term-c3',
+        code: 'C3',
+        name: 'Caisse 3 (Express)',
+        location: 'File Rapide',
+      ),
+    ];
 
 // ═════════════════════════════════════════════════════════════════════════════
 // M4 — SUPERMARKET PROMOTIONS (2+1, % OFF, FIXED PRICE) & SCAN INVENTORY

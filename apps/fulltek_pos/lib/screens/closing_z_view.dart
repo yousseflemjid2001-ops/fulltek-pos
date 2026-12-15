@@ -764,6 +764,109 @@ class _ClosingZViewState extends State<ClosingZView> {
                 ],
               ),
             ),
+            if (store.tenantModule == 'market' ||
+                Uri.base.host.toLowerCase().contains('market.')) ...[
+              const SizedBox(height: 10),
+              Builder(builder: (_) {
+                final periodOrders = store.completedOrders
+                    .where((o) =>
+                        !o.isTraining && _inZPeriod(o.paidAt ?? o.createdAt))
+                    .toList();
+                final byTerm = <String, ({int count, double total})>{};
+                for (final t in store.market.activeTerminals) {
+                  byTerm[t.code] = (count: 0, total: 0.0);
+                }
+                for (final o in periodOrders) {
+                  final raw = o.ticketNumber.trim().toUpperCase();
+                  final dash = raw.indexOf('-');
+                  final code = dash > 0 ? raw.substring(0, dash) : 'C1';
+                  final orderSum =
+                      o.payments.fold<double>(0.0, (s, pay) => s + pay.amountMru);
+                  final prev = byTerm[code] ?? (count: 0, total: 0.0);
+                  byTerm[code] = (
+                    count: prev.count + 1,
+                    total: prev.total + orderSum,
+                  );
+                }
+                final grandTotal = byTerm.values
+                    .fold<double>(0.0, (s, v) => s + v.total);
+                return Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0EA5E9).withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.desktop_windows_rounded,
+                              size: 16, color: Color(0xFF0EA5E9)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Multi-Terminaux (Poste actif : ${store.market.activeTerminal.code})',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            'Z Consolidé : ${grandTotal.toStringAsFixed(0)} MRU',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF10B981),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: byTerm.entries.map((e) {
+                          final isAct =
+                              e.key == store.market.activeTerminal.code;
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: isAct
+                                  ? const Color(0xFF0EA5E9)
+                                      .withValues(alpha: 0.18)
+                                  : p.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isAct
+                                    ? const Color(0xFF0EA5E9)
+                                    : p.border,
+                              ),
+                            ),
+                            child: Text(
+                              '${e.key} : ${e.value.count} tkt · ${e.value.total.toStringAsFixed(0)} MRU',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: isAct
+                                    ? const Color(0xFF0EA5E9)
+                                    : p.textPrimary,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
             const SizedBox(height: 10),
             Row(
               children: [

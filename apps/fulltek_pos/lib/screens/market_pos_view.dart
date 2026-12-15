@@ -131,7 +131,6 @@ class _MarketPosViewState extends State<MarketPosView> {
   double _discountPercent = 0.0;
   double _discountFixedMru = 0.0;
   double _tenderedCashMru = 0.0;
-  int _ticketSeq = 1001;
   String? _lastReceiptText;
   String? _lastReceiptNumber;
   bool _cfdShowingQr = false;
@@ -1788,7 +1787,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                 setDlg(() => err = checkErr);
                 return;
               }
-              final ticketNo = 'MKT-${_ticketSeq++}';
+              final ticketNo = _mkt.nextTicketNumberForActiveTerminal();
               final summary = _cart.map((l) {
                 final b = l.displayBreakdown(forTicket: true);
                 return '${b.qtyLabel} ${b.designation}';
@@ -1823,7 +1822,7 @@ class _MarketPosViewState extends State<MarketPosView> {
               );
             } else {
               if (selEmp == null) return;
-              final ticketNo = 'MKT-${_ticketSeq++}';
+              final ticketNo = _mkt.nextTicketNumberForActiveTerminal();
               final summary = _cart.map((l) {
                 final b = l.displayBreakdown(forTicket: true);
                 return '${b.qtyLabel} ${b.designation}';
@@ -2301,7 +2300,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       setDlg(() => err = checkErr);
                                       return;
                                     }
-                                    final ticketNo = 'MKT-${_ticketSeq++}';
+                                    final ticketNo = _mkt.nextTicketNumberForActiveTerminal();
                                     final summary = _cart.map((l) {
                                       final b =
                                           l.displayBreakdown(forTicket: true);
@@ -2356,7 +2355,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                             onPressed: selEmp == null
                                 ? null
                                 : () {
-                                    final ticketNo = 'MKT-${_ticketSeq++}';
+                                    final ticketNo = _mkt.nextTicketNumberForActiveTerminal();
                                     final summary = _cart.map((l) {
                                       final b =
                                           l.displayBreakdown(forTicket: true);
@@ -3517,7 +3516,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       return;
     }
 
-    final ticketNo = 'MKT-${_ticketSeq++}';
+    final ticketNo = _mkt.nextTicketNumberForActiveTerminal();
     final vat16 = _totalVat16;
     final ht = _totalHt;
     final discountAmt = _discountMru;
@@ -3580,7 +3579,8 @@ class _MarketPosViewState extends State<MarketPosView> {
       phone: widget.store.storePhone,
       nif: widget.store.storeNif,
       rc: widget.store.storeRc,
-      cashierName: widget.store.currentStaff?.name ?? 'Caisse',
+      cashierName:
+          '${widget.store.currentStaff?.name ?? 'Caisse'} · ${_mkt.activeTerminal.code}',
       footer: widget.store.receiptFooter,
       lines: _cart.map((l) {
         final b = l.displayBreakdown(forTicket: true);
@@ -4568,7 +4568,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     if (target == null) return;
     _mkt.recordVoidLog(
       type: 'LINE_VOID',
-      refDoc: 'MKT-$_ticketSeq',
+      refDoc: '${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}',
       description:
           'Suppression ligne : ${target.qty.toStringAsFixed(target.qty % 1 == 0 ? 0 : 2)}× ${target.displayLabel}',
       amountMru: target.lineTotalTtc,
@@ -4661,7 +4661,7 @@ class _MarketPosViewState extends State<MarketPosView> {
 
     _mkt.recordVoidLog(
       type: 'TICKET_VOID',
-      refDoc: 'MKT-$_ticketSeq',
+      refDoc: '${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}',
       description: 'Annulation panier complet (${_cart.length} ligne(s))',
       amountMru: _netTotal,
       reason: finalReason,
@@ -5110,7 +5110,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           decoration: const InputDecoration(
                             prefixIcon: Icon(Icons.receipt_long_rounded),
                             labelText:
-                                'Saisir ou scanner N° Ticket (ex: MKT-1001)',
+                                'Saisir ou scanner N° Ticket (ex: C1-1001)',
                             isDense: true,
                           ),
                         ),
@@ -5263,7 +5263,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                       _mkt.recordVoidLog(
                                                         type: 'LINE_VOID',
                                                         refDoc:
-                                                            'MKT-$_ticketSeq',
+                                                            '${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}',
                                                         description:
                                                             'Annul. scan: ${line.qty.toStringAsFixed(0)}× ${line.article.nameFr}',
                                                         amountMru:
@@ -5717,7 +5717,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: p.primary, size: 19),
                       const SizedBox(width: 6),
                       Text(
-                        'Ticket #MKT-$_ticketSeq',
+                        'Ticket #${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}',
                         style: TextStyle(
                           fontWeight: FontWeight.w900,
                           fontSize: 14,
