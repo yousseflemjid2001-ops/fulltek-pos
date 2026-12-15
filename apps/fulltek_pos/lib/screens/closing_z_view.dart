@@ -764,10 +764,8 @@ class _ClosingZViewState extends State<ClosingZView> {
                 ],
               ),
             ),
-            if (store.tenantModule == 'market' ||
-                Uri.base.host.toLowerCase().contains('market.')) ...[
-              const SizedBox(height: 10),
-              Builder(builder: (_) {
+            const SizedBox(height: 10),
+            Builder(builder: (_) {
                 final periodOrders = store.completedOrders
                     .where((o) =>
                         !o.isTraining && _inZPeriod(o.paidAt ?? o.createdAt))
@@ -779,7 +777,9 @@ class _ClosingZViewState extends State<ClosingZView> {
                 for (final o in periodOrders) {
                   final raw = o.ticketNumber.trim().toUpperCase();
                   final dash = raw.indexOf('-');
-                  final code = dash > 0 ? raw.substring(0, dash) : 'C1';
+                  final rawPref = dash > 0 ? raw.substring(0, dash) : 'C1';
+                  final code =
+                      (rawPref == 'FT' || rawPref == 'MKT') ? 'C1' : rawPref;
                   final orderSum =
                       o.payments.fold<double>(0.0, (s, pay) => s + pay.amountMru);
                   final prev = byTerm[code] ?? (count: 0, total: 0.0);
@@ -818,7 +818,7 @@ class _ClosingZViewState extends State<ClosingZView> {
                             ),
                           ),
                           Text(
-                            'Z Consolidé : ${grandTotal.toStringAsFixed(0)} MRU',
+                            'Z Consolidé (RAZ) : ${grandTotal.toStringAsFixed(0)} MRU',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
@@ -866,7 +866,6 @@ class _ClosingZViewState extends State<ClosingZView> {
                   ),
                 );
               }),
-            ],
             const SizedBox(height: 10),
             Row(
               children: [

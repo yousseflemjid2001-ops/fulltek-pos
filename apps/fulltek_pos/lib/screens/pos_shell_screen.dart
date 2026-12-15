@@ -24,6 +24,7 @@ import 'printers_settings_view.dart';
 import 'pos_register_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
+import 'shift_handover_dialog.dart';
 
 class PosShellScreen extends StatefulWidget {
   final PosStore store;
@@ -42,6 +43,18 @@ class _PosShellScreenState extends State<PosShellScreen> {
   @override
   void initState() {
     super.initState();
+    widget.store.market.bindTenant(widget.store.tenantCode);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          !widget.store.market.hasConfirmedTerminalThisSession &&
+          !Uri.base.host.toLowerCase().contains('hotel.')) {
+        showPosTerminalSelectorDialog(context, widget.store,
+                isInitialPrompt: true)
+            .then((_) {
+          if (mounted) setState(() {});
+        });
+      }
+    });
     if (widget.store.cloudJwtToken != null &&
         widget.store.cloudJwtToken!.isNotEmpty) {
       Future.microtask(() {
@@ -1656,6 +1669,48 @@ class _PosShellScreenState extends State<PosShellScreen> {
                   store.lang == 'ar' ? 'الوظائف' : 'Fonctions',
                   style: const TextStyle(
                       fontSize: 12.5, fontWeight: FontWeight.w900),
+                ),
+              ),
+              const SizedBox(width: 5),
+              // Sélecteur Terminal Actif Resto (C1 / C2 / C3...)
+              Tooltip(
+                message:
+                    'Terminal actif : ${store.market.activeTerminal.code} · ${store.market.activeTerminal.name} (cliquer pour changer de poste)',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    await showPosTerminalSelectorDialog(context, store);
+                    if (mounted) setState(() {});
+                  },
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.desktop_windows_rounded,
+                            size: 15, color: Color(0xFF0EA5E9)),
+                        const SizedBox(width: 4),
+                        Text(
+                          store.market.activeTerminal.code,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF0EA5E9),
+                          ),
+                        ),
+                        const Icon(Icons.arrow_drop_down_rounded,
+                            size: 16, color: Color(0xFF0EA5E9)),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               if (store.canCurrent(PosPermission.accessBackOffice) ||

@@ -3938,7 +3938,7 @@ class PosStore extends ChangeNotifier {
         : null;
     final order = PosOrder(
       id: id,
-      ticketNumber: 'FT-$_ticketCounter',
+      ticketNumber: '${market.activeTerminal.code}-$_ticketCounter',
       staffName: _currentStaff?.name ?? 'Caisse',
       cashierName: _currentStaff?.name ?? 'Caisse',
       items: const [],
@@ -3996,7 +3996,7 @@ class PosStore extends ChangeNotifier {
         : (table.serverName ?? _currentStaff?.name ?? 'Serveur');
     final order = PosOrder(
       id: id,
-      ticketNumber: 'FT-$_ticketCounter',
+      ticketNumber: '${market.activeTerminal.code}-$_ticketCounter',
       tableId: table.id,
       tableCode: table.code,
       staffName: staffLabel,
@@ -12326,7 +12326,7 @@ TOTAL TEST :                     250 MRU
             s.tierType == 'SUPPLIER_401' &&
             s.source.toUpperCase() != 'ADJUSTMENT')
         .toList();
-    return ReceiptFormatter.formatClosingZReport(
+    final baseZ = ReceiptFormatter.formatClosingZReport(
       z,
       compCount: bd?.compCount ?? 0,
       compTotalMru: bd?.compTotalMru ?? 0,
@@ -12347,21 +12347,74 @@ TOTAL TEST :                     250 MRU
       clientSettlements: clientSettl,
       supplierSettlements: supplierSettl,
     );
+    final zOrders = completedOrders.where((o) {
+      if (o.isTraining) return false;
+      final dt = o.paidAt ?? o.createdAt;
+      if (dt.isAfter(z.closedAt.add(const Duration(seconds: 2)))) return false;
+      if (bd?.firstSaleAt != null &&
+          dt.isBefore(bd!.firstSaleAt!.subtract(const Duration(seconds: 2)))) {
+        return false;
+      }
+      return true;
+    }).toList(growable: false);
+    final termBlock = _formatTerminalBreakdownBlock(zOrders);
+    return termBlock.isEmpty ? baseZ : '$baseZ\n$termBlock';
   }
 
-  /// Generates an 80mm intermediate X-Report ("Rapport X Caissier" or "X Général")
-  /// WITHOUT closing the shift or resetting counters.
-  String generateReportX80mm({String? staffName}) {
+  String _terminalCodeOfOrder(PosOrder o) {
+    final raw = o.ticketNumber.trim().toUpperCase();
+    final dash = raw.indexOf('-');
+    if (dash > 0) {
+      final pref = raw.substring(0, dash);
+      if (pref != 'FT' && pref != 'MKT') return pref;
+    }
+    return 'C1';
+  }
+
+  String _formatTerminalBreakdownBlock(List<PosOrder> orders) {
+    if (orders.isEmpty) return '';
+    final byTerm = <String, ({int count, double total})>{};
+    for (final o in orders) {
+      final code = _terminalCodeOfOrder(o);
+      final sum = o.payments.fold<double>(0.0, (s, pay) => s + pay.amountMru);
+      final prev = byTerm[code] ?? (count: 0, total: 0.0);
+      byTerm[code] = (count: prev.count + 1, total: prev.total + sum);
+    }
+    final keys = byTerm.keys.toList()..sort();
+    final buf = StringBuffer()
+      ..writeln('------------------------------------')
+      ..writeln('VENTILATION PAR TERMINAL (CAISSES)')
+      ..writeln('------------------------------------');
+    for (final k in keys) {
+      final v = byTerm[k]!;
+      final left = '$k (${v.count} tkt)';
+      final right = '${v.total.toStringAsFixed(0)} MRU';
+      final pad = (36 - left.length - right.length).clamp(1, 36);
+      buf.writeln('$left${' ' * pad}$right');
+    }
+    buf.writeln('====================================');
+    return buf.toString();
+  }
+
+  /// Generates an 80mm intermediate X-Report ("Rapport X Caissier" multi-terminaux,
+  /// "X Terminal" ou "X Général") WITHOUT closing the shift or resetting counters.
+  String generateReportX80mm({String? staffName, String? terminalCode}) {
     final target = staffName?.trim();
     final filterByStaff = target != null && target.isNotEmpty;
     final normTarget = target?.toLowerCase();
+    final targetTerm = terminalCode?.trim().toUpperCase();
+    final filterByTerminal = targetTerm != null && targetTerm.isNotEmpty;
 
-    final orders = filterByStaff
-        ? _unclosedRealOrders.where((o) {
-            final cashier = (o.cashierName ?? o.staffName).trim().toLowerCase();
-            return cashier == normTarget;
-          }).toList(growable: false)
-        : _unclosedRealOrders;
+    final orders = _unclosedRealOrders.where((o) {
+      if (filterByStaff) {
+        final cashier = (o.cashierName ?? o.staffName).trim().toLowerCase();
+        if (cashier != normTarget) return false;
+      }
+      if (filterByTerminal) {
+        if (_terminalCodeOfOrder(o) != targetTerm) return false;
+      }
+      return true;
+    }).toList(growable: false);
 
     final remakesList = filterByStaff
         ? _unclosedRemakes
@@ -12426,8 +12479,14 @@ TOTAL TEST :                     250 MRU
 
     final breakdown = _computeXzBreakdown(orders, remakes: remakesList);
 
-    return ReceiptFormatter.formatReportX80mm(
-      scopeLabel: filterByStaff ? 'X Caissier: $target' : 'X General (Tous)',
+    final scopeText = filterByTerminal
+        ? 'X Terminal: $targetTerm'
+        : (filterByStaff
+            ? 'X Caissier: $target (Multi-Term.)'
+            : 'X General (Tous Terminaux)');
+
+    final baseX = ReceiptFormatter.formatReportX80mm(
+      scopeLabel: scopeText,
       ordersCount: orders.length,
       openTablesCount: openTables,
       remakesCount: remakesList.length,
@@ -12460,6 +12519,9 @@ TOTAL TEST :                     250 MRU
       clientSettlements: xClientSettl,
       supplierSettlements: xSupplierSettl,
     );
+    if (filterByTerminal) return baseX;
+    final termBlock = _formatTerminalBreakdownBlock(orders);
+    return termBlock.isEmpty ? baseX : '$baseX\n$termBlock';
   }
 
   /// Shift handover: transfers all open/waiting orders from outgoing cashier

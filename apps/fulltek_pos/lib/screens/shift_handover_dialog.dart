@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/market_models.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/touch_numpad.dart';
@@ -293,12 +294,18 @@ Future<void> showReportXDialog(
                 items: [
                   const DropdownMenuItem(
                     value: '__ALL__',
-                    child: Text('📊 X Général (Toute la caisse)'),
+                    child: Text('📊 X Général (Tous terminaux · Consolidé)'),
+                  ),
+                  ...store.market.activeTerminals.map(
+                    (t) => DropdownMenuItem(
+                      value: '__TERM__:${t.code}',
+                      child: Text('🖥️ X Terminal · ${t.code} (${t.name})'),
+                    ),
                   ),
                   ...activeStaff.map(
                     (s) => DropdownMenuItem(
                       value: s.name,
-                      child: Text('👤 X Caissier · ${s.name}'),
+                      child: Text('👤 X Caissier · ${s.name} (Tous terminaux)'),
                     ),
                   ),
                 ],
@@ -326,12 +333,17 @@ Future<void> showReportXDialog(
   );
 
   if (chosen != null && context.mounted) {
+    final isTerm = chosen.startsWith('__TERM__:');
+    final termCode = isTerm ? chosen.substring('__TERM__:'.length) : null;
     final text = store.generateReportX80mm(
-      staffName: chosen == '__ALL__' ? null : chosen,
+      staffName: (chosen == '__ALL__' || isTerm) ? null : chosen,
+      terminalCode: termCode,
     );
     final title = chosen == '__ALL__'
-        ? 'Rapport X Général'
-        : 'Rapport X Caissier · $chosen';
+        ? 'Rapport X Général (Consolidé)'
+        : (isTerm
+            ? 'Rapport X Terminal · $termCode'
+            : 'Rapport X Caissier · $chosen (Multi-Terminaux)');
     final caisseCfg = store.stationPrinters['CAISSE'];
     final canDirect = store.silentDirectPrintEnabled &&
         caisseCfg != null &&
@@ -365,4 +377,266 @@ Future<void> showReportXDialog(
       receiptText: text,
     );
   }
+}
+
+/// Sélecteur & Gestionnaire Multi-Terminaux (C1, C2, C3…) partagé entre Market & Resto.
+Future<void> showPosTerminalSelectorDialog(
+  BuildContext context,
+  PosStore store, {
+  bool isInitialPrompt = false,
+}) async {
+  final p = FullTekThemes.paletteOf(context);
+  final mkt = store.market;
+  final codeCtrl = TextEditingController();
+  final nameCtrl = TextEditingController();
+  final locCtrl = TextEditingController();
+  bool showAddForm = false;
+
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: !isInitialPrompt,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) {
+        final terms = mkt.activeTerminals;
+        final currentId = mkt.activeTerminal.id;
+        return AlertDialog(
+          backgroundColor: p.surface,
+          title: Row(
+            children: [
+              const Icon(Icons.desktop_windows_rounded,
+                  color: Color(0xFF0EA5E9)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Sélection du Terminal de Caisse',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                    ),
+                    Text(
+                      'Choisissez le poste sur lequel vous travaillez (C1, C2, C3…)',
+                      style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => setDlg(() => showAddForm = !showAddForm),
+                icon: Icon(
+                  showAddForm ? Icons.close_rounded : Icons.add_rounded,
+                  size: 16,
+                ),
+                label: Text(showAddForm ? 'Fermer' : '+ Poste'),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showAddForm) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: const Color(0xFF0EA5E9)
+                                .withValues(alpha: 0.45)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Nouveau Terminal de Caisse',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 12.5),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 90,
+                                child: TextField(
+                                  controller: codeCtrl,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Code',
+                                    hintText: 'C${terms.length + 1}',
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: nameCtrl,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Nom du poste',
+                                    hintText: 'Ex: Caisse ${terms.length + 1}',
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: locCtrl,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Emplacement',
+                                    hintText: 'Ex: Salle, Comptoir, Terrasse',
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: FilledButton.icon(
+                              onPressed: () {
+                                final nextNum = mkt.terminals.length + 1;
+                                final code = codeCtrl.text.trim().isEmpty
+                                    ? 'C$nextNum'
+                                    : codeCtrl.text.trim().toUpperCase();
+                                final name = nameCtrl.text.trim().isEmpty
+                                    ? 'Caisse $nextNum'
+                                    : nameCtrl.text.trim();
+                                final loc = locCtrl.text.trim().isEmpty
+                                    ? 'Comptoir'
+                                    : locCtrl.text.trim();
+                                final newId =
+                                    'term-${code.toLowerCase()}-${DateTime.now().millisecondsSinceEpoch}';
+                                mkt.upsertTerminal(MarketTerminal(
+                                  id: newId,
+                                  code: code,
+                                  name: name,
+                                  location: loc,
+                                ));
+                                codeCtrl.clear();
+                                nameCtrl.clear();
+                                locCtrl.clear();
+                                setDlg(() => showAddForm = false);
+                              },
+                              icon: const Icon(Icons.save_rounded, size: 16),
+                              label: const Text('Ajouter ce terminal'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  ...terms.map((t) {
+                    final isSelected = t.id == currentId;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? const Color(0xFF0EA5E9).withValues(alpha: 0.14)
+                            : p.surfaceAlt.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isSelected
+                              ? const Color(0xFF0EA5E9)
+                              : p.border,
+                          width: isSelected ? 2 : 1,
+                        ),
+                      ),
+                      child: ListTile(
+                        onTap: () {
+                          mkt.selectActiveTerminal(t.id, markConfirmed: true);
+                          store.logAuditEvent(
+                            action: 'CONNEXION TERMINAL',
+                            comment: 'Poste actif : ${t.code} · ${t.name}',
+                          );
+                          Navigator.of(ctx).pop();
+                        },
+                        leading: Container(
+                          width: 48,
+                          height: 40,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? const Color(0xFF0EA5E9)
+                                : p.primary.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Text(
+                            t.code,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              color: isSelected ? Colors.white : p.primary,
+                            ),
+                          ),
+                        ),
+                        title: Text(
+                          t.name,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 14,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${t.location} · Préfixe tickets : ${t.code}-',
+                          style:
+                              TextStyle(fontSize: 11.5, color: p.textMuted),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isSelected)
+                              const Icon(Icons.check_circle_rounded,
+                                  color: Color(0xFF10B981), size: 22),
+                            if (terms.length > 1 && !isSelected)
+                              IconButton(
+                                tooltip: 'Supprimer ce poste',
+                                icon: Icon(Icons.delete_outline_rounded,
+                                    size: 18, color: p.textMuted),
+                                onPressed: () {
+                                  mkt.deleteTerminal(t.id);
+                                  setDlg(() {});
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            FilledButton.icon(
+              onPressed: () {
+                mkt.selectActiveTerminal(mkt.activeTerminal.id,
+                    markConfirmed: true);
+                Navigator.of(ctx).pop();
+              },
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: Text(
+                  'Continuer sur ${mkt.activeTerminal.code} (${mkt.activeTerminal.name})'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  codeCtrl.dispose();
+  nameCtrl.dispose();
+  locCtrl.dispose();
 }
