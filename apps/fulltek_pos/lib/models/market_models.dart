@@ -1951,8 +1951,11 @@ class MarketDraftOrderLine {
 class MarketDraftOrder {
   final String id;
   final String docNumber; // ex: 'BL-1001'
+  final String customerId; // ID réel du client (KarniCustomer 411)
   final String customerName;
+  final String customerPhone;
   final String status; // 'OPEN' | 'VALIDATED' | 'CANCELLED'
+  final String paymentMode; // 'CREDIT_411' | 'Espèces' | 'Bankily' | 'Virement'
   final String note;
   final String staffName;
   final DateTime createdAt;
@@ -1962,8 +1965,11 @@ class MarketDraftOrder {
   const MarketDraftOrder({
     required this.id,
     required this.docNumber,
+    this.customerId = '',
     required this.customerName,
+    this.customerPhone = '',
     this.status = 'OPEN',
+    this.paymentMode = 'CREDIT_411',
     this.note = '',
     this.staffName = '',
     required this.createdAt,
@@ -1972,11 +1978,13 @@ class MarketDraftOrder {
   });
 
   bool get isOpen => status == 'OPEN';
+  bool get isValidated => status == 'VALIDATED';
 
   double get totalMru => lines.fold<double>(0.0, (s, l) => s + l.lineTotalMru);
 
   MarketDraftOrder copyWith({
     String? status,
+    String? paymentMode,
     DateTime? closedAt,
     String? note,
     List<MarketDraftOrderLine>? lines,
@@ -1984,8 +1992,11 @@ class MarketDraftOrder {
       MarketDraftOrder(
         id: id,
         docNumber: docNumber,
+        customerId: customerId,
         customerName: customerName,
+        customerPhone: customerPhone,
         status: status ?? this.status,
+        paymentMode: paymentMode ?? this.paymentMode,
         note: note ?? this.note,
         staffName: staffName,
         createdAt: createdAt,
@@ -1996,8 +2007,11 @@ class MarketDraftOrder {
   Map<String, dynamic> toJson() => {
         'id': id,
         'docNumber': docNumber,
+        'customerId': customerId,
         'customerName': customerName,
+        'customerPhone': customerPhone,
         'status': status,
+        'paymentMode': paymentMode,
         'note': note,
         'staffName': staffName,
         'createdAt': createdAt.toIso8601String(),
@@ -2008,8 +2022,11 @@ class MarketDraftOrder {
   factory MarketDraftOrder.fromJson(Map<String, dynamic> j) => MarketDraftOrder(
         id: '${j['id'] ?? ''}',
         docNumber: '${j['docNumber'] ?? ''}',
+        customerId: '${j['customerId'] ?? ''}',
         customerName: '${j['customerName'] ?? ''}',
+        customerPhone: '${j['customerPhone'] ?? ''}',
         status: '${j['status'] ?? 'OPEN'}',
+        paymentMode: '${j['paymentMode'] ?? 'CREDIT_411'}',
         note: '${j['note'] ?? ''}',
         staffName: '${j['staffName'] ?? ''}',
         createdAt: DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/market_models.dart';
+import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/market_csv_replenish_service.dart';
 import '../services/web_file_picker.dart';
@@ -775,20 +776,44 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     csvCtrl.dispose();
   }
 
-  /// Dialogue de gestion des Factures / BL Ouverts (B2B / Resto) + Option Stock Réservé activable.
+  /// Dialogue de gestion des Factures / BL Ouverts (Clients 411 réels) + Option Stock Réservé + Historique Factures Validées A4.
   Future<void> _openDraftOrdersReserveDialog() async {
     final p = FullTekThemes.paletteOf(context);
-    final custCtrl = TextEditingController();
+    final store = widget.store;
     final noteCtrl = TextEditingController();
     final qtyCtrl = TextEditingController(text: '1');
+    String? selectedClientId =
+        store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
     String? pickArtId;
+    String validatePayMode = 'CREDIT_411';
     final newLines = <MarketDraftOrderLine>[];
+
+    void printDraftA4(MarketDraftOrder d) {
+      printReportA4Html(
+        '${d.isValidated ? 'Facture' : 'BL'} ${d.docNumber} - ${d.customerName}',
+        _mkt.formatDraftInvoiceA4Html(
+          d,
+          storeName: store.tenantName,
+          address: store.storeAddress,
+          phone: store.storePhone,
+          nif: store.storeNif,
+          rc: store.storeRc,
+        ),
+      );
+    }
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
+          final clients = store.karniCustomers;
+          if (selectedClientId != null &&
+              !clients.any((c) => c.id == selectedClientId)) {
+            selectedClientId = clients.isNotEmpty ? clients.first.id : null;
+          }
           final openDrafts = _mkt.openDraftOrders;
+          final validatedDrafts = _mkt.validatedDraftOrders;
+
           return AlertDialog(
             backgroundColor: p.surface,
             title: Row(
@@ -797,15 +822,15 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
-                    'BL / Factures Ouverts & Option Stock Réservé',
+                    'BL / Factures Ouverts (Clients 411) & Stock Réservé',
                     style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
                   ),
                 ),
               ],
             ),
             content: SizedBox(
-              width: 640,
-              height: 480,
+              width: 680,
+              height: 520,
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -835,8 +860,8 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                         ),
                         subtitle: Text(
                           _mkt.reserveStockOnDraftInvoices
-                              ? 'ACTIF : Stock Disponible = Physique − Réservé. Empêche de vendre à un 2e client un stock déjà sorti sur facture en attente de validation.'
-                              : 'INACTIF (mode classique) : le stock n’est déduit qu’à la validation définitive de la facture.',
+                              ? 'ACTIF : Stock Disponible = Physique − Réservé. À la validation, la facture est créée dans Rapports & Compte Client 411.'
+                              : 'INACTIF (mode classique) : le stock n’est déduit qu’à la validation définitive.',
                           style: TextStyle(fontSize: 11, color: p.textMuted),
                         ),
                         value: _mkt.reserveStockOnDraftInvoices,
@@ -848,7 +873,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    // Formulaire rapide : Nouveau BL / Facture Ouvert
+                    // Formulaire rapide : Nouveau BL / Facture Ouvert lié à un vrai Client 411
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
@@ -860,7 +885,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const Text(
-                            '+ Nouveau BL / Facture Ouvert (En attente de validation)',
+                            '+ Nouveau BL / Facture Ouvert (Client 411 enregistré)',
                             style: TextStyle(
                                 fontWeight: FontWeight.w800, fontSize: 12),
                           ),
@@ -868,23 +893,102 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                           Row(
                             children: [
                               Expanded(
-                                child: TextField(
-                                  controller: custCtrl,
+                                flex: 3,
+                                child: DropdownButtonFormField<String>(
+                                  value: selectedClientId,
+                                  isDense: true,
+                                  isExpanded: true,
                                   decoration: const InputDecoration(
                                     isDense: true,
-                                    labelText: 'Client / Restaurant B2B *',
-                                    hintText: 'Ex: Resto Oasis, Hôtel...',
+                                    labelText: 'Client 411 (Liste réelle) *',
                                   ),
+                                  hint: const Text(
+                                      'Aucun client — créez un client via + Client'),
+                                  items: clients
+                                      .map((c) => DropdownMenuItem(
+                                            value: c.id,
+                                            child: Text(
+                                              '${c.name}${c.phone.isNotEmpty ? ' · ${c.phone}' : ''} (Solde: ${c.balanceDueMru.toStringAsFixed(0)} MRU)',
+                                              overflow: TextOverflow.ellipsis,
+                                              style:
+                                                  const TextStyle(fontSize: 12),
+                                            ),
+                                          ))
+                                      .toList(),
+                                  onChanged: (v) =>
+                                      setDlg(() => selectedClientId = v),
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 6),
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  final nc = TextEditingController();
+                                  final pc = TextEditingController();
+                                  final created = await showDialog<bool>(
+                                    context: ctx,
+                                    builder: (c2) => AlertDialog(
+                                      backgroundColor: p.surface,
+                                      title: const Text('Nouveau Client 411'),
+                                      content: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          TextField(
+                                            controller: nc,
+                                            autofocus: true,
+                                            decoration: const InputDecoration(
+                                              labelText:
+                                                  'Nom Client / Restaurant *',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          TextField(
+                                            controller: pc,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Téléphone',
+                                              isDense: true,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.of(c2).pop(false),
+                                          child: const Text('Annuler'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () =>
+                                              Navigator.of(c2).pop(true),
+                                          child: const Text('Créer'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  if (created == true &&
+                                      nc.text.trim().isNotEmpty) {
+                                    final cust = store.addQuickKarniCustomer(
+                                      name: nc.text.trim(),
+                                      phone: pc.text.trim(),
+                                    );
+                                    setDlg(() => selectedClientId = cust.id);
+                                  }
+                                  nc.dispose();
+                                  pc.dispose();
+                                },
+                                icon: const Icon(Icons.person_add_alt_1_rounded,
+                                    size: 16),
+                                label: const Text('+ Client'),
+                              ),
+                              const SizedBox(width: 6),
                               Expanded(
+                                flex: 2,
                                 child: TextField(
                                   controller: noteCtrl,
                                   decoration: const InputDecoration(
                                     isDense: true,
-                                    labelText: 'Note (optionnel)',
-                                    hintText: 'Ex: Validation demain matin',
+                                    labelText: 'Note',
+                                    hintText: 'Ex: Validation demain',
                                   ),
                                 ),
                               ),
@@ -936,7 +1040,8 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                 onPressed: pickArtId == null
                                     ? null
                                     : () {
-                                        final art = _mkt.articleById(pickArtId!);
+                                        final art =
+                                            _mkt.articleById(pickArtId!);
                                         final q = double.tryParse(qtyCtrl.text
                                                 .trim()
                                                 .replaceAll(',', '.')) ??
@@ -965,7 +1070,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   dense: true,
                                   visualDensity: VisualDensity.compact,
                                   title: Text(
-                                    '${l.qtyBase.toStringAsFixed(0)} ${l.baseUnit} × ${l.articleName}',
+                                    '${l.qtyBase.toStringAsFixed(0)} ${l.baseUnit} × ${l.articleName} (${l.lineTotalMru.toStringAsFixed(0)} MRU)',
                                     style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700),
@@ -983,26 +1088,33 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                 icon: const Icon(Icons.save_rounded, size: 16),
                                 label: const Text('Enregistrer BL Ouvert'),
                                 onPressed: () {
-                                  if (custCtrl.text.trim().isEmpty) {
-                                    _toast('Saisissez le nom du client/resto.',
+                                  final selClient = selectedClientId == null
+                                      ? null
+                                      : clients
+                                          .where(
+                                              (c) => c.id == selectedClientId)
+                                          .firstOrNull;
+                                  if (selClient == null) {
+                                    _toast(
+                                        'Sélectionnez ou créez un Client 411 d’abord.',
                                         isError: true);
                                     return;
                                   }
                                   final created = _mkt.createDraftOrder(
-                                    customerName: custCtrl.text.trim(),
+                                    customerId: selClient.id,
+                                    customerName: selClient.name,
+                                    customerPhone: selClient.phone,
                                     lines: List.of(newLines),
                                     note: noteCtrl.text.trim(),
                                     staffName:
-                                        widget.store.currentStaff?.name ??
-                                            'Gérant',
+                                        store.currentStaff?.name ?? 'Gérant',
                                   );
                                   newLines.clear();
-                                  custCtrl.clear();
                                   noteCtrl.clear();
                                   setDlg(() {});
                                   if (mounted) setState(() {});
                                   _toast(
-                                      '✅ ${created.docNumber} créé (${_mkt.reserveStockOnDraftInvoices ? 'Stock réservé immédiatement' : 'En attente de validation'}).');
+                                      '✅ ${created.docNumber} créé pour ${selClient.name} (${_mkt.reserveStockOnDraftInvoices ? 'Stock réservé' : 'En attente'}).');
                                 },
                               ),
                             ),
@@ -1011,17 +1123,50 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Text(
-                      'BL / Factures actuellement ouverts (${openDrafts.length})',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w900,
-                          fontSize: 12.5,
-                          color: p.textPrimary),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '📋 BL / Factures Ouverts (${openDrafts.length})',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 12.5,
+                                color: p.textPrimary),
+                          ),
+                        ),
+                        const Text('Règlement validation : ',
+                            style: TextStyle(fontSize: 11)),
+                        DropdownButton<String>(
+                          value: validatePayMode,
+                          isDense: true,
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'CREDIT_411',
+                                child: Text('Compte Client 411 (Crédit)',
+                                    style: TextStyle(fontSize: 11.5))),
+                            DropdownMenuItem(
+                                value: 'Espèces',
+                                child: Text('Espèces',
+                                    style: TextStyle(fontSize: 11.5))),
+                            DropdownMenuItem(
+                                value: 'Bankily',
+                                child: Text('Bankily',
+                                    style: TextStyle(fontSize: 11.5))),
+                            DropdownMenuItem(
+                                value: 'Virement',
+                                child: Text('Virement',
+                                    style: TextStyle(fontSize: 11.5))),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setDlg(() => validatePayMode = v);
+                          },
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 6),
                     if (openDrafts.isEmpty)
                       Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(10),
                         child: Text(
                           'Aucun BL / facture ouvert en attente.',
                           textAlign: TextAlign.center,
@@ -1050,6 +1195,12 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  IconButton(
+                                    tooltip: 'Imprimer BL Provisoire A4',
+                                    icon: const Icon(Icons.print_outlined,
+                                        size: 18, color: Color(0xFF0EA5E9)),
+                                    onPressed: () => printDraftA4(d),
+                                  ),
                                   FilledButton(
                                     style: FilledButton.styleFrom(
                                       backgroundColor: const Color(0xFF10B981),
@@ -1057,16 +1208,67 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                           horizontal: 10, vertical: 4),
                                     ),
                                     onPressed: () {
-                                      _mkt.validateDraftOrder(
+                                      final staff =
+                                          store.currentStaff?.name ?? 'Gérant';
+                                      final validated = _mkt.validateDraftOrder(
                                         d.id,
-                                        staffName:
-                                            widget.store.currentStaff?.name ??
-                                                'Gérant',
+                                        staffName: staff,
+                                        paymentMode: validatePayMode,
                                       );
+                                      if (validated == null) return;
+
+                                      // Enregistre la VRAIE facture dans PosStore (Rapports & Facturation + Compte Client 411)
+                                      final summary = validated.lines
+                                          .map((l) =>
+                                              '${l.qtyBase.toStringAsFixed(0)}x ${l.articleName}')
+                                          .take(3)
+                                          .join(' + ');
+                                      final matchedClient = validated
+                                              .customerId.isNotEmpty
+                                          ? store.karniCustomers
+                                              .where((c) =>
+                                                  c.id == validated.customerId)
+                                              .firstOrNull
+                                          : store.karniCustomers
+                                              .where((c) =>
+                                                  c.name.toLowerCase() ==
+                                                  validated.customerName
+                                                      .toLowerCase())
+                                              .firstOrNull;
+                                      if (validatePayMode == 'CREDIT_411' &&
+                                          matchedClient != null) {
+                                        store.prepareSyntheticActiveOrder(
+                                          ticketNumber: validated.docNumber,
+                                          itemLabel: summary,
+                                          amountMru: validated.totalMru,
+                                        );
+                                        store.completeCheckout([
+                                          PaymentEntry(
+                                            method: PaymentMethod.karni,
+                                            amountMru: validated.totalMru,
+                                            karniCustomerId: matchedClient.id,
+                                          ),
+                                        ]);
+                                      } else {
+                                        store.recordDirectServiceSale(
+                                          serviceTag: 'MARKET',
+                                          ticketId: validated.docNumber,
+                                          itemLabel:
+                                              '${validated.customerName} · $summary',
+                                          amountMru: validated.totalMru,
+                                          paymentMethodLabel:
+                                              validatePayMode == 'CREDIT_411'
+                                                  ? 'Espèces'
+                                                  : validatePayMode,
+                                          quantity: validated.lines.length,
+                                        );
+                                      }
+
                                       setDlg(() {});
                                       if (mounted) setState(() {});
+                                      printDraftA4(validated);
                                       _toast(
-                                          '✅ ${d.docNumber} validé — Stock physique déduit.');
+                                          '✅ Facture ${validated.docNumber} validée (${validated.totalMru.toStringAsFixed(0)} MRU) → visible dans Rapports & Compte Client 411.');
                                     },
                                     child: const Text('Valider',
                                         style: TextStyle(fontSize: 11.5)),
@@ -1088,6 +1290,43 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                               ),
                             ),
                           )),
+                    if (validatedDrafts.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        '✅ Factures Validées (${validatedDrafts.length}) · aussi visibles dans Rapports & Compte 411',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12,
+                            color: Color(0xFF10B981)),
+                      ),
+                      const SizedBox(height: 6),
+                      ...validatedDrafts.take(15).map((d) => Card(
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.08),
+                            margin: const EdgeInsets.only(bottom: 5),
+                            child: ListTile(
+                              dense: true,
+                              title: Text(
+                                '${d.docNumber} · ${d.customerName} — ${d.totalMru.toStringAsFixed(0)} MRU',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                    color: p.textPrimary),
+                              ),
+                              subtitle: Text(
+                                '${d.paymentMode == 'CREDIT_411' ? 'Compte Client 411' : d.paymentMode} · ${d.lines.length} article(s) · Validée par ${d.staffName}',
+                                style:
+                                    TextStyle(fontSize: 10.5, color: p.textMuted),
+                              ),
+                              trailing: FilledButton.tonalIcon(
+                                onPressed: () => printDraftA4(d),
+                                icon: const Icon(Icons.print_rounded, size: 15),
+                                label: const Text('Facture A4',
+                                    style: TextStyle(fontSize: 11.5)),
+                              ),
+                            ),
+                          )),
+                    ],
                   ],
                 ),
               ),
@@ -1102,7 +1341,6 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
         },
       ),
     );
-    custCtrl.dispose();
     noteCtrl.dispose();
     qtyCtrl.dispose();
   }

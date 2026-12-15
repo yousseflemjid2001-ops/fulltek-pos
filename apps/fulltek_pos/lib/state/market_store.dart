@@ -1913,6 +1913,9 @@ class MarketStore extends ChangeNotifier {
   List<MarketDraftOrder> get openDraftOrders =>
       draftOrders.where((d) => d.isOpen).toList();
 
+  List<MarketDraftOrder> get validatedDraftOrders =>
+      draftOrders.where((d) => d.isValidated).toList();
+
   double reservedQtyForArticle(String articleId) {
     if (!reserveStockOnDraftInvoices) return 0.0;
     double sum = 0.0;
@@ -1930,7 +1933,9 @@ class MarketStore extends ChangeNotifier {
           .clamp(0.0, 1e9);
 
   MarketDraftOrder createDraftOrder({
+    String customerId = '',
     required String customerName,
+    String customerPhone = '',
     required List<MarketDraftOrderLine> lines,
     String note = '',
     String staffName = 'Gérant',
@@ -1940,7 +1945,9 @@ class MarketStore extends ChangeNotifier {
     final draft = MarketDraftOrder(
       id: 'draft-${now.microsecondsSinceEpoch}',
       docNumber: docNo,
+      customerId: customerId,
       customerName: customerName.trim().isEmpty ? 'Client B2B' : customerName.trim(),
+      customerPhone: customerPhone.trim(),
       status: 'OPEN',
       note: note.trim(),
       staffName: staffName,
@@ -1953,13 +1960,18 @@ class MarketStore extends ChangeNotifier {
     return draft;
   }
 
-  bool validateDraftOrder(String draftId, {String staffName = 'Gérant'}) {
+  MarketDraftOrder? validateDraftOrder(
+    String draftId, {
+    String staffName = 'Gérant',
+    String paymentMode = 'CREDIT_411',
+  }) {
     final idx = draftOrders.indexWhere((d) => d.id == draftId);
-    if (idx == -1 || !draftOrders[idx].isOpen) return false;
+    if (idx == -1 || !draftOrders[idx].isOpen) return null;
     final draft = draftOrders[idx];
     deductStockForSaleLines(
       ticketNumber: draft.docNumber,
-      paymentMethod: 'Facture B2B (${draft.customerName})',
+      paymentMethod:
+          paymentMode == 'CREDIT_411' ? 'Compte Client (${draft.customerName})' : paymentMode,
       staffName: staffName,
       lines: draft.lines
           .map((l) => (
@@ -1971,13 +1983,98 @@ class MarketStore extends ChangeNotifier {
               ))
           .toList(),
     );
-    draftOrders[idx] = draft.copyWith(
+    final updated = draft.copyWith(
       status: 'VALIDATED',
+      paymentMode: paymentMode,
       closedAt: DateTime.now(),
     );
+    draftOrders[idx] = updated;
     _save(immediateCloud: true);
     notifyListeners();
-    return true;
+    return updated;
+  }
+
+  String formatDraftInvoiceA4Html(
+    MarketDraftOrder d, {
+    required String storeName,
+    String address = '',
+    String phone = '',
+    String nif = '',
+    String rc = '',
+  }) {
+    final dt = (d.closedAt ?? d.createdAt).toLocal();
+    final dateStr =
+        '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    final docTitle = d.isValidated
+        ? 'FACTURE N° ${d.docNumber}'
+        : 'BON DE LIVRAISON / FACTURE PROVISOIRE N° ${d.docNumber}';
+    final statusBadge = d.isValidated
+        ? '<span style="background:#dcfce7;color:#166534;padding:3px 9px;border-radius:99px;font-weight:800;font-size:11px;">VALIDÉE · ${d.paymentMode == 'CREDIT_411' ? 'Compte Client 411' : d.paymentMode}</span>'
+        : '<span style="background:#fef3c7;color:#92400e;padding:3px 9px;border-radius:99px;font-weight:800;font-size:11px;">EN ATTENTE DE VALIDATION (STOCK RÉSERVÉ)</span>';
+    final rows = StringBuffer();
+    for (final l in d.lines) {
+      rows.writeln('''
+      <tr>
+        <td>${l.sku}</td>
+        <td><b>${l.articleName}</b></td>
+        <td style="text-align:right;font-weight:700;">${l.qtyBase.toStringAsFixed(l.qtyBase == l.qtyBase.roundToDouble() ? 0 : 2)} ${l.baseUnit}</td>
+        <td style="text-align:right;">${l.unitPriceMru.toStringAsFixed(0)} MRU</td>
+        <td style="text-align:right;font-weight:800;">${l.lineTotalMru.toStringAsFixed(0)} MRU</td>
+      </tr>''');
+    }
+    return '''
+<div style="font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;padding:14px;">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;">
+    <div>
+      <div style="font-size:19px;font-weight:900;">$storeName</div>
+      ${address.isNotEmpty ? '<div style="font-size:12px;color:#475569;">$address</div>' : ''}
+      ${phone.isNotEmpty ? '<div style="font-size:12px;color:#475569;">Tél : $phone</div>' : ''}
+      ${(nif.isNotEmpty || rc.isNotEmpty) ? '<div style="font-size:11px;color:#64748b;">NIF: $nif · RC: $rc</div>' : ''}
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:17px;font-weight:900;color:#0f766e;">$docTitle</div>
+      <div style="font-size:12px;color:#334155;margin:4px 0;">Date : $dateStr</div>
+      $statusBadge
+    </div>
+  </div>
+  <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:12.5px;">
+    <b>Client :</b> ${d.customerName} ${d.customerPhone.isNotEmpty ? '· Tél : ${d.customerPhone}' : ''}
+    ${d.note.isNotEmpty ? '<div style="margin-top:4px;color:#475569;"><b>Note :</b> ${d.note}</div>' : ''}
+  </div>
+  <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:14px;">
+    <thead>
+      <tr style="background:#0f172a;color:#ffffff;">
+        <th style="padding:7px;text-align:left;">Réf.</th>
+        <th style="padding:7px;text-align:left;">Désignation</th>
+        <th style="padding:7px;text-align:right;">Qté</th>
+        <th style="padding:7px;text-align:right;">P.U. TTC</th>
+        <th style="padding:7px;text-align:right;">Total TTC</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rows.toString()}
+    </tbody>
+    <tfoot>
+      <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a;">
+        <td colspan="4" style="padding:9px;text-align:right;">TOTAL NET À PAYER (TTC)</td>
+        <td style="padding:9px;text-align:right;font-size:15px;color:#0f766e;">${d.totalMru.toStringAsFixed(0)} MRU</td>
+      </tr>
+    </tfoot>
+  </table>
+  <div style="display:flex;gap:18px;margin-top:26px;">
+    <div style="flex:1;border:1px solid #94a3b8;border-radius:8px;padding:10px;min-height:86px;">
+      <div style="font-size:11.5px;font-weight:800;color:#475569;">Signature Client (${d.customerName}) :</div>
+    </div>
+    <div style="flex:1;border:1px solid #94a3b8;border-radius:8px;padding:10px;min-height:86px;">
+      <div style="font-size:11.5px;font-weight:800;color:#475569;">Cachet &amp; Signature Magasin :</div>
+    </div>
+  </div>
+  <div style="margin-top:16px;padding-top:8px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:11px;color:#64748b;">
+    <span>Établi par : ${d.staffName.isEmpty ? 'Full·Tek Market' : d.staffName}</span>
+    <span>Full·Tek Market POS &amp; ERP</span>
+  </div>
+</div>
+''';
   }
 
   bool cancelDraftOrder(String draftId) {
