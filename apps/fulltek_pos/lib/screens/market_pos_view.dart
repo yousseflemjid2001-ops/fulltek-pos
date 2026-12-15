@@ -239,6 +239,10 @@ class _MarketPosViewState extends State<MarketPosView> {
       _reprintLastTicket();
       return true;
     }
+    if (ctrl && (pk == PhysicalKeyboardKey.keyT || lk == LogicalKeyboardKey.keyT)) {
+      _openMarketCashDrawer();
+      return true;
+    }
 
     if (shift && !alt && !ctrl) {
       if (lk == LogicalKeyboardKey.f1 || pk == PhysicalKeyboardKey.f1) {
@@ -3611,9 +3615,15 @@ class _MarketPosViewState extends State<MarketPosView> {
       changeDueMru: changeDue,
     );
 
+    final hasCashPayment =
+        paymentMethodLabel.toLowerCase().contains('esp') ||
+            (splitPayments?.any(
+                    (e) => e.label.toLowerCase().contains('esp')) ??
+                false);
     await widget.store.sendDirectPrintJob(
       stationKey: 'CAISSE',
       text: receiptText,
+      openDrawerOverride: hasCashPayment ? null : false,
     );
 
     if (!mounted) return;
@@ -3664,6 +3674,24 @@ class _MarketPosViewState extends State<MarketPosView> {
     });
   }
 
+  /// Ouvre le tiroir-caisse sans vente (journalisé dans l'audit) — [Ctrl+T] ou bouton Tiroir.
+  Future<void> _openMarketCashDrawer() async {
+    widget.store.logAuditEvent(
+      action: 'OUVERTURE TIROIR (SANS VENTE)',
+      comment: 'Ouverture manuelle depuis Caisse Market',
+    );
+    final err = await widget.store.openCashDrawerNow();
+    if (!mounted) return;
+    if (err != null) {
+      _toast('⚠️ $err', isError: true);
+    } else {
+      _toast('💵 Impulsion envoyée au tiroir-caisse ! (Journalisé)');
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scanFocus.requestFocus();
+    });
+  }
+
   /// Réimprime le dernier ticket encaissé (80mm + aperçu) — [Ctrl+P] ou bouton écran principal.
   Future<void> _reprintLastTicket() async {
     if (_lastReceiptText == null || _lastReceiptText!.trim().isEmpty) {
@@ -3676,6 +3704,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     await widget.store.sendDirectPrintJob(
       stationKey: 'CAISSE',
       text: duplicateText,
+      openDrawerOverride: false,
     );
     if (!mounted) return;
     final p = FullTekThemes.paletteOf(context);
@@ -4988,6 +5017,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       ('Alt+4 / K', 'Encaissement rapide BIM-Bank (ou Shift+F4)'),
       ('Alt+5 / C', 'Encaissement rapide Click / Carte (ou Shift+F5)'),
       ('Ctrl + P', 'Réimprimer le dernier ticket encaissé'),
+      ('Ctrl + T', 'Ouvrir le tiroir-caisse (sans vente · journalisé)'),
     ];
     await showDialog<void>(
       context: context,
@@ -6518,7 +6548,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           ),
                   ),
                   const SizedBox(height: 8),
-                  // Bouton unique Règlements (Client/Fournisseur/Dépense) + Imprimer Dernier Ticket
+                  // Boutons Règlements + Ouverture Tiroir-Caisse + Imprimer Dernier Ticket
                   Row(
                     children: [
                       Expanded(
@@ -6531,7 +6561,18 @@ class _MarketPosViewState extends State<MarketPosView> {
                           height: 36,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.point_of_sale_rounded,
+                          label: 'Tiroir [Ctrl+T]',
+                          color: const Color(0xFFD97706),
+                          onTap: _openMarketCashDrawer,
+                          compact: true,
+                          height: 36,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.print_rounded,
