@@ -1410,6 +1410,13 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final suppliers = List<MarketSupplierLink>.from(
         existing?.suppliers ?? const <MarketSupplierLink>[]);
 
+    // Tab 6 (Liens entre Articles : Kit / Consigne / Dégroupage / Vente Croisée)
+    final linkedArticles = List<MarketArticleLink>.from(
+        existing?.linkedArticles ?? const <MarketArticleLink>[]);
+    String newLinkType = 'KIT';
+    String? newLinkTargetId;
+    final newLinkQtyCtrl = TextEditingController(text: '1');
+
     String? err;
 
     await showDialog<void>(
@@ -1443,7 +1450,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
               12.0;
 
           return DefaultTabController(
-            length: 5,
+            length: 6,
             child: Builder(
               builder: (tabCtx) => Focus(
                 onKeyEvent: (_, ev) {
@@ -1461,12 +1468,12 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                   if (tc != null && (alt || ctrl)) {
                     if (lk == LogicalKeyboardKey.arrowRight ||
                         pk == PhysicalKeyboardKey.arrowRight) {
-                      tc.animateTo((tc.index + 1) % 5);
+                      tc.animateTo((tc.index + 1) % 6);
                       return KeyEventResult.handled;
                     }
                     if (lk == LogicalKeyboardKey.arrowLeft ||
                         pk == PhysicalKeyboardKey.arrowLeft) {
-                      tc.animateTo((tc.index + 4) % 5);
+                      tc.animateTo((tc.index + 5) % 6);
                       return KeyEventResult.handled;
                     }
                     if (alt && !ctrl) {
@@ -1493,6 +1500,11 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                       if (pk == PhysicalKeyboardKey.digit5 ||
                           lk == LogicalKeyboardKey.digit5) {
                         tc.animateTo(4);
+                        return KeyEventResult.handled;
+                      }
+                      if (pk == PhysicalKeyboardKey.digit6 ||
+                          lk == LogicalKeyboardKey.digit6) {
+                        tc.animateTo(5);
                         return KeyEventResult.handled;
                       }
                     }
@@ -1533,6 +1545,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                         Tab(text: '3. Prix, Marges & TVA'),
                         Tab(text: '4. Stock, DLC & Rayon'),
                         Tab(text: '5. Fournisseurs'),
+                        Tab(text: '6. Liens & Kits'),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -2609,6 +2622,252 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                               ],
                             ),
                           ),
+                          // ── TAB 6 : LIENS ENTRE ARTICLES (KIT / CONSIGNE / DÉGROUPAGE / CROSS-SELL) ──
+                          SingleChildScrollView(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: p.surfaceAlt,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: p.border),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        '🔗 Ajouter un lien (Kit, Consigne, Dégroupage ou Vente Croisée)',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12,
+                                            color: p.textPrimary),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            flex: 2,
+                                            child: DropdownButtonFormField<String>(
+                                              value: newLinkType,
+                                              isDense: true,
+                                              decoration: const InputDecoration(
+                                                labelText: 'Type de lien',
+                                                isDense: true,
+                                              ),
+                                              items: const [
+                                                DropdownMenuItem(
+                                                    value: 'KIT',
+                                                    child: Text(
+                                                        '📦 Kit / Composant')),
+                                                DropdownMenuItem(
+                                                    value: 'CONSIGNE',
+                                                    child: Text(
+                                                        '♻️ Consigne Auto')),
+                                                DropdownMenuItem(
+                                                    value: 'DEGROUPAGE',
+                                                    child: Text(
+                                                        '🔀 Dégroupage')),
+                                                DropdownMenuItem(
+                                                    value: 'CROSS_SELL',
+                                                    child: Text(
+                                                        '💡 Vente Croisée')),
+                                              ],
+                                              onChanged: (v) {
+                                                if (v != null) {
+                                                  setD(() => newLinkType = v);
+                                                }
+                                              },
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            flex: 3,
+                                            child: DropdownButtonFormField<String>(
+                                              value: newLinkTargetId,
+                                              isDense: true,
+                                              isExpanded: true,
+                                              decoration: const InputDecoration(
+                                                labelText: 'Article lié',
+                                                isDense: true,
+                                              ),
+                                              items: _mkt.articles
+                                                  .where((a) =>
+                                                      a.id != existing?.id)
+                                                  .map((a) => DropdownMenuItem(
+                                                        value: a.id,
+                                                        child: Text(
+                                                          '${a.nameFr} (${a.sku} · ${a.retailPriceMru.toStringAsFixed(0)} MRU)',
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: const TextStyle(
+                                                              fontSize: 12),
+                                                        ),
+                                                      ))
+                                                  .toList(),
+                                              onChanged: (v) => setD(
+                                                  () => newLinkTargetId = v),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          SizedBox(
+                                            width: 72,
+                                            child: TextField(
+                                              controller: newLinkQtyCtrl,
+                                              keyboardType:
+                                                  const TextInputType
+                                                      .numberWithOptions(
+                                                      decimal: true),
+                                              decoration: const InputDecoration(
+                                                labelText: 'Qté',
+                                                isDense: true,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: FilledButton.icon(
+                                          icon: const Icon(
+                                              Icons.add_link_rounded,
+                                              size: 16),
+                                          label: const Text('Ajouter ce lien'),
+                                          onPressed: newLinkTargetId == null
+                                              ? null
+                                              : () {
+                                                  final q = double.tryParse(
+                                                          newLinkQtyCtrl.text
+                                                              .trim()
+                                                              .replaceAll(
+                                                                  ',', '.')) ??
+                                                      1.0;
+                                                  if (q <= 0) return;
+                                                  setD(() {
+                                                    linkedArticles.add(
+                                                      MarketArticleLink(
+                                                        id: 'lnk-${DateTime.now().microsecondsSinceEpoch}',
+                                                        targetArticleId:
+                                                            newLinkTargetId!,
+                                                        linkType: newLinkType,
+                                                        qtyPerUnit: q,
+                                                        autoAddInPos:
+                                                            newLinkType ==
+                                                                'CONSIGNE',
+                                                      ),
+                                                    );
+                                                    newLinkTargetId = null;
+                                                    newLinkQtyCtrl.text = '1';
+                                                  });
+                                                },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                if (linkedArticles.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Text(
+                                      'Aucun lien configuré sur cet article.\n'
+                                      '• Kit : vend ce produit et déduit automatiquement le stock de ses composants.\n'
+                                      '• Consigne : ajoute automatiquement la bouteille/caisse consignée au scan en caisse.\n'
+                                      '• Dégroupage : convertit en 1 clic ce carton/sac en stock d’unités enfant.\n'
+                                      '• Vente Croisée : affiche une suggestion d’ajout rapide au caissier.',
+                                      style: TextStyle(
+                                          fontSize: 11.5, color: p.textMuted),
+                                    ),
+                                  )
+                                else
+                                  ...linkedArticles.map((lnk) {
+                                    final target =
+                                        _mkt.articleById(lnk.targetArticleId);
+                                    return Card(
+                                      color: p.surfaceAlt,
+                                      margin: const EdgeInsets.only(bottom: 6),
+                                      child: ListTile(
+                                        dense: true,
+                                        title: Text(
+                                          '${lnk.typeLabel} → ${target?.nameFr ?? lnk.targetArticleId}',
+                                          style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: p.textPrimary),
+                                        ),
+                                        subtitle: Text(
+                                          'Quantité : ${lnk.qtyPerUnit.toStringAsFixed(lnk.qtyPerUnit == lnk.qtyPerUnit.roundToDouble() ? 0 : 2)} ${target?.baseUnit ?? 'pcs'}'
+                                          '${target != null ? ' · Stock cible : ${target.currentStockBaseUnit.toStringAsFixed(0)} ${target.baseUnit}' : ''}',
+                                          style: TextStyle(
+                                              fontSize: 11, color: p.textMuted),
+                                        ),
+                                        trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (lnk.linkType == 'DEGROUPAGE' &&
+                                                existing != null &&
+                                                target != null)
+                                              TextButton.icon(
+                                                onPressed: () {
+                                                  final res =
+                                                      _mkt.unpackParentToChild(
+                                                    parentArticleId:
+                                                        existing.id,
+                                                    childArticleId: target.id,
+                                                    parentQtyToUnpack: 1.0,
+                                                    childUnitsPerParent:
+                                                        lnk.qtyPerUnit,
+                                                    staffName: widget
+                                                            .store
+                                                            .currentStaff
+                                                            ?.name ??
+                                                        'Gérant',
+                                                  );
+                                                  _toast(res.message,
+                                                      isError: !res.ok);
+                                                  if (res.ok) {
+                                                    final fresh =
+                                                        _mkt.articleById(
+                                                            existing.id);
+                                                    if (fresh != null) {
+                                                      stockCtrl.text = fresh
+                                                          .currentStockBaseUnit
+                                                          .toStringAsFixed(fresh
+                                                                  .isWeighed
+                                                              ? 2
+                                                              : 0);
+                                                    }
+                                                    setD(() {});
+                                                  }
+                                                },
+                                                icon: const Icon(
+                                                    Icons.call_split_rounded,
+                                                    size: 15),
+                                                label: const Text(
+                                                    'Dégrouper 1×',
+                                                    style: TextStyle(
+                                                        fontSize: 11.5)),
+                                              ),
+                                            IconButton(
+                                              icon: Icon(
+                                                  Icons.delete_outline_rounded,
+                                                  size: 17,
+                                                  color: p.danger),
+                                              onPressed: () => setD(() =>
+                                                  linkedArticles.remove(lnk)),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -2707,6 +2966,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                           int.tryParse(expiryDaysCtrl.text.trim()) ?? 15,
                       defaultExpiryDate: selectedExpiryDate,
                       suppliers: suppliers,
+                      linkedArticles: linkedArticles,
                     );
                     _mkt.upsertArticle(
                       art,
@@ -2725,6 +2985,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
       ),
     );
     skuCtrl.dispose();
+    newLinkQtyCtrl.dispose();
     nameFrCtrl.dispose();
     nameArCtrl.dispose();
     shortCtrl.dispose();

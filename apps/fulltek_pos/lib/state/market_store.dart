@@ -1217,10 +1217,79 @@ class MarketStore extends ChangeNotifier {
       final idx = articles.indexWhere((a) => a.id == line.articleId);
       if (idx == -1) continue;
       final art = articles[idx];
-      final costPerBase = art.effectiveCostMru;
+      double costPerBase = art.effectiveCostMru;
       String consumedLotRef = '';
 
-      if (art.trackStock && line.baseUnitsQty > 0) {
+      if (art.isKit && line.baseUnitsQty > 0) {
+        // Kit / Panier Composé : déduit automatiquement le stock de chaque composant (FEFO + Carte Stock)
+        double computedKitCost = 0.0;
+        for (int ki = 0; ki < art.kitLinks.length; ki++) {
+          final kLink = art.kitLinks[ki];
+          final cIdx = articles.indexWhere((a) => a.id == kLink.targetArticleId);
+          if (cIdx == -1) continue;
+          final comp = articles[cIdx];
+          final compDeduct = line.baseUnitsQty * kLink.qtyPerUnit;
+          if (compDeduct <= 0) continue;
+          computedKitCost += kLink.qtyPerUnit * comp.effectiveCostMru;
+          if (!comp.trackStock) continue;
+
+          // FEFO lots on component
+          double remComp = compDeduct;
+          String compLotRef = '';
+          final compLotsIdx = <int>[];
+          for (int li = 0; li < lots.length; li++) {
+            if (lots[li].articleId == comp.id &&
+                lots[li].remainingQtyBase > 0.0001) {
+              compLotsIdx.add(li);
+            }
+          }
+          compLotsIdx.sort((a, b) {
+            final ea = lots[a].expiryDate;
+            final eb = lots[b].expiryDate;
+            if (ea == null && eb == null) {
+              return lots[a].receivedAt.compareTo(lots[b].receivedAt);
+            }
+            if (ea == null) return 1;
+            if (eb == null) return -1;
+            return ea.compareTo(eb);
+          });
+          for (final li in compLotsIdx) {
+            if (remComp <= 0.0001) break;
+            final lot = lots[li];
+            final take =
+                lot.remainingQtyBase >= remComp ? remComp : lot.remainingQtyBase;
+            lots[li] =
+                lot.copyWith(remainingQtyBase: lot.remainingQtyBase - take);
+            remComp -= take;
+            if (compLotRef.isEmpty) compLotRef = lot.lotNumber;
+          }
+
+          final newCompStock =
+              (comp.currentStockBaseUnit - compDeduct).clamp(0.0, 1e9);
+          articles[cIdx] = comp.copyWith(currentStockBaseUnit: newCompStock);
+          movements.insert(
+            0,
+            MarketStockMovement(
+              id: 'mv-kit-${now.microsecondsSinceEpoch}-$i-$ki',
+              articleId: comp.id,
+              articleName: comp.nameFr,
+              type: 'SALE',
+              qtyDeltaBase: -compDeduct,
+              stockAfterBase: newCompStock,
+              unitCostMru: comp.effectiveCostMru,
+              refDoc: ticketNumber,
+              lotNumber: compLotRef,
+              note: 'Composant Kit : ${art.nameFr} ($paymentMethod)',
+              staffName: staffName,
+              createdAt: now,
+            ),
+          );
+          changed = true;
+        }
+        if (costPerBase <= 0 && computedKitCost > 0) {
+          costPerBase = computedKitCost;
+        }
+      } else if (art.trackStock && line.baseUnitsQty > 0) {
         // 1. FEFO Lot deduction (First Expired, First Out)
         double remToDeduct = line.baseUnitsQty;
         final activeLotsIdx = <int>[];
@@ -1305,6 +1374,119 @@ class MarketStore extends ChangeNotifier {
       _save();
       notifyListeners();
     }
+  }
+
+  MarketArticle? articleById(String id) {
+    for (final a in articles) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  /// Stock théorique disponible pour un Kit (calculé d'après le composant le plus bas).
+  double kitAvailableStock(MarketArticle art) {
+    if (!art.isKit) return art.currentStockBaseUnit;
+    double? minKits;
+    for (final l in art.kitLinks) {
+      final comp = articleById(l.targetArticleId);
+      if (comp == null || l.qtyPerUnit <= 0) continue;
+      final possible = (comp.currentStockBaseUnit / l.qtyPerUnit).floorToDouble();
+      if (minKits == null || possible < minKits) minKits = possible;
+    }
+    return minKits ?? 0.0;
+  }
+
+  /// Dégroupage rapide 1 clic : convertit X cartons/sacs (Parent) en X*facteur unités (Enfant)
+  /// avec recalcul PMP proportionnel et écriture double sur la Carte de Stock.
+  ({bool ok, String message}) unpackParentToChild({
+    required String parentArticleId,
+    required String childArticleId,
+    required double parentQtyToUnpack,
+    required double childUnitsPerParent,
+    String staffName = 'Gérant',
+  }) {
+    if (parentQtyToUnpack <= 0 || childUnitsPerParent <= 0) {
+      return (ok: false, message: 'Quantité de dégroupage invalide.');
+    }
+    final pIdx = articles.indexWhere((a) => a.id == parentArticleId);
+    final cIdx = articles.indexWhere((a) => a.id == childArticleId);
+    if (pIdx == -1 || cIdx == -1) {
+      return (ok: false, message: 'Article parent ou enfant introuvable.');
+    }
+    final parent = articles[pIdx];
+    final child = articles[cIdx];
+    if (parent.currentStockBaseUnit + 0.0001 < parentQtyToUnpack) {
+      return (
+        ok: false,
+        message:
+            'Stock insuffisant sur ${parent.nameFr} (${parent.currentStockBaseUnit.toStringAsFixed(1)} ${parent.baseUnit} dispo).'
+      );
+    }
+
+    final now = DateTime.now();
+    final ref = 'DEG-${now.millisecondsSinceEpoch.toString().substring(7)}';
+    final addedChildQty = parentQtyToUnpack * childUnitsPerParent;
+    final newParentStock =
+        (parent.currentStockBaseUnit - parentQtyToUnpack).clamp(0.0, 1e9);
+    final newChildStock = child.currentStockBaseUnit + addedChildQty;
+
+    // Recalcul PMP enfant si le parent a un coût renseigné
+    double nextChildPmp = child.effectiveCostMru;
+    if (parent.effectiveCostMru > 0) {
+      final unitIncomingCost = parent.effectiveCostMru / childUnitsPerParent;
+      final oldVal = child.currentStockBaseUnit * child.effectiveCostMru;
+      final newVal = addedChildQty * unitIncomingCost;
+      nextChildPmp = newChildStock > 0 ? (oldVal + newVal) / newChildStock : unitIncomingCost;
+    }
+
+    articles[pIdx] = parent.copyWith(currentStockBaseUnit: newParentStock);
+    articles[cIdx] = child.copyWith(
+      currentStockBaseUnit: newChildStock,
+      pmpCostMru: nextChildPmp > 0 ? nextChildPmp : child.pmpCostMru,
+    );
+
+    movements.insert(
+      0,
+      MarketStockMovement(
+        id: 'mv-deg-p-${now.microsecondsSinceEpoch}',
+        articleId: parent.id,
+        articleName: parent.nameFr,
+        type: 'ADJUSTMENT',
+        qtyDeltaBase: -parentQtyToUnpack,
+        stockAfterBase: newParentStock,
+        unitCostMru: parent.effectiveCostMru,
+        refDoc: ref,
+        note:
+            'Dégroupage vers ${child.nameFr} (+${addedChildQty.toStringAsFixed(0)} ${child.baseUnit})',
+        staffName: staffName,
+        createdAt: now,
+      ),
+    );
+    movements.insert(
+      0,
+      MarketStockMovement(
+        id: 'mv-deg-c-${now.microsecondsSinceEpoch}',
+        articleId: child.id,
+        articleName: child.nameFr,
+        type: 'ADJUSTMENT',
+        qtyDeltaBase: addedChildQty,
+        stockAfterBase: newChildStock,
+        unitCostMru: nextChildPmp,
+        refDoc: ref,
+        note:
+            'Issu du dégroupage de ${parentQtyToUnpack.toStringAsFixed(0)}× ${parent.nameFr}',
+        staffName: staffName,
+        createdAt: now,
+      ),
+    );
+
+    _save(immediateCloud: true);
+    notifyListeners();
+    return (
+      ok: true,
+      message:
+          '🔀 Dégroupage validé : -${parentQtyToUnpack.toStringAsFixed(0)} ${parent.nameFr} → +${addedChildQty.toStringAsFixed(0)} ${child.nameFr} ($ref)'
+    );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

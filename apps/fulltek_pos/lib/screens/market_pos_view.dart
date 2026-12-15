@@ -124,6 +124,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   final _cashReceivedFocus = FocusNode();
 
   final List<_MarketCartLine> _cart = [];
+  List<MarketArticle> _crossSellSuggestions = [];
   String _selectedRayonId = 'WEIGHED'; // Priority: WEIGHED | ALL | <rayonId>
   String? _selectedLineId;
   String _keypadBuffer = '';
@@ -511,7 +512,10 @@ class _MarketPosViewState extends State<MarketPosView> {
     MarketPackagingUnit? packaging,
     double qty = 1.0,
     double? overrideUnitPriceMru,
+    bool triggerLinks = true,
   }) {
+    final addedConsignes = <String>[];
+    final suggestions = <MarketArticle>[];
     setState(() {
       final idx = _cart.indexWhere((l) =>
           l.article.id == article.id &&
@@ -535,7 +539,54 @@ class _MarketPosViewState extends State<MarketPosView> {
         _selectedLineId = newId;
       }
       _tenderedCashMru = 0;
+
+      if (triggerLinks) {
+        // 1. Consignes automatiques (ex: Bouteille / Caisse consignée ajoutée au scan)
+        final baseMult = packaging?.conversionFactor ?? 1.0;
+        for (final lnk in article.consigneLinks) {
+          if (!lnk.autoAddInPos || lnk.qtyPerUnit <= 0) continue;
+          final target = _mkt.articleById(lnk.targetArticleId);
+          if (target == null) continue;
+          final consQty = qty * baseMult * lnk.qtyPerUnit;
+          final cIdx = _cart.indexWhere(
+              (l) => l.article.id == target.id && l.packaging == null);
+          if (cIdx != -1) {
+            _cart[cIdx].qty += consQty;
+          } else {
+            _cart.insert(
+              0,
+              _MarketCartLine(
+                lineId:
+                    'ml-cons-${DateTime.now().microsecondsSinceEpoch}-${target.id}',
+                article: target,
+                qty: consQty,
+              ),
+            );
+          }
+          addedConsignes.add(
+              '${consQty.toStringAsFixed(consQty == consQty.roundToDouble() ? 0 : 2)}× ${target.nameFr}');
+        }
+
+        // 2. Ventes Croisées (Cross-Sell) : suggestions 1-clic non bloquantes
+        for (final lnk in article.crossSellLinks) {
+          final target = _mkt.articleById(lnk.targetArticleId);
+          if (target == null) continue;
+          if (_cart.any((l) => l.article.id == target.id)) continue;
+          if (!suggestions.any((s) => s.id == target.id)) {
+            suggestions.add(target);
+          }
+        }
+        if (suggestions.isNotEmpty) {
+          _crossSellSuggestions = suggestions.take(3).toList();
+        } else {
+          _crossSellSuggestions
+              .removeWhere((s) => _cart.any((l) => l.article.id == s.id));
+        }
+      }
     });
+    if (addedConsignes.isNotEmpty) {
+      _toast('♻️ Consigne auto ajoutée : ${addedConsignes.join(', ')}');
+    }
   }
 
   /// Consumes a pre-typed keypad number (e.g. "1.3" for weight or "4" for qty)
@@ -5744,6 +5795,83 @@ class _MarketPosViewState extends State<MarketPosView> {
                     ],
                   ),
                   const Divider(height: 12),
+                  if (_crossSellSuggestions.isNotEmpty) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color:
+                              const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.lightbulb_rounded,
+                              size: 16, color: Color(0xFFD97706)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                const Text(
+                                  'Suggérer :',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFFD97706),
+                                  ),
+                                ),
+                                ..._crossSellSuggestions.map(
+                                  (sug) => InkWell(
+                                    borderRadius: BorderRadius.circular(99),
+                                    onTap: () {
+                                      _addLine(article: sug, qty: 1.0);
+                                      setState(() {
+                                        _crossSellSuggestions
+                                            .removeWhere((e) => e.id == sug.id);
+                                      });
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF10B981)
+                                            .withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(99),
+                                        border: Border.all(
+                                            color: const Color(0xFF10B981)
+                                                .withValues(alpha: 0.6)),
+                                      ),
+                                      child: Text(
+                                        '+ ${sug.nameFr} (${sug.retailPriceMru.toStringAsFixed(0)} MRU)',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF059669),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () =>
+                                setState(() => _crossSellSuggestions = []),
+                            child: Icon(Icons.close_rounded,
+                                size: 15, color: p.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   Expanded(
                     child: _cart.isEmpty
                         ? Center(

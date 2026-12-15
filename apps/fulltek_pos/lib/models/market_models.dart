@@ -306,6 +306,9 @@ class MarketArticle {
   // Tab 5 — Suppliers
   final List<MarketSupplierLink> suppliers;
 
+  // Tab 6 — Liens entre Articles (Kit / Consigne / Dégroupage / Vente Croisée)
+  final List<MarketArticleLink> linkedArticles;
+
   const MarketArticle({
     required this.id,
     required this.sku,
@@ -346,7 +349,22 @@ class MarketArticle {
     this.expiryAlertDays = 15,
     this.defaultExpiryDate,
     this.suppliers = const [],
+    this.linkedArticles = const [],
   });
+
+  List<MarketArticleLink> get kitLinks =>
+      linkedArticles.where((l) => l.linkType == 'KIT').toList();
+
+  List<MarketArticleLink> get consigneLinks =>
+      linkedArticles.where((l) => l.linkType == 'CONSIGNE').toList();
+
+  List<MarketArticleLink> get crossSellLinks =>
+      linkedArticles.where((l) => l.linkType == 'CROSS_SELL').toList();
+
+  List<MarketArticleLink> get degroupageLinks =>
+      linkedArticles.where((l) => l.linkType == 'DEGROUPAGE').toList();
+
+  bool get isKit => kitLinks.isNotEmpty;
 
   double get effectiveCostMru =>
       pmpCostMru > 0 ? pmpCostMru : purchasePriceHtMru;
@@ -564,6 +582,7 @@ class MarketArticle {
     DateTime? defaultExpiryDate,
     bool clearDefaultExpiryDate = false,
     List<MarketSupplierLink>? suppliers,
+    List<MarketArticleLink>? linkedArticles,
   }) {
     return MarketArticle(
       id: id,
@@ -609,6 +628,7 @@ class MarketArticle {
           ? null
           : (defaultExpiryDate ?? this.defaultExpiryDate),
       suppliers: suppliers ?? this.suppliers,
+      linkedArticles: linkedArticles ?? this.linkedArticles,
     );
   }
 
@@ -652,6 +672,7 @@ class MarketArticle {
         'expiryAlertDays': expiryAlertDays,
         'defaultExpiryDate': defaultExpiryDate?.toIso8601String(),
         'suppliers': suppliers.map((s) => s.toJson()).toList(),
+        'linkedArticles': linkedArticles.map((l) => l.toJson()).toList(),
       };
 
   factory MarketArticle.fromJson(Map<String, dynamic> j) => MarketArticle(
@@ -721,6 +742,57 @@ class MarketArticle {
             .map((m) =>
                 MarketSupplierLink.fromJson(Map<String, dynamic>.from(m)))
             .toList(),
+        linkedArticles: ((j['linkedArticles'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) =>
+                MarketArticleLink.fromJson(Map<String, dynamic>.from(m)))
+            .toList(),
+      );
+}
+
+/// Lien entre deux articles Market :
+/// - KIT : Panier/Lot composé (déduit automatiquement le stock de chaque composant à la vente)
+/// - CONSIGNE : Emballage/bouteille consigné ajouté automatiquement au panier en caisse
+/// - DEGROUPAGE : Lien Carton/Sac -> Unité pour dégroupage stock 1 clic
+/// - CROSS_SELL : Suggestion de vente croisée affichée au caissier au scan
+class MarketArticleLink {
+  final String id;
+  final String targetArticleId;
+  final String linkType; // 'KIT' | 'CONSIGNE' | 'DEGROUPAGE' | 'CROSS_SELL'
+  final double qtyPerUnit;
+  final bool autoAddInPos;
+
+  const MarketArticleLink({
+    required this.id,
+    required this.targetArticleId,
+    required this.linkType,
+    this.qtyPerUnit = 1.0,
+    this.autoAddInPos = true,
+  });
+
+  String get typeLabel => switch (linkType) {
+        'KIT' => '📦 Kit / Composant',
+        'CONSIGNE' => '♻️ Consigne Auto',
+        'DEGROUPAGE' => '🔀 Dégroupage',
+        'CROSS_SELL' => '💡 Vente Croisée',
+        _ => linkType,
+      };
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'targetArticleId': targetArticleId,
+        'linkType': linkType,
+        'qtyPerUnit': qtyPerUnit,
+        'autoAddInPos': autoAddInPos,
+      };
+
+  factory MarketArticleLink.fromJson(Map<String, dynamic> j) =>
+      MarketArticleLink(
+        id: '${j['id'] ?? ''}',
+        targetArticleId: '${j['targetArticleId'] ?? ''}',
+        linkType: '${j['linkType'] ?? 'KIT'}',
+        qtyPerUnit: ((j['qtyPerUnit'] ?? 1.0) as num).toDouble(),
+        autoAddInPos: j['autoAddInPos'] != false,
       );
 }
 
