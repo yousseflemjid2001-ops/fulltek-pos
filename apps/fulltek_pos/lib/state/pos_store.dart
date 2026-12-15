@@ -6792,6 +6792,8 @@ class PosStore extends ChangeNotifier {
   }) async {
     if (label.trim().isEmpty) return 'Libellé requis.';
     if (amountMru <= 0) return 'Montant invalide.';
+    final treasErr = checkTreasurySufficientForPayout(payMethod, amountMru);
+    if (treasErr != null) return treasErr;
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
         final res = await _httpRequest(
@@ -8608,6 +8610,10 @@ class PosStore extends ChangeNotifier {
     if (amountMru <= 0) {
       return (record: null, error: 'Montant invalide.');
     }
+    final treasErr = checkTreasurySufficientForPayout(paymentMethod, amountMru);
+    if (treasErr != null) {
+      return (record: null, error: treasErr);
+    }
     final isFromCaisse = source.toUpperCase() == 'CAISSE';
     final isManager = _currentStaff?.role == PosRole.owner ||
         _currentStaff?.role == PosRole.adminSite ||
@@ -9691,6 +9697,21 @@ class PosStore extends ChangeNotifier {
       }
     }
     return 'Cash (Tiroir POS)';
+  }
+
+  /// Option activable : vérifie que le compte trésorerie (Caisse / Portefeuille / Banque)
+  /// dispose d'un solde suffisant (> 0 et >= montant) avant tout règlement ou dépense.
+  String? checkTreasurySufficientForPayout(
+    String accountOrMethod,
+    double amountMru,
+  ) {
+    if (!market.blockNegativeTreasuryPayout) return null;
+    final normAcc = normalizeTreasuryAccount(accountOrMethod);
+    final bal = computeTreasuryBalances()[normAcc] ?? 0.0;
+    if (bal <= 0.001 || amountMru > bal + 0.01) {
+      return '⛔ Solde trésorerie insuffisant sur $normAcc (Disponible : ${bal.toStringAsFixed(0)} MRU < Règlement : ${amountMru.toStringAsFixed(0)} MRU).';
+    }
+    return null;
   }
 
   /// Calcul complet & exact en temps réel de chaque compte de trésorerie :

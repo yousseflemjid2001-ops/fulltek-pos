@@ -22,6 +22,8 @@ class MarketStore extends ChangeNotifier {
   final List<MarketTerminal> terminals = [];
   final List<MarketDraftOrder> draftOrders = [];
   bool reserveStockOnDraftInvoices = false; // Option activable par client
+  bool blockZeroNegativeStockSale = false; // Option activable : interdire vente si stock <= 0
+  bool blockNegativeTreasuryPayout = false; // Option activable : interdire règlement si compte trésorerie <= 0
   final Set<String> pendingPriceLabelArticleIds = {};
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
@@ -367,6 +369,8 @@ class MarketStore extends ChangeNotifier {
       terminals.addAll(defaultMarketTerminals());
     }
     reserveStockOnDraftInvoices = m['reserveStockOnDraftInvoices'] == true;
+    blockZeroNegativeStockSale = m['blockZeroNegativeStockSale'] == true;
+    blockNegativeTreasuryPayout = m['blockNegativeTreasuryPayout'] == true;
     final drList = m['draftOrders'];
     if (drList is List) {
       draftOrders
@@ -424,6 +428,8 @@ class MarketStore extends ChangeNotifier {
         'pendingPriceLabelArticleIds': pendingPriceLabelArticleIds.toList(),
         'terminals': terminals.map((e) => e.toJson()).toList(),
         'reserveStockOnDraftInvoices': reserveStockOnDraftInvoices,
+        'blockZeroNegativeStockSale': blockZeroNegativeStockSale,
+        'blockNegativeTreasuryPayout': blockNegativeTreasuryPayout,
         'draftOrders': draftOrders.take(200).map((e) => e.toJson()).toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
@@ -1910,6 +1916,20 @@ class MarketStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setBlockZeroNegativeStockSale(bool enabled) {
+    if (blockZeroNegativeStockSale == enabled) return;
+    blockZeroNegativeStockSale = enabled;
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  void setBlockNegativeTreasuryPayout(bool enabled) {
+    if (blockNegativeTreasuryPayout == enabled) return;
+    blockNegativeTreasuryPayout = enabled;
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
   List<MarketDraftOrder> get openDraftOrders =>
       draftOrders.where((d) => d.isOpen).toList();
 
@@ -2001,25 +2021,30 @@ class MarketStore extends ChangeNotifier {
     String phone = '',
     String nif = '',
     String rc = '',
+    bool showPrices = true,
   }) {
     final dt = (d.closedAt ?? d.createdAt).toLocal();
     final dateStr =
         '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    final effectivePrices = d.isValidated ? true : showPrices;
     final docTitle = d.isValidated
         ? 'FACTURE N° ${d.docNumber}'
-        : 'BON DE LIVRAISON / FACTURE PROVISOIRE N° ${d.docNumber}';
+        : (effectivePrices
+            ? 'BON DE LIVRAISON / FACTURE PROVISOIRE N° ${d.docNumber}'
+            : 'BON DE LIVRAISON (SANS PRIX) N° ${d.docNumber}');
     final statusBadge = d.isValidated
         ? '<span style="background:#dcfce7;color:#166534;padding:3px 9px;border-radius:99px;font-weight:800;font-size:11px;">VALIDÉE · ${d.paymentMode == 'CREDIT_411' ? 'Compte Client 411' : d.paymentMode}</span>'
         : '<span style="background:#fef3c7;color:#92400e;padding:3px 9px;border-radius:99px;font-weight:800;font-size:11px;">EN ATTENTE DE VALIDATION (STOCK RÉSERVÉ)</span>';
     final rows = StringBuffer();
+    double totQty = 0;
     for (final l in d.lines) {
+      totQty += l.qtyBase;
       rows.writeln('''
       <tr>
         <td>${l.sku}</td>
         <td><b>${l.articleName}</b></td>
         <td style="text-align:right;font-weight:700;">${l.qtyBase.toStringAsFixed(l.qtyBase == l.qtyBase.roundToDouble() ? 0 : 2)} ${l.baseUnit}</td>
-        <td style="text-align:right;">${l.unitPriceMru.toStringAsFixed(0)} MRU</td>
-        <td style="text-align:right;font-weight:800;">${l.lineTotalMru.toStringAsFixed(0)} MRU</td>
+        ${effectivePrices ? '<td style="text-align:right;">${l.unitPriceMru.toStringAsFixed(0)} MRU</td><td style="text-align:right;font-weight:800;">${l.lineTotalMru.toStringAsFixed(0)} MRU</td>' : ''}
       </tr>''');
     }
     return '''
@@ -2047,18 +2072,20 @@ class MarketStore extends ChangeNotifier {
         <th style="padding:7px;text-align:left;">Réf.</th>
         <th style="padding:7px;text-align:left;">Désignation</th>
         <th style="padding:7px;text-align:right;">Qté</th>
-        <th style="padding:7px;text-align:right;">P.U. TTC</th>
-        <th style="padding:7px;text-align:right;">Total TTC</th>
+        ${effectivePrices ? '<th style="padding:7px;text-align:right;">P.U. TTC</th><th style="padding:7px;text-align:right;">Total TTC</th>' : ''}
       </tr>
     </thead>
     <tbody>
       ${rows.toString()}
     </tbody>
     <tfoot>
-      <tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a;">
+      ${effectivePrices ? '''<tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a;">
         <td colspan="4" style="padding:9px;text-align:right;">TOTAL NET À PAYER (TTC)</td>
         <td style="padding:9px;text-align:right;font-size:15px;color:#0f766e;">${d.totalMru.toStringAsFixed(0)} MRU</td>
-      </tr>
+      </tr>''' : '''<tr style="background:#f1f5f9;font-weight:900;border-top:2px solid #0f172a;">
+        <td colspan="2" style="padding:9px;text-align:right;">TOTAL QUANTITÉ LIVRÉE</td>
+        <td style="padding:9px;text-align:right;font-size:14px;color:#0f766e;">${totQty.toStringAsFixed(totQty == totQty.roundToDouble() ? 0 : 2)}</td>
+      </tr>'''}
     </tfoot>
   </table>
   <div style="display:flex;gap:18px;margin-top:26px;">

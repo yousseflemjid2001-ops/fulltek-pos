@@ -412,6 +412,12 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                   '⛔ Plafond salaire dépassé ! Disponible ce mois : ${availableNow.toStringAsFixed(0)} MRU (Avance demandée : ${amt.toStringAsFixed(0)} MRU). Réduisez le montant ou activez « Convertir le surplus en Prêt ».');
               return;
             }
+            final treasErr =
+                store.checkTreasurySufficientForPayout(treasuryAcc, amt);
+            if (treasErr != null) {
+              setD(() => err = treasErr);
+              return;
+            }
             PayrollTransaction? tx;
             if (convertOverflowToLoan && overflowAmt > 0.01) {
               final inst = double.tryParse(instCtrl.text.trim()) ?? 2000;

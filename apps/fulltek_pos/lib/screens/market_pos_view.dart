@@ -515,6 +515,21 @@ class _MarketPosViewState extends State<MarketPosView> {
     double? overrideUnitPriceMru,
     bool triggerLinks = true,
   }) {
+    // Option activable : interdire la vente d'un article à stock 0 ou négatif
+    if (_mkt.blockZeroNegativeStockSale && article.trackStock && !article.isKit) {
+      final avail = _mkt.availableStockForArticle(article);
+      final inCartBase = _cart
+          .where((l) => l.article.id == article.id)
+          .fold<double>(0.0, (s, l) => s + l.baseUnitsToDeduct);
+      final reqBase = qty * (packaging?.conversionFactor ?? 1.0);
+      if (avail <= 0.0001 || (inCartBase + reqBase) > avail + 0.0001) {
+        _toast(
+          '⛔ Stock insuffisant pour ${article.nameFr} (Disponible : ${avail.toStringAsFixed(article.isWeighed ? 2 : 0)} ${article.baseUnit}) — Vente à stock 0/négatif bloquée.',
+          isError: true,
+        );
+        return;
+      }
+    }
     final addedConsignes = <String>[];
     final suggestions = <MarketArticle>[];
     setState(() {

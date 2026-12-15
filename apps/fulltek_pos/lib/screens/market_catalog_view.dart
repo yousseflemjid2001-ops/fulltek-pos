@@ -782,13 +782,15 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final store = widget.store;
     final noteCtrl = TextEditingController();
     final qtyCtrl = TextEditingController(text: '1');
+    final unitPriceCtrl = TextEditingController(text: '');
     String? selectedClientId =
         store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
     String? pickArtId;
     String validatePayMode = 'CREDIT_411';
+    bool blShowPrices = true;
     final newLines = <MarketDraftOrderLine>[];
 
-    void printDraftA4(MarketDraftOrder d) {
+    void printDraftA4(MarketDraftOrder d, {bool showPrices = true}) {
       printReportA4Html(
         '${d.isValidated ? 'Facture' : 'BL'} ${d.docNumber} - ${d.customerName}',
         _mkt.formatDraftInvoiceA4Html(
@@ -798,6 +800,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
           phone: store.storePhone,
           nif: store.storeNif,
           rc: store.storeRc,
+          showPrices: d.isValidated ? true : showPrices,
         ),
       );
     }
@@ -835,41 +838,91 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Interrupteur Option Client : Réserver le stock dès le BL / Facture ouvert
+                    // 3 Options de Sécurité activables par le client (ON / OFF)
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
+                          horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
-                        color: _mkt.reserveStockOnDraftInvoices
-                            ? const Color(0xFF0EA5E9).withValues(alpha: 0.12)
-                            : p.surfaceAlt,
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color: _mkt.reserveStockOnDraftInvoices
-                              ? const Color(0xFF0EA5E9)
-                              : p.border,
+                          color: const Color(0xFF0EA5E9).withValues(alpha: 0.4),
                         ),
                       ),
-                      child: SwitchListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Option : Réserver le stock dès la facture / BL ouvert (B2B / Resto)',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 12.5),
-                        ),
-                        subtitle: Text(
-                          _mkt.reserveStockOnDraftInvoices
-                              ? 'ACTIF : Stock Disponible = Physique − Réservé. À la validation, la facture est créée dans Rapports & Compte Client 411.'
-                              : 'INACTIF (mode classique) : le stock n’est déduit qu’à la validation définitive.',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
-                        ),
-                        value: _mkt.reserveStockOnDraftInvoices,
-                        onChanged: (v) {
-                          _mkt.setReserveStockOnDraftInvoices(v);
-                          setDlg(() {});
-                          if (mounted) setState(() {});
-                        },
+                      child: Column(
+                        children: [
+                          SwitchListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Option 1 : Réserver le stock dès le BL / Facture ouvert (B2B / Resto)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 12),
+                            ),
+                            subtitle: Text(
+                              _mkt.reserveStockOnDraftInvoices
+                                  ? 'ACTIF : Stock Disponible = Physique − Réservé.'
+                                  : 'INACTIF : déduction classique uniquement à la validation.',
+                              style:
+                                  TextStyle(fontSize: 10.5, color: p.textMuted),
+                            ),
+                            value: _mkt.reserveStockOnDraftInvoices,
+                            onChanged: (v) {
+                              _mkt.setReserveStockOnDraftInvoices(v);
+                              setDlg(() {});
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                          const Divider(height: 4),
+                          SwitchListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Option 2 : Bloquer la vente d’un article à stock 0 ou négatif',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 12),
+                            ),
+                            subtitle: Text(
+                              _mkt.blockZeroNegativeStockSale
+                                  ? 'ACTIF : impossible de vendre en caisse si stock disponible ≤ 0.'
+                                  : 'INACTIF : la vente reste autorisée même si stock = 0.',
+                              style:
+                                  TextStyle(fontSize: 10.5, color: p.textMuted),
+                            ),
+                            value: _mkt.blockZeroNegativeStockSale,
+                            onChanged: (v) {
+                              _mkt.setBlockZeroNegativeStockSale(v);
+                              setDlg(() {});
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                          const Divider(height: 4),
+                          SwitchListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text(
+                              'Option 3 : Bloquer règlement / dépense si compte trésorerie (Caisse/Wallet/Banque) ≤ 0',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 12),
+                            ),
+                            subtitle: Text(
+                              _mkt.blockNegativeTreasuryPayout
+                                  ? 'ACTIF : interdit tout paiement fournisseur, dépense ou avance si solde du compte insuffisant.'
+                                  : 'INACTIF : décaissements autorisés sans contrôle de solde.',
+                              style:
+                                  TextStyle(fontSize: 10.5, color: p.textMuted),
+                            ),
+                            value: _mkt.blockNegativeTreasuryPayout,
+                            onChanged: (v) {
+                              _mkt.setBlockNegativeTreasuryPayout(v);
+                              setDlg(() {});
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -1005,25 +1058,36 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   isExpanded: true,
                                   decoration: const InputDecoration(
                                     isDense: true,
-                                    labelText: 'Article à sortir / réserver',
+                                    labelText: 'Article à facturer / réserver',
                                   ),
                                   items: _mkt.articles
                                       .map((a) => DropdownMenuItem(
                                             value: a.id,
                                             child: Text(
-                                              '${a.nameFr} (Dispo: ${_mkt.availableStockForArticle(a).toStringAsFixed(0)} ${a.baseUnit})',
+                                              '${a.nameFr} (${a.retailPriceMru.toStringAsFixed(0)} MRU · Dispo: ${_mkt.availableStockForArticle(a).toStringAsFixed(0)} ${a.baseUnit})',
                                               overflow: TextOverflow.ellipsis,
                                               style:
                                                   const TextStyle(fontSize: 12),
                                             ),
                                           ))
                                       .toList(),
-                                  onChanged: (v) => setDlg(() => pickArtId = v),
+                                  onChanged: (v) {
+                                    setDlg(() {
+                                      pickArtId = v;
+                                      final a = v == null
+                                          ? null
+                                          : _mkt.articleById(v);
+                                      if (a != null) {
+                                        unitPriceCtrl.text =
+                                            a.retailPriceMru.toStringAsFixed(0);
+                                      }
+                                    });
+                                  },
                                 ),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 6),
                               SizedBox(
-                                width: 72,
+                                width: 64,
                                 child: TextField(
                                   controller: qtyCtrl,
                                   keyboardType:
@@ -1032,6 +1096,20 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   decoration: const InputDecoration(
                                     isDense: true,
                                     labelText: 'Qté',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              SizedBox(
+                                width: 88,
+                                child: TextField(
+                                  controller: unitPriceCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    labelText: 'P.U. MRU',
                                   ),
                                 ),
                               ),
@@ -1046,7 +1124,14 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                                 .trim()
                                                 .replaceAll(',', '.')) ??
                                             0;
-                                        if (art == null || q <= 0) return;
+                                        final pu = double.tryParse(
+                                                unitPriceCtrl.text
+                                                    .trim()
+                                                    .replaceAll(',', '.')) ??
+                                            (art?.retailPriceMru ?? 0);
+                                        if (art == null || q <= 0 || pu < 0) {
+                                          return;
+                                        }
                                         setDlg(() {
                                           newLines.add(MarketDraftOrderLine(
                                             articleId: art.id,
@@ -1054,10 +1139,11 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                             articleName: art.nameFr,
                                             baseUnit: art.baseUnit,
                                             qtyBase: q,
-                                            unitPriceMru: art.retailPriceMru,
+                                            unitPriceMru: pu,
                                           ));
                                           pickArtId = null;
                                           qtyCtrl.text = '1';
+                                          unitPriceCtrl.clear();
                                         });
                                       },
                                 child: const Text('+ Ligne'),
@@ -1070,18 +1156,60 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   dense: true,
                                   visualDensity: VisualDensity.compact,
                                   title: Text(
-                                    '${l.qtyBase.toStringAsFixed(0)} ${l.baseUnit} × ${l.articleName} (${l.lineTotalMru.toStringAsFixed(0)} MRU)',
+                                    '${l.qtyBase.toStringAsFixed(l.qtyBase == l.qtyBase.roundToDouble() ? 0 : 2)} ${l.baseUnit} × ${l.articleName}  @ ${l.unitPriceMru.toStringAsFixed(0)} MRU',
                                     style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700),
                                   ),
-                                  trailing: IconButton(
-                                    icon: Icon(Icons.close_rounded,
-                                        size: 16, color: p.danger),
-                                    onPressed: () =>
-                                        setDlg(() => newLines.remove(l)),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${l.lineTotalMru.toStringAsFixed(0)} MRU',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFF0F766E)),
+                                      ),
+                                      IconButton(
+                                        icon: Icon(Icons.close_rounded,
+                                            size: 16, color: p.danger),
+                                        onPressed: () =>
+                                            setDlg(() => newLines.remove(l)),
+                                      ),
+                                    ],
                                   ),
                                 )),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              margin: const EdgeInsets.only(top: 4, bottom: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F766E)
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'TOTAL FACTURE / BL (${newLines.length} ligne(s)) :',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w900,
+                                        color: p.textPrimary),
+                                  ),
+                                  Text(
+                                    '${newLines.fold<double>(0.0, (s, l) => s + l.lineTotalMru).toStringAsFixed(0)} MRU',
+                                    style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFF0F766E)),
+                                  ),
+                                ],
+                              ),
+                            ),
                             Align(
                               alignment: Alignment.centerRight,
                               child: FilledButton.icon(
@@ -1134,7 +1262,22 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                 color: p.textPrimary),
                           ),
                         ),
-                        const Text('Règlement validation : ',
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              value: blShowPrices,
+                              visualDensity: VisualDensity.compact,
+                              onChanged: (v) =>
+                                  setDlg(() => blShowPrices = v ?? true),
+                            ),
+                            const Text('Prix sur BL',
+                                style: TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                        const SizedBox(width: 8),
+                        const Text('Règlement : ',
                             style: TextStyle(fontSize: 11)),
                         DropdownButton<String>(
                           value: validatePayMode,
@@ -1196,10 +1339,13 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    tooltip: 'Imprimer BL Provisoire A4',
+                                    tooltip: blShowPrices
+                                        ? 'Imprimer BL A4 (avec prix)'
+                                        : 'Imprimer BL A4 (sans prix)',
                                     icon: const Icon(Icons.print_outlined,
                                         size: 18, color: Color(0xFF0EA5E9)),
-                                    onPressed: () => printDraftA4(d),
+                                    onPressed: () => printDraftA4(d,
+                                        showPrices: blShowPrices),
                                   ),
                                   FilledButton(
                                     style: FilledButton.styleFrom(
@@ -1343,6 +1489,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     );
     noteCtrl.dispose();
     qtyCtrl.dispose();
+    unitPriceCtrl.dispose();
   }
 
   Widget _buildTaxonomyBrandsTab(PosPalette p) {
