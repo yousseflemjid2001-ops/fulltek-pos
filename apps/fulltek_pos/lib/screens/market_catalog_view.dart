@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../models/backoffice_models.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
@@ -1353,7 +1354,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 10, vertical: 4),
                                     ),
-                                    onPressed: () {
+                                    onPressed: () async {
                                       final staff =
                                           store.currentStaff?.name ?? 'Gérant';
                                       final validated = _mkt.validateDraftOrder(
@@ -1363,7 +1364,6 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                       );
                                       if (validated == null) return;
 
-                                      // Enregistre la VRAIE facture dans PosStore (Rapports & Facturation + Compte Client 411)
                                       final summary = validated.lines
                                           .map((l) =>
                                               '${l.qtyBase.toStringAsFixed(0)}x ${l.articleName}')
@@ -1381,8 +1381,11 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                                   validated.customerName
                                                       .toLowerCase())
                                               .firstOrNull;
-                                      if (validatePayMode == 'CREDIT_411' &&
-                                          matchedClient != null) {
+                                      final isCredit411 =
+                                          validatePayMode == 'CREDIT_411' &&
+                                              matchedClient != null;
+                                      if (isCredit411) {
+                                        // 1. Impute la créance sur le Compte Client 411 & Grand Livre
                                         store.prepareSyntheticActiveOrder(
                                           ticketNumber: validated.docNumber,
                                           itemLabel: summary,
@@ -1395,26 +1398,38 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                             karniCustomerId: matchedClient.id,
                                           ),
                                         ]);
-                                      } else {
-                                        store.recordDirectServiceSale(
-                                          serviceTag: 'MARKET',
-                                          ticketId: validated.docNumber,
-                                          itemLabel:
-                                              '${validated.customerName} · $summary',
-                                          amountMru: validated.totalMru,
-                                          paymentMethodLabel:
-                                              validatePayMode == 'CREDIT_411'
-                                                  ? 'Espèces'
-                                                  : validatePayMode,
-                                          quantity: validated.lines.length,
-                                        );
                                       }
+                                      // 2. Crée la vraie FACTURE dans Back-Office -> Ventes & Clients -> Facturation Ventes (Devis · BL · Facture)
+                                      await store.createRestoB2bInvoice(
+                                        docType: 'FACTURE',
+                                        clientName: validated.customerName,
+                                        clientPhone: validated.customerPhone,
+                                        totalTtcMru: validated.totalMru,
+                                        paidMru: isCredit411
+                                            ? 0
+                                            : validated.totalMru,
+                                        includeTva: false,
+                                        payMethod: isCredit411
+                                            ? 'Crédit 411'
+                                            : (validatePayMode == 'CREDIT_411'
+                                                ? 'Espèces'
+                                                : validatePayMode),
+                                        notes:
+                                            'Origine ${validated.docNumber}${validated.note.isNotEmpty ? ' · ${validated.note}' : ''}',
+                                        items: validated.lines
+                                            .map((l) => RestoInvoiceLine(
+                                                  label: l.articleName,
+                                                  qty: l.qtyBase,
+                                                  unitPriceMru: l.unitPriceMru,
+                                                ))
+                                            .toList(),
+                                      );
 
                                       setDlg(() {});
                                       if (mounted) setState(() {});
                                       printDraftA4(validated);
                                       _toast(
-                                          '✅ Facture ${validated.docNumber} validée (${validated.totalMru.toStringAsFixed(0)} MRU) → visible dans Rapports & Compte Client 411.');
+                                          '✅ Facture ${validated.docNumber} validée (${validated.totalMru.toStringAsFixed(0)} MRU) → visible dans Facturation Ventes & Compte Client 411.');
                                     },
                                     child: const Text('Valider',
                                         style: TextStyle(fontSize: 11.5)),
