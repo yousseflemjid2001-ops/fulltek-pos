@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../models/backoffice_models.dart';
 import '../state/pos_store.dart';
+import '../services/document_barcode_helper.dart';
 import '../services/export_helper.dart';
 import 'whatsapp_share_chooser.dart';
 
@@ -93,6 +94,7 @@ void showPaymentReceiptDialog(
     <div class="sig-col">Cachet & Signature ${esc.convert(store.tenantName)}</div>
     <div class="sig-col">Signature ${isSupplier ? 'Fournisseur' : 'Client'}</div>
   </div>
+  ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: receiptNo, docType: titleFr, storeName: store.tenantName, totalMru: amountPaidMru)}
 </div>''';
   }
 

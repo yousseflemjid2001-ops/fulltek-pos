@@ -1,0 +1,467 @@
+import 'package:flutter/material.dart';
+import '../state/pos_store.dart';
+import '../theme/fulltek_themes.dart';
+import 'shift_handover_dialog.dart';
+
+/// Hub unifié « Paramétrage Général & Gouvernance » regroupant en UN SEUL emplacement
+/// toutes les options de gouvernance facturation, sécurité stock/marges/trésorerie,
+/// impressions solde client et gestion du parc postes & réseau.
+class GeneralSettingsHubView extends StatefulWidget {
+  final PosStore store;
+  const GeneralSettingsHubView({super.key, required this.store});
+
+  @override
+  State<GeneralSettingsHubView> createState() => _GeneralSettingsHubViewState();
+}
+
+class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
+  late final TextEditingController _initQuoteCtrl;
+  late final TextEditingController _initBlCtrl;
+  late final TextEditingController _initInvCtrl;
+  late final TextEditingController _lowMarginCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final mkt = widget.store.market;
+    _initQuoteCtrl = TextEditingController(text: '${mkt.initialQuoteNumber}');
+    _initBlCtrl = TextEditingController(text: '${mkt.initialBlNumber}');
+    _initInvCtrl = TextEditingController(text: '${mkt.initialInvoiceNumber}');
+    _lowMarginCtrl =
+        TextEditingController(text: mkt.lowMarginThresholdPercent.toStringAsFixed(0));
+  }
+
+  @override
+  void dispose() {
+    _initQuoteCtrl.dispose();
+    _initBlCtrl.dispose();
+    _initInvCtrl.dispose();
+    _lowMarginCtrl.dispose();
+    super.dispose();
+  }
+
+  void _saveNumericSettings() {
+    final mkt = widget.store.market;
+    mkt.setCommercialSettings(
+      initQuoteNum:
+          int.tryParse(_initQuoteCtrl.text.trim()) ?? mkt.initialQuoteNumber,
+      initBlNum: int.tryParse(_initBlCtrl.text.trim()) ?? mkt.initialBlNumber,
+      initInvoiceNum:
+          int.tryParse(_initInvCtrl.text.trim()) ?? mkt.initialInvoiceNumber,
+      lowMarginPct: double.tryParse(
+              _lowMarginCtrl.text.trim().replaceAll(',', '.')) ??
+          mkt.lowMarginThresholdPercent,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('✅ Paramètres numériques enregistrés et synchronisés.'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = FullTekThemes.paletteOf(context);
+    final mkt = widget.store.market;
+    final activeTerm = mkt.activeTerminal;
+
+    Widget sectionCard({
+      required IconData icon,
+      required Color accent,
+      required String title,
+      required String subtitle,
+      required List<Widget> children,
+    }) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: p.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, color: accent, size: 21),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...children,
+          ],
+        ),
+      );
+    }
+
+    return AnimatedBuilder(
+      animation: Listenable.merge([widget.store, mkt]),
+      builder: (context, _) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 1. GOUVERNANCE FACTURATION, CODE-BARRES & DIMENSIONS
+              sectionCard(
+                icon: Icons.verified_user_rounded,
+                accent: const Color(0xFF0EA5E9),
+                title: '1. Gouvernance Facturation, Numérotation & Outils Pro',
+                subtitle:
+                    'Numéros initiaux, verrous anti-fraude sur dates/numéros, calculette dimensions m²/m³/Carton et Code-Barres documents',
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _initQuoteCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: 'N° initial Devis',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _initBlCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: 'N° initial BL',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _initInvCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: 'N° initial Facture',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton.icon(
+                        onPressed: _saveNumericSettings,
+                        icon: const Icon(Icons.save_rounded, size: 17),
+                        label: const Text('Enregistrer'),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 22),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.enableBarcodeDocAccess,
+                    onChanged: (v) =>
+                        mkt.setCommercialSettings(barcodeDocAccess: v),
+                    title: const Text(
+                      'Activer l’accès rapide aux BL & Factures par Code-Barres (1 bip douchette)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Chaque Facture, BL, Devis, Avoir, BR, Reçu et Ticket 80mm porte son Code-128 + QR Code d’identification.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.enableDimensionCalculator,
+                    onChanged: (v) => mkt.setCommercialSettings(dimCalc: v),
+                    title: const Text(
+                      'Activer la Calculette Dimensions (Surface m² · Volume m³ · Carrelage / Carton)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Affiche le bouton 📐 à côté de la quantité en saisie BL / Facture.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.enableDuplicateArticleCheck,
+                    onChanged: (v) =>
+                        mkt.setCommercialSettings(dupArticleCheck: v),
+                    title: const Text(
+                      'Contrôle des articles en double (fusion automatique des quantités)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.reserveStockOnDraftInvoices,
+                    onChanged: (v) => mkt.setReserveStockOnDraftInvoices(v),
+                    title: const Text(
+                      'Réserver le stock dès la création d’un BL / Facture brouillon',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                  ),
+                  const Divider(height: 18),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      FilterChip(
+                        selected: mkt.allowChangeInvoiceNumber,
+                        label: const Text('Autoriser changement N° Facture'),
+                        onSelected: (v) =>
+                            mkt.setCommercialSettings(allowChangeInvNum: v),
+                      ),
+                      FilterChip(
+                        selected: mkt.allowChangeInvoiceDate,
+                        label: const Text('Autoriser changement Date Facture'),
+                        onSelected: (v) =>
+                            mkt.setCommercialSettings(allowChangeInvDate: v),
+                      ),
+                      FilterChip(
+                        selected: mkt.allowChangeBlDate,
+                        label: const Text('Autoriser changement Date BL'),
+                        onSelected: (v) =>
+                            mkt.setCommercialSettings(allowChangeBlDt: v),
+                      ),
+                      FilterChip(
+                        selected: mkt.allowChangePaymentDate,
+                        label: const Text('Autoriser changement Date Règlement'),
+                        onSelected: (v) =>
+                            mkt.setCommercialSettings(allowChangePayDate: v),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 18),
+                  const Text(
+                    'Affichage du Solde Client (411) sur les impressions A4 :',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      FilterChip(
+                        selected: mkt.printClientBalanceOnBl,
+                        label: const Text('Imprimer Solde Client dans BL'),
+                        onSelected: (v) =>
+                            mkt.setCommercialSettings(printBalBl: v),
+                      ),
+                      FilterChip(
+                        selected: mkt.printClientBalanceOnInvoice,
+                        label: const Text('Imprimer Solde Client dans Facture'),
+                        onSelected: (v) =>
+                            mkt.setCommercialSettings(printBalInvoice: v),
+                      ),
+                      FilterChip(
+                        selected: mkt.printClientBalanceOnReceipt,
+                        label: const Text(
+                            'Imprimer Solde Client dans Reçu Paiement'),
+                        onSelected: (v) =>
+                            mkt.setCommercialSettings(printBalReceipt: v),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+
+              // 2. SÉCURITÉ STOCK, MARGES & TRÉSORERIE
+              sectionCard(
+                icon: Icons.shield_rounded,
+                accent: const Color(0xFFDC2626),
+                title: '2. Sécurité Stock, Alertes Perte/Marge & Trésorerie',
+                subtitle:
+                    'Verrous anti-stock négatif, contrôle des décaissements et protection de marge à la vente',
+                children: [
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.blockZeroNegativeStockSale,
+                    onChanged: (v) => mkt.setBlockZeroNegativeStockSale(v),
+                    title: const Text(
+                      'Interdire la vente si Stock ≤ 0 (Stock négatif bloqué en caisse)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.blockNegativeTreasuryPayout,
+                    onChanged: (v) => mkt.setBlockNegativeTreasuryPayout(v),
+                    title: const Text(
+                      'Interdire tout décaissement si le compte Trésorerie est insuffisant (≤ 0)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                  ),
+                  const Divider(height: 18),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.alertLossOnSale,
+                    onChanged: (v) => mkt.setCommercialSettings(alertLoss: v),
+                    title: const Text(
+                      'Activer alerte vente à perte (Prix de vente < Coût PMP)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SwitchListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: mkt.alertLowMarginOnSale,
+                          onChanged: (v) =>
+                              mkt.setCommercialSettings(alertLowMargin: v),
+                          title: const Text(
+                            'Activer alerte marge faible à la vente',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 13),
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 110,
+                        child: TextField(
+                          controller: _lowMarginCtrl,
+                          keyboardType: TextInputType.number,
+                          onSubmitted: (_) => _saveNumericSettings(),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: 'Seuil (%)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.blockSaleAtLossOrLowMargin,
+                    onChanged: (v) =>
+                        mkt.setCommercialSettings(blockAtLossOrLowMargin: v),
+                    title: const Text(
+                      'Interdire strictement la vente si à perte ou marge faible',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13,
+                        color: Color(0xFFDC2626),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              // 3. PARC POSTES, BORNES, TABLETTES & RÉSEAU
+              sectionCard(
+                icon: Icons.hub_rounded,
+                accent: const Color(0xFF7C3AED),
+                title:
+                    '3. Postes, Bornes Self-Checkout, Tablettes Mobiles, Afficheurs & Réseau',
+                subtitle:
+                    'Statut en ligne, Caisses C1/C2, Compta C3, Back-Office C4, Tablettes Encaissement et Démarrage Auto',
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: p.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Text(activeTerm.roleEmoji,
+                            style: const TextStyle(fontSize: 24)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Poste actif : ${activeTerm.code} · ${activeTerm.name}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13.5,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                '${activeTerm.roleLabel} · ${activeTerm.liveStatusLabel} · ${activeTerm.networkModeLabel} (${activeTerm.ipOrHost})',
+                                style: TextStyle(
+                                    fontSize: 11.5, color: p.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        FilledButton.icon(
+                          onPressed: () async {
+                            await showPosTerminalSelectorDialog(
+                                context, widget.store);
+                            if (mounted) setState(() {});
+                          },
+                          icon: const Icon(Icons.hub_rounded, size: 17),
+                          label: const Text('Gérer les Postes & Réseau'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.isAutoStartLockedOnThisDevice,
+                    onChanged: (v) => mkt.setAutoStartLockForThisDevice(v),
+                    title: const Text(
+                      '🔒 Verrouiller le Démarrage Auto sur cet appareil',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Ouvre automatiquement l’écran dédié de ce poste (Caisse, Borne, Afficheur Prix, Compta ou Réception) à chaque lancement.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

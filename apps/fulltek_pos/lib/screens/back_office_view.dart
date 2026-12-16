@@ -5,6 +5,7 @@ import '../models/backoffice_models.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/backoffice_drafts.dart';
+import '../services/document_barcode_helper.dart';
 import '../services/export_helper.dart';
 import '../services/local_storage.dart';
 import '../services/stock_families_store.dart';
@@ -21,6 +22,7 @@ import 'accounting_suite_panel.dart';
 import 'closing_z_view.dart';
 import 'consumables_control_view.dart';
 import 'delivery_drivers_view.dart';
+import 'general_settings_hub_view.dart';
 import 'market_catalog_view.dart';
 import 'menu_stock_view.dart';
 import 'multi_depot_panel.dart';
@@ -464,6 +466,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             view: _buildTreasuryAndClosings(store, p),
           ),
           // 5. PARAMÈTRES & ÉQUIPE
+          (
+            id: 'general_settings',
+            categoryKey: 'settings',
+            label: tr('Paramétrage Général & Gouvernance',
+                'الإعدادات العامة والحوكمة', 'General Settings & Governance'),
+            icon: Icons.tune_rounded,
+            permission: PosPermission.boProfilesUsers,
+            view: GeneralSettingsHubView(store: store),
+          ),
           (
             id: 'printers',
             categoryKey: 'settings',
@@ -2493,6 +2504,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     <div class="sig-col">Réceptionnaire / Magasinier (${esc.convert(store.tenantName)})</div>
     <div class="sig-col">Fournisseur / Livreur (${esc.convert(pur.supplierName)})</div>
   </div>
+  ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: pur.docNumber, docType: 'BON DE RÉCEPTION / ACHAT', storeName: store.tenantName, totalMru: pur.totalTtcMru)}
 </div>''';
     }
 
@@ -8807,6 +8819,7 @@ $words.
       <td style="width:50%;text-align:center;"><b>Bon pour accord / Réception Client</b><br/><br/><br/>___________________</td>
     </tr>
   </table>
+  ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: inv.docNumber, docType: docTitle, storeName: store.tenantName, totalMru: inv.totalTtcMru)}
 </div>''';
     }
 
