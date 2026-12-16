@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../models/market_models.dart';
@@ -623,11 +624,24 @@ class MarketStore extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
-  void _save({bool immediateCloud = false}) {
+  Timer? _localSaveTimer;
+
+  void _flushLocalSaveNow() {
+    _localSaveTimer?.cancel();
+    _localSaveTimer = null;
     try {
       localStorageWrite(_storageKey, jsonEncode(exportSnapshot()));
       _saveKioskTickets();
     } catch (_) {}
+  }
+
+  void _save({bool immediateCloud = false}) {
+    // Sauvegarde locale non-bloquante (coalescée sur 250ms) pour garder l'UI 100% fluide
+    _localSaveTimer?.cancel();
+    _localSaveTimer = Timer(
+      Duration(milliseconds: immediateCloud ? 60 : 250),
+      _flushLocalSaveNow,
+    );
     if (!_suppressCloudNotify) {
       if (immediateCloud && onImmediateCloudChange != null) {
         onImmediateCloudChange!.call();

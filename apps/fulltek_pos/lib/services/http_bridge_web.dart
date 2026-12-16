@@ -13,15 +13,28 @@ Future<HttpBridgeResponse> httpBridgeRequest(
   String url, {
   Map<String, String>? headers,
   String? body,
+  int? timeoutMs,
 }) {
   final completer = Completer<HttpBridgeResponse>();
   final req = html.HttpRequest();
   req.open(method, url);
+  // Timeout court obligatoire pour éviter de saturer le navigateur sur connexion mobile faible
+  final isLocal = url.contains('127.0.0.1') || url.contains('localhost');
+  req.timeout = timeoutMs ?? (isLocal ? 2000 : 8000);
   headers?.forEach((k, v) => req.setRequestHeader(k, v));
   req.onLoadEnd.listen((_) {
-    completer.complete(
-      HttpBridgeResponse(req.status ?? 0, req.responseText ?? ''),
-    );
+    if (!completer.isCompleted) {
+      completer.complete(
+        HttpBridgeResponse(req.status ?? 0, req.responseText ?? ''),
+      );
+    }
+  });
+  req.onTimeout.listen((_) {
+    if (!completer.isCompleted) {
+      completer.completeError(
+        TimeoutException('Timeout (${req.timeout}ms) calling $url'),
+      );
+    }
   });
   req.onError.listen((_) {
     if (!completer.isCompleted) {

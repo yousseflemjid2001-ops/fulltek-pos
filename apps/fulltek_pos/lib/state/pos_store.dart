@@ -387,7 +387,19 @@ class PosStore extends ChangeNotifier {
     }
   }
 
-  void _scheduleMarketCloudPush() {
+  int _marketCloudFailures = 0;
+  int _lastMarketSyncLatencyMs = 0;
+
+  Duration _adaptiveMarketSyncDelay({bool immediate = false}) {
+    if (_marketCloudFailures >= 3) return const Duration(seconds: 25);
+    if (_marketCloudFailures >= 1) return const Duration(seconds: 12);
+    if (_lastMarketSyncLatencyMs > 2500) return const Duration(seconds: 8);
+    return immediate
+        ? const Duration(milliseconds: 450)
+        : const Duration(milliseconds: 1800);
+  }
+
+  void _scheduleMarketCloudPush({bool immediate = false}) {
     if (!_enablePersistence) return;
     final jwt = cloudJwtToken;
     if (jwt == null || jwt.isEmpty || accountOffline) return;
@@ -397,7 +409,7 @@ class PosStore extends ChangeNotifier {
     }
     _marketCloudPushDebounce?.cancel();
     _marketCloudPushDebounce = Timer(
-      const Duration(milliseconds: 1200),
+      _adaptiveMarketSyncDelay(immediate: immediate),
       () => pushMarketCloudState(),
     );
   }
@@ -415,7 +427,16 @@ class PosStore extends ChangeNotifier {
       return false;
     }
     _marketCloudSyncInFlight = true;
+    final sw = Stopwatch()..start();
     try {
+      // Laisser la frame UI se terminer avant l'encodage JSON pour éviter tout freeze
+      await Future<void>.delayed(Duration.zero);
+      final encodedBody = jsonEncode({
+        'deviceId': sessionDeviceId,
+        'terminalName': posTerminalName,
+        'payload': market.exportSnapshot(),
+      });
+      await Future<void>.delayed(Duration.zero);
       final res = await _httpRequest(
         'POST',
         '$apiBaseUrl/api/pos/market/state',
@@ -423,20 +444,27 @@ class PosStore extends ChangeNotifier {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer $jwt',
         },
-        body: jsonEncode({
-          'deviceId': sessionDeviceId,
-          'terminalName': posTerminalName,
-          'payload': market.exportSnapshot(),
-        }),
+        body: encodedBody,
       );
-      return res.statusCode >= 200 && res.statusCode < 300;
+      sw.stop();
+      _lastMarketSyncLatencyMs = sw.elapsedMilliseconds;
+      final ok = res.statusCode >= 200 && res.statusCode < 300;
+      if (ok) {
+        _marketCloudFailures = 0;
+      } else {
+        _marketCloudFailures = (_marketCloudFailures + 1).clamp(0, 6);
+      }
+      return ok;
     } catch (_) {
+      sw.stop();
+      _lastMarketSyncLatencyMs = sw.elapsedMilliseconds;
+      _marketCloudFailures = (_marketCloudFailures + 1).clamp(0, 6);
       return false;
     } finally {
       _marketCloudSyncInFlight = false;
       if (_marketCloudSyncPending) {
         _marketCloudSyncPending = false;
-        Future.microtask(pushMarketCloudState);
+        _scheduleMarketCloudPush(immediate: false);
       }
     }
   }
@@ -625,10 +653,7 @@ class PosStore extends ChangeNotifier {
       : _httpRequest = httpRequest ?? httpBridgeRequest,
         _enablePersistence = enablePersistence ?? (kIsWeb || kOfflineOnlyMode) {
     market.onLocalChange = _scheduleMarketCloudPush;
-    market.onImmediateCloudChange = () {
-      _marketCloudPushDebounce?.cancel();
-      Future.microtask(pushMarketCloudState);
-    };
+    market.onImmediateCloudChange = () => _scheduleMarketCloudPush(immediate: true);
     _initSystemProfiles();
     deliveryZones = List<DeliveryZone>.from(DeliveryZone.nouakchottPresets);
     if (_enablePersistence) {
