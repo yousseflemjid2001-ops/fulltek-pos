@@ -36,8 +36,13 @@ class _LedgerLine {
 /// - Export Excel (CSV UTF-8) & Relevé / État PDF A4 imprimable
 class TiersAccountsView extends StatefulWidget {
   final PosStore store;
+  final VoidCallback? onOpenCompensation;
 
-  const TiersAccountsView({super.key, required this.store});
+  const TiersAccountsView({
+    super.key,
+    required this.store,
+    this.onOpenCompensation,
+  });
 
   @override
   State<TiersAccountsView> createState() => _TiersAccountsViewState();
@@ -1383,6 +1388,15 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                     ),
                   ),
                 ),
+                if (widget.onOpenCompensation != null)
+                  FilledButton.tonalIcon(
+                    onPressed: widget.onOpenCompensation,
+                    icon: const Icon(Icons.balance_rounded, size: 17),
+                    label: const Text(
+                      '⚖️ Compensation 411 ↔ 401',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
                 DropdownButton<String>(
                   value: _balanceFilter,
                   underline: const SizedBox.shrink(),

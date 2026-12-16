@@ -443,7 +443,11 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                 ),
                 Expanded(
                   child: _financeSubTab == 0
-                      ? TiersAccountsView(store: store)
+                      ? TiersAccountsView(
+                          store: store,
+                          onOpenCompensation: () =>
+                              _openHybridCompensationDialog(store),
+                        )
                       : PayrollHrView(store: store),
                 ),
               ],
@@ -1618,11 +1622,6 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     );
                   }),
                   OutlinedButton.icon(
-                    onPressed: () => _openHybridCompensationDialog(store),
-                    icon: const Icon(Icons.balance_rounded, size: 17),
-                    label: const Text('⚖️ Compensation 411 ↔ 401'),
-                  ),
-                  OutlinedButton.icon(
                     onPressed: () => _openSupplierOrderDialog(store),
                     icon: const Icon(Icons.assignment_outlined, size: 17),
                     label: const Text('Bon de Commande'),
@@ -2051,13 +2050,36 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                 },
               ),
               SizedBox(
-                width: 210,
+                width: 270,
                 height: 36,
                 child: TextField(
                   onChanged: (v) => setState(() => _purSearchQuery = v),
+                  onSubmitted: (raw) {
+                    final code = raw.trim().toUpperCase();
+                    if (code.isEmpty) return;
+                    RestoPurchase? hit;
+                    for (final pur in store.restoPurchases) {
+                      if (pur.docNumber.trim().toUpperCase() == code) {
+                        hit = pur;
+                        break;
+                      }
+                    }
+                    hit ??= filtered.length == 1 ? filtered.first : null;
+                    if (hit != null) {
+                      _showA4PurchasePreview(store, hit);
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                              'Pièce d’achat / BR « $code » introuvable.'),
+                        ),
+                      );
+                    }
+                  },
                   decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search, size: 17),
-                    hintText: 'Fournisseur, N°, article...',
+                    prefixIcon: Icon(Icons.qr_code_scanner_rounded,
+                        size: 17, color: Color(0xFF0EA5E9)),
+                    hintText: 'Scanner Code-Barres / N° / Fournisseur...',
                     isDense: true,
                     contentPadding:
                         EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -3647,13 +3669,49 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                   },
                 ),
                 SizedBox(
-                  width: 210,
+                  width: 270,
                   height: 36,
                   child: TextField(
                     onChanged: (v) => setState(() => _invSearchQuery = v),
+                    onSubmitted: (raw) {
+                      final code = raw.trim().toUpperCase();
+                      if (code.isEmpty) return;
+                      RestoB2bInvoice? hit;
+                      for (final inv in store.restoInvoices) {
+                        if (inv.docNumber.trim().toUpperCase() == code) {
+                          hit = inv;
+                          break;
+                        }
+                      }
+                      hit ??= () {
+                        final matches = store.restoInvoices
+                            .where((inv) =>
+                                inv.docNumber
+                                    .trim()
+                                    .toUpperCase()
+                                    .contains(code) ||
+                                inv.clientName
+                                    .trim()
+                                    .toUpperCase()
+                                    .contains(code))
+                            .toList();
+                        return matches.length == 1 ? matches.first : null;
+                      }();
+                      if (hit != null) {
+                        _showA4InvoicePreview(store, hit);
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content:
+                                Text('Document « $code » introuvable.'),
+                          ),
+                        );
+                      }
+                    },
                     decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search, size: 17),
-                      hintText: 'Client, N°, article...',
+                      prefixIcon: Icon(Icons.qr_code_scanner_rounded,
+                          size: 17, color: Color(0xFF0EA5E9)),
+                      hintText: 'Scanner Code-Barres / N° / Client...',
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                       border: OutlineInputBorder(),
