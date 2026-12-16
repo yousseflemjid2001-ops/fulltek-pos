@@ -3869,71 +3869,28 @@ class _MarketPosViewState extends State<MarketPosView> {
       return;
     }
 
-    await widget.store.sendDirectPrintJob(
+    final bridgeErr = await widget.store.sendDirectPrintJob(
       stationKey: 'CAISSE',
       text: receiptText,
       openDrawerOverride: hasCashPayment ? null : false,
     );
+    // Si le pont d'impression silencieuse (Print Bridge) n'est pas actif sur ce poste,
+    // impression directe 80mm sans fenêtre intermédiaire bloquante.
+    if (bridgeErr != null) {
+      printThermal80mm(
+        'Ticket $ticketNo',
+        receiptText,
+        logoDataUrl: widget.store.receiptLogoDataUrl,
+        logoPosition: widget.store.receiptLogoPosition,
+        includeBarcodeQr: _mkt.printBarcodeQrOnThermalTicket,
+      );
+    }
 
     if (!mounted) return;
-    final p = FullTekThemes.paletteOf(context);
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: p.surface,
-        title: Row(
-          children: [
-            Icon(Icons.check_circle_rounded, color: p.success),
-            const SizedBox(width: 8),
-            Text('Ticket $ticketNo encaissé (${total.toStringAsFixed(0)} MRU)'),
-          ],
-        ),
-        content: SizedBox(
-          width: 380,
-          child: SingleChildScrollView(
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: p.surfaceAlt,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: p.border),
-              ),
-              child: SelectableText(
-                receiptText,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  height: 1.35,
-                ),
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          OutlinedButton.icon(
-            onPressed: () {
-              printThermal80mm(
-                'Ticket $ticketNo',
-                receiptText,
-                logoDataUrl: widget.store.receiptLogoDataUrl,
-                logoPosition: widget.store.receiptLogoPosition,
-                includeBarcodeQr: _mkt.printBarcodeQrOnThermalTicket,
-              );
-            },
-            icon: const Icon(Icons.print_rounded, size: 17),
-            label: Text(
-              _mkt.printBarcodeQrOnThermalTicket
-                  ? 'Imprimer 80mm (+Code-Barres/QR)'
-                  : 'Imprimer 80mm',
-            ),
-          ),
-          FilledButton(
-            autofocus: true,
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Client suivant (Entrée)'),
-          ),
-        ],
-      ),
+    _toast(
+      '✅ Ticket $ticketNo encaissé (${total.toStringAsFixed(0)} MRU)'
+      '${changeDue > 0 ? ' · Rendu ${changeDue.toStringAsFixed(0)} MRU' : ''}'
+      ' · Prêt pour le client suivant (Ctrl+P : réimprimer)',
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scanFocus.requestFocus();
