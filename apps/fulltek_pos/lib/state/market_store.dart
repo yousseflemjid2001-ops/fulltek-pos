@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../models/market_models.dart';
+import '../services/document_barcode_helper.dart';
 import '../services/local_storage.dart';
 
 /// Dedicated Full·Tek Market MDM Store (Étape 1: Taxonomy/Brands/VAT + Étape 2: Product Master Data).
@@ -33,6 +34,17 @@ class MarketStore extends ChangeNotifier {
   bool printClientBalanceOnBl = false;
   bool printClientBalanceOnInvoice = false;
   bool printClientBalanceOnReceipt = false;
+  // Paramétrage Gouvernance Facturation, Numérotation & Calculette Dimensions
+  int initialQuoteNumber = 1;
+  int initialBlNumber = 1001;
+  int initialInvoiceNumber = 1001;
+  bool allowChangeInvoiceNumber = false;
+  bool allowChangeInvoiceDate = false;
+  bool allowChangeBlDate = true;
+  bool allowChangePaymentDate = false;
+  bool enableDuplicateArticleCheck = true;
+  bool enableDimensionCalculator = false;
+  bool enableBarcodeDocAccess = true;
   final Set<String> pendingPriceLabelArticleIds = {};
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
@@ -425,6 +437,22 @@ class MarketStore extends ChangeNotifier {
     printClientBalanceOnBl = m['printClientBalanceOnBl'] == true;
     printClientBalanceOnInvoice = m['printClientBalanceOnInvoice'] == true;
     printClientBalanceOnReceipt = m['printClientBalanceOnReceipt'] == true;
+    if (m['initialQuoteNumber'] is num) {
+      initialQuoteNumber = (m['initialQuoteNumber'] as num).toInt().clamp(1, 999999);
+    }
+    if (m['initialBlNumber'] is num) {
+      initialBlNumber = (m['initialBlNumber'] as num).toInt().clamp(1, 999999);
+    }
+    if (m['initialInvoiceNumber'] is num) {
+      initialInvoiceNumber = (m['initialInvoiceNumber'] as num).toInt().clamp(1, 999999);
+    }
+    allowChangeInvoiceNumber = m['allowChangeInvoiceNumber'] == true;
+    allowChangeInvoiceDate = m['allowChangeInvoiceDate'] == true;
+    allowChangeBlDate = m['allowChangeBlDate'] != false;
+    allowChangePaymentDate = m['allowChangePaymentDate'] == true;
+    enableDuplicateArticleCheck = m['enableDuplicateArticleCheck'] != false;
+    enableDimensionCalculator = m['enableDimensionCalculator'] == true;
+    enableBarcodeDocAccess = m['enableBarcodeDocAccess'] != false;
     final drList = m['draftOrders'];
     if (drList is List) {
       draftOrders
@@ -491,6 +519,16 @@ class MarketStore extends ChangeNotifier {
         'printClientBalanceOnBl': printClientBalanceOnBl,
         'printClientBalanceOnInvoice': printClientBalanceOnInvoice,
         'printClientBalanceOnReceipt': printClientBalanceOnReceipt,
+        'initialQuoteNumber': initialQuoteNumber,
+        'initialBlNumber': initialBlNumber,
+        'initialInvoiceNumber': initialInvoiceNumber,
+        'allowChangeInvoiceNumber': allowChangeInvoiceNumber,
+        'allowChangeInvoiceDate': allowChangeInvoiceDate,
+        'allowChangeBlDate': allowChangeBlDate,
+        'allowChangePaymentDate': allowChangePaymentDate,
+        'enableDuplicateArticleCheck': enableDuplicateArticleCheck,
+        'enableDimensionCalculator': enableDimensionCalculator,
+        'enableBarcodeDocAccess': enableBarcodeDocAccess,
         'draftOrders': draftOrders.take(200).map((e) => e.toJson()).toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
@@ -1958,7 +1996,13 @@ class MarketStore extends ChangeNotifier {
       <div style="font-size:12px;color:#334155;">Responsable magasin : ...............................................</div>
     </div>
   </div>
-  <div style="margin-top:18px;padding-top:8px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:11px;color:#64748b;">
+  ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(
+    docNumber: inv.id,
+    docType: 'BPP',
+    storeName: storeName,
+    totalMru: totVal,
+  )}
+  <div style="margin-top:14px;padding-top:8px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:11px;color:#64748b;">
     <span>Fait par ${inv.staffName.isEmpty ? 'Full·Tek Market' : inv.staffName}</span>
     <span>Imprimé le $dateStr · Full·Tek Market POS &amp; ERP</span>
   </div>
@@ -1999,6 +2043,16 @@ class MarketStore extends ChangeNotifier {
     bool? printBalBl,
     bool? printBalInvoice,
     bool? printBalReceipt,
+    int? initQuoteNum,
+    int? initBlNum,
+    int? initInvoiceNum,
+    bool? allowChangeInvNum,
+    bool? allowChangeInvDate,
+    bool? allowChangeBlDt,
+    bool? allowChangePayDate,
+    bool? dupArticleCheck,
+    bool? dimCalc,
+    bool? barcodeDocAccess,
   }) {
     if (alertLoss != null) alertLossOnSale = alertLoss;
     if (alertLowMargin != null) alertLowMarginOnSale = alertLowMargin;
@@ -2011,6 +2065,20 @@ class MarketStore extends ChangeNotifier {
     if (printBalBl != null) printClientBalanceOnBl = printBalBl;
     if (printBalInvoice != null) printClientBalanceOnInvoice = printBalInvoice;
     if (printBalReceipt != null) printClientBalanceOnReceipt = printBalReceipt;
+    if (initQuoteNum != null && initQuoteNum >= 1) {
+      initialQuoteNumber = initQuoteNum;
+    }
+    if (initBlNum != null && initBlNum >= 1) initialBlNumber = initBlNum;
+    if (initInvoiceNum != null && initInvoiceNum >= 1) {
+      initialInvoiceNumber = initInvoiceNum;
+    }
+    if (allowChangeInvNum != null) allowChangeInvoiceNumber = allowChangeInvNum;
+    if (allowChangeInvDate != null) allowChangeInvoiceDate = allowChangeInvDate;
+    if (allowChangeBlDt != null) allowChangeBlDate = allowChangeBlDt;
+    if (allowChangePayDate != null) allowChangePaymentDate = allowChangePayDate;
+    if (dupArticleCheck != null) enableDuplicateArticleCheck = dupArticleCheck;
+    if (dimCalc != null) enableDimensionCalculator = dimCalc;
+    if (barcodeDocAccess != null) enableBarcodeDocAccess = barcodeDocAccess;
     _save(immediateCloud: true);
     notifyListeners();
   }
@@ -2044,9 +2112,10 @@ class MarketStore extends ChangeNotifier {
     required List<MarketDraftOrderLine> lines,
     String note = '',
     String staffName = 'Gérant',
+    DateTime? docDate,
   }) {
     final now = DateTime.now();
-    final docNo = 'BL-${(1001 + draftOrders.length).toString()}';
+    final docNo = 'BL-${(initialBlNumber + draftOrders.length).toString()}';
     final draft = MarketDraftOrder(
       id: 'draft-${now.microsecondsSinceEpoch}',
       docNumber: docNo,
@@ -2056,7 +2125,7 @@ class MarketStore extends ChangeNotifier {
       status: 'OPEN',
       note: note.trim(),
       staffName: staffName,
-      createdAt: now,
+      createdAt: (allowChangeBlDate && docDate != null) ? docDate : now,
       lines: lines,
     );
     draftOrders.insert(0, draft);
@@ -2186,7 +2255,13 @@ class MarketStore extends ChangeNotifier {
       <div style="font-size:11.5px;font-weight:800;color:#475569;">Cachet &amp; Signature Magasin :</div>
     </div>
   </div>
-  <div style="margin-top:16px;padding-top:8px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:11px;color:#64748b;">
+  ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(
+    docNumber: d.docNumber,
+    docType: d.isValidated ? 'FACTURE' : 'BL',
+    storeName: storeName,
+    totalMru: effectivePrices ? d.totalMru : null,
+  )}
+  <div style="margin-top:14px;padding-top:8px;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;font-size:11px;color:#64748b;">
     <span>Établi par : ${d.staffName.isEmpty ? 'Full·Tek Market' : d.staffName}</span>
     <span>Full·Tek Market POS &amp; ERP</span>
   </div>

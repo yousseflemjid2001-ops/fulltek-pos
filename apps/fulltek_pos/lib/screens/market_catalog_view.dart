@@ -784,15 +784,240 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final noteCtrl = TextEditingController();
     final qtyCtrl = TextEditingController(text: '1');
     final unitPriceCtrl = TextEditingController(text: '');
+    final docScanCtrl = TextEditingController();
+    final initBlCtrl =
+        TextEditingController(text: _mkt.initialBlNumber.toString());
+    final initQuoteCtrl =
+        TextEditingController(text: _mkt.initialQuoteNumber.toString());
+    final initInvCtrl =
+        TextEditingController(text: _mkt.initialInvoiceNumber.toString());
     final lowMarginCtrl = TextEditingController(
       text: _mkt.lowMarginThresholdPercent.toStringAsFixed(0),
     );
+    String docScanQuery = '';
     String? selectedClientId =
         store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
     String? pickArtId;
     String validatePayMode = 'CREDIT_411';
     bool blShowPrices = true;
     final newLines = <MarketDraftOrderLine>[];
+
+    Future<void> openDimensionsCalculatorDialog(
+      BuildContext parentCtx,
+      void Function(void Function()) setParentDlg,
+    ) async {
+      String dimMode = 'M2'; // M2 | M3 | CARTON
+      final lCtrl = TextEditingController(text: '1');
+      final wCtrl = TextEditingController(text: '1');
+      final hCtrl = TextEditingController(text: '1');
+      final pcsCtrl = TextEditingController(text: '1');
+      final surfNeedCtrl = TextEditingController(text: '25');
+      final m2PerBoxCtrl = TextEditingController(text: '1.44');
+      bool roundFullBox = true;
+
+      final calcResult = await showDialog<double>(
+        context: parentCtx,
+        builder: (c2) => StatefulBuilder(
+          builder: (c2, setC) {
+            final l = double.tryParse(lCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+            final w = double.tryParse(wCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+            final h = double.tryParse(hCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+            final pcs = double.tryParse(pcsCtrl.text.trim().replaceAll(',', '.')) ?? 1;
+            final surfNeed =
+                double.tryParse(surfNeedCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+            final m2Box =
+                double.tryParse(m2PerBoxCtrl.text.trim().replaceAll(',', '.')) ?? 1;
+
+            double computedQty = 0;
+            String summary = '';
+            if (dimMode == 'M2') {
+              computedQty = l * w * pcs;
+              summary = 'Superficie calculée : ${computedQty.toStringAsFixed(2)} m²';
+            } else if (dimMode == 'M3') {
+              computedQty = l * w * h * pcs;
+              summary = 'Volume calculé : ${computedQty.toStringAsFixed(3)} m³';
+            } else {
+              final rawBoxes = m2Box > 0 ? (surfNeed / m2Box) : 0.0;
+              final boxes = roundFullBox ? rawBoxes.ceilToDouble() : rawBoxes;
+              final billedM2 = boxes * m2Box;
+              computedQty = boxes;
+              summary =
+                  '${boxes.toStringAsFixed(roundFullBox ? 0 : 2)} carton(s) · Surface facturée : ${billedM2.toStringAsFixed(2)} m²';
+            }
+
+            return AlertDialog(
+              backgroundColor: p.surface,
+              title: const Row(
+                children: [
+                  Icon(Icons.straighten_rounded, color: Color(0xFF0EA5E9)),
+                  SizedBox(width: 8),
+                  Text('Calculette Dimensions (m² / m³ / Carton)',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                ],
+              ),
+              content: SizedBox(
+                width: 430,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        ChoiceChip(
+                          selected: dimMode == 'M2',
+                          label: const Text('Superficie (m²)'),
+                          onSelected: (_) => setC(() => dimMode = 'M2'),
+                        ),
+                        ChoiceChip(
+                          selected: dimMode == 'M3',
+                          label: const Text('Volume (m³)'),
+                          onSelected: (_) => setC(() => dimMode = 'M3'),
+                        ),
+                        ChoiceChip(
+                          selected: dimMode == 'CARTON',
+                          label: const Text('Carrelage / Carton'),
+                          onSelected: (_) => setC(() => dimMode = 'CARTON'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (dimMode == 'M2' || dimMode == 'M3') ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: lCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(
+                                  isDense: true, labelText: 'Longueur (m)'),
+                              onChanged: (_) => setC(() {}),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: wCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(
+                                  isDense: true, labelText: 'Largeur (m)'),
+                              onChanged: (_) => setC(() {}),
+                            ),
+                          ),
+                          if (dimMode == 'M3') ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: hCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(decimal: true),
+                                decoration: const InputDecoration(
+                                    isDense: true, labelText: 'Hauteur (m)'),
+                                onChanged: (_) => setC(() {}),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 72,
+                            child: TextField(
+                              controller: pcsCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(
+                                  isDense: true, labelText: 'Nb pcs'),
+                              onChanged: (_) => setC(() {}),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: surfNeedCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(
+                                  isDense: true, labelText: 'Surface demandée (m²)'),
+                              onChanged: (_) => setC(() {}),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: m2PerBoxCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(decimal: true),
+                              decoration: const InputDecoration(
+                                  isDense: true, labelText: 'm² par Carton (ex: 1.44)'),
+                              onChanged: (_) => setC(() {}),
+                            ),
+                          ),
+                        ],
+                      ),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                            'Arrondir au carton entier (interdire vente au carreau près)',
+                            style: TextStyle(fontSize: 11.5)),
+                        value: roundFullBox,
+                        onChanged: (v) => setC(() => roundFullBox = v ?? true),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        summary,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                            color: Color(0xFF0284C7)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(c2).pop(),
+                  child: const Text('Annuler'),
+                ),
+                FilledButton(
+                  onPressed: computedQty <= 0
+                      ? null
+                      : () => Navigator.of(c2).pop(computedQty),
+                  child: const Text('Appliquer à Qté'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      lCtrl.dispose();
+      wCtrl.dispose();
+      hCtrl.dispose();
+      pcsCtrl.dispose();
+      surfNeedCtrl.dispose();
+      m2PerBoxCtrl.dispose();
+      if (calcResult != null && calcResult > 0) {
+        setParentDlg(() {
+          qtyCtrl.text = calcResult == calcResult.roundToDouble()
+              ? calcResult.toStringAsFixed(0)
+              : calcResult.toStringAsFixed(2);
+        });
+      }
+    }
 
     void printDraftA4(MarketDraftOrder d, {bool showPrices = true}) {
       final matchedClient = d.customerId.isNotEmpty
@@ -827,8 +1052,17 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
               !clients.any((c) => c.id == selectedClientId)) {
             selectedClientId = clients.isNotEmpty ? clients.first.id : null;
           }
-          final openDrafts = _mkt.openDraftOrders;
-          final validatedDrafts = _mkt.validatedDraftOrders;
+          final dq = docScanQuery.trim().toLowerCase();
+          final openDrafts = _mkt.openDraftOrders.where((d) {
+            if (dq.isEmpty) return true;
+            return d.docNumber.toLowerCase().contains(dq) ||
+                d.customerName.toLowerCase().contains(dq);
+          }).toList();
+          final validatedDrafts = _mkt.validatedDraftOrders.where((d) {
+            if (dq.isEmpty) return true;
+            return d.docNumber.toLowerCase().contains(dq) ||
+                d.customerName.toLowerCase().contains(dq);
+          }).toList();
 
           return AlertDialog(
             backgroundColor: p.surface,
@@ -1057,6 +1291,162 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   setDlg(() {});
                                 },
                               ),
+                              const Divider(height: 6),
+                              const Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Gouvernance Numérotation, Dates & Modules Pro :',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: initQuoteCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                          isDense: true,
+                                          labelText: 'N° init. Devis'),
+                                      onChanged: (s) {
+                                        final n = int.tryParse(s.trim());
+                                        if (n != null && n >= 1) {
+                                          _mkt.setCommercialSettings(
+                                              initQuoteNum: n);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: initBlCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                          isDense: true,
+                                          labelText: 'N° init. BL'),
+                                      onChanged: (s) {
+                                        final n = int.tryParse(s.trim());
+                                        if (n != null && n >= 1) {
+                                          _mkt.setCommercialSettings(
+                                              initBlNum: n);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: initInvCtrl,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                          isDense: true,
+                                          labelText: 'N° init. Facture'),
+                                      onChanged: (s) {
+                                        final n = int.tryParse(s.trim());
+                                        if (n != null && n >= 1) {
+                                          _mkt.setCommercialSettings(
+                                              initInvoiceNum: n);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Accès rapide par Code-Barres sur BL & Factures',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.enableBarcodeDocAccess,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      barcodeDocAccess: v ?? true);
+                                  setDlg(() {});
+                                },
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Activer contrôle de saisie des articles en double',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.enableDuplicateArticleCheck,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      dupArticleCheck: v ?? true);
+                                  setDlg(() {});
+                                },
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Activer Calculette Dimensions (m² / m³ / Carrelage Carton)',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.enableDimensionCalculator,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      dimCalc: v ?? false);
+                                  setDlg(() {});
+                                },
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Autoriser changement numéro facture (OFF recommandé)',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.allowChangeInvoiceNumber,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      allowChangeInvNum: v ?? false);
+                                  setDlg(() {});
+                                },
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Autoriser changement date facture',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.allowChangeInvoiceDate,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      allowChangeInvDate: v ?? false);
+                                  setDlg(() {});
+                                },
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Autoriser changement date BL',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.allowChangeBlDate,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      allowChangeBlDt: v ?? true);
+                                  setDlg(() {});
+                                },
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Autoriser changement date Règlement (OFF recommandé)',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.allowChangePaymentDate,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      allowChangePayDate: v ?? false);
+                                  setDlg(() {});
+                                },
+                              ),
                             ],
                           ),
                         ],
@@ -1236,6 +1626,19 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   ),
                                 ),
                               ),
+                              const SizedBox(width: 4),
+                              Tooltip(
+                                message:
+                                    'Calculette Dimensions (m² / m³ / Carrelage Carton)',
+                                child: IconButton.outlined(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.straighten_rounded,
+                                      size: 17, color: Color(0xFF0EA5E9)),
+                                  onPressed: () =>
+                                      openDimensionsCalculatorDialog(
+                                          ctx, setDlg),
+                                ),
+                              ),
                               const SizedBox(width: 6),
                               SizedBox(
                                 width: 88,
@@ -1270,14 +1673,34 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                           return;
                                         }
                                         setDlg(() {
-                                          newLines.add(MarketDraftOrderLine(
-                                            articleId: art.id,
-                                            sku: art.sku,
-                                            articleName: art.nameFr,
-                                            baseUnit: art.baseUnit,
-                                            qtyBase: q,
-                                            unitPriceMru: pu,
-                                          ));
+                                          final existingIdx = _mkt
+                                                  .enableDuplicateArticleCheck
+                                              ? newLines.indexWhere((l) =>
+                                                  l.articleId == art.id)
+                                              : -1;
+                                          if (existingIdx != -1) {
+                                            final prev = newLines[existingIdx];
+                                            newLines[existingIdx] =
+                                                MarketDraftOrderLine(
+                                              articleId: prev.articleId,
+                                              sku: prev.sku,
+                                              articleName: prev.articleName,
+                                              baseUnit: prev.baseUnit,
+                                              qtyBase: prev.qtyBase + q,
+                                              unitPriceMru: pu,
+                                            );
+                                            _toast(
+                                                'ℹ️ Doublon fusionné : ${art.nameFr} → Qté cumulée ${(prev.qtyBase + q).toStringAsFixed(0)} ${prev.baseUnit}');
+                                          } else {
+                                            newLines.add(MarketDraftOrderLine(
+                                              articleId: art.id,
+                                              sku: art.sku,
+                                              articleName: art.nameFr,
+                                              baseUnit: art.baseUnit,
+                                              qtyBase: q,
+                                              unitPriceMru: pu,
+                                            ));
+                                          }
                                           pickArtId = null;
                                           qtyCtrl.text = '1';
                                           unitPriceCtrl.clear();
@@ -1387,7 +1810,43 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
+                    if (_mkt.enableBarcodeDocAccess) ...[
+                      TextField(
+                        controller: docScanCtrl,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.qr_code_scanner_rounded,
+                              size: 18, color: Color(0xFF0EA5E9)),
+                          hintText:
+                              'Scanner Code-Barres BL / Facture (ex: BL-1002) ou filtrer par client...',
+                          suffixIcon: docScanQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear, size: 16),
+                                  onPressed: () {
+                                    docScanCtrl.clear();
+                                    setDlg(() => docScanQuery = '');
+                                  },
+                                )
+                              : null,
+                        ),
+                        onChanged: (v) => setDlg(() => docScanQuery = v),
+                        onSubmitted: (v) {
+                          final code = v.trim().toUpperCase();
+                          if (code.isEmpty) return;
+                          final hit = _mkt.draftOrders
+                              .where(
+                                  (d) => d.docNumber.toUpperCase() == code)
+                              .firstOrNull;
+                          if (hit != null) {
+                            printDraftA4(hit, showPrices: blShowPrices);
+                            _toast(
+                                '🔎 Document $code trouvé (${hit.customerName} · ${hit.totalMru.toStringAsFixed(0)} MRU)');
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     Row(
                       children: [
                         Expanded(
@@ -1641,6 +2100,10 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     noteCtrl.dispose();
     qtyCtrl.dispose();
     unitPriceCtrl.dispose();
+    docScanCtrl.dispose();
+    initBlCtrl.dispose();
+    initQuoteCtrl.dispose();
+    initInvCtrl.dispose();
     lowMarginCtrl.dispose();
   }
 

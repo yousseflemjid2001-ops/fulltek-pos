@@ -1,6 +1,7 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:convert';
 import 'dart:html' as html;
+import 'document_barcode_helper.dart';
 
 bool platformPrint80mm(
   String title,
@@ -24,6 +25,28 @@ bool platformPrint80mm(
     final fontSizeCss = isKitchenTicket ? '12.5px' : '11.5px';
     final fontWeightCss = isKitchenTicket ? '800' : '700';
     final lineHeightCss = isKitchenTicket ? '1.14' : '1.12';
+    // Auto Code-128B + QR Code d'identification sur chaque ticket 80mm (Resto & Market)
+    String barcodeBlock = '';
+    if (!isKitchenTicket) {
+      final m = RegExp(
+        r'(?:C\d+|MKT|FT|BL|FAC|DEV|BPP|BRN|BR|Z)-\d+',
+        caseSensitive: false,
+      ).firstMatch('$title\n$receiptText');
+      if (m != null) {
+        final docCode = m.group(0)!.toUpperCase();
+        final bar = DocumentBarcodeHelper.code128Svg(
+          docCode,
+          heightPx: 30,
+          moduleWidth: 1.15,
+        );
+        final qr = DocumentBarcodeHelper.documentQrBadgeSvg(
+          'FULLTEK|TICKET|$docCode',
+          sizePx: 44,
+        );
+        barcodeBlock =
+            '<div style="margin-top:6px;padding-top:5px;border-top:1px dashed #000;display:flex;flex-direction:column;align-items:center;gap:4px;">$bar$qr</div>';
+      }
+    }
     final docHtml = '''
 <!DOCTYPE html>
 <html lang="fr">
@@ -70,6 +93,7 @@ bool platformPrint80mm(
 <body onload="window.focus(); window.print();">
   $logoBlock
   <pre>$escapedBody</pre>
+  $barcodeBlock
 </body>
 </html>
 ''';
