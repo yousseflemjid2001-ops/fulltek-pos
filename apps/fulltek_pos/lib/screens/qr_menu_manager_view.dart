@@ -6,6 +6,7 @@ import '../services/qr_print_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/qr_code_widget.dart';
+import 'menu_ai_design_studio_view.dart';
 
 class QrMenuManagerView extends StatefulWidget {
   final PosStore store;
@@ -185,6 +186,12 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                         ),
                       ),
                       ChoiceChip(
+                        key: const Key('qr_tab_ai_studio'),
+                        selected: _tabIndex == 3,
+                        onSelected: (_) => setState(() => _tabIndex = 3),
+                        label: const Text('✨ Studio Design IA'),
+                      ),
+                      ChoiceChip(
                         key: const Key('qr_tab_settings'),
                         selected: _tabIndex == 2,
                         onSelected: (_) => setState(() => _tabIndex = 2),
@@ -219,7 +226,9 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                     ? _buildQrCodesTab(store, p)
                     : (_tabIndex == 1
                         ? _buildIncomingTab(store, p)
-                        : _buildSettingsTab(store, p)),
+                        : (_tabIndex == 3
+                            ? MenuAiDesignStudioView(store: store)
+                            : _buildSettingsTab(store, p))),
               ),
             ],
           ),

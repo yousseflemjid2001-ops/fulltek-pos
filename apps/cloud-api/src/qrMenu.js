@@ -96,6 +96,7 @@ function ensureQrMenuSchema(database) {
   addCol('pause_reason', "TEXT NOT NULL DEFAULT ''");
   addCol('auto_pause_offline_min', 'INTEGER NOT NULL DEFAULT 0');
   addCol('last_pos_heartbeat_at', "TEXT NOT NULL DEFAULT ''");
+  addCol('ai_design_json', "TEXT NOT NULL DEFAULT ''");
 }
 
 const _lastHeartbeatWriteMs = new Map();
@@ -147,6 +148,7 @@ function getOrCreateQrSettings(database, tenant) {
       posOfflineAutoPaused,
       effectiveAllowDelivery: allowDelivery && !posOfflineAutoPaused,
       effectiveAllowTakeaway: allowTakeaway && !posOfflineAutoPaused,
+      aiDesign: row.ai_design_json ? parseJsonSafe(row.ai_design_json, null) : null,
     };
   }
   const nowIso = new Date().toISOString();
@@ -171,6 +173,7 @@ function getOrCreateQrSettings(database, tenant) {
     posOfflineAutoPaused: false,
     effectiveAllowDelivery: true,
     effectiveAllowTakeaway: true,
+    aiDesign: null,
   };
 }
 
@@ -1188,6 +1191,36 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
           (menuData.tenant.city || 'Nouakchott') + (menuData.tenant.phone ? ' · ' + menuData.tenant.phone : '');
         if (menuData.settings?.welcomeFr) {
           document.getElementById('welcomeMsg').textContent = menuData.settings.welcomeFr;
+        }
+        // Application en direct du Design Menu IA personnalisé du restaurant
+        if (menuData.settings?.aiDesign && menuData.settings.aiDesign.enabled) {
+          const d = menuData.settings.aiDesign;
+          const root = document.documentElement;
+          root.setAttribute('data-theme', d.isDark === false ? 'light' : 'dark');
+          if (d.bgHex) root.style.setProperty('--bg', d.bgHex);
+          if (d.surfaceHex) {
+            root.style.setProperty('--surface', d.surfaceHex);
+            root.style.setProperty('--surface2', d.surfaceHex);
+            root.style.setProperty('--surface-alt', d.surfaceHex);
+          }
+          if (d.primaryHex) {
+            root.style.setProperty('--primary', d.primaryHex);
+            root.style.setProperty('--primary-2', d.primaryHex);
+          }
+          if (d.accentHex) root.style.setProperty('--gold', d.accentHex);
+          if (d.textHex) root.style.setProperty('--text', d.textHex);
+          if (d.mutedHex) root.style.setProperty('--muted', d.mutedHex);
+          if (d.bgHex && d.surfaceHex) {
+            root.style.setProperty(
+              '--bg-hero',
+              'linear-gradient(165deg, ' + d.surfaceHex + ' 0%, ' + d.bgHex + ' 100%)'
+            );
+          }
+          if (d.taglineFr && !menuData.settings?.welcomeFr) {
+            document.getElementById('welcomeMsg').textContent = lang === 'ar' ? (d.taglineAr || d.taglineFr) : d.taglineFr;
+          } else if (d.taglineFr) {
+            document.getElementById('welcomeMsg').textContent = lang === 'ar' ? (d.taglineAr || d.taglineFr) : d.taglineFr;
+          }
         }
         const zSel = document.getElementById('zoneSelect');
         zSel.innerHTML = (menuData.deliveryZones || []).map(z =>
@@ -2473,6 +2506,10 @@ async function handlePosQrRoute({
       b.autoPauseOfflineMin != null && Number.isFinite(Number(b.autoPauseOfflineMin))
         ? Math.max(0, Math.min(120, Math.round(Number(b.autoPauseOfflineMin))))
         : cur.autoPauseOfflineMin;
+    const aiDesignJson =
+      b.aiDesign !== undefined
+        ? (b.aiDesign ? JSON.stringify(b.aiDesign) : '')
+        : (cur.aiDesign ? JSON.stringify(cur.aiDesign) : '');
     const nowIso = new Date().toISOString();
 
     database
@@ -2481,8 +2518,8 @@ async function handlePosQrRoute({
           tenant_id, enabled, allow_ordering, require_pos_validation,
           whatsapp_number, welcome_fr, welcome_ar,
           allow_delivery, allow_takeaway, pause_reason, auto_pause_offline_min,
-          last_pos_heartbeat_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          last_pos_heartbeat_at, ai_design_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(tenant_id) DO UPDATE SET
           enabled = excluded.enabled,
           allow_ordering = excluded.allow_ordering,
@@ -2495,6 +2532,7 @@ async function handlePosQrRoute({
           pause_reason = excluded.pause_reason,
           auto_pause_offline_min = excluded.auto_pause_offline_min,
           last_pos_heartbeat_at = excluded.last_pos_heartbeat_at,
+          ai_design_json = excluded.ai_design_json,
           updated_at = excluded.updated_at
       `)
       .run(
@@ -2510,6 +2548,7 @@ async function handlePosQrRoute({
         pauseReason,
         autoPauseOfflineMin,
         nowIso,
+        aiDesignJson,
         nowIso
       );
 
@@ -2517,6 +2556,45 @@ async function handlePosQrRoute({
       ok: true,
       settings: getOrCreateQrSettings(database, currentTenant),
     });
+    return true;
+  }
+
+  // POST /api/pos/qr/ai-design — Génération IA du design Menu (Gemini si configuré)
+  if (req.method === 'POST' && pathname === '/api/pos/qr/ai-design') {
+    const b = (await readJsonBody(req, standardLimit)) || {};
+    const prompt = String(b.prompt || '').trim().slice(0, 500);
+    const restaurantName = String(b.restaurantName || currentTenant.name || 'Restaurant').trim();
+    const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
+    if (geminiKey && prompt) {
+      try {
+        const sys = `Tu es un directeur artistique spécialisé en design de menus de restaurants. Retourne UNIQUEMENT un objet JSON valide (sans markdown) avec les clés exactes : themeName, isDark (boolean), bgHex, surfaceHex, primaryHex, accentHex, textHex, mutedHex, fontStyle ("modern"|"editorial"|"arabic_gold"|"street"), layoutStyle ("grid_photos"|"classic_2col"|"compact_list"), cardRadius (10..24), taglineFr (max 80 chars), taglineAr (max 80 chars), badgeLabel (max 40 chars). Assure un excellent contraste lisible entre textHex et bgHex/surfaceHex.`;
+        const r = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `${sys}\nRestaurant: ${restaurantName}\nDemande client: ${prompt}` }] }],
+              generationConfig: { temperature: 0.7, responseMimeType: 'application/json' },
+            }),
+          }
+        );
+        if (r.ok) {
+          const data = await r.json();
+          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const parsed = parseJsonSafe(txt, null);
+          if (parsed && parsed.bgHex && parsed.primaryHex) {
+            sendJson(res, 200, {
+              ok: true,
+              source: 'gemini',
+              design: { ...parsed, enabled: true, prompt },
+            });
+            return true;
+          }
+        }
+      } catch (_) {}
+    }
+    sendJson(res, 200, { ok: true, source: 'local_fallback', design: null });
     return true;
   }
 

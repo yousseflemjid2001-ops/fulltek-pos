@@ -9,6 +9,7 @@ import '../services/catalog_mapper.dart';
 import '../services/customer_display_bridge.dart';
 import '../services/http_bridge.dart';
 import '../services/local_storage.dart';
+import '../services/menu_ai_design.dart';
 import '../services/receipt_formatter.dart';
 import 'market_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -14328,10 +14329,74 @@ TOTAL TEST :                     250 MRU
           qrWhatsappNumber = '${s['whatsappNumber'] ?? ''}';
           qrWelcomeFr = '${s['welcomeFr'] ?? qrWelcomeFr}';
           qrWelcomeAr = '${s['welcomeAr'] ?? qrWelcomeAr}';
+          if (s['aiDesign'] is Map) {
+            qrMenuAiDesign = MenuAiDesignConfig.fromJson(
+              Map<String, dynamic>.from(s['aiDesign'] as Map),
+            );
+            try {
+              localStorageWrite(
+                'fulltek_qr_ai_design_$tenantCode',
+                jsonEncode(qrMenuAiDesign.toJson()),
+              );
+            } catch (_) {}
+          }
           notifyListeners();
         }
       }
     } catch (_) {}
+  }
+
+  MenuAiDesignConfig qrMenuAiDesign = const MenuAiDesignConfig();
+
+  MenuAiDesignConfig loadLocalQrAiDesign() {
+    try {
+      final raw = localStorageRead('fulltek_qr_ai_design_$tenantCode');
+      if (raw != null && raw.trim().isNotEmpty) {
+        final map = jsonDecode(raw);
+        if (map is Map) {
+          qrMenuAiDesign =
+              MenuAiDesignConfig.fromJson(Map<String, dynamic>.from(map));
+        }
+      }
+    } catch (_) {}
+    return qrMenuAiDesign;
+  }
+
+  /// Génère un design de menu personnalisé via l'IA Cloud (Gemini si configuré)
+  /// avec repli instantané sur le moteur IA sémantique local.
+  Future<MenuAiDesignConfig> generateAiMenuDesign(String prompt) async {
+    final cleanPrompt = prompt.trim();
+    if (cloudJwtToken != null &&
+        cloudJwtToken!.isNotEmpty &&
+        !accountOffline &&
+        cleanPrompt.isNotEmpty) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/qr/ai-design',
+          headers: {
+            'Authorization': 'Bearer $cloudJwtToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'prompt': cleanPrompt,
+            'restaurantName': tenantName,
+          }),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(res.body);
+          if (data is Map && data['design'] is Map) {
+            return MenuAiDesignConfig.fromJson(
+              Map<String, dynamic>.from(data['design'] as Map),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+    return MenuAiDesignEngine.generateFromPrompt(
+      prompt: cleanPrompt,
+      restaurantName: tenantName.trim().isNotEmpty ? tenantName : 'Restaurant',
+    );
   }
 
   Future<bool> saveQrMenuSettings({
@@ -14345,6 +14410,7 @@ TOTAL TEST :                     250 MRU
     String? whatsappNumber,
     String? welcomeFr,
     String? welcomeAr,
+    MenuAiDesignConfig? aiDesign,
   }) async {
     if (enabled != null) qrMenuEnabled = enabled;
     if (allowOrdering != null) qrAllowOrdering = allowOrdering;
@@ -14360,6 +14426,15 @@ TOTAL TEST :                     250 MRU
     if (whatsappNumber != null) qrWhatsappNumber = whatsappNumber.trim();
     if (welcomeFr != null) qrWelcomeFr = welcomeFr.trim();
     if (welcomeAr != null) qrWelcomeAr = welcomeAr.trim();
+    if (aiDesign != null) {
+      qrMenuAiDesign = aiDesign;
+      try {
+        localStorageWrite(
+          'fulltek_qr_ai_design_$tenantCode',
+          jsonEncode(qrMenuAiDesign.toJson()),
+        );
+      } catch (_) {}
+    }
     notifyListeners();
 
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty) return true;
@@ -14382,6 +14457,7 @@ TOTAL TEST :                     250 MRU
           'whatsappNumber': qrWhatsappNumber,
           'welcomeFr': qrWelcomeFr,
           'welcomeAr': qrWelcomeAr,
+          'aiDesign': qrMenuAiDesign.toJson(),
         }),
       );
       return res.statusCode >= 200 && res.statusCode < 300;
