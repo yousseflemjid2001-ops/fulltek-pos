@@ -7,6 +7,7 @@ import '../services/receipt_formatter.dart';
 import '../services/web_printer.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import 'erp_reports_center_view.dart';
 
 /// Centre de Rapports, Statistiques Graphiques, Facturation Tickets & Journal d'Audit Pro
 /// Adapté des meilleurs standards caisse restauration (Aperçu split-screen, Mouchard couleur,
@@ -508,6 +509,12 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                     label: const Text('📊 Statistiques Graphiques'),
                   ),
                   ChoiceChip(
+                    key: const Key('reports_tab_erp_center'),
+                    selected: _tabIndex == 4,
+                    onSelected: (_) => setState(() => _tabIndex = 4),
+                    label: const Text('📑 Rapports ERP Complets (24)'),
+                  ),
+                  ChoiceChip(
                     key: const Key('reports_tab_export'),
                     selected: _tabIndex == 3,
                     onSelected: (_) => setState(() => _tabIndex = 3),
@@ -523,6 +530,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                   0 => _buildSalesOverviewTab(store, p),
                   1 => _buildAuditJournalTab(store, p),
                   2 => _buildGraphicalStatsTab(store, p),
+                  4 => ErpReportsCenterView(store: store),
                   _ => _buildExportReportsTab(store, p),
                 },
               ),
