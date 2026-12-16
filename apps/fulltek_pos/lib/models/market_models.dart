@@ -2199,6 +2199,7 @@ class MarketDraftOrder {
   double get totalMru => lines.fold<double>(0.0, (s, l) => s + l.lineTotalMru);
 
   MarketDraftOrder copyWith({
+    String? docNumber,
     String? status,
     String? paymentMode,
     DateTime? closedAt,
@@ -2207,7 +2208,7 @@ class MarketDraftOrder {
   }) =>
       MarketDraftOrder(
         id: id,
-        docNumber: docNumber,
+        docNumber: docNumber ?? this.docNumber,
         customerId: customerId,
         customerName: customerName,
         customerPhone: customerPhone,

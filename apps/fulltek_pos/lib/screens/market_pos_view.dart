@@ -7,6 +7,7 @@ import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/customer_display_bridge.dart';
 import '../services/receipt_formatter.dart';
+import '../services/web_printer.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -3909,6 +3910,23 @@ class _MarketPosViewState extends State<MarketPosView> {
           ),
         ),
         actions: [
+          OutlinedButton.icon(
+            onPressed: () {
+              printThermal80mm(
+                'Ticket $ticketNo',
+                receiptText,
+                logoDataUrl: widget.store.receiptLogoDataUrl,
+                logoPosition: widget.store.receiptLogoPosition,
+                includeBarcodeQr: _mkt.printBarcodeQrOnThermalTicket,
+              );
+            },
+            icon: const Icon(Icons.print_rounded, size: 17),
+            label: Text(
+              _mkt.printBarcodeQrOnThermalTicket
+                  ? 'Imprimer 80mm (+Code-Barres/QR)'
+                  : 'Imprimer 80mm',
+            ),
+          ),
           FilledButton(
             autofocus: true,
             onPressed: () => Navigator.of(ctx).pop(),
@@ -3941,7 +3959,8 @@ class _MarketPosViewState extends State<MarketPosView> {
     }
 
     String selectedReason = 'CASSE';
-    bool printBonA4 = true;
+    bool printTicket80mm = true;
+    bool printBonA4 = false;
     final searchCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     String searchQuery = '';
@@ -4048,10 +4067,21 @@ class _MarketPosViewState extends State<MarketPosView> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Checkbox(
+                                value: printTicket80mm,
+                                visualDensity: VisualDensity.compact,
+                                onChanged: (v) =>
+                                    setDlg(() => printTicket80mm = v ?? true),
+                              ),
+                              const Text('Ticket 80mm',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700)),
+                              const SizedBox(width: 6),
+                              Checkbox(
                                 value: printBonA4,
                                 visualDensity: VisualDensity.compact,
                                 onChanged: (v) =>
-                                    setDlg(() => printBonA4 = v ?? true),
+                                    setDlg(() => printBonA4 = v ?? false),
                               ),
                               const Text('Bon A4',
                                   style: TextStyle(
@@ -4347,6 +4377,49 @@ class _MarketPosViewState extends State<MarketPosView> {
         sourceDepot: 'CENTRAL',
         destDepot: 'CASSE ET AVARIES',
       );
+      if (printTicket80mm) {
+        final dt = DateTime.now();
+        final dateStr =
+            '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+        final sb = StringBuffer()
+          ..writeln(widget.store.tenantName.toUpperCase())
+          ..writeln('BON DE PASSAGE EN PERTE (80mm)')
+          ..writeln('====================================')
+          ..writeln('Ref    : ${invSession.id}')
+          ..writeln('Date   : $dateStr')
+          ..writeln('Motif  : $selectedReason')
+          ..writeln('Depot  : CENTRAL -> CASSE ET AVARIES')
+          ..writeln('Operat.: $staffName')
+          ..writeln('------------------------------------');
+        for (final l in lines) {
+          final qtyLoss = (l.expectedQtyBase - l.countedQtyBase).abs();
+          final lineCost = qtyLoss * l.unitCostMru;
+          sb.writeln(l.articleName);
+          sb.writeln(
+              '  -${qtyLoss.toStringAsFixed(qtyLoss == qtyLoss.roundToDouble() ? 0 : 2)} x ${l.unitCostMru.toStringAsFixed(0)} = ${lineCost.toStringAsFixed(0)} MRU');
+        }
+        sb
+          ..writeln('------------------------------------')
+          ..writeln('TOTAL PERTE PMP : ${totalPmpMru.toStringAsFixed(0)} MRU')
+          ..writeln('====================================');
+        if (noteText.isNotEmpty) {
+          sb.writeln('Note: $noteText');
+        }
+        sb.writeln('Signature Responsable : ____________');
+        final ticket80Text = sb.toString();
+        await widget.store.sendDirectPrintJob(
+          stationKey: 'CAISSE',
+          text: ticket80Text,
+          openDrawerOverride: false,
+        );
+        printThermal80mm(
+          'Perte ${invSession.id}',
+          ticket80Text,
+          logoDataUrl: widget.store.receiptLogoDataUrl,
+          logoPosition: widget.store.receiptLogoPosition,
+          includeBarcodeQr: _mkt.printBarcodeQrOnThermalTicket,
+        );
+      }
       if (printBonA4) {
         printReportA4Html(
           'Bon de Passage en Perte ${invSession.id}',

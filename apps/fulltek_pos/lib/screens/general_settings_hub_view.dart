@@ -196,7 +196,22 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                     ),
                     subtitle: const Text(
-                      'Chaque Facture, BL, Devis, Avoir, BR, Reçu et Ticket 80mm porte son Code-128 + QR Code d’identification.',
+                      'Chaque Facture A4, BL, Devis, Avoir, BR, Reçu et Bon de Perte porte son Code-128 + QR Code.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.printBarcodeQrOnThermalTicket,
+                    onChanged: (v) =>
+                        mkt.setCommercialSettings(printBarcodeQrThermal: v),
+                    title: const Text(
+                      'Imprimer Code-Barres & QR sur Tickets 80mm (Caisse Resto & Market)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Désactivez cette option si vous souhaitez économiser du papier thermique sur les tickets de caisse 80mm.',
                       style: TextStyle(fontSize: 11.5),
                     ),
                   ),

@@ -9,6 +9,7 @@ bool platformPrint80mm(
   String? logoDataUrl,
   String logoPosition = 'center',
   bool isKitchenTicket = false,
+  bool includeBarcodeQr = true,
 }) {
   try {
     final escapedTitle = const HtmlEscape().convert(title);
@@ -25,27 +26,28 @@ bool platformPrint80mm(
     final fontSizeCss = isKitchenTicket ? '12.5px' : '11.5px';
     final fontWeightCss = isKitchenTicket ? '800' : '700';
     final lineHeightCss = isKitchenTicket ? '1.14' : '1.12';
-    // Auto Code-128B + QR Code d'identification sur chaque ticket 80mm (Resto & Market)
+    // Auto Code-128B + QR Code compact sur chaque ticket 80mm (paramétrable ON/OFF pour économie papier)
     String barcodeBlock = '';
-    if (!isKitchenTicket) {
+    if (!isKitchenTicket && includeBarcodeQr) {
       final m = RegExp(
-        r'(?:C\d+|MKT|FT|BL|FAC|DEV|BPP|BRN|BR|Z)-\d+',
+        r'(?:[A-Z]{1,6}\d*-\d+|#\d+)',
         caseSensitive: false,
       ).firstMatch('$title\n$receiptText');
-      if (m != null) {
-        final docCode = m.group(0)!.toUpperCase();
-        final bar = DocumentBarcodeHelper.code128Svg(
-          docCode,
-          heightPx: 30,
-          moduleWidth: 1.15,
-        );
-        final qr = DocumentBarcodeHelper.documentQrBadgeSvg(
-          'FULLTEK|TICKET|$docCode',
-          sizePx: 44,
-        );
-        barcodeBlock =
-            '<div style="margin-top:6px;padding-top:5px;border-top:1px dashed #000;display:flex;flex-direction:column;align-items:center;gap:4px;">$bar$qr</div>';
-      }
+      final rawCode = m?.group(0) ??
+          RegExp(r'\b\d{4,10}\b').firstMatch('$title\n$receiptText')?.group(0) ??
+          'FT-TICKET';
+      final docCode = rawCode.replaceAll('#', 'T-').toUpperCase();
+      final bar = DocumentBarcodeHelper.code128Svg(
+        docCode,
+        heightPx: 26,
+        moduleWidth: 1.05,
+      );
+      final qr = DocumentBarcodeHelper.documentQrBadgeSvg(
+        'FULLTEK|TICKET|$docCode',
+        sizePx: 40,
+      );
+      barcodeBlock =
+          '<div style="margin-top:6px;padding-top:5px;border-top:1px dashed #000;display:flex;align-items:center;justify-content:space-between;gap:6px;"><div style="flex:1;overflow:hidden;">$bar</div>$qr</div>';
     }
     final docHtml = '''
 <!DOCTYPE html>

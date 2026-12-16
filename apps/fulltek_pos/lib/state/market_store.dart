@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/market_models.dart';
 import '../services/document_barcode_helper.dart';
 import '../services/local_storage.dart';
+import '../services/web_printer.dart';
 
 /// Dedicated Full·Tek Market MDM Store (Étape 1: Taxonomy/Brands/VAT + Étape 2: Product Master Data).
 class MarketStore extends ChangeNotifier {
@@ -45,6 +46,7 @@ class MarketStore extends ChangeNotifier {
   bool enableDuplicateArticleCheck = true;
   bool enableDimensionCalculator = false;
   bool enableBarcodeDocAccess = true;
+  bool printBarcodeQrOnThermalTicket = true;
   final Set<String> pendingPriceLabelArticleIds = {};
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
@@ -523,6 +525,8 @@ class MarketStore extends ChangeNotifier {
     enableDuplicateArticleCheck = m['enableDuplicateArticleCheck'] != false;
     enableDimensionCalculator = m['enableDimensionCalculator'] == true;
     enableBarcodeDocAccess = m['enableBarcodeDocAccess'] != false;
+    printBarcodeQrOnThermalTicket = m['printBarcodeQrOnThermalTicket'] != false;
+    globalThermalBarcodeQrEnabled = printBarcodeQrOnThermalTicket;
     final drList = m['draftOrders'];
     if (drList is List) {
       draftOrders
@@ -599,6 +603,7 @@ class MarketStore extends ChangeNotifier {
         'enableDuplicateArticleCheck': enableDuplicateArticleCheck,
         'enableDimensionCalculator': enableDimensionCalculator,
         'enableBarcodeDocAccess': enableBarcodeDocAccess,
+        'printBarcodeQrOnThermalTicket': printBarcodeQrOnThermalTicket,
         'draftOrders': draftOrders.take(200).map((e) => e.toJson()).toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
@@ -2123,6 +2128,7 @@ class MarketStore extends ChangeNotifier {
     bool? dupArticleCheck,
     bool? dimCalc,
     bool? barcodeDocAccess,
+    bool? printBarcodeQrThermal,
   }) {
     if (alertLoss != null) alertLossOnSale = alertLoss;
     if (alertLowMargin != null) alertLowMarginOnSale = alertLowMargin;
@@ -2149,6 +2155,10 @@ class MarketStore extends ChangeNotifier {
     if (dupArticleCheck != null) enableDuplicateArticleCheck = dupArticleCheck;
     if (dimCalc != null) enableDimensionCalculator = dimCalc;
     if (barcodeDocAccess != null) enableBarcodeDocAccess = barcodeDocAccess;
+    if (printBarcodeQrThermal != null) {
+      printBarcodeQrOnThermalTicket = printBarcodeQrThermal;
+      globalThermalBarcodeQrEnabled = printBarcodeQrThermal;
+    }
     _save(immediateCloud: true);
     notifyListeners();
   }
@@ -2227,7 +2237,29 @@ class MarketStore extends ChangeNotifier {
               ))
           .toList(),
     );
+    // Attribution d'un vrai numéro de Facture (FAC-XXXX) lors de la validation d'un BL
+    String finalDocNumber = draft.docNumber;
+    String finalNote = draft.note;
+    if (!finalDocNumber.toUpperCase().startsWith('FAC-') &&
+        !finalDocNumber.toUpperCase().startsWith('FA-')) {
+      int nextInv = initialInvoiceNumber;
+      for (final d in draftOrders) {
+        final m = RegExp(r'^FAC-(\d+)$', caseSensitive: false)
+            .firstMatch(d.docNumber.trim());
+        if (m != null) {
+          final n = int.tryParse(m.group(1)!) ?? 0;
+          if (n >= nextInv) nextInv = n + 1;
+        }
+      }
+      final origBl = finalDocNumber;
+      finalDocNumber = 'FAC-$nextInv';
+      finalNote = finalNote.trim().isEmpty
+          ? 'Réf. BL d\'origine : $origBl'
+          : '$finalNote · Réf. BL : $origBl';
+    }
     final updated = draft.copyWith(
+      docNumber: finalDocNumber,
+      note: finalNote,
       status: 'VALIDATED',
       paymentMode: paymentMode,
       closedAt: DateTime.now(),
@@ -2255,11 +2287,15 @@ class MarketStore extends ChangeNotifier {
     final showClientBal = clientBalanceMru != null &&
         ((d.isValidated && printClientBalanceOnInvoice) ||
             (!d.isValidated && printClientBalanceOnBl));
+    final displayDocNo = (d.isValidated &&
+            d.docNumber.toUpperCase().startsWith('BL-'))
+        ? 'FAC-${d.docNumber.substring(3)}'
+        : d.docNumber;
     final docTitle = d.isValidated
-        ? 'FACTURE N° ${d.docNumber}'
+        ? 'FACTURE N° $displayDocNo'
         : (effectivePrices
-            ? 'BON DE LIVRAISON / FACTURE PROVISOIRE N° ${d.docNumber}'
-            : 'BON DE LIVRAISON (SANS PRIX) N° ${d.docNumber}');
+            ? 'BON DE LIVRAISON / FACTURE PROVISOIRE N° $displayDocNo'
+            : 'BON DE LIVRAISON (SANS PRIX) N° $displayDocNo');
     final statusBadge = d.isValidated
         ? '<span style="background:#dcfce7;color:#166534;padding:3px 9px;border-radius:99px;font-weight:800;font-size:11px;">VALIDÉE · ${d.paymentMode == 'CREDIT_411' ? 'Compte Client 411' : d.paymentMode}</span>'
         : '<span style="background:#fef3c7;color:#92400e;padding:3px 9px;border-radius:99px;font-weight:800;font-size:11px;">EN ATTENTE DE VALIDATION (STOCK RÉSERVÉ)</span>';
