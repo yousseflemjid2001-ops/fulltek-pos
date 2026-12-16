@@ -53,6 +53,68 @@ class MarketStore extends ChangeNotifier {
   bool hasConfirmedTerminalThisSession = false;
 
   String get _terminalStorageKey => 'fulltek_market_terminal_id_$_tenantKey';
+  String get _autoStartLockStorageKey =>
+      'fulltek_market_autostart_lock_$_tenantKey';
+
+  bool get isAutoStartLockedOnThisDevice {
+    try {
+      return localStorageRead(_autoStartLockStorageKey) == 'true';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void setAutoStartLockForThisDevice(bool locked) {
+    try {
+      localStorageWrite(_autoStartLockStorageKey, locked ? 'true' : 'false');
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  void pingActiveTerminal({String? staffName}) {
+    final t = activeTerminal;
+    final idx = terminals.indexWhere((e) => e.id == t.id);
+    if (idx == -1) return;
+    final cleanStaff = (staffName ?? '').trim();
+    terminals[idx] = terminals[idx].copyWith(
+      lastHeartbeatAt: DateTime.now(),
+      activeStaffName:
+          cleanStaff.isNotEmpty ? cleanStaff : terminals[idx].activeStaffName,
+      occupiedAt: cleanStaff.isNotEmpty
+          ? (terminals[idx].occupiedAt ?? DateTime.now())
+          : terminals[idx].occupiedAt,
+    );
+    _save();
+    notifyListeners();
+  }
+
+  void toggleTerminalActive(String terminalId, bool active) {
+    final idx = terminals.indexWhere((t) => t.id == terminalId);
+    if (idx == -1) return;
+    terminals[idx] = terminals[idx].copyWith(
+      active: active,
+      clearOccupied: !active,
+    );
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  void ensureRecommendedPostTypes() {
+    final existingRoles = terminals.map((t) => t.role).toSet();
+    final defaults = defaultMarketTerminals();
+    bool added = false;
+    for (final d in defaults) {
+      if (!existingRoles.contains(d.role) &&
+          !terminals.any((t) => t.code.toUpperCase() == d.code.toUpperCase())) {
+        terminals.add(d);
+        added = true;
+      }
+    }
+    if (added) {
+      _save(immediateCloud: true);
+      notifyListeners();
+    }
+  }
 
   MarketTerminal get activeTerminal {
     if (terminals.isEmpty) {
@@ -82,6 +144,9 @@ class MarketStore extends ChangeNotifier {
   }) {
     final idx = terminals.indexWhere((t) => t.id == terminalId);
     if (idx == -1) return 'Terminal introuvable.';
+    if (!terminals[idx].active) {
+      return '🔴 Le poste ${terminals[idx].code} est désactivé. Réactivez-le dans la gestion des postes.';
+    }
     final cleanStaff = (staffName ?? '').trim();
     if (!forceTakeover &&
         cleanStaff.isNotEmpty &&
@@ -100,6 +165,11 @@ class MarketStore extends ChangeNotifier {
       terminals[idx] = terminals[idx].copyWith(
         activeStaffName: cleanStaff,
         occupiedAt: DateTime.now(),
+        lastHeartbeatAt: DateTime.now(),
+      );
+    } else {
+      terminals[idx] = terminals[idx].copyWith(
+        lastHeartbeatAt: DateTime.now(),
       );
     }
     _activeTerminalId = terminalId;

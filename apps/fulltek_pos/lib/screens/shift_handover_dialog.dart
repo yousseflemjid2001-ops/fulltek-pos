@@ -380,8 +380,9 @@ Future<void> showReportXDialog(
   }
 }
 
-/// Sélecteur & Gestionnaire Multi-Terminaux (C1, C2, C3…) partagé entre Market & Resto.
-Future<void> showPosTerminalSelectorDialog(
+/// Sélecteur & Centre de Contrôle Multi-Postes, Bornes, Tablettes, Afficheurs, Back-Office & Réseau.
+/// Retourne le [MarketTerminal] sélectionné pour permettre le Démarrage Auto sur son écran dédié.
+Future<MarketTerminal?> showPosTerminalSelectorDialog(
   BuildContext context,
   PosStore store, {
   bool isInitialPrompt = false,
@@ -391,90 +392,314 @@ Future<void> showPosTerminalSelectorDialog(
   final codeCtrl = TextEditingController();
   final nameCtrl = TextEditingController();
   final locCtrl = TextEditingController();
-  bool showAddForm = false;
+  final ipCtrl = TextEditingController();
+
+  bool showForm = false;
+  String? editingId;
+  String formRole = 'POS';
+  String formAutoStartView = 'pos';
+  bool formAutoStartEnabled = true;
+  bool formAllowCheckout = true;
+  String formNetworkMode = 'HYBRID';
+  bool formActive = true;
+  String roleFilter = 'ALL';
   String? lockErr;
+  MarketTerminal? chosenTerminal;
+
   final currentStaffName = store.currentStaff?.name ?? 'Caisse';
   final isAdminOrManager = store.currentStaff?.role == PosRole.owner ||
       store.currentStaff?.role == PosRole.adminSite ||
       store.currentStaff?.role == PosRole.manager;
+
+  Color roleColor(String role) => switch (role) {
+        'TABLET_POS' => const Color(0xFF10B981),
+        'SELF_CHECKOUT' => const Color(0xFF06B6D4),
+        'PRICE_CHECKER' => const Color(0xFF14B8A6),
+        'BACKOFFICE' => const Color(0xFFD97706),
+        'ACCOUNTING' => const Color(0xFF7C3AED),
+        _ => const Color(0xFF0EA5E9),
+      };
+
+  void startNewForm() {
+    editingId = null;
+    formRole = 'POS';
+    formAutoStartView = 'pos';
+    formAutoStartEnabled = true;
+    formAllowCheckout = true;
+    formNetworkMode = 'HYBRID';
+    formActive = true;
+    codeCtrl.clear();
+    nameCtrl.clear();
+    locCtrl.clear();
+    ipCtrl.text = 'Auto (Cloud / Wi-Fi)';
+    showForm = true;
+  }
+
+  void startEditForm(MarketTerminal t) {
+    editingId = t.id;
+    formRole = t.role;
+    formAutoStartView = t.autoStartView;
+    formAutoStartEnabled = t.autoStartEnabled;
+    formAllowCheckout = t.allowSimultaneousCheckout;
+    formNetworkMode = t.networkMode;
+    formActive = t.active;
+    codeCtrl.text = t.code;
+    nameCtrl.text = t.name;
+    locCtrl.text = t.location;
+    ipCtrl.text = t.ipOrHost;
+    showForm = true;
+  }
 
   await showDialog<void>(
     context: context,
     barrierDismissible: !isInitialPrompt,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setDlg) {
-        final terms = mkt.activeTerminals;
+        final allTerms = mkt.terminals;
+        final filteredTerms = allTerms.where((t) {
+          if (roleFilter != 'ALL' && t.role != roleFilter) return false;
+          if (!isAdminOrManager && !t.active) return false;
+          return true;
+        }).toList();
         final currentId = mkt.activeTerminal.id;
+        final onlineCount = allTerms.where((t) => t.isOnlineNow).length;
+        final activeCount = allTerms.where((t) => t.active).length;
+        final cloudConnected =
+            store.cloudJwtToken != null && store.cloudJwtToken!.isNotEmpty;
+        final hasAllRecommendedRoles = const [
+          'POS',
+          'TABLET_POS',
+          'SELF_CHECKOUT',
+          'PRICE_CHECKER',
+          'BACKOFFICE',
+          'ACCOUNTING',
+        ].every((r) => allTerms.any((t) => t.role == r));
+
+        Widget filterChip(String value, String label) {
+          final sel = roleFilter == value;
+          return Padding(
+            padding: const EdgeInsets.only(right: 6, bottom: 6),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(99),
+              onTap: () => setDlg(() => roleFilter = value),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: sel ? p.primary : p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: sel ? p.primary : p.border),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: sel ? p.onPrimary : p.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
         return AlertDialog(
           backgroundColor: p.surface,
+          titlePadding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+          contentPadding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
           title: Row(
             children: [
-              const Icon(Icons.desktop_windows_rounded,
-                  color: Color(0xFF0EA5E9)),
-              const SizedBox(width: 8),
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.hub_rounded,
+                    color: Color(0xFF0EA5E9), size: 22),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Sélection du Terminal de Caisse',
+                      'Parc Postes, Bornes, Tablettes & Réseau',
                       style:
                           TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                     ),
                     Text(
-                      'Choisissez le poste sur lequel vous travaillez (C1, C2, C3…)',
+                      'Caisses, Tablettes Encaissement, Bornes, Afficheurs Prix, Back-Office & Compta',
                       style: TextStyle(fontSize: 11.5, color: p.textMuted),
                     ),
                   ],
                 ),
               ),
-              TextButton.icon(
-                onPressed: () => setDlg(() => showAddForm = !showAddForm),
-                icon: Icon(
-                  showAddForm ? Icons.close_rounded : Icons.add_rounded,
-                  size: 16,
+              if (isAdminOrManager && !hasAllRecommendedRoles)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      mkt.ensureRecommendedPostTypes();
+                      setDlg(() {});
+                    },
+                    icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
+                    label: const Text('+ Postes Types',
+                        style: TextStyle(fontSize: 11.5)),
+                  ),
                 ),
-                label: Text(showAddForm ? 'Fermer' : '+ Poste'),
-              ),
+              if (isAdminOrManager)
+                FilledButton.tonalIcon(
+                  onPressed: () => setDlg(() {
+                    if (showForm) {
+                      showForm = false;
+                      editingId = null;
+                    } else {
+                      startNewForm();
+                    }
+                  }),
+                  icon: Icon(
+                    showForm ? Icons.close_rounded : Icons.add_rounded,
+                    size: 16,
+                  ),
+                  label: Text(showForm ? 'Fermer' : '+ Poste'),
+                ),
             ],
           ),
           content: SizedBox(
-            width: 520,
+            width: 720,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (showAddForm) ...[
+                  // Bandeau Statut Réseau & Synchronisation Temps Réel
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: p.surfaceAlt.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.circle,
+                                size: 9, color: Color(0xFF10B981)),
+                            const SizedBox(width: 5),
+                            Text(
+                              '$onlineCount en ligne / $activeCount postes actifs',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              cloudConnected
+                                  ? Icons.cloud_done_rounded
+                                  : Icons.wifi_tethering_rounded,
+                              size: 15,
+                              color: cloudConnected
+                                  ? const Color(0xFF0EA5E9)
+                                  : const Color(0xFFF59E0B),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              cloudConnected
+                                  ? 'Réseau Cloud Temps Réel + Cache Hors-Ligne'
+                                  : 'Mode Local / Hors-Ligne (Sync auto au retour)',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (mkt.isAutoStartLockedOnThisDevice)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF7C3AED)
+                                  .withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: const Text(
+                              '⚡ Démarrage Auto verrouillé sur cet appareil',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF7C3AED),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  // Filtres par type de poste
+                  Wrap(
+                    children: [
+                      filterChip('ALL', 'Tous (${allTerms.length})'),
+                      filterChip('POS', '🖥️ Caisses'),
+                      filterChip('TABLET_POS', '📱 Tablettes'),
+                      filterChip('SELF_CHECKOUT', '🛒 Bornes'),
+                      filterChip('PRICE_CHECKER', '🏷️ Afficheurs'),
+                      filterChip('BACKOFFICE', '📦 Back-Office'),
+                      filterChip('ACCOUNTING', '📊 Compta'),
+                    ],
+                  ),
+
+                  // Formulaire Création / Modification de poste
+                  if (showForm && isAdminOrManager) ...[
                     Container(
-                      padding: const EdgeInsets.all(10),
-                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(top: 4, bottom: 10),
                       decoration: BoxDecoration(
                         color: p.surfaceAlt,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                            color: const Color(0xFF0EA5E9)
-                                .withValues(alpha: 0.45)),
+                            color: roleColor(formRole).withValues(alpha: 0.55)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Text(
-                            'Nouveau Terminal de Caisse',
+                          Text(
+                            editingId == null
+                                ? 'Nouveau Poste / Borne / Tablette Réseau'
+                                : 'Modifier le poste ${codeCtrl.text.trim().toUpperCase()}',
                             style: TextStyle(
-                                fontWeight: FontWeight.w800, fontSize: 12.5),
+                              fontWeight: FontWeight.w900,
+                              fontSize: 13,
+                              color: roleColor(formRole),
+                            ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 10),
                           Row(
                             children: [
                               SizedBox(
-                                width: 90,
+                                width: 95,
                                 child: TextField(
                                   controller: codeCtrl,
                                   decoration: InputDecoration(
                                     isDense: true,
                                     labelText: 'Code',
-                                    hintText: 'C${terms.length + 1}',
+                                    hintText: 'C${allTerms.length + 1}',
                                     border: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(8)),
                                   ),
@@ -482,25 +707,62 @@ Future<void> showPosTerminalSelectorDialog(
                               ),
                               const SizedBox(width: 8),
                               Expanded(
+                                flex: 2,
+                                child: DropdownButtonFormField<String>(
+                                  value: formRole,
+                                  isDense: true,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Type / Rôle du poste',
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 'POS',
+                                        child: Text('🖥️ Caisse Fixe (POS)')),
+                                    DropdownMenuItem(
+                                        value: 'TABLET_POS',
+                                        child: Text(
+                                            '📱 Tablette Mobile (Encaissement)')),
+                                    DropdownMenuItem(
+                                        value: 'SELF_CHECKOUT',
+                                        child: Text('🛒 Borne Self-Checkout')),
+                                    DropdownMenuItem(
+                                        value: 'PRICE_CHECKER',
+                                        child: Text('🏷️ Afficheur de Prix')),
+                                    DropdownMenuItem(
+                                        value: 'BACKOFFICE',
+                                        child: Text(
+                                            '📦 Poste Back-Office / Réception')),
+                                    DropdownMenuItem(
+                                        value: 'ACCOUNTING',
+                                        child: Text(
+                                            '📊 Poste Comptabilité / Finance')),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v == null) return;
+                                    setDlg(() {
+                                      formRole = v;
+                                      formAutoStartView = MarketTerminal
+                                          .defaultAutoStartForRole(v);
+                                      formAllowCheckout = v == 'POS' ||
+                                          v == 'TABLET_POS' ||
+                                          v == 'SELF_CHECKOUT';
+                                    });
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 2,
                                 child: TextField(
                                   controller: nameCtrl,
                                   decoration: InputDecoration(
                                     isDense: true,
                                     labelText: 'Nom du poste',
-                                    hintText: 'Ex: Caisse ${terms.length + 1}',
-                                    border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(8)),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: locCtrl,
-                                  decoration: InputDecoration(
-                                    isDense: true,
-                                    labelText: 'Emplacement',
-                                    hintText: 'Ex: Salle, Comptoir, Terrasse',
+                                    hintText:
+                                        'Ex: Tablette 2, Compta, Réception...',
                                     border: OutlineInputBorder(
                                         borderRadius: BorderRadius.circular(8)),
                                   ),
@@ -509,113 +771,336 @@ Future<void> showPosTerminalSelectorDialog(
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: FilledButton.icon(
-                              onPressed: () {
-                                final nextNum = mkt.terminals.length + 1;
-                                final code = codeCtrl.text.trim().isEmpty
-                                    ? 'C$nextNum'
-                                    : codeCtrl.text.trim().toUpperCase();
-                                final name = nameCtrl.text.trim().isEmpty
-                                    ? 'Caisse $nextNum'
-                                    : nameCtrl.text.trim();
-                                final loc = locCtrl.text.trim().isEmpty
-                                    ? 'Comptoir'
-                                    : locCtrl.text.trim();
-                                final newId =
-                                    'term-${code.toLowerCase()}-${DateTime.now().millisecondsSinceEpoch}';
-                                mkt.upsertTerminal(MarketTerminal(
-                                  id: newId,
-                                  code: code,
-                                  name: name,
-                                  location: loc,
-                                ));
-                                codeCtrl.clear();
-                                nameCtrl.clear();
-                                locCtrl.clear();
-                                setDlg(() => showAddForm = false);
-                              },
-                              icon: const Icon(Icons.save_rounded, size: 16),
-                              label: const Text('Ajouter ce terminal'),
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: locCtrl,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Emplacement',
+                                    hintText: 'Comptoir, Rayon, Bureau...',
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  value: formNetworkMode,
+                                  isDense: true,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Mode Réseau',
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 'HYBRID',
+                                        child: Text('Hybride Cloud + Local')),
+                                    DropdownMenuItem(
+                                        value: 'CLOUD_SYNC',
+                                        child: Text('Cloud Temps Réel')),
+                                    DropdownMenuItem(
+                                        value: 'LAN_LOCAL',
+                                        child: Text('LAN / Wi-Fi Magasin')),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setDlg(() => formNetworkMode = v);
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: ipCtrl,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: 'IP / Hôte réseau',
+                                    hintText: '192.168.1.20',
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  value: formAutoStartView,
+                                  isDense: true,
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    labelText: 'Écran de Démarrage Auto',
+                                    border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 'pos',
+                                        child: Text('Caisse / Tablette POS')),
+                                    DropdownMenuItem(
+                                        value: 'kiosk',
+                                        child: Text('Borne Self-Checkout')),
+                                    DropdownMenuItem(
+                                        value: 'pricechecker',
+                                        child:
+                                            Text('Afficheur / Vérif. Prix')),
+                                    DropdownMenuItem(
+                                        value: 'backoffice_stock',
+                                        child: Text('Réception & Stock (BR)')),
+                                    DropdownMenuItem(
+                                        value: 'backoffice_accounting',
+                                        child: Text('Comptabilité & Finance')),
+                                    DropdownMenuItem(
+                                        value: 'backoffice',
+                                        child: Text('Back-Office ERP Général')),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setDlg(() => formAutoStartView = v);
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              FilterChip(
+                                selected: formAutoStartEnabled,
+                                label: const Text('⚡ Auto-Start',
+                                    style: TextStyle(fontSize: 11.5)),
+                                onSelected: (v) =>
+                                    setDlg(() => formAutoStartEnabled = v),
+                              ),
+                              const SizedBox(width: 6),
+                              FilterChip(
+                                selected: formAllowCheckout,
+                                label: const Text('💳 Encaissement',
+                                    style: TextStyle(fontSize: 11.5)),
+                                onSelected: (v) =>
+                                    setDlg(() => formAllowCheckout = v),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                onPressed: () => setDlg(() {
+                                  showForm = false;
+                                  editingId = null;
+                                }),
+                                child: const Text('Annuler'),
+                              ),
+                              const SizedBox(width: 8),
+                              FilledButton.icon(
+                                onPressed: () {
+                                  final nextNum = allTerms.length + 1;
+                                  final defaultPrefix = switch (formRole) {
+                                    'TABLET_POS' => 'TAB$nextNum',
+                                    'SELF_CHECKOUT' => 'BRN$nextNum',
+                                    'PRICE_CHECKER' => 'PRX$nextNum',
+                                    _ => 'C$nextNum',
+                                  };
+                                  final code = codeCtrl.text.trim().isEmpty
+                                      ? defaultPrefix
+                                      : codeCtrl.text.trim().toUpperCase();
+                                  final name = nameCtrl.text.trim().isEmpty
+                                      ? '$code · ${MarketTerminal(id: '', code: code, name: '', role: formRole).roleShortLabel}'
+                                      : nameCtrl.text.trim();
+                                  final loc = locCtrl.text.trim().isEmpty
+                                      ? 'Magasin'
+                                      : locCtrl.text.trim();
+                                  final ip = ipCtrl.text.trim().isEmpty
+                                      ? 'Auto (Cloud / Wi-Fi)'
+                                      : ipCtrl.text.trim();
+
+                                  if (editingId != null) {
+                                    final existing = allTerms.firstWhere(
+                                        (e) => e.id == editingId);
+                                    mkt.upsertTerminal(existing.copyWith(
+                                      code: code,
+                                      name: name,
+                                      location: loc,
+                                      role: formRole,
+                                      autoStartView: formAutoStartView,
+                                      autoStartEnabled: formAutoStartEnabled,
+                                      allowSimultaneousCheckout:
+                                          formAllowCheckout,
+                                      networkMode: formNetworkMode,
+                                      ipOrHost: ip,
+                                      active: formActive,
+                                    ));
+                                  } else {
+                                    final newId =
+                                        'term-${code.toLowerCase()}-${DateTime.now().millisecondsSinceEpoch}';
+                                    mkt.upsertTerminal(MarketTerminal(
+                                      id: newId,
+                                      code: code,
+                                      name: name,
+                                      location: loc,
+                                      role: formRole,
+                                      autoStartView: formAutoStartView,
+                                      autoStartEnabled: formAutoStartEnabled,
+                                      allowSimultaneousCheckout:
+                                          formAllowCheckout,
+                                      networkMode: formNetworkMode,
+                                      ipOrHost: ip,
+                                      active: true,
+                                    ));
+                                  }
+                                  setDlg(() {
+                                    showForm = false;
+                                    editingId = null;
+                                  });
+                                },
+                                icon: const Icon(Icons.save_rounded, size: 16),
+                                label: Text(editingId == null
+                                    ? 'Enregistrer le poste'
+                                    : 'Mettre à jour'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
                   ],
-                  ...terms.map((t) {
+
+                  // Liste des postes
+                  const SizedBox(height: 4),
+                  ...filteredTerms.map((t) {
                     final isSelected = t.id == currentId;
                     final occupiedByOther =
                         t.isOccupiedByOther(currentStaffName);
+                    final rColor = roleColor(t.role);
                     return Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       decoration: BoxDecoration(
-                        color: occupiedByOther
-                            ? const Color(0xFFDC2626).withValues(alpha: 0.08)
-                            : (isSelected
-                                ? const Color(0xFF0EA5E9)
-                                    .withValues(alpha: 0.14)
-                                : p.surfaceAlt.withValues(alpha: 0.65)),
+                        color: !t.active
+                            ? p.surfaceAlt.withValues(alpha: 0.35)
+                            : (occupiedByOther
+                                ? const Color(0xFFDC2626)
+                                    .withValues(alpha: 0.08)
+                                : (isSelected
+                                    ? rColor.withValues(alpha: 0.13)
+                                    : p.surfaceAlt.withValues(alpha: 0.65))),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: occupiedByOther
-                              ? const Color(0xFFDC2626).withValues(alpha: 0.6)
-                              : (isSelected
-                                  ? const Color(0xFF0EA5E9)
-                                  : p.border),
+                          color: !t.active
+                              ? p.border
+                              : (occupiedByOther
+                                  ? const Color(0xFFDC2626)
+                                      .withValues(alpha: 0.6)
+                                  : (isSelected ? rColor : p.border)),
                           width: isSelected ? 2 : 1,
                         ),
                       ),
                       child: ListTile(
-                        onTap: () {
-                          final err = mkt.selectActiveTerminal(
-                            t.id,
-                            markConfirmed: true,
-                            staffName: currentStaffName,
-                          );
-                          if (err != null) {
-                            setDlg(() => lockErr = err);
-                            return;
-                          }
-                          store.logAuditEvent(
-                            action: 'CONNEXION TERMINAL',
-                            comment:
-                                'Poste actif : ${t.code} · ${t.name} ($currentStaffName)',
-                          );
-                          Navigator.of(ctx).pop();
-                        },
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
+                        onTap: !t.active
+                            ? null
+                            : () {
+                                final err = mkt.selectActiveTerminal(
+                                  t.id,
+                                  markConfirmed: true,
+                                  staffName: currentStaffName,
+                                );
+                                if (err != null) {
+                                  setDlg(() => lockErr = err);
+                                  return;
+                                }
+                                store.logAuditEvent(
+                                  action: 'CONNEXION POSTE',
+                                  comment:
+                                      'Poste actif : ${t.code} · ${t.name} [${t.roleLabel}] ($currentStaffName)',
+                                );
+                                chosenTerminal = mkt.activeTerminal;
+                                Navigator.of(ctx).pop();
+                              },
                         leading: Container(
-                          width: 48,
-                          height: 40,
+                          width: 56,
+                          height: 44,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: occupiedByOther
-                                ? const Color(0xFFDC2626)
-                                : (isSelected
-                                    ? const Color(0xFF0EA5E9)
-                                    : p.primary.withValues(alpha: 0.16)),
-                            borderRadius: BorderRadius.circular(9),
+                            color: !t.active
+                                ? p.textMuted.withValues(alpha: 0.25)
+                                : (occupiedByOther
+                                    ? const Color(0xFFDC2626)
+                                    : (isSelected
+                                        ? rColor
+                                        : rColor.withValues(alpha: 0.16))),
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Text(
-                            t.code,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 15,
-                              color: (isSelected || occupiedByOther)
-                                  ? Colors.white
-                                  : p.primary,
-                            ),
-                          ),
-                        ),
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                t.name,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                t.roleEmoji,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                              Text(
+                                t.code,
                                 style: TextStyle(
                                   fontWeight: FontWeight.w900,
-                                  fontSize: 14,
+                                  fontSize: 12.5,
+                                  color: (isSelected || occupiedByOther)
+                                      ? Colors.white
+                                      : rColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        title: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              t.name,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13.5,
+                                color: !t.active ? p.textMuted : p.textPrimary,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: rColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                t.roleShortLabel,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: rColor,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: p.surface.withValues(alpha: 0.8),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(color: p.border),
+                              ),
+                              child: Text(
+                                t.liveStatusLabel,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
                                   color: p.textPrimary,
                                 ),
                               ),
@@ -630,9 +1115,9 @@ Future<void> showPosTerminalSelectorDialog(
                                   borderRadius: BorderRadius.circular(99),
                                 ),
                                 child: Text(
-                                  '🔒 Occupé par ${t.activeStaffName}',
+                                  '🔒 ${t.activeStaffName}',
                                   style: const TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 10,
                                     fontWeight: FontWeight.w800,
                                     color: Color(0xFFDC2626),
                                   ),
@@ -640,11 +1125,15 @@ Future<void> showPosTerminalSelectorDialog(
                               ),
                           ],
                         ),
-                        subtitle: Text(
-                          '${t.location} · Préfixe tickets : ${t.code}-'
-                          '${t.activeStaffName.isNotEmpty && !occupiedByOther ? ' · Session : ${t.activeStaffName}' : ''}',
-                          style:
-                              TextStyle(fontSize: 11.5, color: p.textMuted),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            '${t.location} · ${t.networkModeLabel} (${t.ipOrHost})'
+                            '${t.autoStartEnabled ? ' · ⚡ Auto: ${t.autoStartLabel}' : ''}'
+                            '${t.role == 'TABLET_POS' && t.allowSimultaneousCheckout ? ' · 💳 Encaissement simultané' : ''}'
+                            '${t.activeStaffName.isNotEmpty && !occupiedByOther ? ' · Opérateur: ${t.activeStaffName}' : ''}',
+                            style: TextStyle(fontSize: 11, color: p.textMuted),
+                          ),
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -657,20 +1146,47 @@ Future<void> showPosTerminalSelectorDialog(
                                 },
                                 child: const Text('Libérer',
                                     style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 11,
                                         color: Color(0xFFDC2626),
                                         fontWeight: FontWeight.w800)),
+                              ),
+                            if (isAdminOrManager)
+                              IconButton(
+                                tooltip: 'Configurer ce poste',
+                                icon: Icon(Icons.edit_outlined,
+                                    size: 17, color: p.textMuted),
+                                onPressed: () => setDlg(() => startEditForm(t)),
+                              ),
+                            if (isAdminOrManager && !isSelected)
+                              IconButton(
+                                tooltip: t.active
+                                    ? 'Désactiver ce poste'
+                                    : 'Réactiver ce poste',
+                                icon: Icon(
+                                  t.active
+                                      ? Icons.power_settings_new_rounded
+                                      : Icons.play_circle_outline_rounded,
+                                  size: 18,
+                                  color: t.active
+                                      ? const Color(0xFFF59E0B)
+                                      : const Color(0xFF10B981),
+                                ),
+                                onPressed: () {
+                                  mkt.toggleTerminalActive(t.id, !t.active);
+                                  setDlg(() {});
+                                },
                               ),
                             if (isSelected && !occupiedByOther)
                               const Icon(Icons.check_circle_rounded,
                                   color: Color(0xFF10B981), size: 22),
-                            if (terms.length > 1 &&
+                            if (isAdminOrManager &&
+                                allTerms.length > 1 &&
                                 !isSelected &&
                                 !occupiedByOther)
                               IconButton(
                                 tooltip: 'Supprimer ce poste',
                                 icon: Icon(Icons.delete_outline_rounded,
-                                    size: 18, color: p.textMuted),
+                                    size: 17, color: p.textMuted),
                                 onPressed: () {
                                   mkt.deleteTerminal(t.id);
                                   setDlg(() {});
@@ -681,6 +1197,7 @@ Future<void> showPosTerminalSelectorDialog(
                       ),
                     );
                   }),
+
                   if (lockErr != null) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -692,6 +1209,38 @@ Future<void> showPosTerminalSelectorDialog(
                       ),
                     ),
                   ],
+
+                  // Option Démarrage Auto sur cet appareil
+                  const SizedBox(height: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF7C3AED).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                          color:
+                              const Color(0xFF7C3AED).withValues(alpha: 0.35)),
+                    ),
+                    child: SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: mkt.isAutoStartLockedOnThisDevice,
+                      onChanged: (val) {
+                        mkt.setAutoStartLockForThisDevice(val);
+                        setDlg(() {});
+                      },
+                      title: const Text(
+                        '🔒 Démarrage Auto verrouillé sur cet appareil',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        'Idéal pour Borne Self-Checkout, Afficheur de Prix mural, Tablette, Poste Compta ou Réception : ouvre directement l’écran du poste au lancement.',
+                        style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -708,11 +1257,13 @@ Future<void> showPosTerminalSelectorDialog(
                   setDlg(() => lockErr = err);
                   return;
                 }
+                chosenTerminal = mkt.activeTerminal;
                 Navigator.of(ctx).pop();
               },
-              icon: const Icon(Icons.check_rounded, size: 17),
+              icon: const Icon(Icons.rocket_launch_rounded, size: 17),
               label: Text(
-                  'Continuer sur ${mkt.activeTerminal.code} (${mkt.activeTerminal.name})'),
+                'Lancer ${mkt.activeTerminal.code} · ${mkt.activeTerminal.autoStartLabel}',
+              ),
             ),
           ],
         );
@@ -722,4 +1273,6 @@ Future<void> showPosTerminalSelectorDialog(
   codeCtrl.dispose();
   nameCtrl.dispose();
   locCtrl.dispose();
+  ipCtrl.dispose();
+  return chosenTerminal;
 }

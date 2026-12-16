@@ -1558,13 +1558,36 @@ class MarketSaleLineRecord {
 
 class MarketTerminal {
   final String id;
-  final String code; // 'C1', 'C2', 'C3'...
-  final String name; // 'Caisse 1 (Principale)', 'Caisse 2', ...
-  final String location; // 'Entrée', 'Express', 'Étage'...
+  final String code; // 'C1', 'C2', 'C3', 'C4', 'TAB1', 'BRN1', 'PRX1'...
+  final String name; // 'Caisse 1 (Principale)', 'Poste Comptabilité', ...
+  final String location; // 'Comptoir Principal', 'Bureau Compta', 'Rayon Boissons'...
   final bool active;
   final int nextTicketSeq;
-  final String activeStaffName; // Compte caissier actuellement connecté sur ce terminal
+  final String activeStaffName; // Compte actuellement connecté sur ce poste
   final DateTime? occupiedAt;
+
+  /// Type / Rôle du poste réseau :
+  /// 'POS' | 'TABLET_POS' | 'SELF_CHECKOUT' | 'PRICE_CHECKER' | 'BACKOFFICE' | 'ACCOUNTING'
+  final String role;
+
+  /// Écran ouvert automatiquement au lancement du poste :
+  /// 'pos' | 'kiosk' | 'pricechecker' | 'backoffice_stock' | 'backoffice_accounting' | 'backoffice'
+  final String autoStartView;
+
+  /// Si true, la sélection / ouverture de ce poste ouvre directement [autoStartView].
+  final bool autoStartEnabled;
+
+  /// Si true, ce poste (ex. Tablette Mobile) peut encaisser simultanément en parallèle des caisses fixes.
+  final bool allowSimultaneousCheckout;
+
+  /// Mode réseau du poste : 'HYBRID' (Cloud + Offline) | 'CLOUD_SYNC' | 'LAN_LOCAL'
+  final String networkMode;
+
+  /// Adresse IP locale / étiquette réseau (ex. '192.168.1.10', 'Wi-Fi Magasin')
+  final String ipOrHost;
+
+  /// Dernier signal réseau (heartbeat) du poste
+  final DateTime? lastHeartbeatAt;
 
   const MarketTerminal({
     required this.id,
@@ -1575,9 +1598,90 @@ class MarketTerminal {
     this.nextTicketSeq = 1001,
     this.activeStaffName = '',
     this.occupiedAt,
+    this.role = 'POS',
+    this.autoStartView = 'pos',
+    this.autoStartEnabled = true,
+    this.allowSimultaneousCheckout = true,
+    this.networkMode = 'HYBRID',
+    this.ipOrHost = 'Auto (Cloud / Wi-Fi)',
+    this.lastHeartbeatAt,
   });
 
+  String get roleLabel => switch (role) {
+        'TABLET_POS' => 'Tablette Mobile (Encaissement)',
+        'SELF_CHECKOUT' => 'Borne Self-Checkout',
+        'PRICE_CHECKER' => 'Afficheur de Prix',
+        'BACKOFFICE' => 'Poste Back-Office / Réception',
+        'ACCOUNTING' => 'Poste Comptabilité / Finance',
+        _ => 'Caisse Fixe (POS)',
+      };
+
+  String get roleShortLabel => switch (role) {
+        'TABLET_POS' => 'Tablette',
+        'SELF_CHECKOUT' => 'Borne',
+        'PRICE_CHECKER' => 'Afficheur',
+        'BACKOFFICE' => 'Back-Office',
+        'ACCOUNTING' => 'Compta',
+        _ => 'Caisse',
+      };
+
+  String get roleEmoji => switch (role) {
+        'TABLET_POS' => '📱',
+        'SELF_CHECKOUT' => '🛒',
+        'PRICE_CHECKER' => '🏷️',
+        'BACKOFFICE' => '📦',
+        'ACCOUNTING' => '📊',
+        _ => '🖥️',
+      };
+
+  String get autoStartLabel => switch (autoStartView) {
+        'kiosk' => 'Borne Self-Checkout',
+        'pricechecker' => 'Afficheur de Prix',
+        'backoffice_stock' => 'Réception & Stock',
+        'backoffice_accounting' => 'Comptabilité & Finance',
+        'backoffice' => 'Back-Office ERP',
+        _ => role == 'TABLET_POS' ? 'Caisse Tablette Mobile' : 'Caisse POS',
+      };
+
+  String get networkModeLabel => switch (networkMode) {
+        'CLOUD_SYNC' => 'Cloud Temps Réel',
+        'LAN_LOCAL' => 'Réseau Local (LAN / Wi-Fi)',
+        _ => 'Hybride (Cloud + Hors-Ligne)',
+      };
+
+  bool get isOnlineNow {
+    if (!active) return false;
+    final ref = lastHeartbeatAt ?? occupiedAt;
+    if (ref == null) return activeStaffName.trim().isNotEmpty;
+    return DateTime.now().difference(ref).inMinutes < 20;
+  }
+
+  bool get isIdleRecently {
+    if (!active) return false;
+    final ref = lastHeartbeatAt ?? occupiedAt;
+    if (ref == null) return false;
+    final mins = DateTime.now().difference(ref).inMinutes;
+    return mins >= 20 && mins < 720;
+  }
+
+  String get liveStatusLabel {
+    if (!active) return '🔴 Désactivé';
+    if (isOnlineNow) return '🟢 En ligne';
+    if (isIdleRecently) return '🟡 En veille';
+    return '⚪ Libre';
+  }
+
+  static String defaultAutoStartForRole(String role) => switch (role) {
+        'SELF_CHECKOUT' => 'kiosk',
+        'PRICE_CHECKER' => 'pricechecker',
+        'BACKOFFICE' => 'backoffice_stock',
+        'ACCOUNTING' => 'backoffice_accounting',
+        _ => 'pos',
+      };
+
   bool isOccupiedByOther(String currentStaffName) {
+    // Les bornes publiques et afficheurs de prix ne bloquent pas par nom d'utilisateur
+    if (role == 'SELF_CHECKOUT' || role == 'PRICE_CHECKER') return false;
     final occ = activeStaffName.trim();
     if (occ.isEmpty) return false;
     final cur = currentStaffName.trim();
@@ -1598,6 +1702,13 @@ class MarketTerminal {
     String? activeStaffName,
     DateTime? occupiedAt,
     bool clearOccupied = false,
+    String? role,
+    String? autoStartView,
+    bool? autoStartEnabled,
+    bool? allowSimultaneousCheckout,
+    String? networkMode,
+    String? ipOrHost,
+    DateTime? lastHeartbeatAt,
   }) =>
       MarketTerminal(
         id: id,
@@ -1609,6 +1720,14 @@ class MarketTerminal {
         activeStaffName:
             clearOccupied ? '' : (activeStaffName ?? this.activeStaffName),
         occupiedAt: clearOccupied ? null : (occupiedAt ?? this.occupiedAt),
+        role: role ?? this.role,
+        autoStartView: autoStartView ?? this.autoStartView,
+        autoStartEnabled: autoStartEnabled ?? this.autoStartEnabled,
+        allowSimultaneousCheckout:
+            allowSimultaneousCheckout ?? this.allowSimultaneousCheckout,
+        networkMode: networkMode ?? this.networkMode,
+        ipOrHost: ipOrHost ?? this.ipOrHost,
+        lastHeartbeatAt: lastHeartbeatAt ?? this.lastHeartbeatAt,
       );
 
   Map<String, dynamic> toJson() => {
@@ -1620,20 +1739,39 @@ class MarketTerminal {
         'nextTicketSeq': nextTicketSeq,
         'activeStaffName': activeStaffName,
         'occupiedAt': occupiedAt?.toIso8601String(),
+        'role': role,
+        'autoStartView': autoStartView,
+        'autoStartEnabled': autoStartEnabled,
+        'allowSimultaneousCheckout': allowSimultaneousCheckout,
+        'networkMode': networkMode,
+        'ipOrHost': ipOrHost,
+        'lastHeartbeatAt': lastHeartbeatAt?.toIso8601String(),
       };
 
-  factory MarketTerminal.fromJson(Map<String, dynamic> j) => MarketTerminal(
-        id: '${j['id'] ?? 'term-c1'}',
-        code: '${j['code'] ?? 'C1'}'.trim().toUpperCase(),
-        name: '${j['name'] ?? 'Caisse 1'}',
-        location: '${j['location'] ?? 'Magasin'}',
-        active: j['active'] != false,
-        nextTicketSeq: ((j['nextTicketSeq'] ?? 1001) as num).toInt(),
-        activeStaffName: '${j['activeStaffName'] ?? ''}',
-        occupiedAt: j['occupiedAt'] != null
-            ? DateTime.tryParse('${j['occupiedAt']}')
-            : null,
-      );
+  factory MarketTerminal.fromJson(Map<String, dynamic> j) {
+    final parsedRole = '${j['role'] ?? 'POS'}'.trim().toUpperCase();
+    return MarketTerminal(
+      id: '${j['id'] ?? 'term-c1'}',
+      code: '${j['code'] ?? 'C1'}'.trim().toUpperCase(),
+      name: '${j['name'] ?? 'Caisse 1'}',
+      location: '${j['location'] ?? 'Magasin'}',
+      active: j['active'] != false,
+      nextTicketSeq: ((j['nextTicketSeq'] ?? 1001) as num).toInt(),
+      activeStaffName: '${j['activeStaffName'] ?? ''}',
+      occupiedAt: j['occupiedAt'] != null
+          ? DateTime.tryParse('${j['occupiedAt']}')
+          : null,
+      role: parsedRole.isEmpty ? 'POS' : parsedRole,
+      autoStartView: '${j['autoStartView'] ?? defaultAutoStartForRole(parsedRole)}',
+      autoStartEnabled: j['autoStartEnabled'] != false,
+      allowSimultaneousCheckout: j['allowSimultaneousCheckout'] != false,
+      networkMode: '${j['networkMode'] ?? 'HYBRID'}',
+      ipOrHost: '${j['ipOrHost'] ?? 'Auto (Cloud / Wi-Fi)'}',
+      lastHeartbeatAt: j['lastHeartbeatAt'] != null
+          ? DateTime.tryParse('${j['lastHeartbeatAt']}')
+          : null,
+    );
+  }
 }
 
 List<MarketTerminal> defaultMarketTerminals() => const [
@@ -1642,18 +1780,68 @@ List<MarketTerminal> defaultMarketTerminals() => const [
         code: 'C1',
         name: 'Caisse 1 (Principale)',
         location: 'Comptoir Principal',
+        role: 'POS',
+        autoStartView: 'pos',
+        networkMode: 'HYBRID',
       ),
       MarketTerminal(
         id: 'term-c2',
         code: 'C2',
-        name: 'Caisse 2',
+        name: 'Caisse 2 (Encaissement)',
         location: 'Sortie Droite',
+        role: 'POS',
+        autoStartView: 'pos',
+        networkMode: 'HYBRID',
       ),
       MarketTerminal(
         id: 'term-c3',
         code: 'C3',
-        name: 'Caisse 3 (Express)',
-        location: 'File Rapide',
+        name: 'Poste Comptabilité',
+        location: 'Bureau Finance / Direction',
+        role: 'ACCOUNTING',
+        autoStartView: 'backoffice_accounting',
+        allowSimultaneousCheckout: false,
+        networkMode: 'CLOUD_SYNC',
+      ),
+      MarketTerminal(
+        id: 'term-c4',
+        code: 'C4',
+        name: 'Poste Back-Office & Réception',
+        location: 'Dépôt / Réception Marchandises',
+        role: 'BACKOFFICE',
+        autoStartView: 'backoffice_stock',
+        allowSimultaneousCheckout: false,
+        networkMode: 'CLOUD_SYNC',
+      ),
+      MarketTerminal(
+        id: 'term-tab1',
+        code: 'TAB1',
+        name: 'Tablette Mobile 1 (Encaissement)',
+        location: 'Rayons / File d’attente (Wi-Fi)',
+        role: 'TABLET_POS',
+        autoStartView: 'pos',
+        allowSimultaneousCheckout: true,
+        networkMode: 'HYBRID',
+      ),
+      MarketTerminal(
+        id: 'term-brn1',
+        code: 'BRN1',
+        name: 'Borne Self-Checkout 1',
+        location: 'Zone Scan & Go Client',
+        role: 'SELF_CHECKOUT',
+        autoStartView: 'kiosk',
+        allowSimultaneousCheckout: true,
+        networkMode: 'HYBRID',
+      ),
+      MarketTerminal(
+        id: 'term-prx1',
+        code: 'PRX1',
+        name: 'Afficheur de Prix Rayon 1',
+        location: 'Allée Centrale (Mural)',
+        role: 'PRICE_CHECKER',
+        autoStartView: 'pricechecker',
+        allowSimultaneousCheckout: false,
+        networkMode: 'LAN_LOCAL',
       ),
     ];
 

@@ -45,13 +45,27 @@ class _PosShellScreenState extends State<PosShellScreen> {
     super.initState();
     widget.store.market.bindTenant(widget.store.tenantCode);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          !widget.store.market.hasConfirmedTerminalThisSession &&
-          !Uri.base.host.toLowerCase().contains('hotel.')) {
+      if (!mounted || Uri.base.host.toLowerCase().contains('hotel.')) return;
+      final mkt = widget.store.market;
+      if (mkt.isAutoStartLockedOnThisDevice) {
+        final staff = widget.store.currentStaff?.name ?? 'Poste Auto';
+        mkt.selectActiveTerminal(
+          mkt.activeTerminal.id,
+          markConfirmed: true,
+          staffName: staff,
+          forceTakeover: true,
+        );
+        _applyRestoTerminalAutoStart(mkt.activeTerminal);
+      } else if (!mkt.hasConfirmedTerminalThisSession) {
         showPosTerminalSelectorDialog(context, widget.store,
                 isInitialPrompt: true)
-            .then((_) {
-          if (mounted) setState(() {});
+            .then((chosen) {
+          if (!mounted) return;
+          if (chosen != null && chosen.autoStartEnabled) {
+            _applyRestoTerminalAutoStart(chosen);
+          } else {
+            setState(() {});
+          }
         });
       }
     });
@@ -75,6 +89,21 @@ class _PosShellScreenState extends State<PosShellScreen> {
   void dispose() {
     _qrPollTimer?.cancel();
     super.dispose();
+  }
+
+  void _applyRestoTerminalAutoStart(dynamic t) {
+    final view = '${t.autoStartView}';
+    setState(() {
+      if (view == 'kiosk') {
+        _activeViewId = 'kiosk';
+      } else if (view == 'backoffice' ||
+          view == 'backoffice_stock' ||
+          view == 'backoffice_accounting') {
+        _activeViewId = 'backoffice';
+      } else {
+        _activeViewId = 'pos';
+      }
+    });
   }
 
   void _openQrMenuModal({int? forceTab}) {
@@ -1672,15 +1701,21 @@ class _PosShellScreenState extends State<PosShellScreen> {
                 ),
               ),
               const SizedBox(width: 5),
-              // Sélecteur Terminal Actif Resto (C1 / C2 / C3...)
+              // Sélecteur Terminal Actif Resto (C1 / C2 / C3 / Tablette / Compta / Borne...)
               Tooltip(
                 message:
-                    'Terminal actif : ${store.market.activeTerminal.code} · ${store.market.activeTerminal.name} (cliquer pour changer de poste)',
+                    '${store.market.activeTerminal.roleEmoji} ${store.market.activeTerminal.code} · ${store.market.activeTerminal.name} (${store.market.activeTerminal.liveStatusLabel}) — cliquer pour changer de poste',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(10),
                   onTap: () async {
-                    await showPosTerminalSelectorDialog(context, store);
-                    if (mounted) setState(() {});
+                    final chosen =
+                        await showPosTerminalSelectorDialog(context, store);
+                    if (!mounted) return;
+                    if (chosen != null && chosen.autoStartEnabled) {
+                      _applyRestoTerminalAutoStart(chosen);
+                    } else {
+                      setState(() {});
+                    }
                   },
                   child: Container(
                     padding:
@@ -1695,11 +1730,19 @@ class _PosShellScreenState extends State<PosShellScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.desktop_windows_rounded,
-                            size: 15, color: Color(0xFF0EA5E9)),
-                        const SizedBox(width: 4),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: store.market.activeTerminal.isOnlineNow
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFF59E0B),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
                         Text(
-                          store.market.activeTerminal.code,
+                          '${store.market.activeTerminal.roleEmoji} ${store.market.activeTerminal.code}',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w900,

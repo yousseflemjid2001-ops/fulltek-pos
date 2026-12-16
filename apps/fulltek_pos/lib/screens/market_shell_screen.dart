@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/market_models.dart';
@@ -32,25 +33,76 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
   int _opsTabIndex = 0;
   String? _backOfficeInitialSectionId;
   bool _isFullscreen = isFullscreenActive();
+  Timer? _terminalHeartbeatTimer;
 
   @override
   void initState() {
     super.initState();
     widget.store.market.bindTenant(widget.store.tenantCode);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !widget.store.market.hasConfirmedTerminalThisSession) {
+      if (!mounted) return;
+      final mkt = widget.store.market;
+      if (mkt.isAutoStartLockedOnThisDevice) {
+        final staff = widget.store.currentStaff?.name ?? 'Poste Auto';
+        mkt.selectActiveTerminal(
+          mkt.activeTerminal.id,
+          markConfirmed: true,
+          staffName: staff,
+          forceTakeover: true,
+        );
+        _applyTerminalAutoStart(mkt.activeTerminal);
+      } else if (!mkt.hasConfirmedTerminalThisSession) {
         _openTerminalSelectorDialog(isInitialPrompt: true);
       }
     });
+    _terminalHeartbeatTimer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) {
+        if (mounted) {
+          widget.store.market.pingActiveTerminal(
+            staffName: widget.store.currentStaff?.name,
+          );
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _terminalHeartbeatTimer?.cancel();
+    super.dispose();
+  }
+
+  void _applyTerminalAutoStart(MarketTerminal t) {
+    if (!t.autoStartEnabled) return;
+    switch (t.autoStartView) {
+      case 'kiosk':
+        _navigateTo('kiosk');
+      case 'pricechecker':
+        _navigateTo('pricechecker');
+      case 'backoffice_stock':
+        _navigateTo('ops', opsTab: 0);
+      case 'backoffice_accounting':
+        _navigateTo('backoffice', boSectionId: 'accounting');
+      case 'backoffice':
+        _navigateTo('backoffice');
+      default:
+        _navigateTo('pos');
+    }
   }
 
   Future<void> _openTerminalSelectorDialog({bool isInitialPrompt = false}) async {
-    await showPosTerminalSelectorDialog(
+    final chosen = await showPosTerminalSelectorDialog(
       context,
       widget.store,
       isInitialPrompt: isInitialPrompt,
     );
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (chosen != null && chosen.autoStartEnabled) {
+      _applyTerminalAutoStart(chosen);
+    } else {
+      setState(() {});
+    }
   }
 
   String _sectionTitle(bool isAr) {
@@ -207,6 +259,15 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
         active: _section == 'backoffice',
         badge: 0,
         onTap: () => _navigateTo('backoffice'),
+      ),
+      (
+        icon: Icons.hub_rounded,
+        color: const Color(0xFF0EA5E9),
+        title: isAr ? 'الأجهزة والشبكة والتشغيل التلقائي' : 'Postes, Bornes, Tablettes & Réseau',
+        subtitle: 'Statut en ligne, Démarrage Auto, Compta C3, Back-Office C4, Tablettes',
+        active: false,
+        badge: mkt.activeTerminals.length,
+        onTap: () => _openTerminalSelectorDialog(),
       ),
       (
         icon: Icons.delete_forever_rounded,
@@ -512,7 +573,7 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                 // Sélecteur Terminal Actif (C1 / C2 / C3...)
                 Tooltip(
                   message:
-                      'Terminal actif : ${store.market.activeTerminal.code} · ${store.market.activeTerminal.name} (cliquer pour changer de poste)',
+                      '${store.market.activeTerminal.roleEmoji} ${store.market.activeTerminal.code} · ${store.market.activeTerminal.name} (${store.market.activeTerminal.liveStatusLabel} · ${store.market.activeTerminal.networkModeLabel}) — cliquer pour gérer les postes & réseau',
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),
                     onTap: () => _openTerminalSelectorDialog(),
@@ -529,14 +590,19 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.desktop_windows_rounded,
-                            color: Color(0xFF0EA5E9),
-                            size: 15,
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: store.market.activeTerminal.isOnlineNow
+                                  ? const Color(0xFF10B981)
+                                  : const Color(0xFFF59E0B),
+                              shape: BoxShape.circle,
+                            ),
                           ),
                           const SizedBox(width: 5),
                           Text(
-                            '${store.market.activeTerminal.code} · ${store.market.activeTerminal.name}',
+                            '${store.market.activeTerminal.roleEmoji} ${store.market.activeTerminal.code} · ${store.market.activeTerminal.roleShortLabel}',
                             style: const TextStyle(
                               color: Color(0xFF0EA5E9),
                               fontSize: 11.5,
