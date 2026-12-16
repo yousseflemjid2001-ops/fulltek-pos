@@ -1087,6 +1087,111 @@ class _MarketPosViewState extends State<MarketPosView> {
     _toast('⏸️ Ticket ${tk.id} mis en attente (persisté) [F6].');
   }
 
+  /// Demande obligatoire du Code PIN Propriétaire / Administrateur / Gérant
+  /// pour toute suppression de ticket en attente, annulation de vente ou retour article.
+  Future<StaffMember?> _requestManagerPinForAction({
+    required String title,
+    required String details,
+  }) async {
+    final p = FullTekThemes.paletteOf(context);
+    final pinCtrl = TextEditingController();
+    String? err;
+    StaffMember? approver;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          void submit() {
+            final pin = pinCtrl.text.trim();
+            final mgr = widget.store.verifyManagerPin(pin);
+            if (mgr == null) {
+              setDlg(() => err =
+                  'Code PIN Propriétaire / Administrateur / Gérant invalide.');
+              return;
+            }
+            approver = mgr;
+            Navigator.of(ctx).pop();
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.lock_person_rounded, color: p.danger, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                        fontSize: 15.5, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 390,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: p.danger.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border:
+                          Border.all(color: p.danger.withValues(alpha: 0.35)),
+                    ),
+                    child: Text(
+                      details,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: pinCtrl,
+                    autofocus: true,
+                    obscureText: true,
+                    keyboardType: TextInputType.number,
+                    onSubmitted: (_) => submit(),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.vpn_key_rounded),
+                      labelText: 'Code PIN Propriétaire / Admin / Gérant',
+                      hintText: 'Saisir le PIN puis Entrée',
+                      errorText: err,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: p.danger),
+                onPressed: submit,
+                icon: const Icon(Icons.verified_user_rounded, size: 17),
+                label: const Text('Valider par PIN'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    pinCtrl.dispose();
+    return approver;
+  }
+
   Future<void> _openParkedTicketsDialog() async {
     _mkt.syncKioskTicketsFromStorage(notify: false);
     final p = FullTekThemes.paletteOf(context);
@@ -1355,7 +1460,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                     ),
                                                     const Spacer(),
                                                     IconButton(
-                                                      tooltip: 'Supprimer',
+                                                      tooltip:
+                                                          'Supprimer (PIN Propriétaire / Gérant requis)',
                                                       visualDensity:
                                                           VisualDensity.compact,
                                                       constraints:
@@ -1366,7 +1472,16 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                               .delete_outline_rounded,
                                                           size: 18,
                                                           color: p.danger),
-                                                      onPressed: () {
+                                                      onPressed: () async {
+                                                        final mgr =
+                                                            await _requestManagerPinForAction(
+                                                          title:
+                                                              'Supprimer le ticket en attente ${tk.id}',
+                                                          details:
+                                                              'Ticket ${tk.id} · ${tk.lines.length} article(s) · ${tk.totalMru.toStringAsFixed(0)} MRU.\n'
+                                                              'La reprise et modification restent libres, mais la suppression définitive exige la validation PIN du Propriétaire / Administrateur / Gérant.',
+                                                        );
+                                                        if (mgr == null) return;
                                                         if (isKiosk) {
                                                           _mkt.removeKioskTicket(
                                                               tk.id);
@@ -1374,7 +1489,17 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                           _mkt.removeParkedTicket(
                                                               tk.id);
                                                         }
+                                                        widget.store
+                                                            .logAuditEvent(
+                                                          action:
+                                                              'SUPPRESSION TICKET ATTENTE',
+                                                          comment:
+                                                              '${isKiosk ? 'Ticket Borne' : 'Ticket en attente'} ${tk.id} (${tk.totalMru.toStringAsFixed(0)} MRU · ${tk.lines.length} art.) supprimé · Validé par ${mgr.name} (opérateur : ${widget.store.currentStaff?.name ?? 'Caisse'})',
+                                                        );
                                                         setDlg(() {});
+                                                        _toast(
+                                                          '🗑️ ${tk.id} supprimé (validé par ${mgr.name}).',
+                                                        );
                                                       },
                                                     ),
                                                   ],
@@ -5068,15 +5193,28 @@ class _MarketPosViewState extends State<MarketPosView> {
             selectedSoldIdx = sold.isEmpty ? 0 : sold.length - 1;
           }
 
-          void refundSelectedSold(int idx) {
+          Future<void> refundSelectedSold(int idx) async {
             if (idx < 0 || idx >= sold.length) return;
             final t = sold[idx];
+            final mgr = await _requestManagerPinForAction(
+              title: 'Annuler le ticket ${t.ticketNumber}',
+              details:
+                  'Annulation complète du ticket ${t.ticketNumber} (${t.totalMru.toStringAsFixed(0)} MRU) avec remise en stock.\n'
+                  'Validation PIN Propriétaire / Administrateur / Gérant obligatoire.',
+            );
+            if (mgr == null) return;
             final res = _mkt.refundSoldTicket(
               ticketNumber: t.ticketNumber,
               reason: reasonCtrl.text.trim(),
-              staffName: widget.store.currentStaff?.name ?? 'Gérant',
+              staffName:
+                  '${widget.store.currentStaff?.name ?? 'Caisse'} (Validé: ${mgr.name})',
             );
             if (res != null) {
+              widget.store.logAuditEvent(
+                action: 'ANNULATION TICKET MARKET',
+                comment:
+                    'Ticket ${t.ticketNumber} annulé (${res.refundedMru.toStringAsFixed(0)} MRU · ${res.restoredLines} ligne(s) stock) · Validé par ${mgr.name} · Motif : ${reasonCtrl.text.trim()}',
+              );
               ticketSearchCtrl.clear();
               setDlg(() {
                 if (selectedSoldIdx >= sold.length - 1 && selectedSoldIdx > 0) {
@@ -5084,7 +5222,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                 }
               });
               _toast(
-                '↩️ ${t.ticketNumber} annulé (${res.refundedMru.toStringAsFixed(0)} MRU) · ${res.restoredLines} ligne(s) remises en stock.',
+                '↩️ ${t.ticketNumber} annulé (${res.refundedMru.toStringAsFixed(0)} MRU) · Validé par ${mgr.name}.',
               );
             }
           }
@@ -5248,20 +5386,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           onChanged: (_) => setDlg(() {}),
                           onSubmitted: (_) {
                             if (sold.length == 1) {
-                              final t = sold.first;
-                              final res = _mkt.refundSoldTicket(
-                                ticketNumber: t.ticketNumber,
-                                reason: reasonCtrl.text.trim(),
-                                staffName:
-                                    widget.store.currentStaff?.name ?? 'Gérant',
-                              );
-                              if (res != null) {
-                                ticketSearchCtrl.clear();
-                                setDlg(() {});
-                                _toast(
-                                  '↩️ ${t.ticketNumber} annulé (${res.refundedMru.toStringAsFixed(0)} MRU) · Stock restauré.',
-                                );
-                              }
+                              refundSelectedSold(0);
                             }
                           },
                           decoration: const InputDecoration(
@@ -5464,7 +5589,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                       foregroundColor:
                                                           Colors.white,
                                                     ),
-                                                    onPressed: () {
+                                                    onPressed: () async {
                                                       final qty = double
                                                               .tryParse(artQtyCtrl
                                                                   .text
@@ -5474,6 +5599,15 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                                       '.')) ??
                                                           1.0;
                                                       if (qty <= 0) return;
+                                                      final mgr =
+                                                          await _requestManagerPinForAction(
+                                                        title:
+                                                            'Retour article : ${scannedArt!.nameFr}',
+                                                        details:
+                                                            'Remboursement client × ${qty.toStringAsFixed(2)} et remise en stock.\n'
+                                                            'Validation PIN Propriétaire / Administrateur / Gérant obligatoire.',
+                                                      );
+                                                      if (mgr == null) return;
                                                       final res = _mkt
                                                           .returnSingleArticleByScan(
                                                         articleId:
@@ -5481,18 +5615,22 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                         qtyBase: qty,
                                                         reason: reasonCtrl.text
                                                             .trim(),
-                                                        staffName: widget
-                                                                .store
-                                                                .currentStaff
-                                                                ?.name ??
-                                                            'Caissier',
+                                                        staffName:
+                                                            '${widget.store.currentStaff?.name ?? 'Caissier'} (Validé: ${mgr.name})',
                                                       );
                                                       if (res != null) {
+                                                        widget.store
+                                                            .logAuditEvent(
+                                                          action:
+                                                              'RETOUR ARTICLE MARKET',
+                                                          comment:
+                                                              '${scannedArt!.nameFr} × ${qty.toStringAsFixed(2)} (-${res.refundedMru.toStringAsFixed(0)} MRU) · Validé par ${mgr.name} · Motif : ${reasonCtrl.text.trim()}',
+                                                        );
                                                         artScanCtrl.clear();
                                                         setDlg(() =>
                                                             scannedArt = null);
                                                         _toast(
-                                                          '↩️ Retour article validé (-${res.refundedMru.toStringAsFixed(0)} MRU) · Stock: ${res.newStockBase.toStringAsFixed(0)}',
+                                                          '↩️ Retour article validé par ${mgr.name} (-${res.refundedMru.toStringAsFixed(0)} MRU) · Stock: ${res.newStockBase.toStringAsFixed(0)}',
                                                         );
                                                       }
                                                     },
