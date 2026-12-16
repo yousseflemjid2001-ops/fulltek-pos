@@ -247,6 +247,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
             ? existing.privilegeDiscountPercent.toStringAsFixed(
                 existing.privilegeDiscountPercent % 1 == 0 ? 0 : 1)
             : '0');
+    bool enforceSalaryCap = existing?.enforceSalaryCap ?? true;
     String? err;
 
     await showDialog<void>(
@@ -326,6 +327,24 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                       isDense: true,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      '🔒 Limitation plafond salaire active',
+                      style:
+                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: Text(
+                      enforceSalaryCap
+                          ? 'Activé : bloque automatiquement tout achat/avance dépassant son salaire net disponible.'
+                          : 'Désactivé (ex: Gérant / Direction) : cet employé peut dépasser son salaire mensuel.',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    value: enforceSalaryCap,
+                    onChanged: (v) => setD(() => enforceSalaryCap = v),
+                  ),
                   if (err != null) ...[
                     const SizedBox(height: 8),
                     Text(err!,
@@ -361,6 +380,7 @@ class _PayrollHrViewState extends State<PayrollHrView> {
                       double.tryParse(bonusCtrl.text.trim()) ?? 0,
                   privilegeDiscountPercent:
                       double.tryParse(privPctCtrl.text.trim().replaceAll(',', '.')) ?? 0,
+                  enforceSalaryCap: enforceSalaryCap,
                 );
                 Navigator.of(ctx).pop();
                 _toast('✅ Fiche employé enregistrée.');
@@ -407,7 +427,9 @@ class _PayrollHrViewState extends State<PayrollHrView> {
               setD(() => err = 'Saisissez un montant valide.');
               return;
             }
-            if (!convertOverflowToLoan && overflowAmt > 0.01) {
+            if (emp.enforceSalaryCap &&
+                !convertOverflowToLoan &&
+                overflowAmt > 0.01) {
               setD(() => err =
                   '⛔ Plafond salaire dépassé ! Disponible ce mois : ${availableNow.toStringAsFixed(0)} MRU (Avance demandée : ${amt.toStringAsFixed(0)} MRU). Réduisez le montant ou activez « Convertir le surplus en Prêt ».');
               return;

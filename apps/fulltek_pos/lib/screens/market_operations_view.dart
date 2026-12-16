@@ -3136,6 +3136,16 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                       ),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFBE123C),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _openBackOfficeLossVoucherDialog,
+                        icon: const Icon(Icons.report_problem_rounded, size: 17),
+                        label: const Text('+ Bon de Passage en Perte'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF0EA5E9),
                           foregroundColor: Colors.white,
                         ),
@@ -3728,6 +3738,400 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     freeCtrl.dispose();
     pctCtrl.dispose();
     fixedCtrl.dispose();
+  }
+
+  /// Saisie directe d'un Bon de Passage en Perte (BPP-XXXX · Dépôt CENTRAL → CASSE ET AVARIES) depuis le Back-Office ERP.
+  Future<void> _openBackOfficeLossVoucherDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    final Map<String, ({MarketArticle article, double qtyBase})> lossItems = {};
+    String selectedReason = 'CASSE';
+    String sourceDepot = 'CENTRAL';
+    bool printBonA4 = true;
+    final searchCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    String searchQuery = '';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final q = searchQuery.trim().toLowerCase();
+          final matches = q.isEmpty
+              ? const <MarketArticle>[]
+              : _mkt.articles
+                  .where((a) =>
+                      a.nameFr.toLowerCase().contains(q) ||
+                      a.nameAr.toLowerCase().contains(q) ||
+                      a.sku.toLowerCase().contains(q) ||
+                      a.primaryBarcode.toLowerCase().contains(q) ||
+                      a.aliasBarcodes.any((b) => b.toLowerCase().contains(q)))
+                  .take(6)
+                  .toList();
+
+          void addArticle(MarketArticle art, {double delta = 1.0}) {
+            setDlg(() {
+              final prev = lossItems[art.id];
+              final next = ((prev?.qtyBase ?? 0.0) + delta).clamp(0.0, 1e9);
+              if (next <= 0.0001) {
+                lossItems.remove(art.id);
+              } else {
+                lossItems[art.id] = (article: art, qtyBase: next);
+              }
+            });
+          }
+
+          final totalPmp = lossItems.values.fold<double>(
+            0.0,
+            (s, e) => s + (e.qtyBase * e.article.effectiveCostMru),
+          );
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: const Row(
+              children: [
+                Icon(Icons.report_problem_rounded, color: Color(0xFFBE123C)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Bon de Passage en Perte (Back-Office → CASSE ET AVARIES)',
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 580,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: sourceDepot,
+                            isDense: true,
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Dépôt Source',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 'CENTRAL',
+                                  child: Text('CENTRAL (Magasin)')),
+                              DropdownMenuItem(
+                                  value: 'DEPOT_RESERVE',
+                                  child: Text('DÉPÔT RÉSERVE')),
+                              DropdownMenuItem(
+                                  value: 'RAYON_FRAIS',
+                                  child: Text('RAYON FRAIS / CHAMBRE FROIDE')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setDlg(() => sourceDepot = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Dépôt Destination',
+                            ),
+                            child: const Text(
+                              'CASSE ET AVARIES',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFFBE123C),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final m in const [
+                          ('CASSE', '💥 Casse / Abîmé'),
+                          ('PERIME', '📅 Périmé (DLC)'),
+                          ('VOL_DEMARQUE', '🚨 Vol / Démarque'),
+                          ('CONSO_INTERNE', '☕ Conso. Interne'),
+                        ])
+                          ChoiceChip(
+                            label: Text(m.$2,
+                                style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700)),
+                            selected: selectedReason == m.$1,
+                            selectedColor:
+                                const Color(0xFFBE123C).withValues(alpha: 0.22),
+                            onSelected: (_) =>
+                                setDlg(() => selectedReason = m.$1),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: searchCtrl,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.qr_code_scanner_rounded,
+                            size: 18),
+                        hintText:
+                            'Scanner code-barres EAN-13 ou rechercher par nom/SKU...',
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                      onChanged: (v) => setDlg(() => searchQuery = v),
+                      onSubmitted: (raw) {
+                        final code = raw.trim();
+                        if (code.isEmpty) return;
+                        final found = _mkt.findByBarcode(code)?.article ??
+                            _mkt.articles
+                                .where((a) =>
+                                    a.sku.toLowerCase() == code.toLowerCase())
+                                .firstOrNull;
+                        if (found != null) {
+                          addArticle(found, delta: 1.0);
+                          searchCtrl.clear();
+                          setDlg(() => searchQuery = '');
+                        } else if (matches.length == 1) {
+                          addArticle(matches.first, delta: 1.0);
+                          searchCtrl.clear();
+                          setDlg(() => searchQuery = '');
+                        }
+                      },
+                    ),
+                    if (matches.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          children: matches
+                              .map((a) => ListTile(
+                                    dense: true,
+                                    visualDensity: VisualDensity.compact,
+                                    title: Text(a.nameFr,
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textPrimary)),
+                                    subtitle: Text(
+                                      '${a.sku} · Stock: ${a.currentStockBaseUnit.toStringAsFixed(0)} ${a.baseUnit} · PMP: ${a.effectiveCostMru.toStringAsFixed(0)} MRU',
+                                      style: TextStyle(
+                                          fontSize: 10.5, color: p.textMuted),
+                                    ),
+                                    trailing: IconButton(
+                                      icon: const Icon(Icons.add_circle_rounded,
+                                          color: Color(0xFFBE123C)),
+                                      onPressed: () {
+                                        addArticle(a, delta: 1.0);
+                                        searchCtrl.clear();
+                                        setDlg(() => searchQuery = '');
+                                      },
+                                    ),
+                                  ))
+                              .toList(),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 200),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: lossItems.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                'Scannez ou recherchez les articles à passer en perte.',
+                                textAlign: TextAlign.center,
+                                style:
+                                    TextStyle(color: p.textMuted, fontSize: 12),
+                              ),
+                            )
+                          : ListView(
+                              shrinkWrap: true,
+                              children: lossItems.values.map((entry) {
+                                final art = entry.article;
+                                final step = art.isWeighed ? 0.5 : 1.0;
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(art.nameFr,
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800)),
+                                  subtitle: Text(
+                                    'Coût PMP : ${(entry.qtyBase * art.effectiveCostMru).toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                        fontSize: 10.5, color: p.textMuted),
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(
+                                            Icons.remove_circle_outline,
+                                            size: 19),
+                                        onPressed: () =>
+                                            addArticle(art, delta: -step),
+                                      ),
+                                      Text(
+                                        '${entry.qtyBase.toStringAsFixed(art.isWeighed ? 2 : 0)} ${art.baseUnit}',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFFBE123C)),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(
+                                            Icons.add_circle_outline,
+                                            size: 19),
+                                        onPressed: () =>
+                                            addArticle(art, delta: step),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: noteCtrl,
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Notes / Observations',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Checkbox(
+                          value: printBonA4,
+                          onChanged: (v) =>
+                              setDlg(() => printBonA4 = v ?? true),
+                        ),
+                        const Text('Imprimer Bon A4',
+                            style: TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFBE123C).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Valeur Totale Perte (${lossItems.length} article(s)) :',
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            '${totalPmp.toStringAsFixed(0)} MRU',
+                            style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFFBE123C)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Annuler'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFBE123C),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: lossItems.isEmpty
+                    ? null
+                    : () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.check_circle_rounded, size: 17),
+                label: const Text('Valider Bon de Perte'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed == true && lossItems.isNotEmpty) {
+      final staff = widget.store.currentStaff?.name ?? 'Back-Office';
+      final lines = lossItems.values.map((e) {
+        final art = e.article;
+        final expected = art.currentStockBaseUnit;
+        final counted = (expected - e.qtyBase).clamp(0.0, 1e9);
+        return MarketInventoryCountLine(
+          articleId: art.id,
+          sku: art.sku,
+          articleName: art.nameFr,
+          expectedQtyBase: expected,
+          countedQtyBase: counted,
+          unitCostMru: art.effectiveCostMru,
+          reason: selectedReason,
+        );
+      }).toList();
+      final inv = _mkt.recordInventorySession(
+        lines: lines,
+        note: noteCtrl.text.trim().isEmpty
+            ? 'Bon de passage en perte (Back-Office)'
+            : noteCtrl.text.trim(),
+        staffName: staff,
+        isLossVoucher: true,
+        sourceDepot: sourceDepot,
+        destDepot: 'CASSE ET AVARIES',
+      );
+      widget.store.logAuditEvent(
+        action: 'PASSAGE EN PERTE ($selectedReason)',
+        ticketNumber: inv.id,
+        comment:
+            'Back-Office · $sourceDepot → CASSE ET AVARIES · ${lines.length} art.',
+      );
+      if (printBonA4) {
+        printReportA4Html(
+          'Bon de Passage en Perte ${inv.id}',
+          _mkt.formatLossVoucherA4Html(
+            inv,
+            storeName: widget.store.tenantName,
+          ),
+        );
+      }
+      if (mounted) {
+        setState(() {});
+        _toast(
+            '✅ Bon de Passage en Perte ${inv.id} enregistré ($sourceDepot → CASSE ET AVARIES).');
+      }
+    }
+    searchCtrl.dispose();
+    noteCtrl.dispose();
   }
 
   Future<void> _openNewInventoryDialog() async {

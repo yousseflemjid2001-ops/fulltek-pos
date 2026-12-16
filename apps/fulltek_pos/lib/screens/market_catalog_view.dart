@@ -784,6 +784,9 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final noteCtrl = TextEditingController();
     final qtyCtrl = TextEditingController(text: '1');
     final unitPriceCtrl = TextEditingController(text: '');
+    final lowMarginCtrl = TextEditingController(
+      text: _mkt.lowMarginThresholdPercent.toStringAsFixed(0),
+    );
     String? selectedClientId =
         store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
     String? pickArtId;
@@ -792,6 +795,14 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final newLines = <MarketDraftOrderLine>[];
 
     void printDraftA4(MarketDraftOrder d, {bool showPrices = true}) {
+      final matchedClient = d.customerId.isNotEmpty
+          ? store.karniCustomers
+              .where((c) => c.id == d.customerId)
+              .firstOrNull
+          : store.karniCustomers
+              .where(
+                  (c) => c.name.toLowerCase() == d.customerName.toLowerCase())
+              .firstOrNull;
       printReportA4Html(
         '${d.isValidated ? 'Facture' : 'BL'} ${d.docNumber} - ${d.customerName}',
         _mkt.formatDraftInvoiceA4Html(
@@ -802,6 +813,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
           nif: store.storeNif,
           rc: store.storeRc,
           showPrices: d.isValidated ? true : showPrices,
+          clientBalanceMru: matchedClient?.balanceDueMru,
         ),
       );
     }
@@ -922,6 +934,130 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                               setDlg(() {});
                               if (mounted) setState(() {});
                             },
+                          ),
+                          const Divider(height: 6),
+                          // Alerte Perte / Marge Faible à la vente
+                          ExpansionTile(
+                            tilePadding: EdgeInsets.zero,
+                            dense: true,
+                            title: const Text(
+                              '⚙️ Paramétrage Alerte Perte / Marge faible & Impression Solde Client',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w900, fontSize: 12),
+                            ),
+                            children: [
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Activer alerte perte à la vente',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.alertLossOnSale,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      alertLoss: v ?? true);
+                                  setDlg(() {});
+                                },
+                              ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: CheckboxListTile(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      title: const Text(
+                                          'Activer alerte marge faible à la vente',
+                                          style: TextStyle(fontSize: 11.5)),
+                                      value: _mkt.alertLowMarginOnSale,
+                                      onChanged: (v) {
+                                        _mkt.setCommercialSettings(
+                                            alertLowMargin: v ?? true);
+                                        setDlg(() {});
+                                      },
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 90,
+                                    child: TextField(
+                                      controller: lowMarginCtrl,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                              decimal: true),
+                                      decoration: const InputDecoration(
+                                        isDense: true,
+                                        labelText: 'Seuil %',
+                                        suffixText: '%',
+                                      ),
+                                      onChanged: (s) {
+                                        final pct = double.tryParse(
+                                            s.trim().replaceAll(',', '.'));
+                                        if (pct != null) {
+                                          _mkt.setCommercialSettings(
+                                              lowMarginPct: pct);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'Interdire la vente si à perte ou marge faible',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFDC2626)),
+                                ),
+                                value: _mkt.blockSaleAtLossOrLowMargin,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      blockAtLossOrLowMargin: v ?? false);
+                                  setDlg(() {});
+                                },
+                              ),
+                              const Divider(height: 6),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Imprimer Solde Client dans BL',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.printClientBalanceOnBl,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      printBalBl: v ?? false);
+                                  setDlg(() {});
+                                },
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Imprimer Solde Client dans Facture',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.printClientBalanceOnInvoice,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      printBalInvoice: v ?? false);
+                                  setDlg(() {});
+                                },
+                              ),
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text(
+                                    'Imprimer Solde Client dans Reçu Paiement Client',
+                                    style: TextStyle(fontSize: 11.5)),
+                                value: _mkt.printClientBalanceOnReceipt,
+                                onChanged: (v) {
+                                  _mkt.setCommercialSettings(
+                                      printBalReceipt: v ?? false);
+                                  setDlg(() {});
+                                },
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -1505,6 +1641,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     noteCtrl.dispose();
     qtyCtrl.dispose();
     unitPriceCtrl.dispose();
+    lowMarginCtrl.dispose();
   }
 
   Widget _buildTaxonomyBrandsTab(PosPalette p) {

@@ -1563,6 +1563,8 @@ class MarketTerminal {
   final String location; // 'Entrée', 'Express', 'Étage'...
   final bool active;
   final int nextTicketSeq;
+  final String activeStaffName; // Compte caissier actuellement connecté sur ce terminal
+  final DateTime? occupiedAt;
 
   const MarketTerminal({
     required this.id,
@@ -1571,7 +1573,21 @@ class MarketTerminal {
     this.location = 'Magasin',
     this.active = true,
     this.nextTicketSeq = 1001,
+    this.activeStaffName = '',
+    this.occupiedAt,
   });
+
+  bool isOccupiedByOther(String currentStaffName) {
+    final occ = activeStaffName.trim();
+    if (occ.isEmpty) return false;
+    final cur = currentStaffName.trim();
+    if (occ.toLowerCase() == cur.toLowerCase()) return false;
+    if (occupiedAt != null &&
+        DateTime.now().difference(occupiedAt!).inHours >= 12) {
+      return false;
+    }
+    return true;
+  }
 
   MarketTerminal copyWith({
     String? code,
@@ -1579,6 +1595,9 @@ class MarketTerminal {
     String? location,
     bool? active,
     int? nextTicketSeq,
+    String? activeStaffName,
+    DateTime? occupiedAt,
+    bool clearOccupied = false,
   }) =>
       MarketTerminal(
         id: id,
@@ -1587,6 +1606,9 @@ class MarketTerminal {
         location: location ?? this.location,
         active: active ?? this.active,
         nextTicketSeq: nextTicketSeq ?? this.nextTicketSeq,
+        activeStaffName:
+            clearOccupied ? '' : (activeStaffName ?? this.activeStaffName),
+        occupiedAt: clearOccupied ? null : (occupiedAt ?? this.occupiedAt),
       );
 
   Map<String, dynamic> toJson() => {
@@ -1596,6 +1618,8 @@ class MarketTerminal {
         'location': location,
         'active': active,
         'nextTicketSeq': nextTicketSeq,
+        'activeStaffName': activeStaffName,
+        'occupiedAt': occupiedAt?.toIso8601String(),
       };
 
   factory MarketTerminal.fromJson(Map<String, dynamic> j) => MarketTerminal(
@@ -1605,6 +1629,10 @@ class MarketTerminal {
         location: '${j['location'] ?? 'Magasin'}',
         active: j['active'] != false,
         nextTicketSeq: ((j['nextTicketSeq'] ?? 1001) as num).toInt(),
+        activeStaffName: '${j['activeStaffName'] ?? ''}',
+        occupiedAt: j['occupiedAt'] != null
+            ? DateTime.tryParse('${j['occupiedAt']}')
+            : null,
       );
 }
 

@@ -530,6 +530,41 @@ class _MarketPosViewState extends State<MarketPosView> {
         return;
       }
     }
+    // Option activable : Alerte / Interdiction vente à perte ou marge faible
+    final costBase = article.effectiveCostMru;
+    if (costBase > 0) {
+      final packMult = packaging?.conversionFactor ?? 1.0;
+      final sellPrice = overrideUnitPriceMru ??
+          packaging?.sellingPriceMru ??
+          article.retailPriceMru;
+      final sellPerBaseHt = article.vatPercent > 0
+          ? (sellPrice / packMult) / (1 + article.vatPercent / 100.0)
+          : (sellPrice / packMult);
+      final isLoss = sellPerBaseHt < costBase - 0.001;
+      final marginPct = sellPerBaseHt > 0
+          ? ((sellPerBaseHt - costBase) / sellPerBaseHt) * 100.0
+          : -100.0;
+      final isLowMargin =
+          !isLoss && marginPct < _mkt.lowMarginThresholdPercent - 0.001;
+      if (_mkt.blockSaleAtLossOrLowMargin && (isLoss || isLowMargin)) {
+        _toast(
+          isLoss
+              ? '⛔ Vente à perte interdite sur ${article.nameFr} (Prix HT ${sellPerBaseHt.toStringAsFixed(0)} < PMP ${costBase.toStringAsFixed(0)} MRU).'
+              : '⛔ Marge faible interdite sur ${article.nameFr} (${marginPct.toStringAsFixed(1)}% < seuil ${_mkt.lowMarginThresholdPercent.toStringAsFixed(0)}%).',
+          isError: true,
+        );
+        return;
+      } else if (isLoss && _mkt.alertLossOnSale) {
+        _toast(
+          '⚠️ Alerte vente à perte : ${article.nameFr} (Prix HT ${sellPerBaseHt.toStringAsFixed(0)} < PMP ${costBase.toStringAsFixed(0)} MRU).',
+          isError: true,
+        );
+      } else if (isLowMargin && _mkt.alertLowMarginOnSale) {
+        _toast(
+          '⚠️ Alerte marge faible : ${article.nameFr} (${marginPct.toStringAsFixed(1)}% < ${_mkt.lowMarginThresholdPercent.toStringAsFixed(0)}%).',
+        );
+      }
+    }
     final addedConsignes = <String>[];
     final suggestions = <MarketArticle>[];
     setState(() {

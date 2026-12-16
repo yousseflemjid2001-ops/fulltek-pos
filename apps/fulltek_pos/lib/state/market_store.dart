@@ -24,6 +24,15 @@ class MarketStore extends ChangeNotifier {
   bool reserveStockOnDraftInvoices = false; // Option activable par client
   bool blockZeroNegativeStockSale = false; // Option activable : interdire vente si stock <= 0
   bool blockNegativeTreasuryPayout = false; // Option activable : interdire règlement si compte trésorerie <= 0
+  // Paramétrage Alerte Perte / Marge faible à la vente
+  bool alertLossOnSale = true;
+  bool alertLowMarginOnSale = true;
+  double lowMarginThresholdPercent = 5.0;
+  bool blockSaleAtLossOrLowMargin = false;
+  // Paramétrage Impression Solde Client sur BL / Facture / Reçu Paiement
+  bool printClientBalanceOnBl = false;
+  bool printClientBalanceOnInvoice = false;
+  bool printClientBalanceOnReceipt = false;
   final Set<String> pendingPriceLabelArticleIds = {};
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
@@ -53,14 +62,49 @@ class MarketStore extends ChangeNotifier {
     return terminals.where((t) => t.active).toList();
   }
 
-  void selectActiveTerminal(String terminalId, {bool markConfirmed = true}) {
-    final exists = terminals.any((t) => t.id == terminalId);
-    if (!exists) return;
+  String? selectActiveTerminal(
+    String terminalId, {
+    bool markConfirmed = true,
+    String? staffName,
+    bool forceTakeover = false,
+  }) {
+    final idx = terminals.indexWhere((t) => t.id == terminalId);
+    if (idx == -1) return 'Terminal introuvable.';
+    final cleanStaff = (staffName ?? '').trim();
+    if (!forceTakeover &&
+        cleanStaff.isNotEmpty &&
+        terminals[idx].isOccupiedByOther(cleanStaff)) {
+      return '🔒 Le terminal ${terminals[idx].code} est déjà ouvert par « ${terminals[idx].activeStaffName} ». Choisissez un autre poste ou demandez au Gérant de le libérer.';
+    }
+    // Libérer l'ancien terminal occupé par le même caissier
+    if (cleanStaff.isNotEmpty) {
+      for (int i = 0; i < terminals.length; i++) {
+        if (i != idx &&
+            terminals[i].activeStaffName.trim().toLowerCase() ==
+                cleanStaff.toLowerCase()) {
+          terminals[i] = terminals[i].copyWith(clearOccupied: true);
+        }
+      }
+      terminals[idx] = terminals[idx].copyWith(
+        activeStaffName: cleanStaff,
+        occupiedAt: DateTime.now(),
+      );
+    }
     _activeTerminalId = terminalId;
     if (markConfirmed) hasConfirmedTerminalThisSession = true;
     try {
       localStorageWrite(_terminalStorageKey, terminalId);
     } catch (_) {}
+    _save(immediateCloud: true);
+    notifyListeners();
+    return null;
+  }
+
+  void releaseTerminal(String terminalId) {
+    final idx = terminals.indexWhere((t) => t.id == terminalId);
+    if (idx == -1) return;
+    terminals[idx] = terminals[idx].copyWith(clearOccupied: true);
+    _save(immediateCloud: true);
     notifyListeners();
   }
 
@@ -371,6 +415,16 @@ class MarketStore extends ChangeNotifier {
     reserveStockOnDraftInvoices = m['reserveStockOnDraftInvoices'] == true;
     blockZeroNegativeStockSale = m['blockZeroNegativeStockSale'] == true;
     blockNegativeTreasuryPayout = m['blockNegativeTreasuryPayout'] == true;
+    alertLossOnSale = m['alertLossOnSale'] != false;
+    alertLowMarginOnSale = m['alertLowMarginOnSale'] != false;
+    if (m['lowMarginThresholdPercent'] is num) {
+      lowMarginThresholdPercent =
+          (m['lowMarginThresholdPercent'] as num).toDouble().clamp(0.0, 100.0);
+    }
+    blockSaleAtLossOrLowMargin = m['blockSaleAtLossOrLowMargin'] == true;
+    printClientBalanceOnBl = m['printClientBalanceOnBl'] == true;
+    printClientBalanceOnInvoice = m['printClientBalanceOnInvoice'] == true;
+    printClientBalanceOnReceipt = m['printClientBalanceOnReceipt'] == true;
     final drList = m['draftOrders'];
     if (drList is List) {
       draftOrders
@@ -430,6 +484,13 @@ class MarketStore extends ChangeNotifier {
         'reserveStockOnDraftInvoices': reserveStockOnDraftInvoices,
         'blockZeroNegativeStockSale': blockZeroNegativeStockSale,
         'blockNegativeTreasuryPayout': blockNegativeTreasuryPayout,
+        'alertLossOnSale': alertLossOnSale,
+        'alertLowMarginOnSale': alertLowMarginOnSale,
+        'lowMarginThresholdPercent': lowMarginThresholdPercent,
+        'blockSaleAtLossOrLowMargin': blockSaleAtLossOrLowMargin,
+        'printClientBalanceOnBl': printClientBalanceOnBl,
+        'printClientBalanceOnInvoice': printClientBalanceOnInvoice,
+        'printClientBalanceOnReceipt': printClientBalanceOnReceipt,
         'draftOrders': draftOrders.take(200).map((e) => e.toJson()).toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
@@ -1930,6 +1991,30 @@ class MarketStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setCommercialSettings({
+    bool? alertLoss,
+    bool? alertLowMargin,
+    double? lowMarginPct,
+    bool? blockAtLossOrLowMargin,
+    bool? printBalBl,
+    bool? printBalInvoice,
+    bool? printBalReceipt,
+  }) {
+    if (alertLoss != null) alertLossOnSale = alertLoss;
+    if (alertLowMargin != null) alertLowMarginOnSale = alertLowMargin;
+    if (lowMarginPct != null) {
+      lowMarginThresholdPercent = lowMarginPct.clamp(0.0, 100.0);
+    }
+    if (blockAtLossOrLowMargin != null) {
+      blockSaleAtLossOrLowMargin = blockAtLossOrLowMargin;
+    }
+    if (printBalBl != null) printClientBalanceOnBl = printBalBl;
+    if (printBalInvoice != null) printClientBalanceOnInvoice = printBalInvoice;
+    if (printBalReceipt != null) printClientBalanceOnReceipt = printBalReceipt;
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
   List<MarketDraftOrder> get openDraftOrders =>
       draftOrders.where((d) => d.isOpen).toList();
 
@@ -2022,11 +2107,15 @@ class MarketStore extends ChangeNotifier {
     String nif = '',
     String rc = '',
     bool showPrices = true,
+    double? clientBalanceMru,
   }) {
     final dt = (d.closedAt ?? d.createdAt).toLocal();
     final dateStr =
         '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
     final effectivePrices = d.isValidated ? true : showPrices;
+    final showClientBal = clientBalanceMru != null &&
+        ((d.isValidated && printClientBalanceOnInvoice) ||
+            (!d.isValidated && printClientBalanceOnBl));
     final docTitle = d.isValidated
         ? 'FACTURE N° ${d.docNumber}'
         : (effectivePrices
@@ -2064,6 +2153,7 @@ class MarketStore extends ChangeNotifier {
   </div>
   <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:12.5px;">
     <b>Client :</b> ${d.customerName} ${d.customerPhone.isNotEmpty ? '· Tél : ${d.customerPhone}' : ''}
+    ${showClientBal ? '<div style="margin-top:4px;color:#0f766e;font-weight:800;">Solde Compte Client (411) : ${clientBalanceMru.toStringAsFixed(0)} MRU</div>' : ''}
     ${d.note.isNotEmpty ? '<div style="margin-top:4px;color:#475569;"><b>Note :</b> ${d.note}</div>' : ''}
   </div>
   <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:14px;">

@@ -2464,6 +2464,7 @@ class PayrollEmployee {
   final List<Map<String, dynamic>> parallelLoans;
   final String lastPaidMonth; // ex: '2026-12'
   final double privilegeDiscountPercent; // ex: 10.0, 20.0 (% remise staff auto en caisse)
+  final bool enforceSalaryCap; // true = bloquer tout dépassement de salaire (désactivable pour gérant/direction)
 
   const PayrollEmployee({
     required this.id,
@@ -2480,6 +2481,7 @@ class PayrollEmployee {
     this.parallelLoans = const [],
     this.lastPaidMonth = '',
     this.privilegeDiscountPercent = 0.0,
+    this.enforceSalaryCap = true,
   });
 
   double get parallelMonthlyInstallmentSum => parallelLoans.fold<double>(
@@ -2534,6 +2536,7 @@ class PayrollEmployee {
     List<Map<String, dynamic>>? parallelLoans,
     String? lastPaidMonth,
     double? privilegeDiscountPercent,
+    bool? enforceSalaryCap,
   }) {
     return PayrollEmployee(
       id: id,
@@ -2553,6 +2556,7 @@ class PayrollEmployee {
       lastPaidMonth: lastPaidMonth ?? this.lastPaidMonth,
       privilegeDiscountPercent:
           privilegeDiscountPercent ?? this.privilegeDiscountPercent,
+      enforceSalaryCap: enforceSalaryCap ?? this.enforceSalaryCap,
     );
   }
 
@@ -2571,6 +2575,7 @@ class PayrollEmployee {
         'parallelLoans': parallelLoans,
         'lastPaidMonth': lastPaidMonth,
         'privilegeDiscountPercent': privilegeDiscountPercent,
+        'enforceSalaryCap': enforceSalaryCap,
       };
 
   factory PayrollEmployee.fromJson(Map<String, dynamic> j) => PayrollEmployee(
@@ -2595,6 +2600,7 @@ class PayrollEmployee {
         lastPaidMonth: '${j['lastPaidMonth'] ?? ''}',
         privilegeDiscountPercent:
             ((j['privilegeDiscountPercent'] ?? 0) as num).toDouble(),
+        enforceSalaryCap: j['enforceSalaryCap'] != false,
       );
 }
 

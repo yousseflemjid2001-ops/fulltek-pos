@@ -8786,8 +8786,10 @@ class PosStore extends ChangeNotifier {
         );
       }
     } else {
-      // Mode A : Retenue mois en cours — blocage strict anti-dépassement salaire (dérogation uniquement par PIN Gérant/Propriétaire)
-      if (amount > emp.remainingMonthlyAvailableMru + 0.01 && !hasValidPin) {
+      // Mode A : Retenue mois en cours — blocage strict anti-dépassement salaire (si activé sur la fiche employé)
+      if (emp.enforceSalaryCap &&
+          amount > emp.remainingMonthlyAvailableMru + 0.01 &&
+          !hasValidPin) {
         return (
           order: null,
           payrollTx: null,
@@ -10113,6 +10115,7 @@ class PosStore extends ChangeNotifier {
     double monthlyBonusMru = 0,
     double monthlyDeductionMru = 0,
     double? privilegeDiscountPercent,
+    bool? enforceSalaryCap,
   }) {
     final clean = name.trim();
     if (existingId != null) {
@@ -10126,6 +10129,7 @@ class PosStore extends ChangeNotifier {
           monthlyBonusMru: monthlyBonusMru.clamp(0.0, 1e12),
           monthlyDeductionMru: monthlyDeductionMru.clamp(0.0, 1e12),
           privilegeDiscountPercent: privilegeDiscountPercent?.clamp(0.0, 100.0),
+          enforceSalaryCap: enforceSalaryCap,
         );
         payrollEmployees[idx] = updated;
         _savePayrollEmployees();
@@ -10145,6 +10149,7 @@ class PosStore extends ChangeNotifier {
       monthlyDeductionMru: monthlyDeductionMru.clamp(0.0, 1e12),
       privilegeDiscountPercent:
           (privilegeDiscountPercent ?? 0.0).clamp(0.0, 100.0),
+      enforceSalaryCap: enforceSalaryCap ?? true,
     );
     payrollEmployees.add(created);
     _savePayrollEmployees();

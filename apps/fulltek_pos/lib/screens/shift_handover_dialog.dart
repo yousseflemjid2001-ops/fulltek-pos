@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/market_models.dart';
+import '../models/pos_models.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/touch_numpad.dart';
@@ -391,6 +392,11 @@ Future<void> showPosTerminalSelectorDialog(
   final nameCtrl = TextEditingController();
   final locCtrl = TextEditingController();
   bool showAddForm = false;
+  String? lockErr;
+  final currentStaffName = store.currentStaff?.name ?? 'Caisse';
+  final isAdminOrManager = store.currentStaff?.role == PosRole.owner ||
+      store.currentStaff?.role == PosRole.adminSite ||
+      store.currentStaff?.role == PosRole.manager;
 
   await showDialog<void>(
     context: context,
@@ -540,26 +546,42 @@ Future<void> showPosTerminalSelectorDialog(
                   ],
                   ...terms.map((t) {
                     final isSelected = t.id == currentId;
+                    final occupiedByOther =
+                        t.isOccupiedByOther(currentStaffName);
                     return Container(
                       margin: const EdgeInsets.only(bottom: 8),
                       decoration: BoxDecoration(
-                        color: isSelected
-                            ? const Color(0xFF0EA5E9).withValues(alpha: 0.14)
-                            : p.surfaceAlt.withValues(alpha: 0.65),
+                        color: occupiedByOther
+                            ? const Color(0xFFDC2626).withValues(alpha: 0.08)
+                            : (isSelected
+                                ? const Color(0xFF0EA5E9)
+                                    .withValues(alpha: 0.14)
+                                : p.surfaceAlt.withValues(alpha: 0.65)),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: isSelected
-                              ? const Color(0xFF0EA5E9)
-                              : p.border,
+                          color: occupiedByOther
+                              ? const Color(0xFFDC2626).withValues(alpha: 0.6)
+                              : (isSelected
+                                  ? const Color(0xFF0EA5E9)
+                                  : p.border),
                           width: isSelected ? 2 : 1,
                         ),
                       ),
                       child: ListTile(
                         onTap: () {
-                          mkt.selectActiveTerminal(t.id, markConfirmed: true);
+                          final err = mkt.selectActiveTerminal(
+                            t.id,
+                            markConfirmed: true,
+                            staffName: currentStaffName,
+                          );
+                          if (err != null) {
+                            setDlg(() => lockErr = err);
+                            return;
+                          }
                           store.logAuditEvent(
                             action: 'CONNEXION TERMINAL',
-                            comment: 'Poste actif : ${t.code} · ${t.name}',
+                            comment:
+                                'Poste actif : ${t.code} · ${t.name} ($currentStaffName)',
                           );
                           Navigator.of(ctx).pop();
                         },
@@ -568,9 +590,11 @@ Future<void> showPosTerminalSelectorDialog(
                           height: 40,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: isSelected
-                                ? const Color(0xFF0EA5E9)
-                                : p.primary.withValues(alpha: 0.16),
+                            color: occupiedByOther
+                                ? const Color(0xFFDC2626)
+                                : (isSelected
+                                    ? const Color(0xFF0EA5E9)
+                                    : p.primary.withValues(alpha: 0.16)),
                             borderRadius: BorderRadius.circular(9),
                           ),
                           child: Text(
@@ -578,30 +602,71 @@ Future<void> showPosTerminalSelectorDialog(
                             style: TextStyle(
                               fontWeight: FontWeight.w900,
                               fontSize: 15,
-                              color: isSelected ? Colors.white : p.primary,
+                              color: (isSelected || occupiedByOther)
+                                  ? Colors.white
+                                  : p.primary,
                             ),
                           ),
                         ),
-                        title: Text(
-                          t.name,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 14,
-                            color: p.textPrimary,
-                          ),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                t.name,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 14,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (occupiedByOther)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFDC2626)
+                                      .withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                                child: Text(
+                                  '🔒 Occupé par ${t.activeStaffName}',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFFDC2626),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         subtitle: Text(
-                          '${t.location} · Préfixe tickets : ${t.code}-',
+                          '${t.location} · Préfixe tickets : ${t.code}-'
+                          '${t.activeStaffName.isNotEmpty && !occupiedByOther ? ' · Session : ${t.activeStaffName}' : ''}',
                           style:
                               TextStyle(fontSize: 11.5, color: p.textMuted),
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (isSelected)
+                            if (occupiedByOther && isAdminOrManager)
+                              TextButton(
+                                onPressed: () {
+                                  mkt.releaseTerminal(t.id);
+                                  setDlg(() => lockErr = null);
+                                },
+                                child: const Text('Libérer',
+                                    style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFFDC2626),
+                                        fontWeight: FontWeight.w800)),
+                              ),
+                            if (isSelected && !occupiedByOther)
                               const Icon(Icons.check_circle_rounded,
                                   color: Color(0xFF10B981), size: 22),
-                            if (terms.length > 1 && !isSelected)
+                            if (terms.length > 1 &&
+                                !isSelected &&
+                                !occupiedByOther)
                               IconButton(
                                 tooltip: 'Supprimer ce poste',
                                 icon: Icon(Icons.delete_outline_rounded,
@@ -616,6 +681,17 @@ Future<void> showPosTerminalSelectorDialog(
                       ),
                     );
                   }),
+                  if (lockErr != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      lockErr!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFDC2626),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -623,8 +699,15 @@ Future<void> showPosTerminalSelectorDialog(
           actions: [
             FilledButton.icon(
               onPressed: () {
-                mkt.selectActiveTerminal(mkt.activeTerminal.id,
-                    markConfirmed: true);
+                final err = mkt.selectActiveTerminal(
+                  mkt.activeTerminal.id,
+                  markConfirmed: true,
+                  staffName: currentStaffName,
+                );
+                if (err != null) {
+                  setDlg(() => lockErr = err);
+                  return;
+                }
                 Navigator.of(ctx).pop();
               },
               icon: const Icon(Icons.check_rounded, size: 17),
