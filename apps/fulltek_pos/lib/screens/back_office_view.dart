@@ -26,6 +26,7 @@ import 'closing_z_view.dart';
 import 'consumables_control_view.dart';
 import 'delivery_drivers_view.dart';
 import 'general_settings_hub_view.dart';
+import 'market_ai_studio_view.dart';
 import 'market_catalog_view.dart';
 import 'menu_stock_view.dart';
 import 'multi_depot_panel.dart';
@@ -273,6 +274,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             permission: PosPermission.boSalesJournal,
             view: ReportsAuditView(store: store),
           ),
+          if (isMarketMode)
+            (
+              id: 'market_ai_studio',
+              categoryKey: 'pilotage',
+              label: tr('🚀 Studio IA Market (Top 3)', '🚀 استوديو الذكاء الاصطناعي', '🚀 Market AI Studio'),
+              icon: Icons.auto_awesome_rounded,
+              permission: PosPermission.boDashboard,
+              view: MarketAiStudioView(store: store),
+            ),
           // 2. VENTES & CLIENTS
           (
             id: 'sales',

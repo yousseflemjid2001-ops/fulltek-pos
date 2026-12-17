@@ -111,6 +111,8 @@ class BackOfficeVisualHqView extends StatelessWidget {
         chips: [
           (label: 'Tableau de Bord', sectionId: 'dashboard'),
           (label: '24 Rapports & Graphiques', sectionId: 'reports_audit'),
+          if (isMarketMode)
+            (label: '🚀 Studio IA (3 Lots)', sectionId: 'market_ai_studio'),
         ],
         customTap: null,
       ),
