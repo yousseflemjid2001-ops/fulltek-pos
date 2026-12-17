@@ -10590,6 +10590,8 @@ class PosStore extends ChangeNotifier {
           'openDrawer': openDrawerOverride ?? (cfg['openDrawer'] == true),
           'buzzer': cfg['buzzer'] == true,
           'copies': (cfg['copies'] as num?)?.toInt() ?? 1,
+          'includeBarcodeQr':
+              !isKitchen && market.printBarcodeQrOnThermalTicket,
         }),
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {

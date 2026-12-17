@@ -255,6 +255,7 @@ function buildEscPosBuffer({
   openDrawer = false,
   buzzer = false,
   copies = 1,
+  includeBarcodeQr = true,
 }) {
   const chunks = [];
   const safeCopies = Math.max(1, Math.min(3, Number(copies || 1)));
@@ -273,6 +274,38 @@ function buildEscPosBuffer({
       const isEmphasis = /^(TOTAL|NET A PAYER|RESTE A PAYER)/i.test(trim);
       chunks.push(isEmphasis ? boldTall : boldNormal);
       chunks.push(encodeTextCp858(`${line}\n`));
+    }
+
+    // Native ESC/POS Code-128B + QR Code sur les tickets caisse (si activé dans Paramétrage)
+    if (!isKitchen && includeBarcodeQr) {
+      const m = String(text || '').match(/(?:[A-Z]{1,6}\d*-\d+|#\d+)/i);
+      const rawCode = (m && m[0] ? m[0] : 'FT-TICKET').replace('#', 'T-').toUpperCase();
+      const codeBytes = Buffer.from(`{B${rawCode}`, 'ascii');
+      const qrData = Buffer.from(`FULLTEK|TICKET|${rawCode}`, 'utf8');
+      const qrLen = qrData.length + 3;
+      const pL = qrLen & 0xff;
+      const pH = (qrLen >> 8) & 0xff;
+      chunks.push(Buffer.from([
+        0x1b, 0x61, 0x01, // ESC a 1 : Center
+        0x1d, 0x48, 0x02, // GS H 2 : HRI below barcode
+        0x1d, 0x68, 0x30, // GS h 48 : Height
+        0x1d, 0x77, 0x02, // GS w 2 : Module width
+        0x1d, 0x6b, 0x49, codeBytes.length, // GS k 73 (Code 128)
+      ]));
+      chunks.push(codeBytes);
+      chunks.push(Buffer.from([0x0a]));
+      // ESC/POS QR Code (Model 2, size 4, EC Level M)
+      chunks.push(Buffer.from([
+        0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00,
+        0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, 0x04,
+        0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31,
+        0x1d, 0x28, 0x6b, pL, pH, 0x31, 0x50, 0x30,
+      ]));
+      chunks.push(qrData);
+      chunks.push(Buffer.from([
+        0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30, // Print QR
+        0x1b, 0x61, 0x00, // ESC a 0 : Left align
+      ]));
     }
 
     // Reset size & 3 minimal feeds so paper clears cutter cleanly
@@ -726,6 +759,7 @@ const server = http.createServer(async (req, res) => {
         openDrawer: Boolean(b.openDrawer),
         buzzer: Boolean(b.buzzer),
         copies: Number(b.copies || 1),
+        includeBarcodeQr: b.includeBarcodeQr !== false,
       });
 
       let result;

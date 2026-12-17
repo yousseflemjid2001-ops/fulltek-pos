@@ -528,10 +528,32 @@ class MarketArticle {
     final baseLabel = (forTicket && shortTicketLabel.trim().isNotEmpty)
         ? shortTicketLabel.trim()
         : nameFr;
+    final hasDecimals = (qty - qty.roundToDouble()).abs() > 0.0001;
+    final unitLower = baseUnit.trim().toLowerCase();
+    final isWeightOrMeasureUnit = isWeighed ||
+        unitLower == 'kg' ||
+        unitLower == 'g' ||
+        unitLower == 'l' ||
+        unitLower == 'm' ||
+        unitLower == 'm2' ||
+        unitLower == 'm²' ||
+        unitLower == 'm3' ||
+        unitLower == 'm³';
+    String fmtQty(double q) {
+      if ((q - q.roundToDouble()).abs() <= 0.0001) {
+        return q.round().toString();
+      }
+      var s = q.toStringAsFixed(3);
+      s = s.replaceFirst(RegExp(r'0+$'), '');
+      s = s.replaceFirst(RegExp(r'\.$'), '');
+      return s;
+    }
+
+    final qtyLabel = isWeightOrMeasureUnit
+        ? '${fmtQty(qty)} $baseUnit ×'
+        : (hasDecimals ? '${fmtQty(qty)}x' : '${qty.round()}x');
     return (
-      qtyLabel: isWeighed
-          ? '${qty.toStringAsFixed(3)} $baseUnit'
-          : '${qty.toStringAsFixed(0)}x',
+      qtyLabel: qtyLabel,
       designation: baseLabel,
       displayedUnitPriceMru: unitP,
       baseUnitsToDeduct: qty,
