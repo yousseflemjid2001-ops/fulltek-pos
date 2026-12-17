@@ -774,6 +774,210 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // ── Direct Network Scale Driver (Dibal TCP 3000/3001 & DWS HTTP / Rongta / Aclas) ──
+    if (req.method === 'POST' && pathname === '/scale/test') {
+      const b = await readJsonBody(req);
+      const ip = String(b.ip || '').trim();
+      const rxPort = Number(b.rxPort || 3000);
+      if (!ip) {
+        sendJson(res, 400, { ok: false, error: 'Adresse IP de la balance requise.' });
+        return;
+      }
+      const started = Date.now();
+      const resTest = await new Promise((resolve) => {
+        const sock = new net.Socket();
+        let settled = false;
+        const finish = (payload) => {
+          if (settled) return;
+          settled = true;
+          try { sock.destroy(); } catch {}
+          resolve(payload);
+        };
+        sock.setTimeout(2800);
+        sock.once('connect', () => {
+          finish({
+            ok: true,
+            reachable: true,
+            latencyMs: Date.now() - started,
+            message: `Balance joignable sur ${ip}:${rxPort} (${Date.now() - started} ms)`,
+          });
+        });
+        sock.once('timeout', () => {
+          finish({
+            ok: false,
+            reachable: false,
+            error: `Délai dépassé (2.8s) vers ${ip}:${rxPort}. Vérifiez câble RJ45, IP fixe et port RX TCP=${rxPort} sur la balance.`,
+          });
+        });
+        sock.once('error', (e) => {
+          finish({
+            ok: false,
+            reachable: false,
+            error: `Connexion impossible vers ${ip}:${rxPort} (${e.code || e.message})`,
+          });
+        });
+        sock.connect(rxPort, ip);
+      });
+      sendJson(res, resTest.ok ? 200 : 502, resTest);
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/scale/dibal/push') {
+      const b = await readJsonBody(req);
+      const ip = String(b.ip || '').trim();
+      const rxPort = Number(b.rxPort || 3000);
+      const txPort = Number(b.txPort || 3001);
+      const protocol = String(b.protocol || 'TCP_RAW').toUpperCase();
+      const scaleGroup = String(b.scaleGroup || '00').padStart(2, '0').slice(-2);
+      const eanPrefix = String(b.eanPrefix || '22').padStart(2, '0').slice(-2);
+      const articles = Array.isArray(b.articles) ? b.articles : [];
+      if (!ip) {
+        sendJson(res, 400, { ok: false, error: 'Adresse IP de la balance requise.' });
+        return;
+      }
+      if (articles.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'Aucun article pesé (PLU) à envoyer.' });
+        return;
+      }
+      const started = Date.now();
+
+      const sanitizeAscii = (s, maxLen) =>
+        String(s || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^\x20-\x7E]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, maxLen)
+          .padEnd(maxLen, ' ');
+
+      const buildDibalH2Frame = (art) => {
+        const plu = String(art.plu || '1').replace(/\D/g, '').padStart(5, '0').slice(-5);
+        const name1 = sanitizeAscii(art.nameFr || art.name || 'ARTICLE', 24);
+        const priceInt = Math.max(0, Math.round(Number(art.priceMru || 0) * 100));
+        const priceStr = String(priceInt).padStart(7, '0').slice(-7);
+        const promoInt = Math.max(0, Math.round(Number(art.promoPriceMru || 0) * 100));
+        const promoStr = String(promoInt).padStart(7, '0').slice(-7);
+        const unitType = art.isWeighed === false ? '1' : '0'; // 0 = kg, 1 = pièce
+        const section = String(art.section || '01').replace(/\D/g, '').padStart(2, '0').slice(-2);
+        const dlcDays = String(Math.max(0, Math.min(999, Number(art.dlcDays || 0)))).padStart(3, '0');
+        const body = `${scaleGroup}H2${plu}${name1}${priceStr}${promoStr}${unitType}${section}${eanPrefix}${dlcDays}`;
+        let xor = 0;
+        for (let i = 0; i < body.length; i++) xor ^= body.charCodeAt(i);
+        const chk = xor.toString(16).toUpperCase().padStart(2, '0');
+        return `${body}${chk}\r\n`;
+      };
+
+      if (protocol === 'DWS_HTTP') {
+        const dwsPort = Number(b.rxPort || 80);
+        const payload = JSON.stringify({
+          scaleGroup,
+          eanPrefix,
+          articles: articles.map((a) => ({
+            plu: String(a.plu || '').replace(/\D/g, '').padStart(5, '0'),
+            name: String(a.nameFr || a.name || '').trim(),
+            price: Number(a.priceMru || 0),
+            promoPrice: Number(a.promoPriceMru || 0),
+            isWeighed: a.isWeighed !== false,
+            dlcDays: Number(a.dlcDays || 0),
+          })),
+        });
+        const httpRes = await new Promise((resolve) => {
+          const reqOut = http.request(
+            {
+              host: ip,
+              port: dwsPort,
+              path: '/api/plu/batch',
+              method: 'POST',
+              timeout: 4500,
+              headers: {
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(payload),
+              },
+            },
+            (r) => {
+              let bodyOut = '';
+              r.on('data', (c) => { bodyOut += c.toString(); });
+              r.on('end', () => {
+                resolve({
+                  ok: r.statusCode >= 200 && r.statusCode < 300,
+                  statusCode: r.statusCode,
+                  sentCount: articles.length,
+                  protocol: 'DWS_HTTP',
+                  elapsedMs: Date.now() - started,
+                  response: bodyOut.slice(0, 200),
+                });
+              });
+            }
+          );
+          reqOut.on('timeout', () => {
+            reqOut.destroy();
+            resolve({ ok: false, error: `Timeout DWS HTTP vers ${ip}:${dwsPort}` });
+          });
+          reqOut.on('error', (e) => {
+            resolve({ ok: false, error: `Erreur DWS HTTP vers ${ip}:${dwsPort} (${e.code || e.message})` });
+          });
+          reqOut.write(payload);
+          reqOut.end();
+        });
+        sendJson(res, httpRes.ok ? 200 : 502, httpRes);
+        return;
+      }
+
+      // Default: Direct TCP/IP socket stream (Dibal RX Port 3000 / TX Port 3001)
+      const frames = articles.map(buildDibalH2Frame);
+      const rawBuf = Buffer.from(frames.join(''), 'ascii');
+      const tcpRes = await new Promise((resolve) => {
+        const sock = new net.Socket();
+        let settled = false;
+        let ackStatus = 'SENT';
+        const finish = (payload) => {
+          if (settled) return;
+          settled = true;
+          try { sock.destroy(); } catch {}
+          resolve(payload);
+        };
+        sock.setTimeout(5000);
+        sock.once('connect', () => {
+          sock.write(rawBuf, () => {
+            // Wait briefly for optional inline ACK (0x06) / NACK (0x15)
+            setTimeout(() => {
+              finish({
+                ok: ackStatus !== 'NACK',
+                sentCount: articles.length,
+                bytes: rawBuf.length,
+                ackStatus,
+                rxPort,
+                txPort,
+                protocol: 'TCP_RAW',
+                elapsedMs: Date.now() - started,
+                message: `${articles.length} article(s) PLU envoyés vers ${ip}:${rxPort} (${ackStatus})`,
+              });
+            }, 350);
+          });
+        });
+        sock.on('data', (chunk) => {
+          if (chunk.includes(0x06)) ackStatus = 'ACK_OK';
+          else if (chunk.includes(0x15)) ackStatus = 'NACK';
+        });
+        sock.once('timeout', () => {
+          finish({
+            ok: false,
+            error: `Timeout TCP vers ${ip}:${rxPort}. Vérifiez que la balance est allumée et sur le même réseau LAN.`,
+          });
+        });
+        sock.once('error', (e) => {
+          finish({
+            ok: false,
+            error: `Erreur TCP vers ${ip}:${rxPort} (${e.code || e.message})`,
+          });
+        });
+        sock.connect(rxPort, ip);
+      });
+      sendJson(res, tcpRes.ok ? 200 : 502, tcpRes);
+      return;
+    }
+
     if (req.method === 'POST' && pathname === '/system/minimize') {
       const addr = String(req.socket?.remoteAddress || '');
       const isLocal = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';

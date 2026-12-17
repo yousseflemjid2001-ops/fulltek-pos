@@ -8,6 +8,7 @@ import '../services/market_label_scale_service.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/network_scales_panel.dart';
 import '../widgets/pricing_assistants.dart';
 
 /// Full·Tek Market M1 + M2 + M3 Operations Hub:
@@ -2852,6 +2853,13 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                             );
                           },
                         ),
+                ),
+                // Direct Network Scales (Dibal TCP 3000/3001 & DWS HTTP)
+                NetworkScalesPanel(
+                  store: widget.store,
+                  weighedArticles: weighedArticles,
+                  defaultBrand: _scaleBrand,
+                  defaultEanPrefix: '$_scalePrefix',
                 ),
                 // Bottom Export Bar
                 Container(

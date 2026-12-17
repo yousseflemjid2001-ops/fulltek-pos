@@ -55,6 +55,7 @@ class MarketStore extends ChangeNotifier {
   bool enableVisualHqBackoffice = true;
   bool enableVitrineCustomerDisplay = true;
   final Set<String> pendingPriceLabelArticleIds = {};
+  final List<MarketNetworkScale> networkScales = [];
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
   String posInputMode = 'TOUCH'; // 'TOUCH' | 'KEYBOARD' (sans écran tactile)
@@ -547,6 +548,15 @@ class MarketStore extends ChangeNotifier {
             .whereType<Map>()
             .map((e) => MarketDraftOrder.fromJson(Map<String, dynamic>.from(e))));
     }
+    final scList = m['networkScales'];
+    if (scList is List) {
+      networkScales
+        ..clear()
+        ..addAll(scList
+            .whereType<Map>()
+            .map((e) =>
+                MarketNetworkScale.fromJson(Map<String, dynamic>.from(e))));
+    }
     // Keep per-device selected terminal strictly local to this PC/browser
     try {
       final savedTermId = localStorageRead(_terminalStorageKey);
@@ -622,6 +632,7 @@ class MarketStore extends ChangeNotifier {
         'enableVisualHqBackoffice': enableVisualHqBackoffice,
         'enableVitrineCustomerDisplay': enableVitrineCustomerDisplay,
         'draftOrders': draftOrders.take(200).map((e) => e.toJson()).toList(),
+        'networkScales': networkScales.map((e) => e.toJson()).toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       };
@@ -2212,6 +2223,41 @@ class MarketStore extends ChangeNotifier {
       enableVitrineCustomerDisplay = vitrineCustomerDisplay;
     }
     _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  void upsertNetworkScale(MarketNetworkScale scale) {
+    final idx = networkScales.indexWhere((s) => s.id == scale.id);
+    if (idx >= 0) {
+      networkScales[idx] = scale;
+    } else {
+      networkScales.add(scale);
+    }
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  void deleteNetworkScale(String scaleId) {
+    networkScales.removeWhere((s) => s.id == scaleId);
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  void recordNetworkScaleSync(
+    String scaleId, {
+    required bool ok,
+    required int count,
+    required String message,
+  }) {
+    final idx = networkScales.indexWhere((s) => s.id == scaleId);
+    if (idx == -1) return;
+    networkScales[idx] = networkScales[idx].copyWith(
+      lastSyncAt: DateTime.now(),
+      lastSyncStatus: ok ? 'OK' : 'ERROR',
+      lastSyncCount: count,
+      lastSyncMessage: message,
+    );
+    _save();
     notifyListeners();
   }
 

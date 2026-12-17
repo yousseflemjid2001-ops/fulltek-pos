@@ -1,0 +1,655 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import '../models/market_models.dart';
+import '../services/http_bridge.dart';
+import '../state/pos_store.dart';
+import '../theme/fulltek_themes.dart';
+
+/// Panneau « Balances Réseau Direct (TCP/IP 3000/3001 & DWS HTTP — Sans DFS/RGI) »
+/// permettant d'ajouter les balances Dibal / Rongta / Aclas par adresse IP,
+/// tester la connexion LAN et pousser les PLU + prix en 1 clic via le Bridge Local Full·Tek.
+class NetworkScalesPanel extends StatefulWidget {
+  final PosStore store;
+  final List<MarketArticle> weighedArticles;
+  final String defaultBrand;
+  final String defaultEanPrefix;
+
+  const NetworkScalesPanel({
+    super.key,
+    required this.store,
+    required this.weighedArticles,
+    required this.defaultBrand,
+    required this.defaultEanPrefix,
+  });
+
+  @override
+  State<NetworkScalesPanel> createState() => _NetworkScalesPanelState();
+}
+
+class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
+  final Set<String> _busyScaleIds = {};
+  bool _syncingAll = false;
+
+  String get _bridgeBaseUrl => 'http://127.0.0.1:9191';
+
+  void _toast(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? const Color(0xFFDC2626) : null,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  Future<void> _testScale(MarketNetworkScale sc) async {
+    setState(() => _busyScaleIds.add(sc.id));
+    try {
+      final resp = await httpBridgeRequest(
+        'POST',
+        '$_bridgeBaseUrl/scale/test',
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'ip': sc.ip,
+          'rxPort': sc.rxPort,
+        }),
+        timeoutMs: 4000,
+      );
+      if (resp.statusCode == 0) {
+        _toast(
+          '⚠️ Bridge Local Full·Tek non détecté sur ce PC (port 9191). Lancez l’Agent Bridge ou utilisez « Exporter CSV ».',
+          isError: true,
+        );
+        return;
+      }
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (resp.statusCode == 200 && data['ok'] == true) {
+        _toast('✅ ${data['message'] ?? 'Balance joignable !'}');
+      } else {
+        _toast('⚠️ ${data['error'] ?? 'Balance injoignable'}', isError: true);
+      }
+    } catch (e) {
+      _toast(
+        '⚠️ Bridge Local Full·Tek injoignable (127.0.0.1:9191). Lancez l’agent local sur le PC caisse.',
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => _busyScaleIds.remove(sc.id));
+    }
+  }
+
+  Future<bool> _pushToScale(MarketNetworkScale sc, {bool silent = false}) async {
+    final mkt = widget.store.market;
+    final filtered = sc.rayonId == 'ALL'
+        ? widget.weighedArticles
+        : widget.weighedArticles
+            .where((a) => a.rayonId == sc.rayonId || a.familleId == sc.rayonId)
+            .toList();
+    if (filtered.isEmpty) {
+      if (!silent) {
+        _toast('Aucun article pesé trouvé pour le rayon de ${sc.name}.',
+            isError: true);
+      }
+      return false;
+    }
+
+    setState(() => _busyScaleIds.add(sc.id));
+    try {
+      final articlesPayload = filtered.asMap().entries.map((entry) {
+        final a = entry.value;
+        final plu = a.pluCode.trim().isNotEmpty
+            ? a.pluCode.trim()
+            : (entry.key + 1).toString().padLeft(5, '0');
+        final promoHit = mkt.bestPromoForLine(
+          article: a,
+          qty: 1,
+          unitPriceMru: a.retailPriceMru,
+        );
+        final promoPrice = promoHit != null
+            ? (a.retailPriceMru - promoHit.discountMru)
+                .clamp(0.0, a.retailPriceMru)
+            : 0.0;
+        return {
+          'plu': plu,
+          'nameFr': a.nameFr,
+          'priceMru': a.retailPriceMru,
+          'promoPriceMru': promoPrice,
+          'isWeighed': a.isWeighed,
+          'section': '01',
+          'dlcDays': 0,
+        };
+      }).toList();
+
+      final resp = await httpBridgeRequest(
+        'POST',
+        '$_bridgeBaseUrl/scale/dibal/push',
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'ip': sc.ip,
+          'rxPort': sc.rxPort,
+          'txPort': sc.txPort,
+          'brand': sc.brand,
+          'protocol': sc.protocol,
+          'scaleGroup': sc.scaleGroup,
+          'eanPrefix': sc.eanPrefix,
+          'articles': articlesPayload,
+        }),
+        timeoutMs: 7000,
+      );
+
+      if (resp.statusCode == 0) {
+        const msg =
+            'Bridge Local Full·Tek non démarré (127.0.0.1:9191)';
+        mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
+        if (!silent) _toast('⚠️ $msg', isError: true);
+        return false;
+      }
+
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (resp.statusCode == 200 && data['ok'] == true) {
+        final msg =
+            '${data['message'] ?? '${filtered.length} PLU envoyés'} (${data['elapsedMs'] ?? 0} ms)';
+        mkt.recordNetworkScaleSync(
+          sc.id,
+          ok: true,
+          count: filtered.length,
+          message: msg,
+        );
+        if (!silent) _toast('✅ ${sc.name} : $msg');
+        return true;
+      } else {
+        final err = '${data['error'] ?? 'Erreur envoi balance'}';
+        mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: err);
+        if (!silent) _toast('⚠️ ${sc.name} : $err', isError: true);
+        return false;
+      }
+    } catch (_) {
+      const msg = 'Bridge Local Full·Tek injoignable (127.0.0.1:9191)';
+      mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
+      if (!silent) _toast('⚠️ $msg', isError: true);
+      return false;
+    } finally {
+      if (mounted) setState(() => _busyScaleIds.remove(sc.id));
+    }
+  }
+
+  Future<void> _syncAllScales() async {
+    final active =
+        widget.store.market.networkScales.where((s) => s.enabled).toList();
+    if (active.isEmpty) return;
+    setState(() => _syncingAll = true);
+    int okCount = 0;
+    for (final sc in active) {
+      final ok = await _pushToScale(sc, silent: true);
+      if (ok) okCount++;
+    }
+    if (mounted) {
+      setState(() => _syncingAll = false);
+      _toast(
+        okCount == active.length
+            ? '✅ $okCount/${active.length} balance(s) synchronisée(s) avec succès !'
+            : '⚠️ $okCount/${active.length} balance(s) synchronisée(s) — vérifiez le statut des balances en erreur.',
+        isError: okCount < active.length,
+      );
+    }
+  }
+
+  Future<void> _openScaleEditor({MarketNetworkScale? existing}) async {
+    final p = FullTekThemes.paletteOf(context);
+    final mkt = widget.store.market;
+    final nameCtrl = TextEditingController(
+        text: existing?.name ?? 'Balance Fruits & Légumes');
+    final modelCtrl =
+        TextEditingController(text: existing?.model ?? 'Dibal M-525 / D-900');
+    final ipCtrl = TextEditingController(text: existing?.ip ?? '192.168.1.50');
+    final rxCtrl =
+        TextEditingController(text: '${existing?.rxPort ?? 3000}');
+    final txCtrl =
+        TextEditingController(text: '${existing?.txPort ?? 3001}');
+    final groupCtrl =
+        TextEditingController(text: existing?.scaleGroup ?? '00');
+    String brand = existing?.brand ?? widget.defaultBrand;
+    String protocol = existing?.protocol ?? 'TCP_RAW';
+    String eanPrefix = existing?.eanPrefix ?? widget.defaultEanPrefix;
+    String rayonId = existing?.rayonId ?? 'ALL';
+    final rayons = mkt.rayons;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: p.surface,
+          title: Row(
+            children: [
+              Icon(Icons.scale_rounded, color: p.primary, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  existing == null
+                      ? '➕ Ajouter une Balance Réseau (Direct TCP/IP)'
+                      : '✏️ Modifier ${existing.name}',
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nom / Emplacement (ex: Fruits & Légumes)',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: brand,
+                          decoration: const InputDecoration(
+                            labelText: 'Marque',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'DIBAL', child: Text('Dibal')),
+                            DropdownMenuItem(
+                                value: 'RONGTA', child: Text('Rongta')),
+                            DropdownMenuItem(
+                                value: 'ACLAS', child: Text('Aclas')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setDlg(() => brand = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: modelCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Modèle (M-525, D-900…)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: ipCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Adresse IP LAN',
+                            hintText: '192.168.1.50',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: rxCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Port RX',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: txCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Port TX',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: protocol,
+                          decoration: const InputDecoration(
+                            labelText: 'Protocole Direct',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'TCP_RAW',
+                              child: Text('TCP Direct 3000/3001 (Dibal H2)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'DWS_HTTP',
+                              child: Text('DWS HTTP (D-900 / CS-1100)'),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setDlg(() {
+                                protocol = v;
+                                if (v == 'DWS_HTTP' && rxCtrl.text == '3000') {
+                                  rxCtrl.text = '80';
+                                } else if (v == 'TCP_RAW' &&
+                                    rxCtrl.text == '80') {
+                                  rxCtrl.text = '3000';
+                                }
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: groupCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'N° Maître',
+                            hintText: '00',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: eanPrefix,
+                          decoration: const InputDecoration(
+                            labelText: 'Préfixe EAN',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const ['20', '21', '22', '23', '24', '25', '28']
+                              .map((pr) => DropdownMenuItem(
+                                  value: pr, child: Text('Préfixe $pr')))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setDlg(() => eanPrefix = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: DropdownButtonFormField<String>(
+                          initialValue:
+                              rayons.any((r) => r.id == rayonId) ? rayonId : 'ALL',
+                          decoration: const InputDecoration(
+                            labelText: 'Rayon filtré',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'ALL',
+                              child: Text('Tous les articles pesés'),
+                            ),
+                            ...rayons.map((r) => DropdownMenuItem(
+                                  value: r.id,
+                                  child: Text(r.nameFr),
+                                )),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setDlg(() => rayonId = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            if (existing != null)
+              TextButton(
+                onPressed: () {
+                  mkt.deleteNetworkScale(existing.id);
+                  Navigator.of(ctx).pop();
+                },
+                style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFDC2626)),
+                child: const Text('Supprimer'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                final ip = ipCtrl.text.trim();
+                final name = nameCtrl.text.trim();
+                if (ip.isEmpty || name.isEmpty) return;
+                final sc = MarketNetworkScale(
+                  id: existing?.id ??
+                      'scale-${DateTime.now().millisecondsSinceEpoch}',
+                  name: name,
+                  brand: brand,
+                  model: modelCtrl.text.trim(),
+                  ip: ip,
+                  rxPort: int.tryParse(rxCtrl.text.trim()) ?? 3000,
+                  txPort: int.tryParse(txCtrl.text.trim()) ?? 3001,
+                  protocol: protocol,
+                  scaleGroup: groupCtrl.text.trim().isEmpty
+                      ? '00'
+                      : groupCtrl.text.trim(),
+                  eanPrefix: eanPrefix,
+                  rayonId: rayonId,
+                  enabled: existing?.enabled ?? true,
+                  lastSyncAt: existing?.lastSyncAt,
+                  lastSyncStatus: existing?.lastSyncStatus ?? '',
+                  lastSyncMessage: existing?.lastSyncMessage ?? '',
+                  lastSyncCount: existing?.lastSyncCount ?? 0,
+                );
+                mkt.upsertNetworkScale(sc);
+                Navigator.of(ctx).pop();
+              },
+              icon: const Icon(Icons.save_rounded, size: 16),
+              label: const Text('Enregistrer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    modelCtrl.dispose();
+    ipCtrl.dispose();
+    rxCtrl.dispose();
+    txCtrl.dispose();
+    groupCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = FullTekThemes.paletteOf(context);
+    final scales = widget.store.market.networkScales;
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0EA5E9).withValues(alpha: 0.07),
+        border: Border(
+          top: BorderSide(color: p.border),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.lan_rounded,
+                  size: 16, color: Color(0xFF0284C7)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '⚡ Balances Réseau Direct (${scales.length}) · Sans DFS/RGI',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => _openScaleEditor(),
+                icon: const Icon(Icons.add_rounded, size: 15),
+                label: const Text('+ Balance IP',
+                    style:
+                        TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+              ),
+              if (scales.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    foregroundColor: Colors.white,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: _syncingAll ? null : _syncAllScales,
+                  icon: _syncingAll
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.bolt_rounded, size: 14),
+                  label: const Text('Tout Sync',
+                      style:
+                          TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ],
+          ),
+          if (scales.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Ajoutez l’IP de votre balance Dibal (ex: 192.168.1.50 · Port 3000/3001) pour pousser les prix directement via le Bridge Local Full·Tek.',
+                style: TextStyle(fontSize: 11, color: p.textMuted),
+              ),
+            )
+          else ...[
+            const SizedBox(height: 6),
+            ...scales.map((sc) {
+              final busy = _busyScaleIds.contains(sc.id);
+              final statusDot = sc.lastSyncStatus == 'OK'
+                  ? '🟢'
+                  : (sc.lastSyncStatus == 'ERROR' ? '🔴' : '⚪');
+              return Container(
+                margin: const EdgeInsets.only(bottom: 5),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: p.border),
+                ),
+                child: Row(
+                  children: [
+                    Text(statusDot, style: const TextStyle(fontSize: 12)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => _openScaleEditor(existing: sc),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${sc.name} (${sc.brand} · ${sc.ip}:${sc.rxPort})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            if (sc.lastSyncMessage.isNotEmpty)
+                              Text(
+                                sc.lastSyncMessage,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 10, color: p.textMuted),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Tester connexion TCP',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(),
+                      padding: const EdgeInsets.all(4),
+                      icon: const Icon(Icons.wifi_tethering_rounded,
+                          size: 16, color: Color(0xFF0284C7)),
+                      onPressed: busy ? null : () => _testScale(sc),
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: busy ? null : () => _pushToScale(sc),
+                      icon: busy
+                          ? const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.send_rounded, size: 13),
+                      label: const Text('Envoyer PLU',
+                          style: TextStyle(
+                              fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+}

@@ -2400,3 +2400,120 @@ class MarketVoidLog {
             DateTime.tryParse('${j['createdAt'] ?? ''}') ?? DateTime.now(),
       );
 }
+
+/// Configuration d'une Balance Poids-Prix Réseau (Dibal 500/M-500/D-900/CS-1100,
+/// Rongta RLS1000, Aclas LS2) pilotée en direct TCP/IP ou DWS HTTP via le Bridge Local Full·Tek.
+class MarketNetworkScale {
+  final String id;
+  final String name;
+  final String brand; // DIBAL | RONGTA | ACLAS
+  final String model;
+  final String ip;
+  final int rxPort; // Dibal default: 3000
+  final int txPort; // Dibal default: 3001
+  final String protocol; // TCP_RAW | DWS_HTTP
+  final String scaleGroup; // '00' (Maître)
+  final String eanPrefix; // '22'
+  final String rayonId; // 'ALL' | rayonId
+  final bool enabled;
+  final DateTime? lastSyncAt;
+  final String lastSyncStatus; // '' | 'OK' | 'ERROR'
+  final String lastSyncMessage;
+  final int lastSyncCount;
+
+  const MarketNetworkScale({
+    required this.id,
+    required this.name,
+    this.brand = 'DIBAL',
+    this.model = 'Dibal M-500 / D-900',
+    required this.ip,
+    this.rxPort = 3000,
+    this.txPort = 3001,
+    this.protocol = 'TCP_RAW',
+    this.scaleGroup = '00',
+    this.eanPrefix = '22',
+    this.rayonId = 'ALL',
+    this.enabled = true,
+    this.lastSyncAt,
+    this.lastSyncStatus = '',
+    this.lastSyncMessage = '',
+    this.lastSyncCount = 0,
+  });
+
+  MarketNetworkScale copyWith({
+    String? name,
+    String? brand,
+    String? model,
+    String? ip,
+    int? rxPort,
+    int? txPort,
+    String? protocol,
+    String? scaleGroup,
+    String? eanPrefix,
+    String? rayonId,
+    bool? enabled,
+    DateTime? lastSyncAt,
+    String? lastSyncStatus,
+    String? lastSyncMessage,
+    int? lastSyncCount,
+  }) =>
+      MarketNetworkScale(
+        id: id,
+        name: name ?? this.name,
+        brand: brand ?? this.brand,
+        model: model ?? this.model,
+        ip: ip ?? this.ip,
+        rxPort: rxPort ?? this.rxPort,
+        txPort: txPort ?? this.txPort,
+        protocol: protocol ?? this.protocol,
+        scaleGroup: scaleGroup ?? this.scaleGroup,
+        eanPrefix: eanPrefix ?? this.eanPrefix,
+        rayonId: rayonId ?? this.rayonId,
+        enabled: enabled ?? this.enabled,
+        lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+        lastSyncStatus: lastSyncStatus ?? this.lastSyncStatus,
+        lastSyncMessage: lastSyncMessage ?? this.lastSyncMessage,
+        lastSyncCount: lastSyncCount ?? this.lastSyncCount,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'brand': brand,
+        'model': model,
+        'ip': ip,
+        'rxPort': rxPort,
+        'txPort': txPort,
+        'protocol': protocol,
+        'scaleGroup': scaleGroup,
+        'eanPrefix': eanPrefix,
+        'rayonId': rayonId,
+        'enabled': enabled,
+        'lastSyncAt': lastSyncAt?.toIso8601String(),
+        'lastSyncStatus': lastSyncStatus,
+        'lastSyncMessage': lastSyncMessage,
+        'lastSyncCount': lastSyncCount,
+      };
+
+  factory MarketNetworkScale.fromJson(Map<String, dynamic> j) =>
+      MarketNetworkScale(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? 'Balance Dibal'}',
+        brand: '${j['brand'] ?? 'DIBAL'}',
+        model: '${j['model'] ?? 'Dibal M-500 / D-900'}',
+        ip: '${j['ip'] ?? '192.168.1.50'}',
+        rxPort: ((j['rxPort'] ?? 3000) as num).toInt(),
+        txPort: ((j['txPort'] ?? 3001) as num).toInt(),
+        protocol: '${j['protocol'] ?? 'TCP_RAW'}',
+        scaleGroup: '${j['scaleGroup'] ?? '00'}',
+        eanPrefix: '${j['eanPrefix'] ?? '22'}',
+        rayonId: '${j['rayonId'] ?? 'ALL'}',
+        enabled: j['enabled'] != false,
+        lastSyncAt: j['lastSyncAt'] != null
+            ? DateTime.tryParse('${j['lastSyncAt']}')
+            : null,
+        lastSyncStatus: '${j['lastSyncStatus'] ?? ''}',
+        lastSyncMessage: '${j['lastSyncMessage'] ?? ''}',
+        lastSyncCount: ((j['lastSyncCount'] ?? 0) as num).toInt(),
+      );
+}
