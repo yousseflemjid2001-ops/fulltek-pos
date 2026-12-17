@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
+import '../services/local_storage.dart';
 import '../services/receipt_formatter.dart';
 import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
@@ -37,11 +38,37 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   String _query = '';
   String? _selectedLineId;
   int _mobilePaneTab = 0; // Smartphone (<600px): 0 = Menu, 1 = Panier
+  String _categoryBarPos = 'TOP'; // TOP (En haut, défaut) | CENTER (Entre Plats & Panier) | LEFT (Gauche)
 
   @override
   void initState() {
     super.initState();
+    final savedPos = localStorageRead('fulltek_resto_cat_pos_v1');
+    if (savedPos == 'TOP' || savedPos == 'CENTER' || savedPos == 'LEFT') {
+      _categoryBarPos = savedPos!;
+    }
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+  }
+
+  void _cycleCategoryBarPosition() {
+    final next = switch (_categoryBarPos) {
+      'TOP' => 'CENTER',
+      'CENTER' => 'LEFT',
+      _ => 'TOP',
+    };
+    setState(() => _categoryBarPos = next);
+    localStorageWrite('fulltek_resto_cat_pos_v1', next);
+    final label = switch (next) {
+      'TOP' => 'En haut (Main droite rapide)',
+      'CENTER' => 'Centre (entre Plats & Panier)',
+      _ => 'À gauche (Classique)',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('📐 Position des familles : $label'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   @override
@@ -4597,36 +4624,198 @@ class _PosRegisterViewState extends State<PosRegisterView> {
       );
     }
 
-    return Row(
-      children: [
-        Container(
-          width: 98,
-          padding: const EdgeInsets.all(8),
+    Widget horizontalCatCard({
+      required String id,
+      required String icon,
+      required String label,
+      String imageUrl = '',
+      MenuCategory? category,
+    }) {
+      final sel = _selectedCategoryId == id;
+      var cleanImg = unwrapGoogleImg(imageUrl);
+      if (cleanImg.isEmpty && category != null) {
+        for (final item in store.menuItems) {
+          if (item.categoryId == category.id &&
+              item.imageUrl.trim().isNotEmpty) {
+            cleanImg = unwrapGoogleImg(item.imageUrl);
+            break;
+          }
+        }
+        if (cleanImg.isEmpty) {
+          cleanImg = defaultAssetForCategory(label);
+        }
+      }
+      final fallbackAsset = defaultAssetForCategory(label);
+      final Widget thumb;
+      if (id == 'all') {
+        thumb = Container(
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
-            color: p.surface,
-            border: Border(right: BorderSide(color: p.border)),
+            color: sel
+                ? Colors.white.withValues(alpha: 0.22)
+                : p.primary.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: ListView(
-            children: [
-              railItem(
-                  id: 'all', icon: '🍽', label: i18n.t('all_categories')),
-              ...store.visibleCategoriesForTerminal.map((c) => railItem(
-                    id: c.id,
-                    icon: c.icon,
-                    label: c.label(store.lang),
-                    imageUrl: c.imageUrl,
-                    category: c,
-                  )),
-            ],
+          alignment: Alignment.center,
+          child: Icon(Icons.restaurant_menu_rounded,
+              size: 20, color: sel ? Colors.white : p.primary),
+        );
+      } else if (cleanImg.isNotEmpty) {
+        final isNet = cleanImg.startsWith('http://') ||
+            cleanImg.startsWith('https://') ||
+            cleanImg.startsWith('data:');
+        thumb = ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: isNet
+                ? Image.network(
+                    cleanImg,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Image.asset(
+                      fallbackAsset,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Center(
+                          child: Text(icon, style: const TextStyle(fontSize: 18))),
+                    ),
+                  )
+                : Image.asset(
+                    cleanImg,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Center(
+                        child: Text(icon, style: const TextStyle(fontSize: 18))),
+                  ),
+          ),
+        );
+      } else {
+        thumb = Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: sel ? Colors.white.withValues(alpha: 0.20) : p.surfaceAlt,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Text(icon, style: const TextStyle(fontSize: 20)),
+        );
+      }
+
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Material(
+          color: sel ? p.primary : p.surface,
+          borderRadius: BorderRadius.circular(p.radius),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(p.radius),
+            onTap: () => setState(() => _selectedCategoryId = id),
+            onLongPress: category != null
+                ? () => _openQuickCategoryImageDialog(category)
+                : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(p.radius),
+                border: Border.all(
+                  color: sel ? p.primary : p.border,
+                  width: sel ? 1.8 : 1,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  thumb,
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 112),
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: sel ? Colors.white : p.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
+      );
+    }
+
+    final Widget verticalRail = Container(
+      width: 98,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: _categoryBarPos == 'CENTER'
+            ? Border(left: BorderSide(color: p.border))
+            : Border(right: BorderSide(color: p.border)),
+      ),
+      child: ListView(
+        children: [
+          railItem(id: 'all', icon: '🍽', label: i18n.t('all_categories')),
+          ...store.visibleCategoriesForTerminal.map((c) => railItem(
+                id: c.id,
+                icon: c.icon,
+                label: c.label(store.lang),
+                imageUrl: c.imageUrl,
+                category: c,
+              )),
+        ],
+      ),
+    );
+
+    if (_categoryBarPos == 'TOP') {
+      final Widget topStrip = SizedBox(
+        height: 58,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            horizontalCatCard(
+                id: 'all', icon: '🍽', label: i18n.t('all_categories')),
+            ...store.visibleCategoriesForTerminal.map((c) => horizontalCatCard(
+                  id: c.id,
+                  icon: c.icon,
+                  label: c.label(store.lang),
+                  imageUrl: c.imageUrl,
+                  category: c,
+                )),
+          ],
+        ),
+      );
+      return _catalogInner(
+        store,
+        p,
+        showTopTabs: false,
+        customTopCategoryStrip: topStrip,
+      );
+    }
+
+    if (_categoryBarPos == 'CENTER') {
+      return Row(
+        children: [
+          Expanded(child: _catalogInner(store, p, showTopTabs: false)),
+          verticalRail,
+        ],
+      );
+    }
+
+    return Row(
+      children: [
+        verticalRail,
         Expanded(child: _catalogInner(store, p, showTopTabs: false)),
       ],
     );
   }
 
   Widget _catalogInner(PosStore store, PosPalette p,
-      {bool showTopTabs = false}) {
+      {bool showTopTabs = false, Widget? customTopCategoryStrip}) {
     final i18n = store.i18n;
     final items = _filteredItems;
     final showTabs = showTopTabs;
@@ -4691,6 +4880,38 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 label: Text(i18n.t('nav_floor')),
               ),
               const SizedBox(width: 4),
+              Tooltip(
+                message: store.lang == 'ar'
+                    ? 'تغيير موضع العائلات (أعلى / وسط / يسار)'
+                    : 'Position Familles : ${_categoryBarPos == 'TOP' ? 'Haut' : (_categoryBarPos == 'CENTER' ? 'Centre' : 'Gauche')} (cliquer pour changer)',
+                child: OutlinedButton.icon(
+                  key: const Key('pos_cat_layout_btn'),
+                  onPressed: _cycleCategoryBarPosition,
+                  style: OutlinedButton.styleFrom(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                    minimumSize: Size.zero,
+                  ),
+                  icon: Icon(
+                    _categoryBarPos == 'TOP'
+                        ? Icons.view_day_outlined
+                        : (_categoryBarPos == 'CENTER'
+                            ? Icons.view_sidebar_outlined
+                            : Icons.vertical_split_outlined),
+                    size: 16,
+                  ),
+                  label: Text(
+                    _categoryBarPos == 'TOP'
+                        ? (store.lang == 'ar' ? 'أعلى' : 'Haut')
+                        : (_categoryBarPos == 'CENTER'
+                            ? (store.lang == 'ar' ? 'وسط' : 'Centre')
+                            : (store.lang == 'ar' ? 'يسار' : 'Gauche')),
+                    style: const TextStyle(
+                        fontSize: 11.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
               IconButton(
                 key: const Key('pos_shortcuts_help_btn'),
                 tooltip: store.lang == 'ar'
@@ -4703,6 +4924,11 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           ),
 
           const SizedBox(height: 10),
+
+          if (customTopCategoryStrip != null) ...[
+            customTopCategoryStrip,
+            const SizedBox(height: 10),
+          ],
 
           if (showTabs)
             SizedBox(
