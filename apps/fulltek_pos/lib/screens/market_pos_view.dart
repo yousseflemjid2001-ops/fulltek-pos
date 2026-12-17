@@ -131,6 +131,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   String? _selectedLineId;
   String _keypadBuffer = '';
   double? _pendingScanMultiplier;
+  String? _resumedParkedTicketId;
   double _discountPercent = 0.0;
   double _discountFixedMru = 0.0;
   double _tenderedCashMru = 0.0;
@@ -641,6 +642,14 @@ class _MarketPosViewState extends State<MarketPosView> {
     }
   }
 
+  String _formatMult(double m) {
+    if (m % 1 == 0) return m.toStringAsFixed(0);
+    return m
+        .toStringAsFixed(3)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
+
   /// Consumes a pre-typed keypad number (e.g. "1.3" for weight or "4" for qty)
   /// so cashier can tap "1.3" -> tap Pommes, or tap "4" -> scan barcode for instant speed!
   double? _consumeKeypadPrefixQty() {
@@ -652,8 +661,25 @@ class _MarketPosViewState extends State<MarketPosView> {
   }
 
   void _loadKioskTicketIntoCart(MarketKioskTicket tk) {
+    // Anti-fraud: if another resumed parked ticket is still open in cart,
+    // automatically re-park it so it can never be overwritten silently.
+    if (_resumedParkedTicketId != null && _cart.isNotEmpty) {
+      _mkt.createParkedTicket(
+        _cart
+            .map((l) => MarketKioskTicketLine(
+                  articleId: l.article.id,
+                  articleName: l.displayLabel,
+                  packagingBarcode: l.packaging?.barcode,
+                  qty: l.qty,
+                  unitPriceMru: l.effectiveUnitPriceMru,
+                ))
+            .toList(),
+        discountPercent: _discountPercent,
+      );
+    }
     setState(() {
       _cart.clear();
+      _resumedParkedTicketId = tk.id;
       _discountPercent = 0;
       _discountFixedMru = 0;
       _tenderedCashMru = 0;
@@ -678,7 +704,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       }
       _selectedLineId = _cart.isNotEmpty ? _cart.first.lineId : null;
     });
-    _toast('📱 Ticket Borne ${tk.id} chargé (${_cart.length} ligne(s)) — prêt à encaisser !');
+    _toast('📱 Ticket ${tk.id} chargé (${_cart.length} ligne(s)) — protégé contre suppression sans PIN !');
   }
 
   void _handleScanSubmit(String raw) {
@@ -760,15 +786,21 @@ class _MarketPosViewState extends State<MarketPosView> {
       _toast('🚫 Article bloqué à la vente.', isError: true);
       return;
     }
-    // High-speed cashier shortcut: if qty/weight is pre-entered on keypad (e.g. "1.3" or "4"),
-    // add directly without opening any intermediate popup!
-    final preQty = _consumeKeypadPrefixQty();
+    // High-speed cashier shortcut: if multiplier (e.g. "1,33*" / "5*") or keypad prefix is set,
+    // add directly without opening any intermediate weight/packaging popup!
+    double? preQty;
+    if (_pendingScanMultiplier != null) {
+      preQty = _pendingScanMultiplier;
+      setState(() => _pendingScanMultiplier = null);
+    } else {
+      preQty = _consumeKeypadPrefixQty();
+    }
     if (preQty != null) {
       _addLine(article: art, qty: preQty);
       _toast(
         art.isWeighed
-            ? '⚖️ ${preQty.toStringAsFixed(3)} ${art.baseUnit} ${art.nameFr} ajouté'
-            : '⚡ ${preQty.toStringAsFixed(preQty % 1 == 0 ? 0 : 2)}× ${art.nameFr} ajouté',
+            ? '⚖️ ${_formatMult(preQty)} ${art.baseUnit} ${art.nameFr} ajouté'
+            : '⚡ ${_formatMult(preQty)}× ${art.nameFr} ajouté',
       );
       _scanFocus.requestFocus();
       return;
@@ -1080,6 +1112,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     );
     setState(() {
       _cart.clear();
+      _resumedParkedTicketId = null;
       _discountPercent = 0;
       _discountFixedMru = 0;
       _tenderedCashMru = 0;
@@ -1948,6 +1981,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       );
       setState(() {
         _cart.clear();
+        _resumedParkedTicketId = null;
         _selectedLineId = null;
         _discountPercent = 0;
         _tenderedCashMru = 0;
@@ -3833,6 +3867,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       _lastReceiptText = receiptText;
       _lastReceiptNumber = ticketNo;
       _cart.clear();
+      _resumedParkedTicketId = null;
       _discountPercent = 0;
       _discountFixedMru = 0;
       _tenderedCashMru = 0;
@@ -4395,6 +4430,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       if (fromCart && mounted) {
         setState(() {
           _cart.clear();
+          _resumedParkedTicketId = null;
           _discountPercent = 0;
           _discountFixedMru = 0;
           _tenderedCashMru = 0;
@@ -4875,12 +4911,143 @@ class _MarketPosViewState extends State<MarketPosView> {
     _scanFocus.requestFocus();
   }
 
+  /// Protection anti-fraude : empêche un caissier de contourner le PIN Gérant
+  /// en reprenant un ticket en attente (F7) puis en supprimant ses lignes ou en vidant le panier.
+  Future<void> _guardResumedParkedTicketEmpty({
+    required String actionLabel,
+  }) async {
+    final resumedId = _resumedParkedTicketId;
+    if (resumedId == null) return;
+    final p = FullTekThemes.paletteOf(context);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Row(
+          children: [
+            const Icon(Icons.shield_rounded, color: Color(0xFFDC2626), size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Ticket rappelé $resumedId protégé',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Un ticket repris depuis « Tickets en attente [F7] » ne peut pas être vidé ou supprimé sans autorisation Propriétaire / Administrateur / Gérant.',
+                style: TextStyle(fontSize: 12.5, color: p.textMuted),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.5)),
+                ),
+                child: Text(
+                  'Action demandée : $actionLabel\nMontant en cours : ${_netTotal.toStringAsFixed(0)} MRU (${_cart.length} ligne(s))',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Retour'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFF59E0B),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop('repark'),
+            icon: const Icon(Icons.pause_circle_rounded, size: 17),
+            label: const Text('Remettre en attente'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop('pin_void'),
+            icon: const Icon(Icons.lock_person_rounded, size: 17),
+            label: const Text('Supprimer (PIN Gérant)'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'repark') {
+      _parkCurrentTicket();
+      _scanFocus.requestFocus();
+      return;
+    }
+    if (choice == 'pin_void') {
+      final mgr = await _requestManagerPinForAction(
+        title: 'Annulation définitive ticket rappelé $resumedId',
+        details:
+            '$actionLabel · Montant : ${_netTotal.toStringAsFixed(0)} MRU (${_cart.length} ligne(s))',
+      );
+      if (mgr == null || !mounted) {
+        _scanFocus.requestFocus();
+        return;
+      }
+      _mkt.recordVoidLog(
+        type: 'TICKET_VOID',
+        refDoc: resumedId,
+        description:
+            'Annulation ticket en attente rappelé $resumedId (${_cart.length} ligne(s)) · Validé par ${mgr.name}',
+        amountMru: _netTotal,
+        reason: '$actionLabel · Autorisé par ${mgr.name}',
+        staffName: widget.store.currentStaff?.name ?? 'Caissier',
+      );
+      setState(() {
+        _cart.clear();
+        _resumedParkedTicketId = null;
+        _selectedLineId = null;
+        _discountPercent = 0;
+        _discountFixedMru = 0;
+        _tenderedCashMru = 0;
+        _cashReceivedCtrl.clear();
+      });
+      _toast('🔐 Ticket rappelé $resumedId annulé (validé par ${mgr.name}).');
+      _scanFocus.requestFocus();
+    }
+  }
+
   void _deleteSelectedLine() {
     final target = _selectedLine;
     if (target == null) return;
+    if (_resumedParkedTicketId != null && _cart.length <= 1) {
+      _guardResumedParkedTicketEmpty(
+        actionLabel: 'Suppression dernière ligne (${target.displayLabel})',
+      );
+      return;
+    }
     _mkt.recordVoidLog(
       type: 'LINE_VOID',
-      refDoc: '${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}',
+      refDoc: _resumedParkedTicketId ??
+          '${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}',
       description:
           'Suppression ligne : ${target.qty.toStringAsFixed(target.qty % 1 == 0 ? 0 : 2)}× ${target.displayLabel}',
       amountMru: target.lineTotalTtc,
@@ -4896,6 +5063,12 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   Future<void> _voidCurrentTicketWithReason() async {
     if (_cart.isEmpty) return;
+    if (_resumedParkedTicketId != null) {
+      await _guardResumedParkedTicketEmpty(
+        actionLabel: 'Vider le panier [F12]',
+      );
+      return;
+    }
     final p = FullTekThemes.paletteOf(context);
     String reason = 'Client a changé d’avis';
     final customCtrl = TextEditingController();
@@ -5901,12 +6074,30 @@ class _MarketPosViewState extends State<MarketPosView> {
                     focusNode: _scanFocus,
                     autofocus: true,
                     onSubmitted: _handleScanSubmit,
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (val) {
+                      final t = val.trim();
+                      final mMatch =
+                          RegExp(r'^(\d+(?:[.,]\d+)?)\s*[*xX]$').firstMatch(t);
+                      if (mMatch != null) {
+                        final m = double.tryParse(
+                            mMatch.group(1)!.replaceAll(',', '.'));
+                        if (m != null && m > 0 && m < 100000) {
+                          setState(() => _pendingScanMultiplier = m);
+                          _scanCtrl.clear();
+                          _scanFocus.requestFocus();
+                          _toast(
+                            '✖️ Multiplicateur ×${_formatMult(m)} prêt — scannez ou cliquez un article !',
+                          );
+                          return;
+                        }
+                      }
+                      setState(() {});
+                    },
                     decoration: InputDecoration(
                       prefixIcon:
                           Icon(Icons.qr_code_scanner_rounded, color: p.primary),
                       hintText:
-                          'Scanner EAN, 15*code (multiplicateur), Balance (20...) ou Nom',
+                          'Scanner EAN, 1,33* ou 15* + Scan/Clic, Balance (20...) ou Nom',
                       filled: true,
                       fillColor: p.surfaceAlt,
                       isDense: true,
@@ -5917,6 +6108,49 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ),
                   ),
+                  if (_resumedParkedTicketId != null) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: const Color(0xFFF59E0B)
+                                .withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.shield_rounded,
+                              size: 14, color: Color(0xFFB45309)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Ticket rappelé $_resumedParkedTicketId — protégé (PIN Gérant requis pour annuler)',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF92400E),
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: _parkCurrentTicket,
+                            child: const Text(
+                              'Remettre en attente',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFB45309),
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   if (_pendingScanMultiplier != null ||
                       RegExp(r'^\d+(?:[.,]\d+)?\s*[*xX]$')
                           .hasMatch(_scanCtrl.text.trim())) ...[
@@ -5939,7 +6173,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           Expanded(
                             child: Text(
                               _pendingScanMultiplier != null
-                                  ? 'Multiplicateur ×${_pendingScanMultiplier! % 1 == 0 ? _pendingScanMultiplier!.toStringAsFixed(0) : _pendingScanMultiplier!.toStringAsFixed(3)} prêt — scannez le code-barres !'
+                                  ? 'Multiplicateur ×${_formatMult(_pendingScanMultiplier!)} prêt — scannez le code-barres ou cliquez un article !'
                                   : 'Multiplicateur ${_scanCtrl.text.trim()} détecté — scannez directement le produit !',
                               style: const TextStyle(
                                 fontSize: 11.5,
@@ -6302,6 +6536,16 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                             .remove_circle_outline,
                                                         size: 18),
                                                     onPressed: () {
+                                                      if (l.qty <= 1 &&
+                                                          _resumedParkedTicketId !=
+                                                              null &&
+                                                          _cart.length <= 1) {
+                                                        _guardResumedParkedTicketEmpty(
+                                                          actionLabel:
+                                                              'Retrait dernier article (${l.displayLabel})',
+                                                        );
+                                                        return;
+                                                      }
                                                       setState(() {
                                                         if (l.qty > 1) {
                                                           l.qty -= 1;
