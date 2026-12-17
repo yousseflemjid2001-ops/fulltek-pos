@@ -15,6 +15,7 @@ import '../widgets/fulltek_logo.dart';
 import '../widgets/owner_notifications_widget.dart';
 import '../widgets/payment_receipt_dialog.dart';
 import '../widgets/pricing_assistants.dart';
+import '../widgets/reception_barcode_labels_dialog.dart';
 import '../widgets/tiers_csv_import_dialog.dart';
 import '../widgets/touch_keyboard.dart';
 import '../widgets/whatsapp_share_chooser.dart';
@@ -2371,6 +2372,35 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                           fontWeight: FontWeight.w800),
                                     ),
                                   ),
+                                  if (store.tenantModule.toLowerCase() ==
+                                          'market' &&
+                                      pur.items.isNotEmpty)
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFF0284C7),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () =>
+                                          showReceptionBarcodeLabelsDialog(
+                                        context,
+                                        store,
+                                        docRef: pur.docNumber,
+                                        lines: pur.items,
+                                      ),
+                                      icon: const Icon(Icons.qr_code_2_rounded,
+                                          size: 14),
+                                      label: const Text(
+                                        'Étiquettes (Qté)',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                    ),
                                   if (!isReturned)
                                     OutlinedButton.icon(
                                       style: OutlinedButton.styleFrom(
@@ -11649,6 +11679,21 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             '⏸️ Réception mise en attente (${lines.length} ligne(s)). Reprenez-la quand vous voulez !');
                       },
               ),
+              if (isMarketMode && lines.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: isSaving
+                      ? null
+                      : () => showReceptionBarcodeLabelsDialog(
+                            ctx,
+                            store,
+                            docRef: supNameCtrl.text.trim().isNotEmpty
+                                ? 'BR · ${supNameCtrl.text.trim()}'
+                                : 'Bon de Réception',
+                            lines: lines,
+                          ),
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                  label: const Text('Étiquettes (Qté)'),
+                ),
               ElevatedButton(
                 onPressed: isSaving
                     ? null
