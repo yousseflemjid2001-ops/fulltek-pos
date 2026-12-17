@@ -6557,6 +6557,7 @@ class PosStore extends ChangeNotifier {
     String category = 'Alimentaire',
     String nif = '',
     String address = '',
+    double balanceDueMru = 0,
     String notes = '',
   }) async {
     final clean = name.trim();
@@ -6604,6 +6605,7 @@ class PosStore extends ChangeNotifier {
             'category': category.trim(),
             'nif': nif.trim(),
             'address': address.trim(),
+            'balanceDueMru': balanceDueMru,
             'notes': notes.trim(),
           }),
         );
@@ -6630,6 +6632,7 @@ class PosStore extends ChangeNotifier {
         category: category.trim(),
         nif: nif.trim(),
         address: address.trim(),
+        balanceDueMru: balanceDueMru,
         notes: notes.trim(),
       ),
     );
@@ -8235,13 +8238,14 @@ class PosStore extends ChangeNotifier {
     double prepaidBalanceMru = 0,
     int paymentTermDays = 30,
     double creditLimitMru = 50000,
+    double balanceDueMru = 0,
   }) {
     final now = DateTime.now();
     final ref = accountRef.trim().isNotEmpty
         ? accountRef.trim()
         : nextCustomerAccountRef;
     final created = KarniCustomer(
-      id: 'karni-${now.millisecondsSinceEpoch}',
+      id: 'karni-${now.microsecondsSinceEpoch}-${karniCustomers.length}',
       accountRef: ref,
       name: name.trim(),
       phone: phone.trim(),
@@ -8250,7 +8254,7 @@ class PosStore extends ChangeNotifier {
       prepaidBalanceMru: prepaidBalanceMru.clamp(0.0, 1e12),
       paymentTermDays: paymentTermDays.clamp(0, 365),
       creditLimitMru: creditLimitMru,
-      balanceDueMru: 0,
+      balanceDueMru: balanceDueMru.clamp(0.0, 1e12),
       lastActivity: now,
     );
     karniCustomers.insert(0, created);

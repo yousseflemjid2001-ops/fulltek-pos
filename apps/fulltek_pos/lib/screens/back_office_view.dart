@@ -15,6 +15,7 @@ import '../widgets/fulltek_logo.dart';
 import '../widgets/owner_notifications_widget.dart';
 import '../widgets/payment_receipt_dialog.dart';
 import '../widgets/pricing_assistants.dart';
+import '../widgets/tiers_csv_import_dialog.dart';
 import '../widgets/touch_keyboard.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 import 'accounting_capital_panel.dart';
@@ -1703,6 +1704,18 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     onPressed: () => _openSupplierOrderDialog(store),
                     icon: const Icon(Icons.assignment_outlined, size: 17),
                     label: const Text('Bon de Commande'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final n =
+                          await showImportSuppliersCsvDialog(context, store);
+                      if (n > 0 && mounted) {
+                        _toast(
+                            '✅ $n fournisseur(s) et leurs soldes initiaux importés !');
+                      }
+                    },
+                    icon: const Icon(Icons.upload_file_rounded, size: 17),
+                    label: const Text('Importer Fournisseurs CSV'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () => _openSupplierDialog(store),

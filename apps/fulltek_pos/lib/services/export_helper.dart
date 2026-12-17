@@ -10,3 +10,6 @@ bool printReportA4Html(String title, String bodyHtml) =>
 bool openExternalUrl(String url) => platformOpenExternalUrl(url);
 
 Future<String?> requestCurrentGpsMapsUrl() => platformRequestCurrentGpsMapsUrl();
+
+Future<String?> pickTextFile({String accept = '.csv,.txt'}) =>
+    platformPickTextFile(accept: accept);

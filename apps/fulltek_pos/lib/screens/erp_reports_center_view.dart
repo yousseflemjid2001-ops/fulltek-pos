@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../state/pos_store.dart';
@@ -802,6 +803,62 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
     printReportA4Html(def.label, html);
   }
 
+  void _shareWhatsApp(_ReportDef def, _TableData data) {
+    final periodLabel = switch (_period) {
+      'TODAY' => 'Aujourd’hui',
+      '7D' => '7 derniers jours',
+      'MONTH' => 'Ce mois',
+      'YEAR' => 'Cette année',
+      _ => 'Toutes dates',
+    };
+    final sb = StringBuffer()
+      ..writeln('📊 *${widget.store.tenantName} — ${def.label}*')
+      ..writeln('📅 Période : $periodLabel · Édité le ${_fmtDate(DateTime.now())}')
+      ..writeln('📌 ${data.summaryText}')
+      ..writeln('────────────────────');
+    if (def.isChart && data.chartBars != null && data.chartBars!.isNotEmpty) {
+      for (final b in data.chartBars!.take(25)) {
+        sb.writeln('• *${b.label}* : ${b.value.toStringAsFixed(0)} MRU');
+      }
+    } else if (data.rows.isNotEmpty) {
+      final limit = data.rows.length > 25 ? 25 : data.rows.length;
+      for (int i = 0; i < limit; i++) {
+        final r = data.rows[i];
+        sb.writeln('${i + 1}. ${r.join(' · ')}');
+      }
+      if (data.rows.length > 25) {
+        sb.writeln('… (+${data.rows.length - 25} autre(s) ligne(s))');
+      }
+    } else {
+      sb.writeln('Aucune donnée sur cette période.');
+    }
+    final msg = sb.toString();
+    Clipboard.setData(ClipboardData(text: msg));
+    openExternalUrl('https://wa.me/?text=${Uri.encodeComponent(msg)}');
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('📲 Rapport prêt sur WhatsApp (et copié dans le presse-papiers).'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  bool _isNumericHeader(String h) {
+    final low = h.toLowerCase();
+    return low.contains('mru') ||
+        low.contains('%') ||
+        low.contains('qté') ||
+        low.contains('prix') ||
+        low.contains('marge') ||
+        low.contains('solde') ||
+        low.contains('coût') ||
+        low.contains('stock') ||
+        low.contains('nb') ||
+        low.contains('total');
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = FullTekThemes.paletteOf(context);
@@ -920,53 +977,70 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(activeDef.icon, color: p.primary, size: 20),
                         const SizedBox(width: 8),
-                        Text(
-                          activeDef.label,
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w900,
-                            color: p.textPrimary,
+                        Expanded(
+                          child: Text(
+                            activeDef.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w900,
+                              color: p.textPrimary,
+                            ),
                           ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        DropdownButton<String>(
-                          value: _period,
-                          isDense: true,
-                          underline: const SizedBox.shrink(),
-                          items: const [
-                            DropdownMenuItem(
-                                value: 'TODAY', child: Text('Aujourd’hui')),
-                            DropdownMenuItem(value: '7D', child: Text('7 jours')),
-                            DropdownMenuItem(
-                                value: 'MONTH', child: Text('Ce mois')),
-                            DropdownMenuItem(
-                                value: 'YEAR', child: Text('Cette année')),
-                            DropdownMenuItem(
-                                value: 'ALL', child: Text('Toutes dates')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setState(() => _period = v);
-                          },
+                        Container(
+                          height: 34,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: _period,
+                              isDense: true,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                    value: 'TODAY', child: Text('Aujourd’hui')),
+                                DropdownMenuItem(
+                                    value: '7D', child: Text('7 jours')),
+                                DropdownMenuItem(
+                                    value: 'MONTH', child: Text('Ce mois')),
+                                DropdownMenuItem(
+                                    value: 'YEAR', child: Text('Cette année')),
+                                DropdownMenuItem(
+                                    value: 'ALL', child: Text('Toutes dates')),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) setState(() => _period = v);
+                              },
+                            ),
+                          ),
                         ),
                         SizedBox(
-                          width: 190,
+                          width: 170,
                           height: 34,
                           child: TextField(
                             onChanged: (v) => setState(() => _search = v),
@@ -981,17 +1055,46 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
                           ),
                         ),
                         OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            minimumSize: const Size(0, 34),
+                          ),
                           onPressed: () => _exportCsv(activeDef, displayData),
                           icon: const Icon(Icons.table_chart_rounded, size: 15),
                           label: const Text('Excel (CSV)',
-                              style: TextStyle(fontSize: 11.5)),
+                              style: TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w800)),
                         ),
                         FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0F172A),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            minimumSize: const Size(0, 34),
+                          ),
                           onPressed: () => _printPdf(activeDef, displayData),
                           icon: const Icon(Icons.picture_as_pdf_rounded,
                               size: 15),
                           label: const Text('PDF A4',
-                              style: TextStyle(fontSize: 11.5)),
+                              style: TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w800)),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF16A34A),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            minimumSize: const Size(0, 34),
+                          ),
+                          onPressed: () =>
+                              _shareWhatsApp(activeDef, displayData),
+                          icon: const Icon(Icons.chat_rounded, size: 15),
+                          label: const Text('WhatsApp',
+                              style: TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w800)),
                         ),
                       ],
                     ),
@@ -1027,37 +1130,78 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
                                 style: TextStyle(color: p.textMuted),
                               ),
                             )
-                          : SingleChildScrollView(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: DataTable(
-                                  headingRowHeight: 36,
-                                  dataRowMinHeight: 34,
-                                  dataRowMaxHeight: 42,
-                                  columnSpacing: 18,
-                                  columns: displayData.headers
-                                      .map((h) => DataColumn(
-                                            label: Text(
-                                              h,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 11.5,
-                                              ),
+                          : LayoutBuilder(
+                              builder: (ctx, constraints) =>
+                                  SingleChildScrollView(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      minWidth: constraints.maxWidth,
+                                    ),
+                                    child: DataTable(
+                                      headingRowHeight: 38,
+                                      dataRowMinHeight: 36,
+                                      dataRowMaxHeight: 44,
+                                      columnSpacing: 20,
+                                      horizontalMargin: 14,
+                                      headingRowColor: WidgetStatePropertyAll(
+                                        p.surfaceAlt,
+                                      ),
+                                      border: TableBorder.all(
+                                        color: p.border.withValues(alpha: 0.45),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      columns: displayData.headers
+                                          .map((h) => DataColumn(
+                                                numeric: _isNumericHeader(h),
+                                                label: Text(
+                                                  h,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w900,
+                                                    fontSize: 11.5,
+                                                    color: p.textPrimary,
+                                                  ),
+                                                ),
+                                              ))
+                                          .toList(),
+                                      rows: List.generate(
+                                        displayData.rows.length > 300
+                                            ? 300
+                                            : displayData.rows.length,
+                                        (idx) {
+                                          final r = displayData.rows[idx];
+                                          return DataRow(
+                                            color: WidgetStatePropertyAll(
+                                              idx.isEven
+                                                  ? p.surface
+                                                  : p.surfaceAlt
+                                                      .withValues(alpha: 0.45),
                                             ),
-                                          ))
-                                      .toList(),
-                                  rows: displayData.rows
-                                      .take(300)
-                                      .map((r) => DataRow(
-                                            cells: r
-                                                .map((c) => DataCell(Text(
-                                                      c,
-                                                      style: const TextStyle(
-                                                          fontSize: 11.5),
-                                                    )))
-                                                .toList(),
-                                          ))
-                                      .toList(),
+                                            cells: List.generate(r.length, (ci) {
+                                              final isNum = ci <
+                                                      displayData
+                                                          .headers.length &&
+                                                  _isNumericHeader(
+                                                      displayData.headers[ci]);
+                                              return DataCell(
+                                                Text(
+                                                  r[ci],
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: isNum
+                                                        ? FontWeight.w800
+                                                        : FontWeight.w600,
+                                                    color: p.textPrimary,
+                                                  ),
+                                                ),
+                                              );
+                                            }),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             )),

@@ -5,6 +5,7 @@ import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/client_statement_dialog.dart';
+import '../widgets/tiers_csv_import_dialog.dart';
 import 'karni_view.dart';
 
 class _UnifiedCustomerProfile {
@@ -542,6 +543,26 @@ class _UnifiedCrmViewState extends State<UnifiedCrmView> {
                       openExternalUrl(
                           'https://wa.me/?text=${Uri.encodeComponent(sb.toString())}');
                     },
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('crm_import_csv_btn'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    onPressed: () async {
+                      final n = await showImportClientsCsvDialog(context, store);
+                      if (n > 0 && mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                                '✅ $n client(s) et leurs soldes initiaux importés avec succès !'),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.upload_file_rounded, size: 17),
+                    label: const Text('Importer CSV/Excel'),
                   ),
                   FilledButton.icon(
                     key: const Key('crm_new_client_btn'),

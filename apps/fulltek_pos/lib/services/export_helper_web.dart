@@ -165,3 +165,36 @@ Future<String?> platformRequestCurrentGpsMapsUrl() async {
     return null;
   }
 }
+
+Future<String?> platformPickTextFile({String accept = '.csv,.txt'}) async {
+  try {
+    final completer = Completer<String?>();
+    final input = html.FileUploadInputElement()..accept = accept;
+    input.onChange.listen((_) {
+      final file = (input.files != null && input.files!.isNotEmpty)
+          ? input.files!.first
+          : null;
+      if (file == null) {
+        if (!completer.isCompleted) completer.complete(null);
+        return;
+      }
+      final reader = html.FileReader();
+      reader.onLoadEnd.listen((_) {
+        if (!completer.isCompleted) {
+          completer.complete(reader.result?.toString());
+        }
+      });
+      reader.onError.listen((_) {
+        if (!completer.isCompleted) completer.complete(null);
+      });
+      reader.readAsText(file, 'utf-8');
+    });
+    input.click();
+    return await completer.future.timeout(
+      const Duration(minutes: 2),
+      onTimeout: () => null,
+    );
+  } catch (_) {
+    return null;
+  }
+}
