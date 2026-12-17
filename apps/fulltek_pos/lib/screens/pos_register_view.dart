@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/backoffice_models.dart';
@@ -39,6 +40,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   String? _selectedLineId;
   int _mobilePaneTab = 0; // Smartphone (<600px): 0 = Menu, 1 = Panier
   String _categoryBarPos = 'TOP'; // TOP (En haut, défaut) | CENTER (Entre Plats & Panier) | LEFT (Gauche)
+  final ScrollController _catTopScrollCtrl = ScrollController();
+  final ScrollController _catVertScrollCtrl = ScrollController();
 
   @override
   void initState() {
@@ -74,7 +77,50 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    _catTopScrollCtrl.dispose();
+    _catVertScrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _stepCategory(int delta) {
+    final ids = <String>[
+      'all',
+      ...widget.store.visibleCategoriesForTerminal.map((c) => c.id),
+    ];
+    if (ids.length <= 1) return;
+    final cur = ids.indexOf(_selectedCategoryId);
+    final nextIdx = cur == -1
+        ? 0
+        : ((cur + delta) % ids.length + ids.length) % ids.length;
+    setState(() => _selectedCategoryId = ids[nextIdx]);
+    if (_categoryBarPos == 'TOP' && _catTopScrollCtrl.hasClients) {
+      final target = (nextIdx * 155.0 - 120.0)
+          .clamp(0.0, _catTopScrollCtrl.position.maxScrollExtent);
+      _catTopScrollCtrl.animateTo(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    } else if (_categoryBarPos != 'TOP' && _catVertScrollCtrl.hasClients) {
+      final target = (nextIdx * 92.0 - 80.0)
+          .clamp(0.0, _catVertScrollCtrl.position.maxScrollExtent);
+      _catVertScrollCtrl.animateTo(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  void _scrollCategoryStrip(ScrollController ctrl, double delta) {
+    if (!ctrl.hasClients) return;
+    final target =
+        (ctrl.offset + delta).clamp(0.0, ctrl.position.maxScrollExtent);
+    ctrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
   }
 
   bool _handleHardwareKey(KeyEvent event) {
@@ -143,6 +189,18 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     if (key == LogicalKeyboardKey.f10) {
       widget.onOpenFloorPlan();
       return true;
+    }
+    if (!isTyping) {
+      if (key == LogicalKeyboardKey.arrowRight ||
+          (_categoryBarPos != 'TOP' && key == LogicalKeyboardKey.arrowDown)) {
+        _stepCategory(1);
+        return true;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft ||
+          (_categoryBarPos != 'TOP' && key == LogicalKeyboardKey.arrowUp)) {
+        _stepCategory(-1);
+        return true;
+      }
     }
     if (key == LogicalKeyboardKey.delete && !isTyping) {
       final target = resolveTargetLine();
@@ -4760,8 +4818,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
 
     final Widget verticalRail = Container(
-      width: 106,
-      padding: const EdgeInsets.all(8),
+      width: 120,
+      padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
       decoration: BoxDecoration(
         color: Color.alphaBlend(
           const Color(0xFF38BDF8).withValues(alpha: 0.08),
@@ -4771,35 +4829,169 @@ class _PosRegisterViewState extends State<PosRegisterView> {
             ? Border(left: BorderSide(color: p.border))
             : Border(right: BorderSide(color: p.border)),
       ),
-      child: ListView(
+      child: Column(
         children: [
-          railItem(id: 'all', icon: '🍽', label: i18n.t('all_categories')),
-          ...store.visibleCategoriesForTerminal.map((c) => railItem(
-                id: c.id,
-                icon: c.icon,
-                label: c.label(store.lang),
-                imageUrl: c.imageUrl,
-                category: c,
-              )),
+          SizedBox(
+            width: double.infinity,
+            height: 28,
+            child: Tooltip(
+              message: 'Monter les familles (↑)',
+              child: Material(
+                color: p.primary.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _scrollCategoryStrip(_catVertScrollCtrl, -220),
+                  child: Icon(Icons.keyboard_arrow_up_rounded,
+                      size: 22, color: p.primary),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: Scrollbar(
+              controller: _catVertScrollCtrl,
+              thumbVisibility: true,
+              thickness: 8,
+              radius: const Radius.circular(6),
+              child: ListView(
+                controller: _catVertScrollCtrl,
+                padding: const EdgeInsets.only(right: 13),
+                children: [
+                  railItem(
+                      id: 'all', icon: '🍽', label: i18n.t('all_categories')),
+                  ...store.visibleCategoriesForTerminal.map((c) => railItem(
+                        id: c.id,
+                        icon: c.icon,
+                        label: c.label(store.lang),
+                        imageUrl: c.imageUrl,
+                        category: c,
+                      )),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            height: 28,
+            child: Tooltip(
+              message: 'Descendre les familles (↓)',
+              child: Material(
+                color: p.primary.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _scrollCategoryStrip(_catVertScrollCtrl, 220),
+                  child: Icon(Icons.keyboard_arrow_down_rounded,
+                      size: 22, color: p.primary),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
 
     if (_categoryBarPos == 'TOP') {
       final Widget topStrip = SizedBox(
-        height: 70,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
+        height: 74,
+        child: Row(
           children: [
-            horizontalCatCard(
-                id: 'all', icon: '🍽', label: i18n.t('all_categories')),
-            ...store.visibleCategoriesForTerminal.map((c) => horizontalCatCard(
-                  id: c.id,
-                  icon: c.icon,
-                  label: c.label(store.lang),
-                  imageUrl: c.imageUrl,
-                  category: c,
-                )),
+            Tooltip(
+              message: 'Familles précédentes (←)',
+              child: Material(
+                color: Color.alphaBlend(
+                  const Color(0xFF38BDF8).withValues(alpha: 0.18),
+                  p.surfaceAlt,
+                ),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _scrollCategoryStrip(_catTopScrollCtrl, -280),
+                  child: Container(
+                    width: 36,
+                    height: 70,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF38BDF8).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Icon(Icons.chevron_left_rounded,
+                        size: 26, color: p.primary),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Listener(
+                onPointerSignal: (ps) {
+                  if (ps is PointerScrollEvent && _catTopScrollCtrl.hasClients) {
+                    final delta = ps.scrollDelta.dy != 0
+                        ? ps.scrollDelta.dy
+                        : ps.scrollDelta.dx;
+                    final next = (_catTopScrollCtrl.offset + delta)
+                        .clamp(0.0, _catTopScrollCtrl.position.maxScrollExtent);
+                    _catTopScrollCtrl.jumpTo(next);
+                  }
+                },
+                child: Scrollbar(
+                  controller: _catTopScrollCtrl,
+                  thumbVisibility: true,
+                  thickness: 5,
+                  radius: const Radius.circular(4),
+                  child: ListView(
+                    controller: _catTopScrollCtrl,
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.only(bottom: 7),
+                    children: [
+                      horizontalCatCard(
+                          id: 'all',
+                          icon: '🍽',
+                          label: i18n.t('all_categories')),
+                      ...store.visibleCategoriesForTerminal
+                          .map((c) => horizontalCatCard(
+                                id: c.id,
+                                icon: c.icon,
+                                label: c.label(store.lang),
+                                imageUrl: c.imageUrl,
+                                category: c,
+                              )),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Familles suivantes (→)',
+              child: Material(
+                color: Color.alphaBlend(
+                  const Color(0xFF38BDF8).withValues(alpha: 0.18),
+                  p.surfaceAlt,
+                ),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _scrollCategoryStrip(_catTopScrollCtrl, 280),
+                  child: Container(
+                    width: 36,
+                    height: 70,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF38BDF8).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Icon(Icons.chevron_right_rounded,
+                        size: 26, color: p.primary),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       );
