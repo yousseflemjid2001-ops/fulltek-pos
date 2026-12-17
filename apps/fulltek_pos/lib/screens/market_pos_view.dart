@@ -4557,9 +4557,27 @@ class _MarketPosViewState extends State<MarketPosView> {
   }
 
   void _tapKeypad(String key) {
+    if (key == '×') {
+      final raw = _keypadBuffer.trim().replaceAll(',', '.');
+      final v = double.tryParse(raw);
+      if (v != null && v > 0 && v < 100000) {
+        setState(() {
+          _pendingScanMultiplier = v;
+          _keypadBuffer = '';
+        });
+        _scanFocus.requestFocus();
+        _toast(
+          '✖️ Multiplicateur ×${_formatMult(v)} prêt — scannez le code-barres ou touchez l’article !',
+        );
+      } else {
+        _toast('Tapez d’abord une quantité ou un poids (ex: 1.4 ou 5) puis ×');
+      }
+      return;
+    }
     setState(() {
       if (key == 'C') {
         _keypadBuffer = '';
+        _pendingScanMultiplier = null;
       } else if (key == '⌫') {
         if (_keypadBuffer.isNotEmpty) {
           _keypadBuffer = _keypadBuffer.substring(0, _keypadBuffer.length - 1);
@@ -4696,6 +4714,107 @@ class _MarketPosViewState extends State<MarketPosView> {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  // Pavé numérique tactile intégré (avec virgule/point décimal pour écrans tactiles sans clavier)
+                  Builder(builder: (_) {
+                    void tapQtyKey(String k) {
+                      setDlg(() {
+                        var t = ctrl.text;
+                        if (k == 'C') {
+                          ctrl.text = '';
+                        } else if (k == '⌫') {
+                          if (t.isNotEmpty) {
+                            ctrl.text = t.substring(0, t.length - 1);
+                          }
+                        } else if (k == '.') {
+                          if (!t.contains('.') && !t.contains(',')) {
+                            ctrl.text = t.isEmpty ? '0.' : '$t.';
+                          }
+                        } else {
+                          // Si le texte correspond encore exactement à la valeur initiale et qu'on tape un premier chiffre, on la remplace proprement
+                          final initStr = target.qty % 1 == 0
+                              ? target.qty.toStringAsFixed(0)
+                              : target.qty.toStringAsFixed(3);
+                          if (t == initStr && ctrl.selection.baseOffset == 0) {
+                            ctrl.text = k;
+                          } else if (t.length < 10) {
+                            ctrl.text = '$t$k';
+                          }
+                        }
+                        ctrl.selection = TextSelection.collapsed(
+                            offset: ctrl.text.length);
+                      });
+                    }
+
+                    return Column(
+                      children: [
+                        for (final row in const [
+                          ['7', '8', '9'],
+                          ['4', '5', '6'],
+                          ['1', '2', '3'],
+                          ['C', '0', '.', '⌫'],
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 5),
+                            child: Row(
+                              children: row.map((k) {
+                                final isClear = k == 'C';
+                                final isBack = k == '⌫';
+                                return Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 2.5),
+                                    child: SizedBox(
+                                      height: 42,
+                                      child: Material(
+                                        color: isClear
+                                            ? p.danger.withValues(alpha: 0.14)
+                                            : (isBack
+                                                ? const Color(0xFFF59E0B)
+                                                    .withValues(alpha: 0.14)
+                                                : p.surfaceAlt),
+                                        borderRadius: BorderRadius.circular(9),
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(9),
+                                          onTap: () => tapQtyKey(k),
+                                          child: Container(
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(9),
+                                              border: Border.all(
+                                                color: isClear
+                                                    ? p.danger
+                                                        .withValues(alpha: 0.4)
+                                                    : p.border,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              k,
+                                              style: TextStyle(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.w900,
+                                                color: isClear
+                                                    ? p.danger
+                                                    : (isBack
+                                                        ? const Color(
+                                                            0xFFB45309)
+                                                        : p.textPrimary),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                      ],
+                    );
+                  }),
                 ],
               ),
             ),
@@ -7218,7 +7337,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                             ['7', '8', '9'],
                             ['4', '5', '6'],
                             ['1', '2', '3'],
-                            ['C', '0', '.'],
+                            ['C', '0', '.', '×'],
                           ])
                             Expanded(
                               child: Padding(
@@ -7226,6 +7345,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                 child: Row(
                                   children: row.map((k) {
                                     final isClear = k == 'C';
+                                    final isMult = k == '×';
                                     return Expanded(
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(
@@ -7233,7 +7353,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                                         child: Material(
                                           color: isClear
                                               ? p.danger.withValues(alpha: 0.14)
-                                              : p.surfaceAlt,
+                                              : (isMult
+                                                  ? const Color(0xFF059669)
+                                                      .withValues(alpha: 0.18)
+                                                  : p.surfaceAlt),
                                           borderRadius:
                                               BorderRadius.circular(9),
                                           child: InkWell(
@@ -7249,18 +7372,26 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                     color: isClear
                                                         ? p.danger.withValues(
                                                             alpha: 0.35)
-                                                        : p.border),
+                                                        : (isMult
+                                                            ? const Color(
+                                                                    0xFF059669)
+                                                                .withValues(
+                                                                    alpha: 0.55)
+                                                            : p.border)),
                                               ),
                                               child: FittedBox(
                                                 fit: BoxFit.scaleDown,
                                                 child: Text(
                                                   k,
                                                   style: TextStyle(
-                                                    fontSize: 17,
+                                                    fontSize: isMult ? 20 : 17,
                                                     fontWeight: FontWeight.w900,
                                                     color: isClear
                                                         ? p.danger
-                                                        : p.textPrimary,
+                                                        : (isMult
+                                                            ? const Color(
+                                                                0xFF059669)
+                                                            : p.textPrimary),
                                                   ),
                                                 ),
                                               ),
