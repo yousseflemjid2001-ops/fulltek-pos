@@ -6,6 +6,7 @@ import '../models/market_models.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/qr_code_widget.dart';
 
 /// Full·Tek Market — Afficheur Identificateur des Prix (Borne Poteau Rayon)
 /// Full-screen customer-facing price verifier for aisle tablets / mini-PC pole displays:
@@ -483,13 +484,124 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
                                           ],
                                         ),
                                       ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 16),
+                                  // BLOC QR CODE PROMOTIONS & OFFRES DU JOUR (FR + AR)
+                                  Builder(builder: (_) {
+                                    final promoQrUrl =
+                                        'https://api.full-tek.com/m/${widget.store.tenantCode}';
+                                    final activePromos = _mkt.promotions
+                                        .where((pr) => pr.isActiveNow())
+                                        .take(3)
+                                        .toList();
+                                    return Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 18, vertical: 14),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF0EA5E9)
+                                            .withValues(alpha: 0.10),
+                                        borderRadius: BorderRadius.circular(18),
+                                        border: Border.all(
+                                          color: const Color(0xFF0EA5E9)
+                                              .withValues(alpha: 0.40),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: Colors.white,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            child: QrCodeWidget(
+                                              data: promoQrUrl,
+                                              size: 96,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 16),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  '🎁 Scannez le QR Code pour les Promotions & Offres',
+                                                  style: TextStyle(
+                                                    fontSize: 17.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: p.textPrimary,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                                const Text(
+                                                  'امسح رمز QR للاطلاع على العروض والتخفيضات اليومية',
+                                                  textDirection:
+                                                      TextDirection.rtl,
+                                                  style: TextStyle(
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Color(0xFF0284C7),
+                                                  ),
+                                                ),
+                                                if (activePromos
+                                                    .isNotEmpty) ...[
+                                                  const SizedBox(height: 8),
+                                                  Wrap(
+                                                    spacing: 6,
+                                                    runSpacing: 6,
+                                                    children: activePromos
+                                                        .map((pr) => Container(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                      horizontal:
+                                                                          8,
+                                                                      vertical:
+                                                                          3),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: const Color(
+                                                                        0xFFF59E0B)
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.18),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            999),
+                                                              ),
+                                                              child: Text(
+                                                                '🔥 ${pr.name}',
+                                                                style:
+                                                                    const TextStyle(
+                                                                  fontSize: 11.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w800,
+                                                                  color: Color(
+                                                                      0xFFB45309),
+                                                                ),
+                                                              ),
+                                                            ))
+                                                        .toList(),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }),
+                                ],
+                              ),
                             ),
-                          ),
-                        )
+                          )
                       : Container(
                           constraints: const BoxConstraints(maxWidth: 820),
                           padding: const EdgeInsets.all(28),

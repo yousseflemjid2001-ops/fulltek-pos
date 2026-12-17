@@ -4646,30 +4646,40 @@ class _PosRegisterViewState extends State<PosRegisterView> {
         }
       }
       final fallbackAsset = defaultAssetForCategory(label);
+      final catCardBg = sel
+          ? p.primary
+          : Color.alphaBlend(
+              const Color(0xFF38BDF8).withValues(alpha: 0.14),
+              p.surfaceAlt,
+            );
+      final catCardBorder = sel
+          ? p.primary
+          : const Color(0xFF38BDF8).withValues(alpha: 0.38);
+
       final Widget thumb;
       if (id == 'all') {
         thumb = Container(
-          width: 40,
-          height: 40,
+          width: 48,
+          height: 48,
           decoration: BoxDecoration(
             color: sel
                 ? Colors.white.withValues(alpha: 0.22)
-                : p.primary.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(10),
+                : p.primary.withValues(alpha: 0.18),
+            borderRadius: BorderRadius.circular(11),
           ),
           alignment: Alignment.center,
           child: Icon(Icons.restaurant_menu_rounded,
-              size: 20, color: sel ? Colors.white : p.primary),
+              size: 24, color: sel ? Colors.white : p.primary),
         );
       } else if (cleanImg.isNotEmpty) {
         final isNet = cleanImg.startsWith('http://') ||
             cleanImg.startsWith('https://') ||
             cleanImg.startsWith('data:');
         thumb = ClipRRect(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(11),
           child: SizedBox(
-            width: 40,
-            height: 40,
+            width: 48,
+            height: 48,
             child: isNet
                 ? Image.network(
                     cleanImg,
@@ -4678,64 +4688,65 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                       fallbackAsset,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Center(
-                          child: Text(icon, style: const TextStyle(fontSize: 18))),
+                          child: Text(icon, style: const TextStyle(fontSize: 22))),
                     ),
                   )
                 : Image.asset(
                     cleanImg,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => Center(
-                        child: Text(icon, style: const TextStyle(fontSize: 18))),
+                        child: Text(icon, style: const TextStyle(fontSize: 22))),
                   ),
           ),
         );
       } else {
         thumb = Container(
-          width: 40,
-          height: 40,
+          width: 48,
+          height: 48,
           decoration: BoxDecoration(
             color: sel ? Colors.white.withValues(alpha: 0.20) : p.surfaceAlt,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(11),
           ),
           alignment: Alignment.center,
-          child: Text(icon, style: const TextStyle(fontSize: 20)),
+          child: Text(icon, style: const TextStyle(fontSize: 22)),
         );
       }
 
       return Padding(
-        padding: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.only(right: 10),
         child: Material(
-          color: sel ? p.primary : p.surface,
-          borderRadius: BorderRadius.circular(p.radius),
+          color: catCardBg,
+          borderRadius: BorderRadius.circular(p.radius + 2),
           child: InkWell(
-            borderRadius: BorderRadius.circular(p.radius),
+            borderRadius: BorderRadius.circular(p.radius + 2),
             onTap: () => setState(() => _selectedCategoryId = id),
             onLongPress: category != null
                 ? () => _openQuickCategoryImageDialog(category)
                 : null,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(p.radius),
+                borderRadius: BorderRadius.circular(p.radius + 2),
                 border: Border.all(
-                  color: sel ? p.primary : p.border,
-                  width: sel ? 1.8 : 1,
+                  color: catCardBorder,
+                  width: sel ? 2.0 : 1.2,
                 ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   thumb,
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 112),
+                    constraints: const BoxConstraints(maxWidth: 132),
                     child: Text(
                       label,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.2,
                         color: sel ? Colors.white : p.textPrimary,
                       ),
                     ),
@@ -4749,10 +4760,13 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
 
     final Widget verticalRail = Container(
-      width: 98,
+      width: 106,
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: p.surface,
+        color: Color.alphaBlend(
+          const Color(0xFF38BDF8).withValues(alpha: 0.08),
+          p.surfaceAlt,
+        ),
         border: _categoryBarPos == 'CENTER'
             ? Border(left: BorderSide(color: p.border))
             : Border(right: BorderSide(color: p.border)),
@@ -4773,7 +4787,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
 
     if (_categoryBarPos == 'TOP') {
       final Widget topStrip = SizedBox(
-        height: 58,
+        height: 70,
         child: ListView(
           scrollDirection: Axis.horizontal,
           children: [
@@ -4980,18 +4994,18 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, c) {
-                final cols = c.maxWidth >= 1100
+                final cols = c.maxWidth >= 1020
                     ? 5
-                    : (c.maxWidth >= 780
+                    : (c.maxWidth >= 720
                         ? 4
-                        : (c.maxWidth >= 520 ? 3 : 2));
-                final aspect = c.maxWidth < 400 ? 0.84 : 0.90;
+                        : (c.maxWidth >= 480 ? 3 : 2));
+                final aspect = c.maxWidth < 400 ? 0.90 : 1.02;
                 return GridView.builder(
                   itemCount: items.length,
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: cols,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
                     childAspectRatio: aspect,
                   ),
                   itemBuilder: (context, idx) {
@@ -5079,7 +5093,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                 ),
                                 Padding(
                                   padding:
-                                      const EdgeInsets.fromLTRB(10, 8, 10, 9),
+                                      const EdgeInsets.fromLTRB(8, 6, 8, 7),
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
@@ -5090,7 +5104,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 15,
+                                          fontSize: 16,
                                           fontWeight: FontWeight.w900,
                                           color: p.textPrimary,
                                         ),
@@ -5102,12 +5116,13 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: p.textMuted,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: p.textPrimary
+                                              .withValues(alpha: 0.78),
                                         ),
                                       ),
-                                      const SizedBox(height: 6),
+                                      const SizedBox(height: 5),
                                       Row(
                                         mainAxisAlignment:
                                             MainAxisAlignment.end,
@@ -5174,7 +5189,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                             '${item.priceForChannel(store.serviceMode).toStringAsFixed(0)} ${i18n.t('mru')}',
                                             textAlign: TextAlign.right,
                                             style: TextStyle(
-                                              fontSize: 15.5,
+                                              fontSize: 17.5,
                                               fontWeight: FontWeight.w900,
                                               color: p.primary,
                                             ),
