@@ -991,6 +991,28 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
               titleSpacing: 14,
               title: Row(
                 children: [
+                  if (!_showVisualHq) ...[
+                    FilledButton.icon(
+                      key: const Key('bo_back_to_visual_hq_btn'),
+                      onPressed: () => setState(() => _showVisualHq = true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0EA5E9),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        minimumSize: const Size(0, 34),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 17),
+                      label: Text(
+                        isAr ? 'رجوع' : 'Retour QG',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 12.5),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
                   FullTekLogo(
                     size: 26,
                     variant: isMarketMode ? 'Market' : 'Resto',
@@ -1019,7 +1041,9 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '${store.tenantName} · ${activeSec.label}',
+                      _showVisualHq
+                          ? '${store.tenantName} · QG Visuel Back-Office ERP'
+                          : '${store.tenantName} · ${activeSec.label}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
