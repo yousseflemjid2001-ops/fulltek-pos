@@ -38,6 +38,8 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   String _selectedCategoryId = 'all';
   String _query = '';
   String? _selectedLineId;
+  String? _lastTappedItemId;
+  DateTime? _lastTappedItemAt;
   int _mobilePaneTab = 0; // Smartphone (<600px): 0 = Menu, 1 = Panier
   String _categoryBarPos = 'TOP'; // TOP (En haut, défaut) | CENTER (Entre Plats & Panier) | LEFT (Gauche)
   final ScrollController _catTopScrollCtrl = ScrollController();
@@ -863,6 +865,15 @@ class _PosRegisterViewState extends State<PosRegisterView> {
 
   Future<void> _onTapItem(MenuItem item) async {
     if (!item.available) return;
+    // Protection anti-rafale / anti-rebond (clavier Entrée/Espace, double-clic matériel, pavé tactile)
+    final now = DateTime.now();
+    if (_lastTappedItemId == item.id &&
+        _lastTappedItemAt != null &&
+        now.difference(_lastTappedItemAt!).inMilliseconds < 220) {
+      return;
+    }
+    _lastTappedItemId = item.id;
+    _lastTappedItemAt = now;
     if (widget.store.isActiveOrderLockedOnlinePaid) {
       final order = widget.store.activeOrder;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -4618,6 +4629,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           borderRadius: BorderRadius.circular(p.radius),
           child: InkWell(
             key: Key('rail_cat_$id'),
+            canRequestFocus: false,
             borderRadius: BorderRadius.circular(p.radius),
             onTap: () => setState(() => _selectedCategoryId = id),
             onLongPress: category != null
@@ -4776,6 +4788,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           color: catCardBg,
           borderRadius: BorderRadius.circular(p.radius + 2),
           child: InkWell(
+            canRequestFocus: false,
             borderRadius: BorderRadius.circular(p.radius + 2),
             onTap: () => setState(() => _selectedCategoryId = id),
             onLongPress: category != null
@@ -5210,6 +5223,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                         borderRadius: BorderRadius.circular(p.radius),
                         child: InkWell(
                           key: Key('menu_item_${item.id}'),
+                          canRequestFocus: false,
                           onTap: oos ? null : () => _onTapItem(item),
                           borderRadius: BorderRadius.circular(p.radius),
                           child: Container(

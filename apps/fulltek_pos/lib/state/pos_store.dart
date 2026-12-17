@@ -15869,6 +15869,12 @@ TOTAL TEST :                     250 MRU
         if (ord == null || ord.items.isEmpty) continue;
         if (_lanClosedOrderIds.contains(ord.id)) continue;
         final existing = _openOrdersById[ord.id];
+        // Never overwrite a local active counter draft on this terminal
+        if (existing != null &&
+            ord.id == _activeOrderId &&
+            existing.tableId == null) {
+          continue;
+        }
         // Avoid overwriting a locally edited active draft that has MORE items
         if (existing == null ||
             ord.items.length > existing.items.length ||
