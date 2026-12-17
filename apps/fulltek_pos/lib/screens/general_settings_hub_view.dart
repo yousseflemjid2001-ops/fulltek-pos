@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../models/pos_models.dart';
+import '../services/patron_auto_backup_service.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import 'shift_handover_dialog.dart';
@@ -21,6 +23,106 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
   late final TextEditingController _lowMarginCtrl;
   late final TextEditingController _taglineCtrl;
   late final TextEditingController _bgUrlCtrl;
+  late PatronAutoBackupConfig _backupCfg;
+
+  Future<bool> _verifyOwnerPinForBackup(PosPalette p) async {
+    if (widget.store.currentStaff?.role == PosRole.owner) {
+      return true;
+    }
+    final pinCtrl = TextEditingController();
+    String? err;
+    bool ok = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          void submit() {
+            final mgr = widget.store.verifyManagerPin(pinCtrl.text.trim());
+            if (mgr == null || mgr.role != PosRole.owner) {
+              setDlg(() => err =
+                  'Code PIN Propriétaire requis (réservé au Patron).');
+              return;
+            }
+            ok = true;
+            Navigator.of(ctx).pop();
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: const Row(
+              children: [
+                Icon(Icons.lock_person_rounded,
+                    color: Color(0xFF0EA5E9), size: 22),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Code PIN Propriétaire requis',
+                    style:
+                        TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'La sauvegarde automatique locale est strictement réservée au poste désigné par le Propriétaire.',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: pinCtrl,
+                    obscureText: true,
+                    autofocus: true,
+                    keyboardType: TextInputType.number,
+                    onSubmitted: (_) => submit(),
+                    decoration: const InputDecoration(
+                      labelText: 'Code PIN Propriétaire',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      err!,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFDC2626),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                onPressed: submit,
+                child: const Text('Autoriser'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    pinCtrl.dispose();
+    return ok;
+  }
+
+  void _updateBackupCfg(PatronAutoBackupConfig next) {
+    PatronAutoBackupService.instance.saveConfig(widget.store, next);
+    PatronAutoBackupService.instance.ensureSchedulerRunning(widget.store);
+    setState(() => _backupCfg = next);
+  }
 
   @override
   void initState() {
@@ -33,6 +135,8 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
         TextEditingController(text: mkt.lowMarginThresholdPercent.toStringAsFixed(0));
     _taglineCtrl = TextEditingController(text: mkt.brandedLoginTagline);
     _bgUrlCtrl = TextEditingController(text: mkt.brandedLoginBgUrl);
+    _backupCfg = PatronAutoBackupService.instance.loadConfig(widget.store);
+    PatronAutoBackupService.instance.ensureSchedulerRunning(widget.store);
   }
 
   @override
@@ -604,6 +708,245 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
                       style: TextStyle(fontSize: 11.5),
                     ),
                   ),
+                ],
+              ),
+
+              // 5. SAUVEGARDE AUTOMATIQUE (POSTE PATRON / POSTE DÉSIGNÉ UNIQUEMENT)
+              sectionCard(
+                icon: Icons.backup_rounded,
+                accent: const Color(0xFF0EA5E9),
+                title:
+                    '5. Sauvegarde Automatique (Base Complète & Pack Rapports ERP)',
+                subtitle:
+                    'Strictement limitée à CE poste désigné par le Propriétaire (1 à 2 fois/jour) — les caisses employés n’y ont jamais accès',
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _backupCfg.enabled
+                          ? const Color(0xFF10B981).withValues(alpha: 0.12)
+                          : p.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _backupCfg.enabled
+                            ? const Color(0xFF10B981).withValues(alpha: 0.45)
+                            : p.border,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _backupCfg.enabled
+                              ? Icons.verified_user_rounded
+                              : Icons.shield_outlined,
+                          color: _backupCfg.enabled
+                              ? const Color(0xFF059669)
+                              : p.textMuted,
+                          size: 24,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _backupCfg.enabled
+                                    ? '🟢 Sauvegarde Automatique ACTIVE sur CE poste (${activeTerm.code} · ${activeTerm.name})'
+                                    : '⚪ Désactivée sur ce poste (${activeTerm.code} · ${activeTerm.name})',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                _backupCfg.enabled
+                                    ? (_backupCfg.frequencyPerDay == 2
+                                        ? 'Programmée 2× / jour : à ${_backupCfg.time1} et ${_backupCfg.time2} (Base JSON + Pack Rapports ERP).'
+                                        : 'Programmée 1× / jour : à ${_backupCfg.time2} (Base JSON + Pack Rapports ERP).')
+                                    : 'Activez cette option uniquement sur le PC du Propriétaire ou le poste Back-Office choisi.',
+                                style: TextStyle(
+                                    fontSize: 11.5, color: p.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        FilledButton.icon(
+                          onPressed: () async {
+                            final ok = await _verifyOwnerPinForBackup(p);
+                            if (!ok || !mounted) return;
+                            final entry = PatronAutoBackupService.instance
+                                .runBackupNow(widget.store, trigger: 'MANUEL');
+                            setState(() {
+                              _backupCfg = PatronAutoBackupService.instance
+                                  .loadConfig(widget.store);
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '✅ Sauvegarde exécutée (${entry.files.length} fichier(s) enregistré(s)) !',
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.download_done_rounded,
+                              size: 17),
+                          label: const Text('Sauvegarder Maintenant'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: _backupCfg.enabled,
+                    onChanged: (v) async {
+                      final ok = await _verifyOwnerPinForBackup(p);
+                      if (!ok || !mounted) return;
+                      _updateBackupCfg(_backupCfg.copyWith(
+                        enabled: v,
+                        postLabel: '${activeTerm.code} · ${activeTerm.name}',
+                      ));
+                    },
+                    title: const Text(
+                      '🔒 Autoriser la Sauvegarde Automatique sur CE poste uniquement',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Enregistré localement sur ce PC : les autres caisses (C1/C2/employés) ne reçoivent jamais ces fichiers.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('Fréquence :',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 12)),
+                      ChoiceChip(
+                        label: const Text('1× / jour (Soir)'),
+                        selected: _backupCfg.frequencyPerDay == 1,
+                        onSelected: (_) => _updateBackupCfg(
+                            _backupCfg.copyWith(frequencyPerDay: 1)),
+                      ),
+                      ChoiceChip(
+                        label: const Text('2× / jour (Midi & Soir)'),
+                        selected: _backupCfg.frequencyPerDay == 2,
+                        onSelected: (_) => _updateBackupCfg(
+                            _backupCfg.copyWith(frequencyPerDay: 2)),
+                      ),
+                      if (_backupCfg.frequencyPerDay == 2) ...[
+                        const Text('Horaire 1 :',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 12)),
+                        DropdownButton<String>(
+                          value: _backupCfg.time1,
+                          isDense: true,
+                          items: const [
+                            '12:00',
+                            '13:00',
+                            '14:00',
+                            '15:00',
+                            '16:00',
+                          ]
+                              .map((t) =>
+                                  DropdownMenuItem(value: t, child: Text(t)))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              _updateBackupCfg(_backupCfg.copyWith(time1: v));
+                            }
+                          },
+                        ),
+                      ],
+                      const Text('Horaire soir :',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 12)),
+                      DropdownButton<String>(
+                        value: _backupCfg.time2,
+                        isDense: true,
+                        items: const [
+                          '20:00',
+                          '21:00',
+                          '22:00',
+                          '23:00',
+                          '23:30',
+                        ]
+                            .map((t) =>
+                                DropdownMenuItem(value: t, child: Text(t)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            _updateBackupCfg(_backupCfg.copyWith(time2: v));
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
+                    children: [
+                      FilterChip(
+                        label: const Text(
+                            '💾 Base de Données Complète (.fulltek.json)'),
+                        selected: _backupCfg.includeDatabaseJson,
+                        onSelected: (v) => _updateBackupCfg(
+                            _backupCfg.copyWith(includeDatabaseJson: v)),
+                      ),
+                      FilterChip(
+                        label: const Text(
+                            '📊 Pack Rapports ERP du jour (.html hors-ligne)'),
+                        selected: _backupCfg.includeReportsPack,
+                        onSelected: (v) => _updateBackupCfg(
+                            _backupCfg.copyWith(includeReportsPack: v)),
+                      ),
+                    ],
+                  ),
+                  if (_backupCfg.history.isNotEmpty) ...[
+                    const Divider(height: 18),
+                    Text(
+                      'Dernières sauvegardes sur ce poste :',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: p.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ..._backupCfg.history.take(5).map((h) {
+                      final ts = h.timestampIso.length >= 16
+                          ? h.timestampIso
+                              .substring(0, 16)
+                              .replaceAll('T', ' ')
+                          : h.timestampIso;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.check_circle_rounded,
+                                size: 14, color: Color(0xFF10B981)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '$ts · [${h.trigger}] · ${h.files.join(' + ')}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 11, color: p.textPrimary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
                 ],
               ),
             ],

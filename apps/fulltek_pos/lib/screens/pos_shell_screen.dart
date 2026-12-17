@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/fullscreen_helper.dart';
+import '../services/patron_auto_backup_service.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
@@ -44,6 +45,7 @@ class _PosShellScreenState extends State<PosShellScreen> {
   void initState() {
     super.initState();
     widget.store.market.bindTenant(widget.store.tenantCode);
+    PatronAutoBackupService.instance.ensureSchedulerRunning(widget.store);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || Uri.base.host.toLowerCase().contains('hotel.')) return;
       final mkt = widget.store.market;

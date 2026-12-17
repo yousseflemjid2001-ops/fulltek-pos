@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/market_models.dart';
 import '../services/fullscreen_helper.dart';
+import '../services/patron_auto_backup_service.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/fulltek_logo.dart';
@@ -39,6 +40,7 @@ class _MarketShellScreenState extends State<MarketShellScreen> {
   void initState() {
     super.initState();
     widget.store.market.bindTenant(widget.store.tenantCode);
+    PatronAutoBackupService.instance.ensureSchedulerRunning(widget.store);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final mkt = widget.store.market;
