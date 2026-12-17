@@ -33,6 +33,7 @@ import 'multi_depot_panel.dart';
 import 'owner_dashboard_view.dart';
 import 'payroll_hr_view.dart';
 import 'printers_settings_view.dart';
+import 'resto_ai_studio_view.dart';
 import 'qr_menu_manager_view.dart';
 import 'reports_audit_view.dart';
 import 'stock_movements_panel.dart';
@@ -282,6 +283,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
               icon: Icons.auto_awesome_rounded,
               permission: PosPermission.boDashboard,
               view: MarketAiStudioView(store: store),
+            ),
+          if (!isMarketMode)
+            (
+              id: 'resto_ai_studio',
+              categoryKey: 'pilotage',
+              label: tr('🚀 Studio IA Resto (Top 3)', '🚀 استوديو الذكاء الاصطناعي للمطعم', '🚀 Resto AI Studio'),
+              icon: Icons.auto_awesome_rounded,
+              permission: PosPermission.boDashboard,
+              view: RestoAiStudioView(store: store),
             ),
           // 2. VENTES & CLIENTS
           (
