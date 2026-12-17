@@ -491,6 +491,35 @@
       return;
     }
 
+    const promos = Array.isArray(data.vitrinePromos) ? data.vitrinePromos : [];
+    const showVitrine = data.vitrineEnabled !== false && (promos.length > 0 || data.qrSvg);
+    if (showVitrine) {
+      const cardsHtml = promos.slice(0, 4).map((pr) => `
+        <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(148,163,184,0.28);border-radius:16px;padding:16px 18px;">
+          <div style="display:inline-block;background:#EF4444;color:#fff;font-size:11px;font-weight:900;padding:3px 10px;border-radius:999px;margin-bottom:6px;letter-spacing:0.5px;">${esc(pr.tag || 'PROMO')}</div>
+          <div style="font-size:19px;font-weight:900;color:#F8FAFC;margin-bottom:4px;">${esc(pr.title)}</div>
+          <div style="font-size:21px;font-weight:900;color:#FBBF24;">${esc(pr.price)}</div>
+        </div>
+      `).join('');
+      stage.innerHTML = `
+        <div style="width:100%;max-width:1120px;display:grid;grid-template-columns:1.35fr 0.65fr;gap:24px;align-items:center;">
+          <div>
+            <div dir="rtl" style="font-size:32px;font-weight:900;color:#34D399;margin-bottom:4px;">أهلاً وسهلاً بكم</div>
+            <h1 style="font-size:34px;font-weight:900;color:#F8FAFC;margin-bottom:6px;">BIENVENUE CHEZ ${esc((data.restaurantName || 'FULL·TEK').toUpperCase())}</h1>
+            <p style="font-size:16px;color:#94A3B8;margin-bottom:16px;">${esc(data.tagline || 'Profitez de nos offres spéciales & meilleurs prix du jour !')}${data.phone ? ' · 📱 ' + esc(data.phone) : ''}</p>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">${cardsHtml}</div>
+          </div>
+          <div style="background:#FFFFFF;color:#0F172A;border-radius:22px;padding:24px 20px;text-align:center;box-shadow:0 18px 40px rgba(0,0,0,0.35);">
+            <div style="display:inline-block;margin-bottom:10px;">${data.qrSvg || ''}</div>
+            <div dir="rtl" style="font-size:20px;font-weight:900;color:#059669;margin-bottom:4px;">امسح الرمز للعروض والقائمة</div>
+            <div style="font-size:15px;font-weight:900;color:#0F172A;">Scannez &amp; Découvrez nos Offres</div>
+            <div style="font-size:12px;color:#64748B;margin-top:4px;">Votre commande et le QR de paiement s'afficheront ici automatiquement.</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     stage.innerHTML = `
       <div class="idle-box">
         <div class="ar" dir="rtl" style="font-size:48px;margin-bottom:10px;">أهلاً وسهلاً بكم</div>

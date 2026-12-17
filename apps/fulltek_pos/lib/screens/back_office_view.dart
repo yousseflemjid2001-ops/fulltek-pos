@@ -19,6 +19,7 @@ import '../widgets/touch_keyboard.dart';
 import '../widgets/whatsapp_share_chooser.dart';
 import 'accounting_capital_panel.dart';
 import 'accounting_suite_panel.dart';
+import 'backoffice_visual_hq_view.dart';
 import 'closing_z_view.dart';
 import 'consumables_control_view.dart';
 import 'delivery_drivers_view.dart';
@@ -72,6 +73,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   String? _appliedInitialSectionId;
   bool _prevTouchKbAutoOpen = false;
   bool _boTouchKbEnabled = false;
+  bool _showVisualHq = false;
   String _salesQuery = '';
   int _supplierSubTab = 0; // 0 = Fournisseurs, 1 = Factures Achats, 2 = Réassortiment Auto, 3 = Mouvements & Retours Stock
   int _financeSubTab = 0; // 0 = Comptes Tiers (411/401), 1 = Paie & Prêts (421)
@@ -195,6 +197,8 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   @override
   void initState() {
     super.initState();
+    _showVisualHq = widget.initialSectionId == null &&
+        widget.store.market.enableVisualHqBackoffice;
     _prevTouchKbAutoOpen = TouchKeyboardController.instance.autoOpenEnabled;
     TouchKeyboardController.instance.setAutoOpen(false);
     TouchKeyboardController.instance.hide();
@@ -577,6 +581,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
 
         void selectSection(int idx, dynamic s) {
           setState(() {
+            _showVisualHq = false;
             _sectionIndex = idx;
             if (s.id == 'merchandise_direct') {
               _recipesSubTab = 2;
@@ -1076,6 +1081,39 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     ),
                   ),
                 Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        setState(() => _showVisualHq = !_showVisualHq),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor:
+                          _showVisualHq ? Colors.white : const Color(0xFF0EA5E9),
+                      backgroundColor: _showVisualHq
+                          ? const Color(0xFF0EA5E9)
+                          : const Color(0xFF0EA5E9).withValues(alpha: 0.12),
+                      side: BorderSide(
+                          color:
+                              const Color(0xFF0EA5E9).withValues(alpha: 0.55)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 11, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: Icon(
+                      _showVisualHq
+                          ? Icons.view_list_rounded
+                          : Icons.grid_view_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _showVisualHq ? 'Vue Onglets' : '🏢 QG Visuel',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: OwnerNotificationBellButton(store: store),
                 ),
@@ -1142,8 +1180,24 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             body: Column(
               children: [
                 OwnerNotificationBanner(store: store),
-                buildTopRibbon(),
-                Expanded(child: effectiveSections[safeIdx].view),
+                if (!_showVisualHq) buildTopRibbon(),
+                Expanded(
+                  child: _showVisualHq
+                      ? BackOfficeVisualHqView(
+                          store: store,
+                          isMarketMode: isMarketMode,
+                          onOpenSection: (secId) {
+                            final tIdx = effectiveSections
+                                .indexWhere((s) => s.id == secId);
+                            if (tIdx != -1) {
+                              selectSection(tIdx, effectiveSections[tIdx]);
+                            } else {
+                              setState(() => _showVisualHq = false);
+                            }
+                          },
+                        )
+                      : effectiveSections[safeIdx].view,
+                ),
               ],
             ),
           ),

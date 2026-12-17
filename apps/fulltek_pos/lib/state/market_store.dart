@@ -48,6 +48,12 @@ class MarketStore extends ChangeNotifier {
   bool enableDimensionCalculator = false;
   bool enableBarcodeDocAccess = true;
   bool printBarcodeQrOnThermalTicket = true;
+  // Branding « 100 % Mon Enseigne » & Expérience Visuelle (Login, QG Back-Office, Vitrine Client)
+  String brandedLoginTheme = 'supermarket'; // supermarket | minimarket | restaurant | fastfood | cafe | wholesale
+  String brandedLoginTagline = '';
+  String brandedLoginBgUrl = '';
+  bool enableVisualHqBackoffice = true;
+  bool enableVitrineCustomerDisplay = true;
   final Set<String> pendingPriceLabelArticleIds = {};
   int _kioskSeq = 1001;
   int _parkedSeq = 1;
@@ -528,6 +534,11 @@ class MarketStore extends ChangeNotifier {
     enableBarcodeDocAccess = m['enableBarcodeDocAccess'] != false;
     printBarcodeQrOnThermalTicket = m['printBarcodeQrOnThermalTicket'] != false;
     globalThermalBarcodeQrEnabled = printBarcodeQrOnThermalTicket;
+    brandedLoginTheme = '${m['brandedLoginTheme'] ?? 'supermarket'}';
+    brandedLoginTagline = '${m['brandedLoginTagline'] ?? ''}';
+    brandedLoginBgUrl = '${m['brandedLoginBgUrl'] ?? ''}';
+    enableVisualHqBackoffice = m['enableVisualHqBackoffice'] != false;
+    enableVitrineCustomerDisplay = m['enableVitrineCustomerDisplay'] != false;
     final drList = m['draftOrders'];
     if (drList is List) {
       draftOrders
@@ -605,6 +616,11 @@ class MarketStore extends ChangeNotifier {
         'enableDimensionCalculator': enableDimensionCalculator,
         'enableBarcodeDocAccess': enableBarcodeDocAccess,
         'printBarcodeQrOnThermalTicket': printBarcodeQrOnThermalTicket,
+        'brandedLoginTheme': brandedLoginTheme,
+        'brandedLoginTagline': brandedLoginTagline,
+        'brandedLoginBgUrl': brandedLoginBgUrl,
+        'enableVisualHqBackoffice': enableVisualHqBackoffice,
+        'enableVitrineCustomerDisplay': enableVitrineCustomerDisplay,
         'draftOrders': draftOrders.take(200).map((e) => e.toJson()).toList(),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
@@ -2172,6 +2188,28 @@ class MarketStore extends ChangeNotifier {
     if (printBarcodeQrThermal != null) {
       printBarcodeQrOnThermalTicket = printBarcodeQrThermal;
       globalThermalBarcodeQrEnabled = printBarcodeQrThermal;
+    }
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  void setBrandingVisualSettings({
+    String? loginTheme,
+    String? loginTagline,
+    String? loginBgUrl,
+    bool? visualHqBackoffice,
+    bool? vitrineCustomerDisplay,
+  }) {
+    if (loginTheme != null && loginTheme.trim().isNotEmpty) {
+      brandedLoginTheme = loginTheme.trim();
+    }
+    if (loginTagline != null) brandedLoginTagline = loginTagline.trim();
+    if (loginBgUrl != null) brandedLoginBgUrl = loginBgUrl.trim();
+    if (visualHqBackoffice != null) {
+      enableVisualHqBackoffice = visualHqBackoffice;
+    }
+    if (vitrineCustomerDisplay != null) {
+      enableVitrineCustomerDisplay = vitrineCustomerDisplay;
     }
     _save(immediateCloud: true);
     notifyListeners();

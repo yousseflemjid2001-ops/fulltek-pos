@@ -449,15 +449,48 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
   Widget build(BuildContext context) {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
+    final mkt = store.market;
+    final themeKey = mkt.brandedLoginTheme;
+    final bgColors = switch (themeKey) {
+      'minimarket' => const [Color(0xFF082F49), Color(0xFF0F172A), Color(0xFF1E3A5F)],
+      'restaurant' => const [Color(0xFF09090B), Color(0xFF18181B), Color(0xFF2E210C)],
+      'fastfood' => const [Color(0xFF1C100B), Color(0xFF18181B), Color(0xFF431407)],
+      'cafe' => const [Color(0xFF231812), Color(0xFF1C1917), Color(0xFF3E2723)],
+      'wholesale' => const [Color(0xFF0F172A), Color(0xFF1E1B4B), Color(0xFF1E293B)],
+      _ => const [Color(0xFF062826), Color(0xFF0F172A), Color(0xFF132A3E)],
+    };
+    final bgUrl = mkt.brandedLoginBgUrl.trim();
 
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 920),
-              child: Column(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Fond Brandé « 100 % Mon Enseigne » (Ambiance HD métier ou Photo Magasin)
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: bgColors,
+              ),
+            ),
+          ),
+          if (bgUrl.isNotEmpty)
+            Opacity(
+              opacity: 0.28,
+              child: Image.network(
+                bgUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Wrap(
@@ -842,42 +875,194 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                     },
                   ),
                 ],
+                  ),
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 
   Widget _buildInfoPanel(BuildContext context, PosStore store, PosPalette p) {
     final i18n = store.i18n;
+    final mkt = store.market;
+    final isMarketHost = store.tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    final isHotelHost = Uri.base.host.toLowerCase().contains('hotel.');
+    final activeTerm = mkt.activeTerminal;
+    final tagline = mkt.brandedLoginTagline.trim().isNotEmpty
+        ? mkt.brandedLoginTagline.trim()
+        : (store.storeAddress.trim().isNotEmpty
+            ? store.storeAddress.trim()
+            : (isHotelHost
+                ? 'Espace Hôtelier · Full·Tek Hotel PMS'
+                : (isMarketHost
+                    ? 'Supermarché & Alimentation · Mode Offline & Cloud'
+                    : i18n.t('subtitle_demo'))));
+    final tradeEmoji = switch (mkt.brandedLoginTheme) {
+      'restaurant' => '🍽️',
+      'fastfood' => '🍔',
+      'cafe' => '☕',
+      'wholesale' => '📦',
+      'minimarket' => '🏪',
+      _ => isMarketHost ? '🛒' : '🍽️',
+    };
+    final tiles = isMarketHost
+        ? const [
+            ('🥛', 'Produits Frais'),
+            ('🍎', 'Fruits & PLU'),
+            ('🧴', 'Rayons & Gros'),
+          ]
+        : const [
+            ('🍽️', 'Cuisine Maison'),
+            ('🔥', 'Grillades'),
+            ('⚡', 'Service Rapide'),
+          ];
+
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: p.surface,
+        color: p.surface.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.border),
+        border: Border.all(color: p.primary.withValues(alpha: 0.35), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            store.tenantName,
-            key: const Key('tenant_name_label'),
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: p.textPrimary,
-            ),
+          // En-tête Brandé « Mon Enseigne »
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [p.primary, const Color(0xFF059669)],
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: p.primary.withValues(alpha: 0.38),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: Text(tradeEmoji, style: const TextStyle(fontSize: 25)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      store.tenantName.toUpperCase(),
+                      key: const Key('tenant_name_label'),
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.3,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      tagline,
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            Uri.base.host.toLowerCase().contains('hotel.')
-                ? 'Espace Hôtelier · Full·Tek Hotel PMS'
-                : i18n.t('subtitle_demo'),
-            style: TextStyle(fontSize: 12.5, color: p.textMuted),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (store.storePhone.trim().isNotEmpty)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.45)),
+                  ),
+                  child: Text(
+                    '📱 WhatsApp : ${store.storePhone}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF10B981),
+                    ),
+                  ),
+                ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(
+                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.45)),
+                ),
+                child: Text(
+                  '${activeTerm.roleEmoji} ${activeTerm.code} · ${activeTerm.roleShortLabel}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0EA5E9),
+                  ),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: tiles
+                .map((t) => Expanded(
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 7, horizontal: 6),
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(t.$1, style: const TextStyle(fontSize: 16)),
+                            const SizedBox(height: 2),
+                            Text(
+                              t.$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 6,
@@ -1077,9 +1262,16 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: p.surface,
+        color: p.surface.withValues(alpha: 0.95),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.border),
+        border: Border.all(color: p.primary.withValues(alpha: 0.45), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.30),
+            blurRadius: 26,
+            offset: const Offset(0, 12),
+          ),
+        ],
       ),
       child: Column(
         children: [

@@ -19,6 +19,8 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
   late final TextEditingController _initBlCtrl;
   late final TextEditingController _initInvCtrl;
   late final TextEditingController _lowMarginCtrl;
+  late final TextEditingController _taglineCtrl;
+  late final TextEditingController _bgUrlCtrl;
 
   @override
   void initState() {
@@ -29,6 +31,8 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
     _initInvCtrl = TextEditingController(text: '${mkt.initialInvoiceNumber}');
     _lowMarginCtrl =
         TextEditingController(text: mkt.lowMarginThresholdPercent.toStringAsFixed(0));
+    _taglineCtrl = TextEditingController(text: mkt.brandedLoginTagline);
+    _bgUrlCtrl = TextEditingController(text: mkt.brandedLoginBgUrl);
   }
 
   @override
@@ -37,6 +41,8 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
     _initBlCtrl.dispose();
     _initInvCtrl.dispose();
     _lowMarginCtrl.dispose();
+    _taglineCtrl.dispose();
+    _bgUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -468,6 +474,133 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
                     ),
                     subtitle: const Text(
                       'Ouvre automatiquement l’écran dédié de ce poste (Caisse, Borne, Afficheur Prix, Compta ou Réception) à chaque lancement.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ],
+              ),
+
+              // 4. BRANDING « 100 % MON ENSEIGNE » & EXPÉRIENCE VISUELLE
+              sectionCard(
+                icon: Icons.storefront_rounded,
+                accent: const Color(0xFF10B981),
+                title:
+                    '4. Branding « 100 % Mon Enseigne » (Login, QG Visuel & Écran Client)',
+                subtitle:
+                    'Personnalisez l’écran de connexion aux couleurs du magasin, le QG Visuel Back-Office et le mode Vitrine Écran Client',
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: mkt.brandedLoginTheme,
+                          isDense: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Ambiance Écran de Connexion',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'supermarket',
+                                child: Text('🛒 Supermarché Moderne (Émeraude & Or)')),
+                            DropdownMenuItem(
+                                value: 'minimarket',
+                                child: Text('🏪 Supérette / Épicerie (Bleu Océan)')),
+                            DropdownMenuItem(
+                                value: 'restaurant',
+                                child: Text('🍽️ Restaurant Chic (Noir & Or)')),
+                            DropdownMenuItem(
+                                value: 'fastfood',
+                                child: Text('🍔 Fast-Food & Grill (Feu & Charbon)')),
+                            DropdownMenuItem(
+                                value: 'cafe',
+                                child: Text('☕ Café & Pâtisserie (Espresso & Crème)')),
+                            DropdownMenuItem(
+                                value: 'wholesale',
+                                child: Text('📦 Grossiste / Dépôt Pro (Indigo)')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              mkt.setBrandingVisualSettings(loginTheme: v);
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _taglineCtrl,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: 'Slogan / Adresse d’accueil (Login)',
+                            hintText: 'Ex: Supermarché · Tevragh Zeina, Nouakchott',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _bgUrlCtrl,
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: 'URL Photo du Magasin (optionnel · fond Login)',
+                            hintText: 'https://... (laisser vide pour fond HD intégré)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton.icon(
+                        onPressed: () {
+                          mkt.setBrandingVisualSettings(
+                            loginTagline: _taglineCtrl.text,
+                            loginBgUrl: _bgUrlCtrl.text,
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                  '✅ Branding « Mon Enseigne » enregistré et synchronisé !'),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.save_rounded, size: 17),
+                        label: const Text('Appliquer'),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 18),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.enableVisualHqBackoffice,
+                    onChanged: (v) => mkt.setBrandingVisualSettings(
+                        visualHqBackoffice: v),
+                    title: const Text(
+                      '🏢 Ouvrir le Back-Office en « Vue QG Visuel Interactif » par défaut',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Affiche les 6 grands espaces métier visuels (Caisse, Dépôt, Finance, Direction, Postes, Paramètres) avec bascule 1-clic vers les onglets.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: mkt.enableVitrineCustomerDisplay,
+                    onChanged: (v) => mkt.setBrandingVisualSettings(
+                        vitrineCustomerDisplay: v),
+                    title: const Text(
+                      '📺 Activer le Mode Vitrine Promos & QR sur l’Écran Client en veille',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Affiche automatiquement votre enseigne, vos offres du jour et votre QR Code quand aucun panier n’est en cours.',
                       style: TextStyle(fontSize: 11.5),
                     ),
                   ),

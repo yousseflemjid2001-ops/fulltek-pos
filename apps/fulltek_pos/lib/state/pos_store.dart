@@ -8019,9 +8019,54 @@ class PosStore extends ChangeNotifier {
     _cfdShowingWalletQr = false;
     final order = activeOrder;
     if (order == null || order.items.isEmpty) {
+      final promos = <Map<String, dynamic>>[];
+      if (market.enableVitrineCustomerDisplay) {
+        for (final pr in market.promotions.where((p) => p.isActiveNow()).take(4)) {
+          promos.add({
+            'tag': pr.type == 'BUY_X_GET_Y'
+                ? 'OFFRE ${pr.buyQty}+${pr.freeQty}'
+                : (pr.type == 'PERCENT_OFF'
+                    ? 'PROMO -${pr.discountPercent.toStringAsFixed(0)} %'
+                    : 'PRIX CHOC'),
+            'title': pr.name,
+            'price': pr.fixedUnitPriceMru > 0
+                ? '${pr.fixedUnitPriceMru.toStringAsFixed(0)} MRU'
+                : 'Offre Spéciale',
+          });
+        }
+        if (promos.isEmpty && market.articles.isNotEmpty) {
+          for (final a in market.articles.take(4)) {
+            promos.add({
+              'tag': 'SÉLECTION DU JOUR',
+              'title': a.nameFr,
+              'price': '${a.retailPriceMru.toStringAsFixed(0)} MRU',
+            });
+          }
+        } else if (promos.isEmpty && menuItems.isNotEmpty) {
+          for (final it in menuItems.where((i) => i.available).take(4)) {
+            promos.add({
+              'tag': 'SPÉCIALITÉ MAISON',
+              'title': it.nameFr,
+              'price': '${it.priceMru.toStringAsFixed(0)} MRU',
+            });
+          }
+        }
+      }
+      String qrSvg = '';
+      try {
+        qrSvg = QrCodeEncoder.encode(qrMenuUrl())
+            .toSvg(pixelSize: 160, quietZone: 3);
+      } catch (_) {}
       publishCustomerDisplayState({
         'mode': 'idle',
         'restaurantName': tenantName,
+        'phone': storePhone,
+        'tagline': market.brandedLoginTagline.isNotEmpty
+            ? market.brandedLoginTagline
+            : storeAddress,
+        'vitrineEnabled': market.enableVitrineCustomerDisplay,
+        'vitrinePromos': promos,
+        'qrSvg': qrSvg,
       });
       return;
     }
