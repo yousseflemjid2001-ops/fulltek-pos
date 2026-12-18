@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.5.2-ultra-compact'
+$Version = '2.6.0-dibal-scale-qr-lan-relay'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -833,6 +833,139 @@ while ($listener.IsListening) {
 
         $r = Dispatch-Bytes $type $target $targetPort $buf
         Write-JsonResponse $res 200 @{ ok = $true; bytes = $buf.Length; transport = $r.transport; target = $r.target }
+        continue
+      }
+
+      # ── Direct Network Scale Driver (Dibal TCP 3000 / DWS HTTP / Rongta / Aclas) ──
+      if ($req.HttpMethod -eq 'POST' -and $path -eq '/scale/test') {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $rawBody = $reader.ReadToEnd()
+        $reader.Close()
+        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
+        $ip = if ($b.ip) { "$($b.ip)".Trim() } else { '' }
+        $rxPort = if ($b.rxPort) { [int]$b.rxPort } else { 3000 }
+        if ([string]::IsNullOrWhiteSpace($ip)) {
+          Write-JsonResponse $res 400 @{ ok = $false; error = 'Adresse IP de la balance requise.' }
+          continue
+        }
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        try {
+          $iar = $tcp.BeginConnect($ip, $rxPort, $null, $null)
+          $okConn = $iar.AsyncWaitHandle.WaitOne(2800, $false)
+          if ($okConn -and $tcp.Connected) {
+            $tcp.EndConnect($iar)
+            $sw.Stop()
+            Write-JsonResponse $res 200 @{
+              ok = $true
+              reachable = $true
+              latencyMs = [int]$sw.ElapsedMilliseconds
+              message = "Balance joignable sur ${ip}:${rxPort} ($($sw.ElapsedMilliseconds) ms)"
+            }
+          } else {
+            Write-JsonResponse $res 200 @{
+              ok = $false
+              reachable = $false
+              error = "Délai dépassé vers ${ip}:${rxPort}. Vérifiez câble RJ45, IP fixe et port RX TCP=${rxPort}."
+            }
+          }
+        } catch {
+          Write-JsonResponse $res 200 @{
+            ok = $false
+            reachable = $false
+            error = "Connexion refusée vers ${ip}:${rxPort} : $($_.Exception.Message)"
+          }
+        } finally {
+          try { $tcp.Close() } catch {}
+        }
+        continue
+      }
+
+      if ($req.HttpMethod -eq 'POST' -and $path -eq '/scale/sync') {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $rawBody = $reader.ReadToEnd()
+        $reader.Close()
+        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
+        $ip = if ($b.ip) { "$($b.ip)".Trim() } else { '' }
+        $rxPort = if ($b.rxPort) { [int]$b.rxPort } else { 3000 }
+        $brand = if ($b.brand) { "$($b.brand)".ToUpper() } else { 'DIBAL' }
+        $protocol = if ($b.protocol) { "$($b.protocol)".ToUpper() } else { 'TCP_DIRECT' }
+        $groupId = if ($b.groupId) { [int]$b.groupId } else { 0 }
+        $scaleId = if ($b.scaleId) { [int]$b.scaleId } else { 0 }
+        $sectionCode = if ($b.sectionCode) { [int]$b.sectionCode } else { 1 }
+        $prefix = if ($b.eanPrefix) { "$($b.eanPrefix)" } else { '22' }
+        $items = if ($b.items) { @($b.items) } else { @() }
+
+        if ([string]::IsNullOrWhiteSpace($ip)) {
+          Write-JsonResponse $res 400 @{ ok = $false; error = 'Adresse IP de la balance requise.' }
+          continue
+        }
+        if ($items.Count -eq 0) {
+          Write-JsonResponse $res 400 @{ ok = $false; error = 'Aucun article PLU à envoyer.' }
+          continue
+        }
+
+        $sb = New-Object System.Text.StringBuilder
+        $grpStr = $groupId.ToString().PadLeft(2, '0')
+        $sclStr = $scaleId.ToString().PadLeft(2, '0')
+        $secStr = $sectionCode.ToString().PadLeft(2, '0')
+        foreach ($it in $items) {
+          $pluDigits = ("$($it.plu)" -replace '[^0-9]', '')
+          if ([string]::IsNullOrWhiteSpace($pluDigits)) { $pluDigits = '1' }
+          $plu6 = $pluDigits.PadLeft(6, '0')
+          if ($plu6.Length -gt 6) { $plu6 = $plu6.Substring($plu6.Length - 6) }
+          $rawName = ("$($it.name)" -replace '[^\x20-\x7E]', ' ').Trim().ToUpper()
+          if ($rawName.Length -gt 24) { $rawName = $rawName.Substring(0, 24) }
+          $name24 = $rawName.PadRight(24, ' ')
+          $priceNum = [double]($it.priceMru)
+          $priceCents = [int][Math]::Round($priceNum * 100)
+          $price8 = $priceCents.ToString().PadLeft(8, '0')
+          $typeFlag = if ($it.isWeighed -eq $false) { '1' } else { '0' }
+          $expDays = if ($it.expiryDays) { [int]$it.expiryDays } else { 0 }
+          $exp3 = $expDays.ToString().PadLeft(3, '0')
+
+          if ($brand -eq 'RONGTA' -or $brand -eq 'ACLAS') {
+            [void]$sb.Append("$plu6;$rawName;$priceCents;$typeFlag;$prefix`r`n")
+          } else {
+            # Dibal 500/M-500/D-900 Register L2 ASCII frame (standard TCP port 3000)
+            [void]$sb.Append("L2${grpStr}${sclStr}M${plu6}${plu6}${name24}${price8}${secStr}${typeFlag}${exp3}0000000000000000`r`n")
+          }
+        }
+        $payloadBytes = [System.Text.Encoding]::ASCII.GetBytes($sb.ToString())
+
+        $tcp = New-Object System.Net.Sockets.TcpClient
+        try {
+          $iar = $tcp.BeginConnect($ip, $rxPort, $null, $null)
+          $okConn = $iar.AsyncWaitHandle.WaitOne(3500, $false)
+          if (-not ($okConn -and $tcp.Connected)) {
+            Write-JsonResponse $res 200 @{
+              ok = $false
+              error = "Impossible de joindre la balance sur ${ip}:${rxPort}."
+            }
+            continue
+          }
+          $tcp.EndConnect($iar)
+          $stream = $tcp.GetStream()
+          $stream.WriteTimeout = 5000
+          $stream.Write($payloadBytes, 0, $payloadBytes.Length)
+          $stream.Flush()
+          Start-Sleep -Milliseconds 250
+          Write-JsonResponse $res 200 @{
+            ok = $true
+            sentCount = $items.Count
+            bytes = $payloadBytes.Length
+            brand = $brand
+            protocol = $protocol
+            message = "✅ $($items.Count) PLU envoyés directement sur $brand (${ip}:${rxPort}) — $($payloadBytes.Length) octets"
+          }
+        } catch {
+          Write-JsonResponse $res 200 @{
+            ok = $false
+            error = "Erreur transfert TCP vers ${ip}:${rxPort} : $($_.Exception.Message)"
+          }
+        } finally {
+          try { $tcp.Close() } catch {}
+        }
         continue
       }
 

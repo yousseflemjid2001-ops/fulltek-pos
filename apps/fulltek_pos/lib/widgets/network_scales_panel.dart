@@ -30,7 +30,7 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
   final Set<String> _busyScaleIds = {};
   bool _syncingAll = false;
 
-  String get _bridgeBaseUrl => 'http://127.0.0.1:9191';
+  String get _bridgeBaseUrl => 'http://127.0.0.1:19100';
 
   void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
@@ -58,7 +58,7 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
       );
       if (resp.statusCode == 0) {
         _toast(
-          '⚠️ Bridge Local Full·Tek non détecté sur ce PC (port 9191). Lancez l’Agent Bridge ou utilisez « Exporter CSV ».',
+          '⚠️ Bridge Local Full·Tek non détecté sur ce PC (port 19100). Installez/lancez Print Bridge (v2.6.0+) dans Imprimantes.',
           isError: true,
         );
         return;
@@ -71,7 +71,7 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
       }
     } catch (e) {
       _toast(
-        '⚠️ Bridge Local Full·Tek injoignable (127.0.0.1:9191). Lancez l’agent local sur le PC caisse.',
+        '⚠️ Bridge Local Full·Tek injoignable (127.0.0.1:19100). Mettez à jour Print Bridge (v2.6.0+) dans Imprimantes.',
         isError: true,
       );
     } finally {
@@ -140,7 +140,7 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
 
       if (resp.statusCode == 0) {
         const msg =
-            'Bridge Local Full·Tek non démarré (127.0.0.1:9191)';
+            'Bridge Local Full·Tek non démarré (127.0.0.1:19100)';
         mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
         if (!silent) _toast('⚠️ $msg', isError: true);
         return false;
@@ -165,7 +165,7 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
         return false;
       }
     } catch (_) {
-      const msg = 'Bridge Local Full·Tek injoignable (127.0.0.1:9191)';
+      const msg = 'Bridge Local Full·Tek injoignable (127.0.0.1:19100)';
       mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
       if (!silent) _toast('⚠️ $msg', isError: true);
       return false;

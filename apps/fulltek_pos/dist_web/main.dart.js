@@ -199702,9 +199702,9 @@ var $async$Mw=A.E(function(b,c){if(b===1){o.push(c)
 s=p}for(;;)switch(s){case 0:m.u(new A.c0w(m,a))
 p=4
 s=7
-return A.x(A.lR("POST","http://127.0.0.1:9191/scale/test",B.Q.aW(A.a4(["ip",a.e,"rxPort",a.f],t.N,t.K),null),B.o4,4000),$async$Mw)
+return A.x(A.lR("POST","http://127.0.0.1:19100/scale/test",B.Q.aW(A.a4(["ip",a.e,"rxPort",a.f],t.N,t.K),null),B.o4,4000),$async$Mw)
 case 7:l=c
-if(l.a===0){m.pd("\u26a0\ufe0f Bridge Local Full\xb7Tek non d\xe9tect\xe9 sur ce PC (port 9191). Lancez l\u2019Agent Bridge ou utilisez \xab Exporter CSV \xbb.",!0)
+if(l.a===0){m.pd("\u26a0\ufe0f Bridge Local Full\xb7Tek non d\xe9tect\xe9 sur ce PC (port 19100). Installez/lancez Print Bridge (v2.6.0+) dans Imprimantes.",!0)
 n=[1]
 s=5
 break}k=t.P.a(B.Q.bn(0,l.b,null))
@@ -199715,7 +199715,7 @@ s=5
 break
 case 4:p=3
 h=o.pop()
-m.pd("\u26a0\ufe0f Bridge Local Full\xb7Tek injoignable (127.0.0.1:9191). Lancez l\u2019agent local sur le PC caisse.",!0)
+m.pd("\u26a0\ufe0f Bridge Local Full\xb7Tek injoignable (127.0.0.1:19100). Mettez \xe0 jour Print Bridge (v2.6.0+) dans Imprimantes.",!0)
 n.push(6)
 s=5
 break
@@ -199745,10 +199745,10 @@ d=l
 d=new A.fD(d,A.l(d).h("fD<1>"))
 k=d.gfq(d).e_(0,new A.c0r(c),t.nf).ec(0)
 s=7
-return A.x(A.lR("POST","http://127.0.0.1:9191/scale/dibal/push",B.Q.aW(A.a4(["ip",a0.e,"rxPort",a0.f,"txPort",a0.r,"brand",a0.c,"protocol",a0.w,"scaleGroup",a0.x,"eanPrefix",a0.y,"articles",k],t.N,t.K),null),B.o4,7000),$async$D1)
+return A.x(A.lR("POST","http://127.0.0.1:19100/scale/dibal/push",B.Q.aW(A.a4(["ip",a0.e,"rxPort",a0.f,"txPort",a0.r,"brand",a0.c,"protocol",a0.w,"scaleGroup",a0.x,"eanPrefix",a0.y,"articles",k],t.N,t.K),null),B.o4,7000),$async$D1)
 case 7:j=a3
-if(j.a===0){c.Qn(a0.a,0,"Bridge Local Full\xb7Tek non d\xe9marr\xe9 (127.0.0.1:9191)",!1)
-if(!a1)m.pd("\u26a0\ufe0f Bridge Local Full\xb7Tek non d\xe9marr\xe9 (127.0.0.1:9191)",!0)
+if(j.a===0){c.Qn(a0.a,0,"Bridge Local Full\xb7Tek non d\xe9marr\xe9 (127.0.0.1:19100)",!1)
+if(!a1)m.pd("\u26a0\ufe0f Bridge Local Full\xb7Tek non d\xe9marr\xe9 (127.0.0.1:19100)",!0)
 q=!1
 n=[1]
 s=5
@@ -199774,8 +199774,8 @@ s=5
 break
 case 4:p=3
 a=o.pop()
-c.Qn(a0.a,0,"Bridge Local Full\xb7Tek injoignable (127.0.0.1:9191)",!1)
-if(!a1)m.pd("\u26a0\ufe0f Bridge Local Full\xb7Tek injoignable (127.0.0.1:9191)",!0)
+c.Qn(a0.a,0,"Bridge Local Full\xb7Tek injoignable (127.0.0.1:19100)",!1)
+if(!a1)m.pd("\u26a0\ufe0f Bridge Local Full\xb7Tek injoignable (127.0.0.1:19100)",!0)
 q=!1
 n=[1]
 s=5
