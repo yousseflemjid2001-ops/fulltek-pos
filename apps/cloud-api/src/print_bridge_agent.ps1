@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.6.0-dibal-scale-qr-lan-relay'
+$Version = '2.6.1-dibal-scale-qr-lan-relay'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -881,7 +881,7 @@ while ($listener.IsListening) {
         continue
       }
 
-      if ($req.HttpMethod -eq 'POST' -and $path -eq '/scale/sync') {
+      if ($req.HttpMethod -eq 'POST' -and ($path -eq '/scale/dibal/push' -or $path -eq '/scale/sync')) {
         $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
         $rawBody = $reader.ReadToEnd()
         $reader.Close()
@@ -890,11 +890,11 @@ while ($listener.IsListening) {
         $rxPort = if ($b.rxPort) { [int]$b.rxPort } else { 3000 }
         $brand = if ($b.brand) { "$($b.brand)".ToUpper() } else { 'DIBAL' }
         $protocol = if ($b.protocol) { "$($b.protocol)".ToUpper() } else { 'TCP_DIRECT' }
-        $groupId = if ($b.groupId) { [int]$b.groupId } else { 0 }
+        $groupId = if ($b.scaleGroup) { [int]$b.scaleGroup } elseif ($b.groupId) { [int]$b.groupId } else { 0 }
         $scaleId = if ($b.scaleId) { [int]$b.scaleId } else { 0 }
         $sectionCode = if ($b.sectionCode) { [int]$b.sectionCode } else { 1 }
         $prefix = if ($b.eanPrefix) { "$($b.eanPrefix)" } else { '22' }
-        $items = if ($b.items) { @($b.items) } else { @() }
+        $items = if ($b.articles) { @($b.articles) } elseif ($b.items) { @($b.items) } else { @() }
 
         if ([string]::IsNullOrWhiteSpace($ip)) {
           Write-JsonResponse $res 400 @{ ok = $false; error = 'Adresse IP de la balance requise.' }
@@ -914,14 +914,16 @@ while ($listener.IsListening) {
           if ([string]::IsNullOrWhiteSpace($pluDigits)) { $pluDigits = '1' }
           $plu6 = $pluDigits.PadLeft(6, '0')
           if ($plu6.Length -gt 6) { $plu6 = $plu6.Substring($plu6.Length - 6) }
-          $rawName = ("$($it.name)" -replace '[^\x20-\x7E]', ' ').Trim().ToUpper()
+          $srcName = if ($it.nameFr) { "$($it.nameFr)" } else { "$($it.name)" }
+          $rawName = ($srcName -replace '[^\x20-\x7E]', ' ').Trim().ToUpper()
           if ($rawName.Length -gt 24) { $rawName = $rawName.Substring(0, 24) }
           $name24 = $rawName.PadRight(24, ' ')
-          $priceNum = [double]($it.priceMru)
+          $promoVal = if ($it.promoPriceMru) { [double]$it.promoPriceMru } else { 0.0 }
+          $priceNum = if ($promoVal -gt 0) { $promoVal } else { [double]($it.priceMru) }
           $priceCents = [int][Math]::Round($priceNum * 100)
           $price8 = $priceCents.ToString().PadLeft(8, '0')
           $typeFlag = if ($it.isWeighed -eq $false) { '1' } else { '0' }
-          $expDays = if ($it.expiryDays) { [int]$it.expiryDays } else { 0 }
+          $expDays = if ($it.dlcDays) { [int]$it.dlcDays } elseif ($it.expiryDays) { [int]$it.expiryDays } else { 0 }
           $exp3 = $expDays.ToString().PadLeft(3, '0')
 
           if ($brand -eq 'RONGTA' -or $brand -eq 'ACLAS') {
