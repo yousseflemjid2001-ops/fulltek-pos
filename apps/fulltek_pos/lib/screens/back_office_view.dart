@@ -3923,305 +3923,603 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                   ),
                 );
               }
-              return ListView.separated(
-                itemCount: totalItems,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (_, idx) {
-                  if (idx < pendingDrafts.length) {
-                    return _buildInlineDraftCard(store, pendingDrafts[idx], p);
-                  }
-                  final inv = visibleInvoices[idx - pendingDrafts.length];
-                  final isPaid = inv.status == 'PAID';
-                  final isPartial = inv.status == 'PARTIAL';
-                  final isConverted = inv.status.toUpperCase() == 'CONVERTED';
-                  final isAvoir = inv.docType.toUpperCase() == 'AVOIR';
-                  final isCredited = inv.status.toUpperCase() == 'CREDITED';
-                  final isDevis = inv.docType == 'DEVIS';
-                  final canDeleteDoc = store.allowModifyValidatedInvoices ||
-                      (!isConverted &&
-                          !isCredited &&
-                          !isAvoir &&
-                          inv.docType.toUpperCase() != 'FACTURE');
-                  final statusColor = (isAvoir || isCredited)
-                      ? Colors.redAccent
-                      : (isConverted
-                          ? Colors.teal
-                          : (isPaid
-                              ? p.success
-                              : (isPartial
-                                  ? Colors.blue
-                                  : (isDevis
-                                      ? Colors.indigo
-                                      : Colors.deepOrange))));
-                  final statusLbl = isAvoir
-                      ? '↩️ FACTURE D\'AVOIR'
-                      : (isCredited
-                          ? '↩️ AVOIR ÉMIS'
-                          : (isConverted
-                              ? '✓ CONVERTI'
-                              : (isPaid
-                                  ? '✅ VALIDÉ · ENCAISSÉ'
-                                  : (isPartial
-                                      ? '⏳ VALIDÉ · PARTIEL'
-                                      : (isDevis
-                                          ? '📋 VALIDÉ · DEVIS'
-                                          : '⏳ VALIDÉ · IMPAYÉ')))));
-                  return Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                          color: statusColor.withValues(alpha: 0.35)),
+              final sumHt = visibleInvoices.fold<double>(
+                  0, (s, i) => s + i.subtotalHtMru);
+              final sumTva =
+                  visibleInvoices.fold<double>(0, (s, i) => s + i.tvaMru);
+              final sumTtc =
+                  visibleInvoices.fold<double>(0, (s, i) => s + i.totalTtcMru);
+
+              Widget hdrCell(String text,
+                  {int? flex,
+                  double? width,
+                  TextAlign align = TextAlign.left}) {
+                final child = Text(
+                  text,
+                  textAlign: align,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: p.textMuted,
+                    letterSpacing: 0.3,
+                  ),
+                );
+                if (width != null) return SizedBox(width: width, child: child);
+                return Expanded(flex: flex ?? 2, child: child);
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (pendingDrafts.isNotEmpty) ...[
+                    ...pendingDrafts.map(
+                      (d) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _buildInlineDraftCard(store, d, p),
+                      ),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  _docStatusBadge(
-                                    inv.docType,
-                                    isDevis ? p.warning : p.primary,
-                                  ),
-                                  _docStatusBadge(statusLbl, statusColor),
-                                  Text(inv.docNumber,
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          color: p.textPrimary)),
-                                  Text(inv.clientName,
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          color: p.textPrimary)),
-                                ],
+                  ],
+                  if (visibleInvoices.isNotEmpty)
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: p.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: p.border),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: [
+                            // ── En-tête Tableau ERP Aligné ──
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: p.primary.withValues(alpha: 0.08),
+                                border: Border(
+                                    bottom: BorderSide(color: p.border)),
                               ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${inv.docDate} · HT: ${inv.subtotalHtMru.toStringAsFixed(0)} · TVA 16%: ${inv.tvaMru.toStringAsFixed(0)} MRU${inv.clientNif.isNotEmpty ? ' · NIF: ${inv.clientNif}' : ''}',
-                                    style: TextStyle(
-                                        fontSize: 12, color: p.textMuted),
-                                  ),
-                                  if (inv.items.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 3),
-                                      child: Text(
-                                        inv.items
-                                            .map((l) =>
-                                                '${l.qty.toStringAsFixed(0)}× ${l.label}')
-                                            .join(' · '),
-                                        style: TextStyle(
-                                            fontSize: 11.5, color: p.accent),
-                                      ),
-                                    ),
+                              child: Row(
+                                children: [
+                                  hdrCell('TYPE', width: 82),
+                                  const SizedBox(width: 8),
+                                  hdrCell('N° DOCUMENT', width: 118),
+                                  const SizedBox(width: 8),
+                                  hdrCell('DATE', width: 92),
+                                  const SizedBox(width: 8),
+                                  hdrCell('CLIENT & ARTICLES', flex: 5),
+                                  const SizedBox(width: 8),
+                                  hdrCell('HT (MRU)',
+                                      width: 86, align: TextAlign.right),
+                                  const SizedBox(width: 8),
+                                  hdrCell('TVA (MRU)',
+                                      width: 78, align: TextAlign.right),
+                                  const SizedBox(width: 8),
+                                  hdrCell('TOTAL TTC',
+                                      width: 102, align: TextAlign.right),
+                                  const SizedBox(width: 10),
+                                  hdrCell('STATUT',
+                                      width: 146, align: TextAlign.center),
+                                  const SizedBox(width: 8),
+                                  hdrCell('ACTIONS',
+                                      width: 225, align: TextAlign.right),
                                 ],
                               ),
                             ),
-                            Wrap(
-                              spacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Aperçu Facture A4 & Impression',
-                                  icon: const Icon(Icons.print_outlined,
-                                      size: 19),
-                                  onPressed: () =>
-                                      _showA4InvoicePreview(store, inv),
-                                ),
-                                IconButton(
-                                  tooltip: 'Dupliquer / Copier en nouveau document',
-                                  icon: const Icon(Icons.copy_rounded, size: 18),
-                                  onPressed: () => _openInvoiceDialog(
-                                    store,
-                                    docType: inv.docType,
-                                    initialInvoice: inv,
-                                  ),
-                                ),
-                                if (inv.status.toUpperCase() == 'CONVERTED')
-                                  Container(
+                            // ── Lignes Alignées ──
+                            Expanded(
+                              child: ListView.separated(
+                                itemCount: visibleInvoices.length,
+                                separatorBuilder: (_, _) => Divider(
+                                    height: 1,
+                                    color: p.border.withValues(alpha: 0.65)),
+                                itemBuilder: (_, idx) {
+                                  final inv = visibleInvoices[idx];
+                                  final isPaid = inv.status == 'PAID';
+                                  final isPartial = inv.status == 'PARTIAL';
+                                  final isConverted =
+                                      inv.status.toUpperCase() == 'CONVERTED';
+                                  final isAvoir =
+                                      inv.docType.toUpperCase() == 'AVOIR';
+                                  final isCredited =
+                                      inv.status.toUpperCase() == 'CREDITED';
+                                  final isDevis = inv.docType == 'DEVIS';
+                                  final canDeleteDoc =
+                                      store.allowModifyValidatedInvoices ||
+                                          (!isConverted &&
+                                              !isCredited &&
+                                              !isAvoir &&
+                                              inv.docType.toUpperCase() !=
+                                                  'FACTURE');
+                                  final statusColor = (isAvoir || isCredited)
+                                      ? Colors.redAccent
+                                      : (isConverted
+                                          ? Colors.teal
+                                          : (isPaid
+                                              ? p.success
+                                              : (isPartial
+                                                  ? Colors.blue
+                                                  : (isDevis
+                                                      ? Colors.indigo
+                                                      : Colors.deepOrange))));
+                                  final statusLbl = isAvoir
+                                      ? '↩️ AVOIR'
+                                      : (isCredited
+                                          ? '↩️ AVOIR ÉMIS'
+                                          : (isConverted
+                                              ? '✓ CONVERTI'
+                                              : (isPaid
+                                                  ? '✅ ENCAISSÉ'
+                                                  : (isPartial
+                                                      ? '⏳ PARTIEL'
+                                                      : (isDevis
+                                                          ? '📋 DEVIS'
+                                                          : '⏳ IMPAYÉ')))));
+                                  final itemsSummary = inv.items
+                                      .map((l) =>
+                                          '${l.qty.toStringAsFixed(0)}× ${l.label}')
+                                      .join(' · ');
+
+                                  return Container(
+                                    color: idx.isEven
+                                        ? p.surface
+                                        : p.bg.withValues(alpha: 0.45),
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.teal.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                          color: Colors.teal.withValues(alpha: 0.45)),
-                                    ),
-                                    child: const Text(
-                                      '✓ CONVERTI',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.teal,
-                                      ),
-                                    ),
-                                  )
-                                else if (isDevis) ...[
-                                  OutlinedButton(
-                                    onPressed: () => _openInvoiceDialog(
-                                      store,
-                                      docType: 'BL',
-                                      initialInvoice: inv,
-                                      convertSourceId: inv.id,
-                                    ),
-                                    child: const Text('→ BL'),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: () => _openInvoiceDialog(
-                                      store,
-                                      docType: 'FACTURE',
-                                      initialInvoice: inv,
-                                      convertSourceId: inv.id,
-                                    ),
-                                    child: const Text('→ Facture'),
-                                  ),
-                                ] else if (inv.docType == 'BL')
-                                  OutlinedButton(
-                                    onPressed: () => _openInvoiceDialog(
-                                      store,
-                                      docType: 'FACTURE',
-                                      initialInvoice: inv,
-                                      convertSourceId: inv.id,
-                                    ),
-                                    child: const Text('Convertir → Facture'),
-                                  )
-                                else if (isAvoir || isCredited)
-                                  Text(isAvoir ? 'AVOIR' : 'AVOIR ÉMIS',
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: p.danger))
-                                else if (!isPaid)
-                                  FilledButton.tonal(
-                                    onPressed: () =>
-                                        _openPayB2bInvoiceDialog(store, inv),
-                                    child: Text(
-                                        'Encaisser ${inv.remainingMru.toStringAsFixed(0)} MRU'),
-                                  )
-                                else
-                                  Text('ENCAISSÉ',
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: p.success)),
-                                if (inv.docType.toUpperCase() == 'FACTURE' &&
-                                    !isCredited)
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: Colors.redAccent,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 6),
-                                      minimumSize: Size.zero,
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                    ),
-                                    icon: const Icon(Icons.undo_rounded,
-                                        size: 15),
-                                    label: const Text('Avoir',
-                                        style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w800)),
-                                    onPressed: () async {
-                                      final reasonCtrl = TextEditingController(
-                                          text: 'Annulation / Retour client');
-                                      final ok = await showDialog<bool>(
-                                        context: context,
-                                        builder: (c2) => AlertDialog(
-                                          title: Text(
-                                              '↩️ Créer une Facture d\'Avoir · ${inv.docNumber}'),
-                                          content: SizedBox(
-                                            width: 420,
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                const Text(
-                                                  'Une facture validée ne se supprime pas : cette action génère une Facture d\'Avoir officielle (AVO-xxx) qui annule le montant dans le compte client et conserve la trace fiscale.',
-                                                  style: TextStyle(
-                                                      fontSize: 12,
-                                                      color: Colors.blueGrey),
-                                                ),
-                                                const SizedBox(height: 10),
-                                                TextField(
-                                                  controller: reasonCtrl,
-                                                  decoration:
-                                                      const InputDecoration(
-                                                    labelText:
-                                                        'Motif de l\'avoir',
-                                                    border:
-                                                        OutlineInputBorder(),
-                                                  ),
-                                                ),
-                                              ],
+                                        horizontal: 14, vertical: 9),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        SizedBox(
+                                          width: 82,
+                                          child: Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: _docStatusBadge(
+                                              inv.docType,
+                                              isAvoir
+                                                  ? Colors.redAccent
+                                                  : (isDevis
+                                                      ? p.warning
+                                                      : p.primary),
                                             ),
                                           ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.of(c2).pop(false),
-                                              child: const Text('Annuler'),
-                                            ),
-                                            FilledButton(
-                                              style: FilledButton.styleFrom(
-                                                backgroundColor:
-                                                    Colors.redAccent,
-                                              ),
-                                              onPressed: () =>
-                                                  Navigator.of(c2).pop(true),
-                                              child: const Text(
-                                                  'Émettre Facture d\'Avoir'),
-                                            ),
-                                          ],
                                         ),
-                                      );
-                                      final reason = reasonCtrl.text.trim();
-                                      reasonCtrl.dispose();
-                                      if (ok != true) return;
-                                      final err = await store
-                                          .createCreditNoteForInvoice(
-                                        inv.id,
-                                        reason: reason.isNotEmpty
-                                            ? reason
-                                            : 'Avoir client',
-                                      );
-                                      if (err != null) {
-                                        _toast(err, isError: true);
-                                      } else {
-                                        _toast(
-                                            '↩️ Facture d\'Avoir officielle émise !');
-                                        if (mounted &&
-                                            store.restoInvoices.isNotEmpty) {
-                                          _showA4InvoicePreview(
-                                              store, store.restoInvoices.first);
-                                        }
-                                      }
-                                    },
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 118,
+                                          child: Text(
+                                            inv.docNumber,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 12.5,
+                                              color: p.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 92,
+                                          child: Text(
+                                            inv.docDate,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: p.textMuted,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          flex: 5,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                inv.clientName +
+                                                    (inv.clientNif.isNotEmpty
+                                                        ? ' · NIF ${inv.clientNif}'
+                                                        : ''),
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 13,
+                                                  color: p.textPrimary,
+                                                ),
+                                              ),
+                                              if (itemsSummary.isNotEmpty)
+                                                Text(
+                                                  itemsSummary,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: p.accent,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 86,
+                                          child: Text(
+                                            inv.subtotalHtMru
+                                                .toStringAsFixed(0),
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: p.textMuted,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 78,
+                                          child: Text(
+                                            inv.tvaMru.toStringAsFixed(0),
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: p.textMuted,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 102,
+                                          child: Text(
+                                            '${inv.totalTtcMru.toStringAsFixed(0)} MRU',
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w900,
+                                              color: isAvoir
+                                                  ? Colors.redAccent
+                                                  : p.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        SizedBox(
+                                          width: 146,
+                                          child: Center(
+                                            child: _docStatusBadge(
+                                                statusLbl, statusColor),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 225,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.end,
+                                            children: [
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                tooltip:
+                                                    'Aperçu Facture A4 & Impression',
+                                                icon: const Icon(
+                                                    Icons.print_outlined,
+                                                    size: 18),
+                                                onPressed: () =>
+                                                    _showA4InvoicePreview(
+                                                        store, inv),
+                                              ),
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                tooltip:
+                                                    'Dupliquer / Copier en nouveau document',
+                                                icon: const Icon(
+                                                    Icons.copy_rounded,
+                                                    size: 17),
+                                                onPressed: () =>
+                                                    _openInvoiceDialog(
+                                                  store,
+                                                  docType: inv.docType,
+                                                  initialInvoice: inv,
+                                                ),
+                                              ),
+                                              if (isDevis && !isConverted)
+                                                OutlinedButton(
+                                                  style:
+                                                      OutlinedButton.styleFrom(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 4),
+                                                    minimumSize: Size.zero,
+                                                    tapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
+                                                  ),
+                                                  onPressed: () =>
+                                                      _openInvoiceDialog(
+                                                    store,
+                                                    docType: 'FACTURE',
+                                                    initialInvoice: inv,
+                                                    convertSourceId: inv.id,
+                                                  ),
+                                                  child: const Text('→ Fac',
+                                                      style: TextStyle(
+                                                          fontSize: 11)),
+                                                )
+                                              else if (inv.docType == 'BL' &&
+                                                  !isConverted)
+                                                OutlinedButton(
+                                                  style:
+                                                      OutlinedButton.styleFrom(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 4),
+                                                    minimumSize: Size.zero,
+                                                    tapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
+                                                  ),
+                                                  onPressed: () =>
+                                                      _openInvoiceDialog(
+                                                    store,
+                                                    docType: 'FACTURE',
+                                                    initialInvoice: inv,
+                                                    convertSourceId: inv.id,
+                                                  ),
+                                                  child: const Text('→ Fac',
+                                                      style: TextStyle(
+                                                          fontSize: 11)),
+                                                )
+                                              else if (!isAvoir &&
+                                                  !isCredited &&
+                                                  !isConverted &&
+                                                  !isPaid)
+                                                FilledButton.tonal(
+                                                  style: FilledButton.styleFrom(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 4),
+                                                    minimumSize: Size.zero,
+                                                    tapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
+                                                  ),
+                                                  onPressed: () =>
+                                                      _openPayB2bInvoiceDialog(
+                                                          store, inv),
+                                                  child: Text(
+                                                    'Payer',
+                                                    style: const TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w700),
+                                                  ),
+                                                ),
+                                              if (inv.docType.toUpperCase() ==
+                                                      'FACTURE' &&
+                                                  !isCredited) ...[
+                                                const SizedBox(width: 4),
+                                                OutlinedButton(
+                                                  style:
+                                                      OutlinedButton.styleFrom(
+                                                    foregroundColor:
+                                                        Colors.redAccent,
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 4),
+                                                    minimumSize: Size.zero,
+                                                    tapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
+                                                  ),
+                                                  onPressed: () async {
+                                                    final reasonCtrl =
+                                                        TextEditingController(
+                                                            text:
+                                                                'Annulation / Retour client');
+                                                    final ok =
+                                                        await showDialog<bool>(
+                                                      context: context,
+                                                      builder: (c2) =>
+                                                          AlertDialog(
+                                                        title: Text(
+                                                            '↩️ Créer une Facture d\'Avoir · ${inv.docNumber}'),
+                                                        content: SizedBox(
+                                                          width: 420,
+                                                          child: Column(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            children: [
+                                                              const Text(
+                                                                'Une facture validée ne se supprime pas : cette action génère une Facture d\'Avoir officielle (AVO-xxx) qui annule le montant dans le compte client et conserve la trace fiscale.',
+                                                                style: TextStyle(
+                                                                    fontSize:
+                                                                        12,
+                                                                    color: Colors
+                                                                        .blueGrey),
+                                                              ),
+                                                              const SizedBox(
+                                                                  height: 10),
+                                                              TextField(
+                                                                controller:
+                                                                    reasonCtrl,
+                                                                decoration:
+                                                                    const InputDecoration(
+                                                                  labelText:
+                                                                      'Motif de l\'avoir',
+                                                                  border:
+                                                                      OutlineInputBorder(),
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                        actions: [
+                                                          TextButton(
+                                                            onPressed: () =>
+                                                                Navigator.of(c2)
+                                                                    .pop(false),
+                                                            child: const Text(
+                                                                'Annuler'),
+                                                          ),
+                                                          FilledButton(
+                                                            style: FilledButton
+                                                                .styleFrom(
+                                                              backgroundColor:
+                                                                  Colors
+                                                                      .redAccent,
+                                                            ),
+                                                            onPressed: () =>
+                                                                Navigator.of(c2)
+                                                                    .pop(true),
+                                                            child: const Text(
+                                                                'Émettre Facture d\'Avoir'),
+                                                          ),
+                                                        ],
+                                                      ),
+                                                    );
+                                                    final reason =
+                                                        reasonCtrl.text.trim();
+                                                    reasonCtrl.dispose();
+                                                    if (ok != true) return;
+                                                    final err = await store
+                                                        .createCreditNoteForInvoice(
+                                                      inv.id,
+                                                      reason: reason.isNotEmpty
+                                                          ? reason
+                                                          : 'Avoir client',
+                                                    );
+                                                    if (err != null) {
+                                                      _toast(err,
+                                                          isError: true);
+                                                    } else {
+                                                      _toast(
+                                                          '↩️ Facture d\'Avoir officielle émise !');
+                                                      if (mounted &&
+                                                          store.restoInvoices
+                                                              .isNotEmpty) {
+                                                        _showA4InvoicePreview(
+                                                            store,
+                                                            store.restoInvoices
+                                                                .first);
+                                                      }
+                                                    }
+                                                  },
+                                                  child: const Text('Avoir',
+                                                      style: TextStyle(
+                                                          fontSize: 11,
+                                                          fontWeight:
+                                                              FontWeight.w800)),
+                                                ),
+                                              ],
+                                              if (canDeleteDoc)
+                                                IconButton(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  tooltip: 'Supprimer',
+                                                  icon: Icon(
+                                                      Icons.delete_outline,
+                                                      size: 17,
+                                                      color: p.danger),
+                                                  onPressed: () async {
+                                                    final err = await store
+                                                        .deleteRestoB2bInvoice(
+                                                            inv.id);
+                                                    if (err != null) {
+                                                      _toast(err,
+                                                          isError: true);
+                                                    }
+                                                  },
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            // ── Pied de tableau (Totaux alignés) ──
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: p.primary.withValues(alpha: 0.06),
+                                border:
+                                    Border(top: BorderSide(color: p.border)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'TOTAL (${visibleInvoices.length} document${visibleInvoices.length > 1 ? 's' : ''})',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 12,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
                                   ),
-                                if (canDeleteDoc)
-                                  IconButton(
-                                    tooltip: 'Supprimer',
-                                    icon: Icon(Icons.delete_outline,
-                                        size: 18, color: p.danger),
-                                    onPressed: () async {
-                                      final err = await store
-                                          .deleteRestoB2bInvoice(inv.id);
-                                      if (err != null) {
-                                        _toast(err, isError: true);
-                                      }
-                                    },
+                                  SizedBox(
+                                    width: 86,
+                                    child: Text(
+                                      sumHt.toStringAsFixed(0),
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12.5,
+                                          color: p.textPrimary),
+                                    ),
                                   ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 78,
+                                    child: Text(
+                                      sumTva.toStringAsFixed(0),
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12.5,
+                                          color: p.textPrimary),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 102,
+                                    child: Text(
+                                      '${sumTtc.toStringAsFixed(0)} MRU',
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 13,
+                                          color: p.primary),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 389),
+                                ],
+                              ),
                             ),
                           ],
                         ),
-                      );
-                    },
-                  );
+                      ),
+                    ),
+                ],
+              );
             }),
           ),
         ],
