@@ -98,9 +98,11 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
     try {
       final articlesPayload = filtered.asMap().entries.map((entry) {
         final a = entry.value;
-        final plu = a.pluCode.trim().isNotEmpty
-            ? a.pluCode.trim()
-            : (entry.key + 1).toString().padLeft(5, '0');
+        final rawDigits = a.pluCode.replaceAll(RegExp(r'\D'), '');
+        final parsedPlu = int.tryParse(rawDigits);
+        final plu = (parsedPlu != null && parsedPlu > 0)
+            ? parsedPlu.toString()
+            : (entry.key + 1).toString();
         final promoHit = mkt.bestPromoForLine(
           article: a,
           qty: 1,

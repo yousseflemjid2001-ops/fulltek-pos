@@ -144,6 +144,14 @@ class MarketLabelScaleService {
         '</svg>';
   }
 
+  /// Formats a PLU code cleanly for display & export without leading zeros (e.g. '00001' -> '1').
+  static String formatPluNumber(String rawPlu, {int fallbackIndex = 1}) {
+    final digits = rawPlu.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return fallbackIndex.toString();
+    final parsed = int.tryParse(digits);
+    return parsed != null && parsed > 0 ? parsed.toString() : fallbackIndex.toString();
+  }
+
   /// Generates a valid 13-digit weighing scale barcode (Dibal/Rongta/Aclas):
   /// Format: PP (2 digits, e.g. 22) + PLU (5 digits) + GRAMS (5 digits) + CHECK (1 digit)
   static String generateSampleScaleBarcode({
@@ -443,9 +451,7 @@ $pageCss
             'Hotkey,Name,LFCode,Code,BarcodeType,UnitPrice,WeightUnit,DeptNo,Tare,ShelfTime');
         for (int i = 0; i < weighed.length; i++) {
           final a = weighed[i];
-          final plu = a.pluCode.trim().isNotEmpty
-              ? a.pluCode.trim().padLeft(5, '0')
-              : (100 + i + 1).toString().padLeft(5, '0');
+          final plu = formatPluNumber(a.pluCode, fallbackIndex: i + 1);
           final weightUnit = a.isWeighed ? 4 : 0; // 4=kg, 0=pcs in Rongta RLS
           final name = a.shortTicketLabel.trim().isNotEmpty
               ? a.shortTicketLabel.trim()
@@ -460,9 +466,7 @@ $pageCss
             'PLU,ItemCode,Name,UnitPrice,Unit,Flag,ExpiryDays,LabelFormat');
         for (int i = 0; i < weighed.length; i++) {
           final a = weighed[i];
-          final plu = a.pluCode.trim().isNotEmpty
-              ? a.pluCode.trim().padLeft(5, '0')
-              : (100 + i + 1).toString().padLeft(5, '0');
+          final plu = formatPluNumber(a.pluCode, fallbackIndex: i + 1);
           final unit = a.isWeighed ? 'kg' : 'pcs';
           final name = a.shortTicketLabel.trim().isNotEmpty
               ? a.shortTicketLabel.trim()
@@ -478,9 +482,7 @@ $pageCss
             'PLU;EAN_PREFIX;NAME;PRICE_MRU;UNIT_TYPE;TARE_G;EXPIRY_DAYS;SKU');
         for (int i = 0; i < weighed.length; i++) {
           final a = weighed[i];
-          final plu = a.pluCode.trim().isNotEmpty
-              ? a.pluCode.trim().padLeft(5, '0')
-              : (100 + i + 1).toString().padLeft(5, '0');
+          final plu = formatPluNumber(a.pluCode, fallbackIndex: i + 1);
           final unitType = a.isWeighed ? 0 : 1; // 0=Weighed(kg), 1=Unit(pcs)
           final name = a.shortTicketLabel.trim().isNotEmpty
               ? a.shortTicketLabel.trim()

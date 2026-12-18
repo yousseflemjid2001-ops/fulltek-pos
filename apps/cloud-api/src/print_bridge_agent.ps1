@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.6.1-dibal-scale-qr-lan-relay'
+$Version = '2.6.2-dibal-l2-130-scale'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -905,7 +905,7 @@ while ($listener.IsListening) {
           continue
         }
 
-        $sb = New-Object System.Text.StringBuilder
+        $msPayload = New-Object System.IO.MemoryStream
         $grpStr = $groupId.ToString().PadLeft(2, '0')
         $sclStr = $scaleId.ToString().PadLeft(2, '0')
         $secStr = $sectionCode.ToString().PadLeft(2, '0')
@@ -918,6 +918,7 @@ while ($listener.IsListening) {
           $rawName = ($srcName -replace '[^\x20-\x7E]', ' ').Trim().ToUpper()
           if ($rawName.Length -gt 24) { $rawName = $rawName.Substring(0, 24) }
           $name24 = $rawName.PadRight(24, ' ')
+          $name2_24 = ''.PadRight(24, ' ')
           $promoVal = if ($it.promoPriceMru) { [double]$it.promoPriceMru } else { 0.0 }
           $priceNum = if ($promoVal -gt 0) { $promoVal } else { [double]($it.priceMru) }
           $priceCents = [int][Math]::Round($priceNum * 100)
@@ -927,14 +928,21 @@ while ($listener.IsListening) {
           $exp3 = $expDays.ToString().PadLeft(3, '0')
 
           if ($brand -eq 'RONGTA' -or $brand -eq 'ACLAS') {
-            [void]$sb.Append("$plu6;$rawName;$priceCents;$typeFlag;$prefix`r`n")
+            $lineBytes = [System.Text.Encoding]::ASCII.GetBytes("$plu6;$rawName;$priceCents;$typeFlag;$prefix`r`n")
+            $msPayload.Write($lineBytes, 0, $lineBytes.Length)
           } else {
-            # Dibal 500/M-500/D-900 Register L2 ASCII frame (standard TCP port 3000)
-            [void]$sb.Append("L2${grpStr}${sclStr}M${plu6}${plu6}${name24}${price8}${secStr}${typeFlag}${exp3}0000000000000000`r`n")
+            # Dibal 500/M-500/Wind/Mistral/D-900 Official Register 00L2 — EXACT 130-byte fixed-length record (NO CR/LF)
+            # Layout: GG(2) + L2(2) + EE(2) + M(1) + CODE(6) + DIRECT_KEY(6) + NAME1(24) + NAME2(24) + PRICE(8) + SEC(2) + TYPE(1) + VAT(1) + FMT(2) + EXP(3) + PAD(46) = 130 bytes
+            $rec = "${grpStr}L2${sclStr}M${plu6}${plu6}${name24}${name2_24}${price8}${secStr}${typeFlag}001${exp3}"
+            if ($rec.Length -lt 130) { $rec = $rec.PadRight(130, '0') }
+            elseif ($rec.Length -gt 130) { $rec = $rec.Substring(0, 130) }
+            $recBytes = [System.Text.Encoding]::ASCII.GetBytes($rec)
+            $msPayload.Write($recBytes, 0, $recBytes.Length)
           }
         }
-        $payloadBytes = [System.Text.Encoding]::ASCII.GetBytes($sb.ToString())
+        $payloadBytes = $msPayload.ToArray()
 
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $tcp = New-Object System.Net.Sockets.TcpClient
         try {
           $iar = $tcp.BeginConnect($ip, $rxPort, $null, $null)
@@ -949,16 +957,47 @@ while ($listener.IsListening) {
           $tcp.EndConnect($iar)
           $stream = $tcp.GetStream()
           $stream.WriteTimeout = 5000
-          $stream.Write($payloadBytes, 0, $payloadBytes.Length)
-          $stream.Flush()
-          Start-Sleep -Milliseconds 250
+          $stream.ReadTimeout = 600
+          # Send each 130-byte block cleanly (for Dibal) or full buffer
+          if ($brand -eq 'DIBAL' -and $payloadBytes.Length -ge 130) {
+            for ($off = 0; $off -lt $payloadBytes.Length; $off += 130) {
+              $chunkLen = [Math]::Min(130, $payloadBytes.Length - $off)
+              $stream.Write($payloadBytes, $off, $chunkLen)
+              $stream.Flush()
+              Start-Sleep -Milliseconds 60
+            }
+          } else {
+            $stream.Write($payloadBytes, 0, $payloadBytes.Length)
+            $stream.Flush()
+          }
+
+          # Capture any ACK / reply bytes returned by the Dibal scale on socket
+          $replyText = ''
+          $replyHex = ''
+          try {
+            Start-Sleep -Milliseconds 200
+            if ($stream.DataAvailable) {
+              $rxBuf = New-Object byte[] 256
+              $nRead = $stream.Read($rxBuf, 0, $rxBuf.Length)
+              if ($nRead -gt 0) {
+                $slice = $rxBuf[0..($nRead - 1)]
+                $replyText = ([System.Text.Encoding]::ASCII.GetString($slice) -replace '[^\x20-\x7E]', '.').Trim()
+                $replyHex = ([System.BitConverter]::ToString($slice))
+              }
+            }
+          } catch {}
+          $sw.Stop()
+          $replySuffix = if (-not [string]::IsNullOrWhiteSpace($replyHex)) { " · Réponse balance: $replyText ($replyHex)" } else { '' }
           Write-JsonResponse $res 200 @{
             ok = $true
             sentCount = $items.Count
             bytes = $payloadBytes.Length
+            elapsedMs = [int]$sw.ElapsedMilliseconds
             brand = $brand
-            protocol = $protocol
-            message = "✅ $($items.Count) PLU envoyés directement sur $brand (${ip}:${rxPort}) — $($payloadBytes.Length) octets"
+            protocol = 'DIBAL_L2_130B'
+            scaleReply = $replyText
+            scaleReplyHex = $replyHex
+            message = "✅ $($items.Count) PLU envoyés (trame 00L2 130o) sur $brand (${ip}:${rxPort}) — $($payloadBytes.Length) octets$replySuffix"
           }
         } catch {
           Write-JsonResponse $res 200 @{

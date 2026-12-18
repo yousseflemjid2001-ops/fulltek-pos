@@ -2797,12 +2797,14 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                               Divider(height: 1, color: p.border),
                           itemBuilder: (_, idx) {
                             final a = weighedArticles[idx];
-                            final plu = a.pluCode.trim().isNotEmpty
-                                ? a.pluCode.trim().padLeft(5, '0')
-                                : (100 + idx + 1).toString().padLeft(5, '0');
+                            final pluDisplay =
+                                MarketLabelScaleService.formatPluNumber(
+                              a.pluCode,
+                              fallbackIndex: idx + 1,
+                            );
                             final sampleBarcode = MarketLabelScaleService
                                 .generateSampleScaleBarcode(
-                              pluCode: plu,
+                              pluCode: pluDisplay,
                               weightKg: 1.250,
                               prefix: _scalePrefix,
                             );
@@ -2817,7 +2819,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                   borderRadius: BorderRadius.circular(7),
                                 ),
                                 child: Text(
-                                  'PLU $plu',
+                                  'PLU $pluDisplay',
                                   style: const TextStyle(
                                     color: Color(0xFF0284C7),
                                     fontWeight: FontWeight.w900,

@@ -491,7 +491,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                       children: [
                                         Text(
                                           a.isWeighed
-                                              ? '⚖️ PLU ${a.pluCode.isEmpty ? '—' : a.pluCode}'
+                                              ? '⚖️ PLU ${a.pluCode.trim().isEmpty ? '—' : (int.tryParse(a.pluCode.replaceAll(RegExp(r'\D'), ''))?.toString() ?? a.pluCode.trim())}'
                                               : (a.primaryBarcode.isEmpty
                                                   ? 'Sans EAN'
                                                   : a.primaryBarcode),
