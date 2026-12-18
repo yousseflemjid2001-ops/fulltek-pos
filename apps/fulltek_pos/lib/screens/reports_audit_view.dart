@@ -411,9 +411,11 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
               .where((a) => a.id == r.articleId)
               .firstOrNull;
           final liveName = liveArt?.nameFr ?? r.articleName;
-          final qtyStr = r.qtySold == r.qtySold.roundToDouble()
-              ? r.qtySold.toStringAsFixed(0)
-              : r.qtySold.toStringAsFixed(2);
+          final baseQty =
+              r.baseUnitsDeducted > 0 ? r.baseUnitsDeducted : r.qtySold;
+          final qtyStr = baseQty == baseQty.roundToDouble()
+              ? baseQty.toStringAsFixed(0)
+              : baseQty.toStringAsFixed(2);
           rowsHtml.writeln(
             '<tr>'
             '<td>${_esc(o.ticketNumber)}</td>'
@@ -530,7 +532,12 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
                   0 => _buildSalesOverviewTab(store, p),
                   1 => _buildAuditJournalTab(store, p),
                   2 => _buildGraphicalStatsTab(store, p),
-                  4 => ErpReportsCenterView(store: store),
+                  4 => ErpReportsCenterView(
+                        store: store,
+                        periodKey: _period,
+                        fromDate: _fromDate,
+                        toDate: _toDate,
+                      ),
                   _ => _buildExportReportsTab(store, p),
                 },
               ),

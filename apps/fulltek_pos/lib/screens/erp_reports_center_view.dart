@@ -34,7 +34,16 @@ class _TableData {
 /// (Entrées/Sorties par issue) et Graphiques CA (Annuel, Mensuel, Jour, Heure, Famille).
 class ErpReportsCenterView extends StatefulWidget {
   final PosStore store;
-  const ErpReportsCenterView({super.key, required this.store});
+  final String? periodKey;
+  final DateTime? fromDate;
+  final DateTime? toDate;
+  const ErpReportsCenterView({
+    super.key,
+    required this.store,
+    this.periodKey,
+    this.fromDate,
+    this.toDate,
+  });
 
   @override
   State<ErpReportsCenterView> createState() => _ErpReportsCenterViewState();
@@ -109,22 +118,30 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
   ];
 
   bool _inPeriod(DateTime dt) {
-    if (_period == 'ALL') return true;
-    final now = DateTime.now();
-    final local = dt.toLocal();
-    if (_period == 'TODAY') {
-      return local.year == now.year &&
-          local.month == now.month &&
-          local.day == now.day;
+    // 1. Si l'utilisateur a choisi un sous-filtre local (hors 'ALL'), on l'applique
+    if (_period != 'ALL') {
+      final now = DateTime.now();
+      final local = dt.toLocal();
+      if (_period == 'TODAY') {
+        return local.year == now.year &&
+            local.month == now.month &&
+            local.day == now.day;
+      }
+      if (_period == '7D') {
+        return now.difference(local).inDays < 7;
+      }
+      if (_period == 'MONTH') {
+        return local.year == now.year && local.month == now.month;
+      }
+      if (_period == 'YEAR') {
+        return local.year == now.year;
+      }
+      return true;
     }
-    if (_period == '7D') {
-      return now.difference(local).inDays < 7;
-    }
-    if (_period == 'MONTH') {
-      return local.year == now.year && local.month == now.month;
-    }
-    if (_period == 'YEAR') {
-      return local.year == now.year;
+    // 2. Sinon, on applique la période globale sélectionnée dans la barre du haut (Aujourd'hui, Hier, 7j, Mois, Année, Jour précis, Du..Au)
+    if (widget.periodKey == 'all') return true;
+    if (widget.fromDate != null && widget.toDate != null) {
+      return widget.store.isInBusinessPeriod(dt, widget.fromDate!, widget.toDate!);
     }
     return true;
   }
@@ -243,13 +260,15 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
                 : (r.paymentMethod.contains('Employé')
                     ? 'Employés (421)'
                     : 'Comptoir Détail'));
+        final effectiveBaseQty =
+            r.baseUnitsDeducted > 0 ? r.baseUnitsDeducted : r.qtySold;
         unifiedLines.add((
           family: fam,
           article: r.articleName,
           client: cName,
           clientGroup: cGrp,
           terminal: r.terminalCode.isEmpty ? 'C1' : r.terminalCode,
-          qty: r.qtySold,
+          qty: effectiveBaseQty,
           caMru: r.lineTotalTtcMru,
           costMru: r.lineCostMru,
           date: r.soldAt,
