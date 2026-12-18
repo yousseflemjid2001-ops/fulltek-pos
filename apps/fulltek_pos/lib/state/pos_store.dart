@@ -11,6 +11,7 @@ import '../services/http_bridge.dart';
 import '../services/local_storage.dart';
 import '../services/menu_ai_design.dart';
 import '../services/receipt_formatter.dart';
+import '../services/web_printer.dart';
 import 'market_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/qr_code_widget.dart';
@@ -8647,7 +8648,72 @@ class PosStore extends ChangeNotifier {
           '[${rec.tierRef}] ${cur.name} · +${amountMru.toStringAsFixed(0)} MRU ($paymentMethod · $source) · Nouveau solde: ${karniCustomers[idx].formattedSignedBalance}',
     );
     notifyListeners();
+    _autoPrintCashMovementTicket80mm(
+      title: 'RECU REGLEMENT CLIENT (411)',
+      refNumber: rec.id,
+      tierLabel: 'Client',
+      tierName: cur.name,
+      amountMru: amountMru,
+      payMethod: paymentMethod,
+      extraLine: 'Solde  : ${karniCustomers[idx].formattedSignedBalance}',
+      note: note,
+    );
     return rec;
+  }
+
+  /// Imprime automatiquement un ticket thermique 80mm officiel lors d'un règlement
+  /// client (411), règlement fournisseur (401) ou mouvement de caisse.
+  void _autoPrintCashMovementTicket80mm({
+    required String title,
+    required String refNumber,
+    required String tierLabel,
+    required String tierName,
+    required double amountMru,
+    required String payMethod,
+    String extraLine = '',
+    String note = '',
+  }) {
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final dtStr =
+        '${two(now.day)}/${two(now.month)}/${now.year} ${two(now.hour)}:${two(now.minute)}';
+    final buf = StringBuffer()
+      ..writeln('====================================')
+      ..writeln(tenantName.toUpperCase())
+      ..writeln(title.toUpperCase())
+      ..writeln('------------------------------------')
+      ..writeln('Ref    : $refNumber')
+      ..writeln('Date   : $dtStr')
+      ..writeln(
+          'Caiss. : ${_currentStaff?.name ?? 'Caisse'} (${market.activeTerminal.code})')
+      ..writeln('------------------------------------')
+      ..writeln('$tierLabel : $tierName')
+      ..writeln('Mode   : $payMethod')
+      ..writeln('TOTAL  : ${amountMru.toStringAsFixed(0)} MRU');
+    if (extraLine.trim().isNotEmpty) buf.writeln(extraLine.trim());
+    if (note.trim().isNotEmpty) buf.writeln('Note   : ${note.trim()}');
+    buf
+      ..writeln('------------------------------------')
+      ..writeln('Signature : ________________________');
+    final txt = buf.toString();
+    final isCash = payMethod.toLowerCase().contains('esp') ||
+        payMethod.toLowerCase().contains('cash');
+    Future.microtask(() async {
+      final err = await sendDirectPrintJob(
+        stationKey: 'CAISSE',
+        text: txt,
+        openDrawerOverride: isCash ? true : false,
+      );
+      if (err != null) {
+        printThermal80mm(
+          '$title $refNumber',
+          txt,
+          logoDataUrl: receiptLogoDataUrl,
+          logoPosition: receiptLogoPosition,
+          includeBarcodeQr: market.printBarcodeQrOnThermalTicket,
+        );
+      }
+    });
   }
 
   /// Vérifie si un achat à imputer sur le compte d'un client respecte son mode / plafond.
@@ -8728,6 +8794,15 @@ class PosStore extends ChangeNotifier {
           '[${rec.tierRef}] ${rec.tierName} · -${amountMru.toStringAsFixed(0)} MRU ($paymentMethod · $source)',
     );
     notifyListeners();
+    _autoPrintCashMovementTicket80mm(
+      title: 'RECU REGLEMENT FOURNISSEUR (401)',
+      refNumber: rec.id,
+      tierLabel: 'Fourn.',
+      tierName: rec.tierName,
+      amountMru: amountMru,
+      payMethod: paymentMethod,
+      note: note,
+    );
     return (record: rec, error: null);
   }
 

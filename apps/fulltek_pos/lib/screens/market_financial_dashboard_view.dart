@@ -188,8 +188,17 @@ class _MarketFinancialDashboardViewState
     }
   }
 
-  DateTime _parseIso(String raw) =>
-      DateTime.tryParse(raw.trim()) ?? DateTime(2000, 1, 1);
+  DateTime _parseIso(String raw) {
+    final s = raw.trim();
+    final dt = DateTime.tryParse(s);
+    if (dt == null) return DateTime(2000, 1, 1);
+    // Date-only ISO string (ex: "2026-12-18") -> anchor at 12:00 noon so it is NEVER shifted
+    // to yesterday by a 05:00 business-day cutoff!
+    if (s.length <= 10) {
+      return DateTime(dt.year, dt.month, dt.day, 12, 0);
+    }
+    return dt;
+  }
 
   String _channelKeyFromString(String raw) {
     final s = raw.toLowerCase();
@@ -660,6 +669,12 @@ class _MarketFinancialDashboardViewState
         final supTotal = supCash + supMobile;
 
         // ── 4. DÉPENSES & SALAIRES / AVANCES PERSONNEL (DÉTAIL EMPLOYÉ PAR EMPLOYÉ) ──
+        final expenseRows = <({
+          String category,
+          String label,
+          String method,
+          double amountMru,
+        })>[];
         double expCash = 0,
             expBankily = 0,
             expSedad = 0,
@@ -669,6 +684,12 @@ class _MarketFinancialDashboardViewState
         for (final e in store.restoExpenses) {
           if (_inPeriod(_parseIso(e.expenseDate))) {
             expCount++;
+            expenseRows.add((
+              category: e.category.trim().isEmpty ? 'Charge' : e.category.trim(),
+              label: e.label.trim().isEmpty ? 'Dépense' : e.label.trim(),
+              method: e.payMethod.trim().isEmpty ? 'Espèces' : e.payMethod.trim(),
+              amountMru: e.amountMru,
+            ));
             switch (_channelKeyFromString(e.payMethod)) {
               case 'bankily':
                 expBankily += e.amountMru;
@@ -712,22 +733,29 @@ class _MarketFinancialDashboardViewState
               note: tx.note.isEmpty ? '—' : tx.note,
               amountMru: tx.amountMru,
             ));
-            switch (_channelKeyFromString(tx.treasuryAccount)) {
-              case 'bankily':
-                salBankily += tx.amountMru;
-                break;
-              case 'sedad':
-                salSedad += tx.amountMru;
-                break;
-              case 'masrivi':
-                salMasrivi += tx.amountMru;
-                break;
-              case 'bimbank':
-                salBimbank += tx.amountMru;
-                break;
-              default:
-                salCash += tx.amountMru;
-                break;
+            final accLow = tx.treasuryAccount.toLowerCase();
+            final isNonCashComp = accLow.contains('comp') ||
+                accLow.contains('421') ||
+                accLow.contains('réajust') ||
+                accLow.contains('reajust');
+            if (!isNonCashComp) {
+              switch (_channelKeyFromString(tx.treasuryAccount)) {
+                case 'bankily':
+                  salBankily += tx.amountMru;
+                  break;
+                case 'sedad':
+                  salSedad += tx.amountMru;
+                  break;
+                case 'masrivi':
+                  salMasrivi += tx.amountMru;
+                  break;
+                case 'bimbank':
+                  salBimbank += tx.amountMru;
+                  break;
+                default:
+                  salCash += tx.amountMru;
+                  break;
+              }
             }
           }
         }
@@ -1356,8 +1384,45 @@ $termLinesWa
                   final outSummaryBox = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      _sectionTitle(p,
+                          '4B. Dépenses & Charges (Détail) ($expCount)'),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Nature / Catégorie', 3, TextAlign.left),
+                          ('Libellé / Motif', 4, TextAlign.left),
+                          ('Mode', 2, TextAlign.center),
+                          ('Montant', 3, TextAlign.right),
+                        ],
+                        rows: expenseRows.isEmpty
+                            ? [
+                                [
+                                  'Aucune dépense / charge sur la période',
+                                  '—',
+                                  '—',
+                                  '0 MRU',
+                                ]
+                              ]
+                            : expenseRows
+                                .map((ex) => [
+                                      ex.category,
+                                      ex.label,
+                                      ex.method,
+                                      '- ${_fmt(ex.amountMru)} MRU',
+                                    ])
+                                .toList(),
+                        footer: [
+                          'TOTAL DÉPENSES & CHARGES',
+                          '',
+                          '',
+                          '- ${_fmt(expTotal)} MRU',
+                        ],
+                        footerColor: const Color(0xFF991B1B),
+                        footerBg: const Color(0xFFFEF2F2),
+                      ),
+                      const SizedBox(height: 12),
                       _sectionTitle(
-                          p, '4B. Récapitulatif Global des Sorties d\'Argent'),
+                          p, '4C. Récapitulatif Global des Sorties d\'Argent'),
                       _buildTableCard(
                         p,
                         headers: const [
