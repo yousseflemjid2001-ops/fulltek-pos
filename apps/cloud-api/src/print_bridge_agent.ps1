@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.5.1-compact-qr-lan-relay'
+$Version = '2.5.2-ultra-compact'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -321,8 +321,10 @@ function Build-EscPosBytes {
       if ($rasterBytes.Length -gt 0) {
         $ms.Write($rasterBytes, 0, $rasterBytes.Length)
       }
-      $feed = [byte[]]@(0x0A, 0x0A, 0x0A)
-      $ms.Write($feed, 0, $feed.Length)
+      if (-not $IncludeBarcodeQr) {
+        $feed = [byte[]]@(0x0A, 0x0A)
+        $ms.Write($feed, 0, $feed.Length)
+      }
     } else {
       # ESC @ (Init) + GS L 28 0 + ESC t 19 (CP858) + ESC M 0 (Font A) + ESC 3 18 (ultra-compact tight line spacing)
       $init = [byte[]]@(0x1B, 0x40, 0x1D, 0x4C, 0x1C, 0x00, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x12)

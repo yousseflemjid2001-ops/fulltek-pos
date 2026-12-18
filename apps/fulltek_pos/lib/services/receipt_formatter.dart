@@ -175,8 +175,12 @@ class ReceiptFormatter {
     buf.writeln(_line('-'));
     final cleanFooter =
         footer.trim().isNotEmpty ? footer.trim() : 'Merci de votre visite !';
-    for (final l in _wrapLines(cleanFooter, indent: '')) {
-      buf.writeln(_center(l));
+    if (cleanFooter.length <= 42) {
+      buf.writeln(_center(cleanFooter));
+    } else {
+      for (final l in _wrapLines(cleanFooter, indent: '')) {
+        buf.writeln(_center(l));
+      }
     }
     return buf.toString();
   }
