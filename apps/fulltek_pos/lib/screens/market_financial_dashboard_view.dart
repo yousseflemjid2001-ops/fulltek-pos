@@ -7,10 +7,11 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
 /// 📊 Tableau de Bord Financier & Trésorerie Patron (Supermarché — Temps Réel)
-/// - Ventes séparées par Poste / Caisse (C1, C2, Back-Office Gros/B2B) × Portefeuilles (Espèces, Bankily, Sedad, Masrivi, Bimbank, Crédit 411)
-/// - Recouvrements Clients (411 / Karni) détaillés client par client
-/// - Sorties d'argent du jour (Règlements Fournisseurs 401, Dépenses, Salaires & Avances 421)
-/// - Bilan Trésorerie Net Temps Réel + Contrôle Physique Coffre & Portefeuilles + Export Excel / PDF A4 / WhatsApp Patron
+/// - Ventes séparées par Poste / Caisse (C1, C2, Back-Office Gros/B2B) × Portefeuilles
+/// - Détail Clients à Crédit (411) + Détail Recouvrements Clients (411)
+/// - Détail Fournisseurs livrés (Achats 401) + Détail Fournisseurs réglés (Sorties 401)
+/// - Détail Avances & Salaires Personnel (421) + Dépenses
+/// - Bilan Trésorerie Net Temps Réel + Coffre & Portefeuilles + Export Excel / PDF A4 / WhatsApp Patron
 class MarketFinancialDashboardView extends StatefulWidget {
   final PosStore store;
   const MarketFinancialDashboardView({super.key, required this.store});
@@ -43,6 +44,19 @@ class _TerminalRow {
   double get total => collected + credit;
 }
 
+class _ClientCreditRow {
+  final String clientName;
+  final String docRef;
+  final String source;
+  final double amountMru;
+  const _ClientCreditRow({
+    required this.clientName,
+    required this.docRef,
+    required this.source,
+    required this.amountMru,
+  });
+}
+
 class _RecoveryRow {
   final String clientName;
   final String method;
@@ -52,6 +66,49 @@ class _RecoveryRow {
     required this.clientName,
     required this.method,
     required this.reference,
+    required this.amountMru,
+  });
+}
+
+class _SupplierSupplyRow {
+  final String supplierName;
+  final String docRef;
+  final double totalTtcMru;
+  final double paidMru;
+  final double remainingMru;
+  const _SupplierSupplyRow({
+    required this.supplierName,
+    required this.docRef,
+    required this.totalTtcMru,
+    required this.paidMru,
+    required this.remainingMru,
+  });
+}
+
+class _SupplierPayoutRow {
+  final String supplierName;
+  final String method;
+  final String docRef;
+  final double paidMru;
+  const _SupplierPayoutRow({
+    required this.supplierName,
+    required this.method,
+    required this.docRef,
+    required this.paidMru,
+  });
+}
+
+class _PayrollDetailRow {
+  final String employeeName;
+  final String typeLabel;
+  final String account;
+  final String note;
+  final double amountMru;
+  const _PayrollDetailRow({
+    required this.employeeName,
+    required this.typeLabel,
+    required this.account,
+    required this.note,
     required this.amountMru,
   });
 }
@@ -219,43 +276,105 @@ class _MarketFinancialDashboardViewState
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        // ── 1. VENTES PAR CAISSE / POSTE ──
+        // ── 1. VENTES PAR CAISSE / POSTE + CRÉDITS CLIENTS DÉTAILLÉS ──
         final orders = store.completedOrders
             .where((o) => !o.isTraining && _inPeriod(o.paidAt ?? o.createdAt))
             .toList();
 
         final termMap = <String, _TerminalRow>{};
         final termTicketCount = <String, int>{};
+        final clientCredits = <_ClientCreditRow>[];
+        final seenInvoiceDocs = <String>{};
 
         for (final o in orders) {
           final rawCode = o.ticketNumber.contains('-')
               ? o.ticketNumber.split('-').first.trim().toUpperCase()
               : 'C1';
-          final code = rawCode.isEmpty ? 'C1' : rawCode;
+          final isBoCode =
+              rawCode == 'FAC' || rawCode == 'BL' || rawCode == 'BO';
+          if (isBoCode) seenInvoiceDocs.add(o.ticketNumber.trim().toUpperCase());
+          final code = isBoCode ? 'BACK-OFFICE' : (rawCode.isEmpty ? 'C1' : rawCode);
           termTicketCount[code] = (termTicketCount[code] ?? 0) + 1;
           final row = termMap.putIfAbsent(
             code,
-            () => _TerminalRow(label: 'Caisse $code', count: 0),
+            () => _TerminalRow(
+              label: isBoCode ? '🏢 Back-Office (Gros / B2B)' : '🖥️ Caisse $code',
+              count: 0,
+              isBackOffice: isBoCode,
+            ),
           );
           if (o.payments.isEmpty) {
             row.cash += o.netTotal;
           } else {
             for (final pay in o.payments) {
-              _addToRow(
-                row,
-                _channelKeyFromPaymentMethod(pay.method),
-                pay.amountMru,
-              );
+              final ch = _channelKeyFromPaymentMethod(pay.method);
+              _addToRow(row, ch, pay.amountMru);
+              if (ch == 'credit' && pay.amountMru > 0) {
+                clientCredits.add(_ClientCreditRow(
+                  clientName: (o.customerName ?? '').trim().isNotEmpty
+                      ? o.customerName!.trim()
+                      : 'Client Compte 411',
+                  docRef: o.ticketNumber,
+                  source: isBoCode ? 'Back-Office' : 'Caisse $code',
+                  amountMru: pay.amountMru,
+                ));
+              }
             }
           }
         }
 
-        final sortedCodes = termMap.keys.toList()..sort();
+        // Back-Office B2B / Gros Invoices not already mirrored in completedOrders
+        final b2bInvoices = store.restoInvoices
+            .where((inv) =>
+                inv.docType.toUpperCase() != 'DEVIS' &&
+                inv.docType.toUpperCase() != 'AVOIR' &&
+                !seenInvoiceDocs.contains(inv.docNumber.trim().toUpperCase()) &&
+                _inPeriod(_parseIso(inv.docDate)))
+            .toList();
+
+        if (b2bInvoices.isNotEmpty) {
+          final boRow = termMap.putIfAbsent(
+            'BACK-OFFICE',
+            () => _TerminalRow(
+              label: '🏢 Back-Office (Gros / B2B)',
+              count: 0,
+              isBackOffice: true,
+            ),
+          );
+          for (final inv in b2bInvoices) {
+            termTicketCount['BACK-OFFICE'] =
+                (termTicketCount['BACK-OFFICE'] ?? 0) + 1;
+            final paid = inv.paidMru.clamp(0.0, inv.totalTtcMru);
+            final rem = (inv.totalTtcMru - paid).clamp(0.0, inv.totalTtcMru);
+            if (paid > 0) {
+              _addToRow(boRow, _channelKeyFromString(inv.payMethod), paid);
+            }
+            if (rem > 0) {
+              boRow.credit += rem;
+              clientCredits.add(_ClientCreditRow(
+                clientName: inv.clientName.trim().isNotEmpty
+                    ? inv.clientName.trim()
+                    : 'Client B2B',
+                docRef: inv.docNumber,
+                source: 'Facturation B2B',
+                amountMru: rem,
+              ));
+            }
+          }
+        }
+
+        final sortedCodes = termMap.keys.toList()
+          ..sort((a, b) {
+            if (a == 'BACK-OFFICE') return 1;
+            if (b == 'BACK-OFFICE') return -1;
+            return a.compareTo(b);
+          });
         final terminalRows = <_TerminalRow>[
           for (final code in sortedCodes)
             _TerminalRow(
-              label: '🖥️ Caisse $code',
+              label: termMap[code]!.label,
               count: termTicketCount[code] ?? 0,
+              isBackOffice: code == 'BACK-OFFICE',
             )
               ..cash = termMap[code]!.cash
               ..bankily = termMap[code]!.bankily
@@ -264,33 +383,6 @@ class _MarketFinancialDashboardViewState
               ..bimbank = termMap[code]!.bimbank
               ..credit = termMap[code]!.credit,
         ];
-
-        // Back-Office B2B / Gros Invoices
-        final b2bInvoices = store.restoInvoices
-            .where((inv) =>
-                inv.docType.toUpperCase() != 'DEVIS' &&
-                inv.docType.toUpperCase() != 'AVOIR' &&
-                _inPeriod(_parseIso(inv.docDate)))
-            .toList();
-
-        final boRow = _TerminalRow(
-          label: '🏢 Back-Office (Gros / B2B)',
-          count: b2bInvoices.length,
-          isBackOffice: true,
-        );
-        for (final inv in b2bInvoices) {
-          final paid = inv.paidMru.clamp(0.0, inv.totalTtcMru);
-          final rem = (inv.totalTtcMru - paid).clamp(0.0, inv.totalTtcMru);
-          if (paid > 0) {
-            _addToRow(boRow, _channelKeyFromString(inv.payMethod), paid);
-          }
-          if (rem > 0) {
-            boRow.credit += rem;
-          }
-        }
-        if (b2bInvoices.isNotEmpty || terminalRows.isEmpty) {
-          terminalRows.add(boRow);
-        }
 
         double totCashSales = 0,
             totBankilySales = 0,
@@ -313,7 +405,7 @@ class _MarketFinancialDashboardViewState
             totBimbankSales;
         final totCaGlobal = totCollectedSales + totCreditSales;
 
-        // ── 2. RECOUVREMENTS CLIENTS (411 / KARNI) ──
+        // ── 2. RECOUVREMENTS CLIENTS (411 / KARNI) — DÉTAIL CLIENT PAR CLIENT ──
         final recoveries = <_RecoveryRow>[];
         double recCash = 0,
             recBankily = 0,
@@ -321,7 +413,6 @@ class _MarketFinancialDashboardViewState
             recMasrivi = 0,
             recBimbank = 0;
 
-        // From Karni settlements logged in syncQueue
         for (final ev in store.syncQueue) {
           if (ev.entityType == 'karni' && _inPeriod(ev.createdAt)) {
             final paid = ((ev.payload['paid_mru'] ?? 0) as num).toDouble();
@@ -357,38 +448,114 @@ class _MarketFinancialDashboardViewState
         final totRecoveries =
             recCash + recBankily + recSedad + recMasrivi + recBimbank;
 
-        // ── 3. SORTIES D'ARGENT (FOURNISSEURS 401 · DÉPENSES · SALAIRES 421) ──
+        // ── 3. FOURNISSEURS (401) : LIVRAISONS REÇUES + RÈGLEMENTS VERSÉS (DÉTAIL) ──
+        final supplierSupplies = <_SupplierSupplyRow>[];
+        final supplierPayouts = <_SupplierPayoutRow>[];
+        double supBoughtTotal = 0;
         double supCash = 0,
             supBankily = 0,
             supSedad = 0,
             supMasrivi = 0,
             supBimbank = 0;
-        int supCount = 0;
+
         for (final pur in store.restoPurchases) {
-          if (pur.paidMru > 0 && _inPeriod(_parseIso(pur.docDate))) {
-            supCount++;
-            switch (_channelKeyFromString(pur.payMethod)) {
-              case 'bankily':
-                supBankily += pur.paidMru;
-                break;
-              case 'sedad':
-                supSedad += pur.paidMru;
-                break;
-              case 'masrivi':
-                supMasrivi += pur.paidMru;
-                break;
-              case 'bimbank':
-                supBimbank += pur.paidMru;
-                break;
-              default:
-                supCash += pur.paidMru;
-                break;
+          if (_inPeriod(_parseIso(pur.docDate))) {
+            final rem =
+                (pur.totalTtcMru - pur.paidMru).clamp(0.0, pur.totalTtcMru);
+            supBoughtTotal += pur.totalTtcMru;
+            supplierSupplies.add(_SupplierSupplyRow(
+              supplierName: pur.supplierName.trim().isEmpty
+                  ? 'Fournisseur 401'
+                  : pur.supplierName.trim(),
+              docRef: pur.docNumber,
+              totalTtcMru: pur.totalTtcMru,
+              paidMru: pur.paidMru,
+              remainingMru: rem,
+            ));
+            if (pur.paidMru > 0) {
+              supplierPayouts.add(_SupplierPayoutRow(
+                supplierName: pur.supplierName.trim().isEmpty
+                    ? 'Fournisseur 401'
+                    : pur.supplierName.trim(),
+                method: pur.payMethod.isEmpty ? 'Espèces' : pur.payMethod,
+                docRef: pur.docNumber,
+                paidMru: pur.paidMru,
+              ));
+              switch (_channelKeyFromString(pur.payMethod)) {
+                case 'bankily':
+                  supBankily += pur.paidMru;
+                  break;
+                case 'sedad':
+                  supSedad += pur.paidMru;
+                  break;
+                case 'masrivi':
+                  supMasrivi += pur.paidMru;
+                  break;
+                case 'bimbank':
+                  supBimbank += pur.paidMru;
+                  break;
+                default:
+                  supCash += pur.paidMru;
+                  break;
+              }
+            }
+          }
+        }
+        // Also include Market Goods Receipts (réceptions stock) if not already in restoPurchases
+        final seenPurDocs =
+            supplierSupplies.map((s) => s.docRef.toUpperCase()).toSet();
+        for (final br in store.market.receipts) {
+          if (_inPeriod(br.receivedAt) &&
+              !seenPurDocs.contains(br.id.toUpperCase())) {
+            final tot = br.lines.fold<double>(
+              0,
+              (s, l) => s + (l.qtyUom * l.unitCostUomHtMru),
+            );
+            final isPaidNow = br.paymentMode.toUpperCase() != 'CREDIT_401';
+            final paidNow = isPaidNow ? tot : 0.0;
+            supBoughtTotal += tot;
+            supplierSupplies.add(_SupplierSupplyRow(
+              supplierName: br.supplierName.trim().isEmpty
+                  ? 'Fournisseur Réception'
+                  : br.supplierName.trim(),
+              docRef: br.invoiceRef.isNotEmpty ? '${br.id} (${br.invoiceRef})' : br.id,
+              totalTtcMru: tot,
+              paidMru: paidNow,
+              remainingMru: tot - paidNow,
+            ));
+            if (paidNow > 0) {
+              supplierPayouts.add(_SupplierPayoutRow(
+                supplierName: br.supplierName.trim().isEmpty
+                    ? 'Fournisseur Réception'
+                    : br.supplierName.trim(),
+                method: br.paymentMode,
+                docRef: br.id,
+                paidMru: paidNow,
+              ));
+              switch (_channelKeyFromString(br.paymentMode)) {
+                case 'bankily':
+                  supBankily += paidNow;
+                  break;
+                case 'sedad':
+                  supSedad += paidNow;
+                  break;
+                case 'masrivi':
+                  supMasrivi += paidNow;
+                  break;
+                case 'bimbank':
+                  supBimbank += paidNow;
+                  break;
+                default:
+                  supCash += paidNow;
+                  break;
+              }
             }
           }
         }
         final supMobile = supBankily + supSedad + supMasrivi + supBimbank;
         final supTotal = supCash + supMobile;
 
+        // ── 4. DÉPENSES & SALAIRES / AVANCES PERSONNEL (DÉTAIL EMPLOYÉ PAR EMPLOYÉ) ──
         double expCash = 0,
             expBankily = 0,
             expSedad = 0,
@@ -420,15 +587,27 @@ class _MarketFinancialDashboardViewState
         final expMobile = expBankily + expSedad + expMasrivi + expBimbank;
         final expTotal = expCash + expMobile;
 
+        final payrollRows = <_PayrollDetailRow>[];
         double salCash = 0,
             salBankily = 0,
             salSedad = 0,
             salMasrivi = 0,
             salBimbank = 0;
-        int salCount = 0;
         for (final tx in store.payrollTransactions) {
           if (_inPeriod(tx.createdAt) && tx.amountMru > 0) {
-            salCount++;
+            final tLbl = switch (tx.type) {
+              'ADVANCE' => 'Avance salaire',
+              'LOAN_NEW' => 'Prêt employé',
+              'SALARY_PAYOUT' => 'Paiement salaire',
+              _ => tx.type,
+            };
+            payrollRows.add(_PayrollDetailRow(
+              employeeName: tx.employeeName,
+              typeLabel: tLbl,
+              account: tx.treasuryAccount,
+              note: tx.note.isEmpty ? '—' : tx.note,
+              amountMru: tx.amountMru,
+            ));
             switch (_channelKeyFromString(tx.treasuryAccount)) {
               case 'bankily':
                 salBankily += tx.amountMru;
@@ -458,7 +637,7 @@ class _MarketFinancialDashboardViewState
         final outBimbank = supBimbank + expBimbank + salBimbank;
         final outTotal = supTotal + expTotal + salTotal;
 
-        // ── 4. SOLDE NET PAR PORTEFEUILLE ──
+        // ── 5. SOLDE NET PAR PORTEFEUILLE ──
         final inCash = totCashSales + recCash;
         final inBankily = totBankilySales + recBankily;
         final inSedad = totSedadSales + recSedad;
@@ -476,12 +655,13 @@ class _MarketFinancialDashboardViewState
 ──────────────────────
 $termLinesWa
 ✅ *CA Total : ${_fmt(totCaGlobal)} MRU*
-💳 Dont Crédits Clients (411) : ${_fmt(totCreditSales)} MRU
-📥 Recouvrements Clients 411 : +${_fmt(totRecoveries)} MRU
+💳 Crédits Clients (411) : ${_fmt(totCreditSales)} MRU (${clientCredits.length})
+📥 Recouvrements Clients 411 : +${_fmt(totRecoveries)} MRU (${recoveries.length})
 ──────────────────────
-📤 Fournisseurs (401) : -${_fmt(supTotal)} MRU
-📤 Dépenses : -${_fmt(expTotal)} MRU
-📤 Salaires & Avances : -${_fmt(salTotal)} MRU
+📦 Livraisons Fournisseurs reçues : ${_fmt(supBoughtTotal)} MRU (${supplierSupplies.length})
+📤 Règlements Fournisseurs (401) : -${_fmt(supTotal)} MRU (${supplierPayouts.length})
+📤 Dépenses : -${_fmt(expTotal)} MRU ($expCount)
+📤 Salaires & Avances : -${_fmt(salTotal)} MRU (${payrollRows.length})
 ──────────────────────
 💰 *TRÉSORERIE NETTE : ${netTreasury >= 0 ? '+' : ''}${_fmt(netTreasury)} MRU*
 • Espèces : ${_fmt(inCash - outCash)} MRU
@@ -495,7 +675,7 @@ $termLinesWa
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ── En-tête + Barre de période & Exports ──
+              // ── En-tête + Barre de période (Contraste 100 % lisible) & Exports ──
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
@@ -532,9 +712,9 @@ $termLinesWa
                                 ),
                               ),
                               Text(
-                                'Ventes par Caisse & Portefeuilles · Recouvrements 411 · Sorties (Fournisseurs, Dépenses, Salaires) · Solde Net Coffre',
+                                'Ventes par Caisse · Détail Crédits & Recouvrements 411 · Détail Fournisseurs 401 · Détail Salaires & Avances · Solde Net Coffre',
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.85),
+                                  color: Colors.white.withValues(alpha: 0.88),
                                   fontSize: 12,
                                 ),
                               ),
@@ -549,31 +729,44 @@ $termLinesWa
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        _periodChip(_MktFinPeriod.today, "🟢 Aujourd'hui"),
-                        _periodChip(_MktFinPeriod.yesterday, 'Hier'),
-                        _periodChip(_MktFinPeriod.week, '7 jours'),
-                        _periodChip(_MktFinPeriod.month, 'Ce mois'),
-                        _periodChip(_MktFinPeriod.year, 'Annuel'),
-                        _periodChip(_MktFinPeriod.all, 'Tout'),
-                        ActionChip(
-                          backgroundColor: _period == _MktFinPeriod.exactDay
-                              ? Colors.amber
-                              : Colors.white.withValues(alpha: 0.14),
-                          label: Text(
-                            _period == _MktFinPeriod.exactDay
-                                ? '📅 ${_fmtDate(_exactDay)}'
-                                : '📅 Jour précis',
-                            style: TextStyle(
+                        _periodButton(_MktFinPeriod.today, "🟢 Aujourd'hui"),
+                        _periodButton(_MktFinPeriod.yesterday, 'Hier'),
+                        _periodButton(_MktFinPeriod.week, '7 jours'),
+                        _periodButton(_MktFinPeriod.month, 'Ce mois'),
+                        _periodButton(_MktFinPeriod.year, 'Annuel'),
+                        _periodButton(_MktFinPeriod.all, 'Tout'),
+                        InkWell(
+                          onTap: _pickExactDay,
+                          borderRadius: BorderRadius.circular(9),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
                               color: _period == _MktFinPeriod.exactDay
-                                  ? const Color(0xFF0F172A)
-                                  : Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
+                                  ? Colors.amber
+                                  : const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(
+                                color: _period == _MktFinPeriod.exactDay
+                                    ? Colors.amber.shade200
+                                    : Colors.white.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Text(
+                              _period == _MktFinPeriod.exactDay
+                                  ? '📅 ${_fmtDate(_exactDay)}'
+                                  : '📅 Jour précis',
+                              style: TextStyle(
+                                color: _period == _MktFinPeriod.exactDay
+                                    ? const Color(0xFF0F172A)
+                                    : Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
-                          onPressed: _pickExactDay,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF15803D),
@@ -583,10 +776,12 @@ $termLinesWa
                           ),
                           onPressed: () => _exportCsv(
                             terminalRows: terminalRows,
+                            clientCredits: clientCredits,
                             recoveries: recoveries,
-                            supTotal: supTotal,
+                            supplierSupplies: supplierSupplies,
+                            supplierPayouts: supplierPayouts,
+                            payrollRows: payrollRows,
                             expTotal: expTotal,
-                            salTotal: salTotal,
                             inCash: inCash,
                             outCash: outCash,
                             inBankily: inBankily,
@@ -612,7 +807,11 @@ $termLinesWa
                           ),
                           onPressed: () => _printPdf(
                             terminalRows: terminalRows,
+                            clientCredits: clientCredits,
                             recoveries: recoveries,
+                            supplierSupplies: supplierSupplies,
+                            supplierPayouts: supplierPayouts,
+                            payrollRows: payrollRows,
                             totCashSales: totCashSales,
                             totBankilySales: totBankilySales,
                             totSedadSales: totSedadSales,
@@ -621,6 +820,7 @@ $termLinesWa
                             totCreditSales: totCreditSales,
                             totCaGlobal: totCaGlobal,
                             totRecoveries: totRecoveries,
+                            supBoughtTotal: supBoughtTotal,
                             supCash: supCash,
                             supMobile: supMobile,
                             supTotal: supTotal,
@@ -723,7 +923,7 @@ $termLinesWa
               ),
               const SizedBox(height: 14),
 
-              // ── TABLEAU 1 : VENTES PAR POSTE / CAISSE & PORTEFEUILLES ──
+              // ── 1. VENTES PAR POSTE / CAISSE & PORTEFEUILLES ──
               _sectionTitle(
                   p, '1. Ventes Séparées par Poste / Caisse & Portefeuilles'),
               _buildTableCard(
@@ -738,18 +938,31 @@ $termLinesWa
                   ('Crédit 411', 2, TextAlign.right),
                   ('Total Poste', 3, TextAlign.right),
                 ],
-                rows: terminalRows
-                    .map((r) => [
-                          '${r.label} (${r.count})',
-                          _fmt(r.cash),
-                          _fmt(r.bankily),
-                          _fmt(r.sedad),
-                          _fmt(r.masrivi),
-                          _fmt(r.bimbank),
-                          _fmt(r.credit),
-                          '${_fmt(r.total)} MRU',
-                        ])
-                    .toList(),
+                rows: terminalRows.isEmpty
+                    ? [
+                        [
+                          'Aucune vente sur cette période',
+                          '0',
+                          '0',
+                          '0',
+                          '0',
+                          '0',
+                          '0',
+                          '0 MRU',
+                        ]
+                      ]
+                    : terminalRows
+                        .map((r) => [
+                              '${r.label} (${r.count})',
+                              _fmt(r.cash),
+                              _fmt(r.bankily),
+                              _fmt(r.sedad),
+                              _fmt(r.masrivi),
+                              _fmt(r.bimbank),
+                              _fmt(r.credit),
+                              '${_fmt(r.total)} MRU',
+                            ])
+                        .toList(),
                 footer: [
                   'TOTAL GÉNÉRAL VENTES (CA)',
                   _fmt(totCashSales),
@@ -765,93 +978,324 @@ $termLinesWa
               ),
               const SizedBox(height: 14),
 
-              // ── TABLEAU 2 : RECOUVREMENTS CLIENTS (411 / KARNI) ──
-              _sectionTitle(p,
-                  '2. Recouvrements Clients (411 / Karni) — Encaissés sur la Période (${recoveries.length})'),
-              _buildTableCard(
-                p,
-                headers: const [
-                  ('Client (411)', 4, TextAlign.left),
-                  ('Mode', 2, TextAlign.center),
-                  ('Référence / Libellé', 5, TextAlign.left),
-                  ('Montant Encaissé', 3, TextAlign.right),
-                ],
-                rows: recoveries.isEmpty
-                    ? [
-                        [
-                          'Aucun recouvrement client sur cette période',
-                          '—',
-                          'Les règlements Karni / 411 apparaissent ici automatiquement',
-                          '0 MRU',
-                        ]
-                      ]
-                    : recoveries
-                        .map((r) => [
-                              r.clientName,
-                              r.method,
-                              r.reference,
-                              '+ ${_fmt(r.amountMru)} MRU',
-                            ])
-                        .toList(),
-                footer: [
-                  'TOTAL RECOUVREMENTS CLIENTS',
-                  '',
-                  '',
-                  '+ ${_fmt(totRecoveries)} MRU',
-                ],
-                footerColor: const Color(0xFF065F46),
-                footerBg: const Color(0xFFECFDF5),
+              // ── 2. CLIENTS (411) : CRÉDITS ACCORDÉS (DÉTAIL) & RECOUVREMENTS (DÉTAIL) ──
+              LayoutBuilder(
+                builder: (context, c) {
+                  final wide = c.maxWidth >= 960;
+                  final creditsBox = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionTitle(p,
+                          '2A. Clients ayant pris à Crédit (411) — Détail (${clientCredits.length})'),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Client (411)', 4, TextAlign.left),
+                          ('Pièce / Ticket', 3, TextAlign.left),
+                          ('Origine', 2, TextAlign.center),
+                          ('Crédit (MRU)', 3, TextAlign.right),
+                        ],
+                        rows: clientCredits.isEmpty
+                            ? [
+                                [
+                                  'Aucun crédit client accordé',
+                                  '—',
+                                  '—',
+                                  '0 MRU',
+                                ]
+                              ]
+                            : clientCredits
+                                .map((cr) => [
+                                      cr.clientName,
+                                      cr.docRef,
+                                      cr.source,
+                                      '${_fmt(cr.amountMru)} MRU',
+                                    ])
+                                .toList(),
+                        footer: [
+                          'TOTAL CRÉDITS CLIENTS',
+                          '',
+                          '',
+                          '${_fmt(totCreditSales)} MRU',
+                        ],
+                        footerColor: const Color(0xFF9A3412),
+                        footerBg: const Color(0xFFFFF7ED),
+                      ),
+                    ],
+                  );
+                  final recovBox = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionTitle(p,
+                          '2B. Clients ayant payé (Recouvrements 411) — Détail (${recoveries.length})'),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Client (411)', 4, TextAlign.left),
+                          ('Mode', 2, TextAlign.center),
+                          ('Référence', 3, TextAlign.left),
+                          ('Encaissé', 3, TextAlign.right),
+                        ],
+                        rows: recoveries.isEmpty
+                            ? [
+                                [
+                                  'Aucun recouvrement sur la période',
+                                  '—',
+                                  '—',
+                                  '0 MRU',
+                                ]
+                              ]
+                            : recoveries
+                                .map((r) => [
+                                      r.clientName,
+                                      r.method,
+                                      r.reference,
+                                      '+ ${_fmt(r.amountMru)} MRU',
+                                    ])
+                                .toList(),
+                        footer: [
+                          'TOTAL RECOUVREMENTS',
+                          '',
+                          '',
+                          '+ ${_fmt(totRecoveries)} MRU',
+                        ],
+                        footerColor: const Color(0xFF065F46),
+                        footerBg: const Color(0xFFECFDF5),
+                      ),
+                    ],
+                  );
+                  if (wide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: creditsBox),
+                        const SizedBox(width: 14),
+                        Expanded(child: recovBox),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [creditsBox, const SizedBox(height: 14), recovBox],
+                  );
+                },
               ),
               const SizedBox(height: 14),
 
-              // ── TABLEAU 3 : SORTIES D'ARGENT ──
-              _sectionTitle(p,
-                  '3. Sorties de Trésorerie (Fournisseurs 401 · Dépenses · Salaires & Avances)'),
-              _buildTableCard(
-                p,
-                headers: const [
-                  ('Catégorie de Sortie', 4, TextAlign.left),
-                  ('Synthèse', 4, TextAlign.left),
-                  ('Espèces', 2, TextAlign.right),
-                  ('Mobile / Banque', 2, TextAlign.right),
-                  ('Total Sorti', 3, TextAlign.right),
-                ],
-                rows: [
-                  [
-                    '🚚 Règlements Fournisseurs (401)',
-                    '$supCount règlement(s) enregistré(s)',
-                    _fmt(supCash),
-                    _fmt(supMobile),
-                    '${_fmt(supTotal)} MRU',
-                  ],
-                  [
-                    '🧾 Dépenses & Frais Généraux',
-                    '$expCount dépense(s) sur la période',
-                    _fmt(expCash),
-                    _fmt(expMobile),
-                    '${_fmt(expTotal)} MRU',
-                  ],
-                  [
-                    '👷 Salaires & Avances Personnel (421)',
-                    '$salCount mouvement(s) de paie/avance',
-                    _fmt(salCash),
-                    _fmt(salMobile),
-                    '${_fmt(salTotal)} MRU',
-                  ],
-                ],
-                footer: [
-                  'TOTAL SORTIES DE TRÉSORERIE',
-                  '',
-                  '- ${_fmt(outCash)}',
-                  '- ${_fmt(outTotal - outCash)}',
-                  '- ${_fmt(outTotal)} MRU',
-                ],
-                footerColor: const Color(0xFF991B1B),
-                footerBg: const Color(0xFFFEF2F2),
+              // ── 3. FOURNISSEURS (401) : LIVRAISONS REÇUES (DÉTAIL) & RÈGLEMENTS VERSÉS (DÉTAIL) ──
+              LayoutBuilder(
+                builder: (context, c) {
+                  final wide = c.maxWidth >= 960;
+                  final supplyBox = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionTitle(p,
+                          '3A. Fournisseurs ayant livré (Achats / Stock) — Détail (${supplierSupplies.length})'),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Fournisseur (401)', 4, TextAlign.left),
+                          ('N° Doc / BR', 3, TextAlign.left),
+                          ('Total TTC', 3, TextAlign.right),
+                          ('Reste dû', 2, TextAlign.right),
+                        ],
+                        rows: supplierSupplies.isEmpty
+                            ? [
+                                [
+                                  'Aucune livraison fournisseur sur la période',
+                                  '—',
+                                  '0 MRU',
+                                  '0',
+                                ]
+                              ]
+                            : supplierSupplies
+                                .map((s) => [
+                                      s.supplierName,
+                                      s.docRef,
+                                      '${_fmt(s.totalTtcMru)} MRU',
+                                      _fmt(s.remainingMru),
+                                    ])
+                                .toList(),
+                        footer: [
+                          'TOTAL ACHATS / LIVRAISONS',
+                          '',
+                          '${_fmt(supBoughtTotal)} MRU',
+                          _fmt(supplierSupplies.fold<double>(
+                              0, (s, x) => s + x.remainingMru)),
+                        ],
+                        footerColor: const Color(0xFF1E3A8A),
+                        footerBg: const Color(0xFFEFF6FF),
+                      ),
+                    ],
+                  );
+                  final payoutBox = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionTitle(p,
+                          '3B. Fournisseurs ayant pris de l\'argent (Règlements 401) — Détail (${supplierPayouts.length})'),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Fournisseur (401)', 4, TextAlign.left),
+                          ('Mode', 2, TextAlign.center),
+                          ('Pièce', 3, TextAlign.left),
+                          ('Montant Versé', 3, TextAlign.right),
+                        ],
+                        rows: supplierPayouts.isEmpty
+                            ? [
+                                [
+                                  'Aucun règlement fournisseur versé',
+                                  '—',
+                                  '—',
+                                  '0 MRU',
+                                ]
+                              ]
+                            : supplierPayouts
+                                .map((sp) => [
+                                      sp.supplierName,
+                                      sp.method,
+                                      sp.docRef,
+                                      '- ${_fmt(sp.paidMru)} MRU',
+                                    ])
+                                .toList(),
+                        footer: [
+                          'TOTAL RÈGLEMENTS FOURNISSEURS',
+                          '',
+                          '',
+                          '- ${_fmt(supTotal)} MRU',
+                        ],
+                        footerColor: const Color(0xFF991B1B),
+                        footerBg: const Color(0xFFFEF2F2),
+                      ),
+                    ],
+                  );
+                  if (wide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: supplyBox),
+                        const SizedBox(width: 14),
+                        Expanded(child: payoutBox),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [supplyBox, const SizedBox(height: 14), payoutBox],
+                  );
+                },
               ),
               const SizedBox(height: 14),
 
-              // ── TABLEAU 4 : COFFRE & PORTEFEUILLES + WHATSAPP PATRON ──
+              // ── 4. SALAIRES & AVANCES PERSONNEL (DÉTAIL) + SYNTHÈSE SORTIES ──
+              LayoutBuilder(
+                builder: (context, c) {
+                  final wide = c.maxWidth >= 960;
+                  final payrollBox = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionTitle(p,
+                          '4A. Avances & Salaires Personnel (421) — Détail (${payrollRows.length})'),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Employé', 4, TextAlign.left),
+                          ('Type', 3, TextAlign.left),
+                          ('Support', 2, TextAlign.center),
+                          ('Montant', 3, TextAlign.right),
+                        ],
+                        rows: payrollRows.isEmpty
+                            ? [
+                                [
+                                  'Aucune avance ou salaire versé',
+                                  '—',
+                                  '—',
+                                  '0 MRU',
+                                ]
+                              ]
+                            : payrollRows
+                                .map((pr) => [
+                                      pr.employeeName,
+                                      pr.typeLabel,
+                                      pr.account,
+                                      '- ${_fmt(pr.amountMru)} MRU',
+                                    ])
+                                .toList(),
+                        footer: [
+                          'TOTAL SALAIRES & AVANCES',
+                          '',
+                          '',
+                          '- ${_fmt(salTotal)} MRU',
+                        ],
+                        footerColor: const Color(0xFF991B1B),
+                        footerBg: const Color(0xFFFEF2F2),
+                      ),
+                    ],
+                  );
+                  final outSummaryBox = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionTitle(
+                          p, '4B. Récapitulatif Global des Sorties d\'Argent'),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Catégorie de Sortie', 5, TextAlign.left),
+                          ('Espèces', 2, TextAlign.right),
+                          ('Mobile/Bq', 2, TextAlign.right),
+                          ('Total Sorti', 3, TextAlign.right),
+                        ],
+                        rows: [
+                          [
+                            '🚚 Fournisseurs (401) (${supplierPayouts.length})',
+                            _fmt(supCash),
+                            _fmt(supMobile),
+                            '- ${_fmt(supTotal)} MRU',
+                          ],
+                          [
+                            '🧾 Dépenses & Frais ($expCount)',
+                            _fmt(expCash),
+                            _fmt(expMobile),
+                            '- ${_fmt(expTotal)} MRU',
+                          ],
+                          [
+                            '👷 Salaires & Avances (${payrollRows.length})',
+                            _fmt(salCash),
+                            _fmt(salMobile),
+                            '- ${_fmt(salTotal)} MRU',
+                          ],
+                        ],
+                        footer: [
+                          'TOTAL SORTIES TRÉSORERIE',
+                          '- ${_fmt(outCash)}',
+                          '- ${_fmt(outTotal - outCash)}',
+                          '- ${_fmt(outTotal)} MRU',
+                        ],
+                        footerColor: const Color(0xFF991B1B),
+                        footerBg: const Color(0xFFFEF2F2),
+                      ),
+                    ],
+                  );
+                  if (wide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: payrollBox),
+                        const SizedBox(width: 14),
+                        Expanded(child: outSummaryBox),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      payrollBox,
+                      const SizedBox(height: 14),
+                      outSummaryBox,
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+
+              // ── 5. COFFRE & PORTEFEUILLES + WHATSAPP PATRON ──
               LayoutBuilder(
                 builder: (context, c) {
                   final wide = c.maxWidth >= 900;
@@ -859,7 +1303,7 @@ $termLinesWa
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _sectionTitle(p,
-                          '4. Répartition Physique Coffre & Portefeuilles (Net en Main)'),
+                          '5. Répartition Physique Coffre & Portefeuilles (Net en Main)'),
                       _buildTableCard(
                         p,
                         headers: const [
@@ -914,7 +1358,7 @@ $termLinesWa
                   final waCard = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _sectionTitle(p, '5. Résumé Rapide WhatsApp Patron'),
+                      _sectionTitle(p, '6. Résumé Rapide WhatsApp Patron'),
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -966,7 +1410,8 @@ $termLinesWa
                                   onPressed: () {
                                     Clipboard.setData(
                                         ClipboardData(text: waMessage));
-                                    _toast('📋 Résumé copié dans le presse-papiers !');
+                                    _toast(
+                                        '📋 Résumé copié dans le presse-papiers !');
                                   },
                                   icon:
                                       const Icon(Icons.copy_rounded, size: 16),
@@ -1001,21 +1446,34 @@ $termLinesWa
     );
   }
 
-  Widget _periodChip(_MktFinPeriod period, String label) {
+  /// High-contrast period selector button (always crisp & legible on any theme).
+  Widget _periodButton(_MktFinPeriod period, String label) {
     final active = _period == period;
-    return ChoiceChip(
-      label: Text(
-        label,
-        style: TextStyle(
-          color: active ? const Color(0xFF0F172A) : Colors.white,
-          fontWeight: FontWeight.w700,
-          fontSize: 12,
+    return InkWell(
+      onTap: () => setState(() => _period = period),
+      borderRadius: BorderRadius.circular(9),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? Colors.amber : const Color(0xFF1E293B),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: active
+                ? Colors.amber.shade200
+                : Colors.white.withValues(alpha: 0.35),
+            width: active ? 1.5 : 1,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active ? const Color(0xFF0F172A) : Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 12,
+          ),
         ),
       ),
-      selected: active,
-      selectedColor: Colors.amber,
-      backgroundColor: Colors.white.withValues(alpha: 0.14),
-      onSelected: (_) => setState(() => _period = period),
     );
   }
 
@@ -1039,7 +1497,7 @@ $termLinesWa
               style: TextStyle(
                 color: p.textPrimary,
                 fontWeight: FontWeight.w900,
-                fontSize: 14.5,
+                fontSize: 14,
               ),
             ),
           ),
@@ -1105,7 +1563,7 @@ $termLinesWa
                         fontWeight: (i == 0 || isLast)
                             ? FontWeight.w800
                             : FontWeight.w500,
-                        fontSize: 12.5,
+                        fontSize: 12.2,
                       ),
                     ),
                   );
@@ -1127,7 +1585,7 @@ $termLinesWa
                     style: TextStyle(
                       color: footerColor,
                       fontWeight: FontWeight.w900,
-                      fontSize: 12.5,
+                      fontSize: 12.2,
                     ),
                   ),
                 );
@@ -1141,10 +1599,12 @@ $termLinesWa
 
   void _exportCsv({
     required List<_TerminalRow> terminalRows,
+    required List<_ClientCreditRow> clientCredits,
     required List<_RecoveryRow> recoveries,
-    required double supTotal,
+    required List<_SupplierSupplyRow> supplierSupplies,
+    required List<_SupplierPayoutRow> supplierPayouts,
+    required List<_PayrollDetailRow> payrollRows,
     required double expTotal,
-    required double salTotal,
     required double inCash,
     required double outCash,
     required double inBankily,
@@ -1158,13 +1618,21 @@ $termLinesWa
     required double netTreasury,
   }) {
     final buf = StringBuffer();
-    buf.writeln('TABLEAU DE BORD FINANCIER;${widget.store.tenantName};${_periodLabel()}');
+    buf.writeln(
+        'TABLEAU DE BORD FINANCIER;${widget.store.tenantName};${_periodLabel()}');
     buf.writeln('');
-    buf.writeln('Poste;Tickets/Docs;Especes;Bankily;Sedad;Masrivi;Bimbank;Credit_411;Total');
+    buf.writeln(
+        'Poste;Tickets/Docs;Especes;Bankily;Sedad;Masrivi;Bimbank;Credit_411;Total');
     for (final r in terminalRows) {
       buf.writeln(
         '${r.label};${r.count};${r.cash.round()};${r.bankily.round()};${r.sedad.round()};${r.masrivi.round()};${r.bimbank.round()};${r.credit.round()};${r.total.round()}',
       );
+    }
+    buf.writeln('');
+    buf.writeln('CLIENTS A CREDIT 411;Piece;Origine;Montant');
+    for (final cr in clientCredits) {
+      buf.writeln(
+          '${cr.clientName};${cr.docRef};${cr.source};${cr.amountMru.round()}');
     }
     buf.writeln('');
     buf.writeln('RECOUVREMENTS CLIENTS 411;Mode;Reference;Montant');
@@ -1173,29 +1641,53 @@ $termLinesWa
           '${rec.clientName};${rec.method};${rec.reference};${rec.amountMru.round()}');
     }
     buf.writeln('');
-    buf.writeln('SORTIES;Montant');
-    buf.writeln('Fournisseurs 401;${supTotal.round()}');
-    buf.writeln('Depenses;${expTotal.round()}');
-    buf.writeln('Salaires & Avances;${salTotal.round()}');
+    buf.writeln('FOURNISSEURS LIVRES (ACHATS 401);Doc;Total_TTC;Reste_Du');
+    for (final s in supplierSupplies) {
+      buf.writeln(
+          '${s.supplierName};${s.docRef};${s.totalTtcMru.round()};${s.remainingMru.round()}');
+    }
+    buf.writeln('');
+    buf.writeln('REGLEMENTS FOURNISSEURS 401;Mode;Piece;Montant_Verse');
+    for (final sp in supplierPayouts) {
+      buf.writeln(
+          '${sp.supplierName};${sp.method};${sp.docRef};${sp.paidMru.round()}');
+    }
+    buf.writeln('');
+    buf.writeln('SALAIRES & AVANCES 421;Type;Support;Montant');
+    for (final pr in payrollRows) {
+      buf.writeln(
+          '${pr.employeeName};${pr.typeLabel};${pr.account};${pr.amountMru.round()}');
+    }
+    buf.writeln('');
+    buf.writeln('DEPENSES;${expTotal.round()}');
     buf.writeln('');
     buf.writeln('TRESORERIE NETTE PAR SUPPORT;Entrees;Sorties;Solde_Net');
-    buf.writeln('Especes;${inCash.round()};${outCash.round()};${(inCash - outCash).round()}');
-    buf.writeln('Bankily;${inBankily.round()};${outBankily.round()};${(inBankily - outBankily).round()}');
-    buf.writeln('Sedad;${inSedad.round()};${outSedad.round()};${(inSedad - outSedad).round()}');
-    buf.writeln('Masrivi;${inMasrivi.round()};${outMasrivi.round()};${(inMasrivi - outMasrivi).round()}');
-    buf.writeln('Bimbank;${inBimbank.round()};${outBimbank.round()};${(inBimbank - outBimbank).round()}');
+    buf.writeln(
+        'Especes;${inCash.round()};${outCash.round()};${(inCash - outCash).round()}');
+    buf.writeln(
+        'Bankily;${inBankily.round()};${outBankily.round()};${(inBankily - outBankily).round()}');
+    buf.writeln(
+        'Sedad;${inSedad.round()};${outSedad.round()};${(inSedad - outSedad).round()}');
+    buf.writeln(
+        'Masrivi;${inMasrivi.round()};${outMasrivi.round()};${(inMasrivi - outMasrivi).round()}');
+    buf.writeln(
+        'Bimbank;${inBimbank.round()};${outBimbank.round()};${(inBimbank - outBimbank).round()}');
     buf.writeln('TOTAL NET;;;${netTreasury.round()}');
 
     downloadTextFile(
       'bilan_financier_${widget.store.tenantCode.toLowerCase()}.csv',
       buf.toString(),
     );
-    _toast('📥 Export Excel / CSV téléchargé !');
+    _toast('📥 Export Excel / CSV complet téléchargé !');
   }
 
   void _printPdf({
     required List<_TerminalRow> terminalRows,
+    required List<_ClientCreditRow> clientCredits,
     required List<_RecoveryRow> recoveries,
+    required List<_SupplierSupplyRow> supplierSupplies,
+    required List<_SupplierPayoutRow> supplierPayouts,
+    required List<_PayrollDetailRow> payrollRows,
     required double totCashSales,
     required double totBankilySales,
     required double totSedadSales,
@@ -1204,6 +1696,7 @@ $termLinesWa
     required double totCreditSales,
     required double totCaGlobal,
     required double totRecoveries,
+    required double supBoughtTotal,
     required double supCash,
     required double supMobile,
     required double supTotal,
@@ -1241,33 +1734,52 @@ $termLinesWa
   <td class="r"><b>${_fmt(r.total)} MRU</b></td>
 </tr>''')
         .join();
+    final crRowsHtml = clientCredits.isEmpty
+        ? '<tr><td colspan="4" style="color:#64748b;">Aucun crédit client accordé.</td></tr>'
+        : clientCredits
+            .map((cr) =>
+                '<tr><td><b>${esc.convert(cr.clientName)}</b></td><td>${esc.convert(cr.docRef)}</td><td>${esc.convert(cr.source)}</td><td class="r"><b>${_fmt(cr.amountMru)} MRU</b></td></tr>')
+            .join();
     final rRowsHtml = recoveries.isEmpty
-        ? '<tr><td colspan="4" style="color:#64748b;">Aucun recouvrement client sur la période.</td></tr>'
+        ? '<tr><td colspan="4" style="color:#64748b;">Aucun recouvrement client.</td></tr>'
         : recoveries
-            .map((r) => '''
-<tr>
-  <td><b>${esc.convert(r.clientName)}</b></td>
-  <td>${esc.convert(r.method)}</td>
-  <td>${esc.convert(r.reference)}</td>
-  <td class="r"><b>+ ${_fmt(r.amountMru)} MRU</b></td>
-</tr>''')
+            .map((r) =>
+                '<tr><td><b>${esc.convert(r.clientName)}</b></td><td>${esc.convert(r.method)}</td><td>${esc.convert(r.reference)}</td><td class="r"><b>+ ${_fmt(r.amountMru)} MRU</b></td></tr>')
+            .join();
+    final supInHtml = supplierSupplies.isEmpty
+        ? '<tr><td colspan="4" style="color:#64748b;">Aucune livraison fournisseur.</td></tr>'
+        : supplierSupplies
+            .map((s) =>
+                '<tr><td><b>${esc.convert(s.supplierName)}</b></td><td>${esc.convert(s.docRef)}</td><td class="r"><b>${_fmt(s.totalTtcMru)} MRU</b></td><td class="r">${_fmt(s.remainingMru)} MRU</td></tr>')
+            .join();
+    final supOutHtml = supplierPayouts.isEmpty
+        ? '<tr><td colspan="4" style="color:#64748b;">Aucun règlement fournisseur versé.</td></tr>'
+        : supplierPayouts
+            .map((sp) =>
+                '<tr><td><b>${esc.convert(sp.supplierName)}</b></td><td>${esc.convert(sp.method)}</td><td>${esc.convert(sp.docRef)}</td><td class="r"><b>- ${_fmt(sp.paidMru)} MRU</b></td></tr>')
+            .join();
+    final payHtml = payrollRows.isEmpty
+        ? '<tr><td colspan="4" style="color:#64748b;">Aucune avance ou salaire versé.</td></tr>'
+        : payrollRows
+            .map((pr) =>
+                '<tr><td><b>${esc.convert(pr.employeeName)}</b></td><td>${esc.convert(pr.typeLabel)}</td><td>${esc.convert(pr.account)}</td><td class="r"><b>- ${_fmt(pr.amountMru)} MRU</b></td></tr>')
             .join();
 
     final bodyHtml = '''
 <style>
-  table { width:100%; border-collapse:collapse; margin:8px 0 14px; font-size:11px; }
-  th { background:#0f172a; color:#fff; padding:6px 8px; text-align:left; }
+  table { width:100%; border-collapse:collapse; margin:6px 0 12px; font-size:10.5px; }
+  th { background:#0f172a; color:#fff; padding:5px 7px; text-align:left; }
   th.r, td.r { text-align:right; }
-  td { padding:6px 8px; border-bottom:1px solid #e2e8f0; }
+  td { padding:5px 7px; border-bottom:1px solid #e2e8f0; }
   .tot td { background:#ecfdf5; font-weight:900; color:#065f46; border-top:2px solid #0d9488; }
   .out td { background:#fef2f2; font-weight:900; color:#991b1b; border-top:2px solid #dc2626; }
-  .net { background:#064e3b; color:#fff; padding:12px 16px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; font-weight:900; margin:10px 0; }
+  .net { background:#064e3b; color:#fff; padding:10px 14px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; font-weight:900; margin:8px 0; }
 </style>
-<h2 style="margin:0 0 4px;">${esc.convert(widget.store.tenantName)} — Bilan Financier &amp; Trésorerie</h2>
-<div style="color:#475569;font-size:12px;margin-bottom:10px;">Période : ${esc.convert(_periodLabel())}</div>
+<h2 style="margin:0 0 3px;">${esc.convert(widget.store.tenantName)} — Bilan Financier &amp; Trésorerie Détaillé</h2>
+<div style="color:#475569;font-size:11.5px;margin-bottom:8px;">Période : ${esc.convert(_periodLabel())}</div>
 <div class="net">
   <span>⚖️ TRÉSORERIE NETTE (Entrées Encaissées − Sorties)</span>
-  <span style="font-size:18px;color:#fde047;">${netTreasury >= 0 ? '+' : ''}${_fmt(netTreasury)} MRU</span>
+  <span style="font-size:17px;color:#fde047;">${netTreasury >= 0 ? '+' : ''}${_fmt(netTreasury)} MRU</span>
 </div>
 <h3>1. Ventes par Poste / Caisse &amp; Portefeuilles</h3>
 <table>
@@ -1277,25 +1789,17 @@ $termLinesWa
     <tr class="tot"><td>TOTAL VENTES (CA)</td><td class="r">${_fmt(totCashSales)}</td><td class="r">${_fmt(totBankilySales)}</td><td class="r">${_fmt(totSedadSales)}</td><td class="r">${_fmt(totMasriviSales)}</td><td class="r">${_fmt(totBimbankSales)}</td><td class="r">${_fmt(totCreditSales)}</td><td class="r">${_fmt(totCaGlobal)} MRU</td></tr>
   </tbody>
 </table>
-<h3>2. Recouvrements Clients (411 / Karni)</h3>
-<table>
-  <thead><tr><th>Client</th><th>Mode</th><th>Référence</th><th class="r">Montant</th></tr></thead>
-  <tbody>
-    $rRowsHtml
-    <tr class="tot"><td colspan="3">TOTAL RECOUVREMENTS</td><td class="r">+ ${_fmt(totRecoveries)} MRU</td></tr>
-  </tbody>
-</table>
-<h3>3. Sorties de Trésorerie</h3>
-<table>
-  <thead><tr><th>Catégorie</th><th class="r">Espèces</th><th class="r">Mobile / Banque</th><th class="r">Total Sorti</th></tr></thead>
-  <tbody>
-    <tr><td>Règlements Fournisseurs (401)</td><td class="r">${_fmt(supCash)}</td><td class="r">${_fmt(supMobile)}</td><td class="r"><b>${_fmt(supTotal)} MRU</b></td></tr>
-    <tr><td>Dépenses &amp; Frais Généraux</td><td class="r">${_fmt(expCash)}</td><td class="r">${_fmt(expMobile)}</td><td class="r"><b>${_fmt(expTotal)} MRU</b></td></tr>
-    <tr><td>Salaires &amp; Avances Personnel</td><td class="r">${_fmt(salCash)}</td><td class="r">${_fmt(salMobile)}</td><td class="r"><b>${_fmt(salTotal)} MRU</b></td></tr>
-    <tr class="out"><td>TOTAL SORTIES</td><td class="r">- ${_fmt(outCash)}</td><td class="r">- ${_fmt(outTotal - outCash)}</td><td class="r">- ${_fmt(outTotal)} MRU</td></tr>
-  </tbody>
-</table>
-<h3>4. Répartition Coffre &amp; Portefeuilles</h3>
+<h3>2A. Clients ayant pris à Crédit (411)</h3>
+<table><thead><tr><th>Client</th><th>Pièce</th><th>Origine</th><th class="r">Crédit</th></tr></thead><tbody>$crRowsHtml<tr class="tot"><td colspan="3">TOTAL CRÉDITS</td><td class="r">${_fmt(totCreditSales)} MRU</td></tr></tbody></table>
+<h3>2B. Recouvrements Clients (411)</h3>
+<table><thead><tr><th>Client</th><th>Mode</th><th>Référence</th><th class="r">Encaissé</th></tr></thead><tbody>$rRowsHtml<tr class="tot"><td colspan="3">TOTAL RECOUVREMENTS</td><td class="r">+ ${_fmt(totRecoveries)} MRU</td></tr></tbody></table>
+<h3>3A. Fournisseurs ayant livré (Achats 401)</h3>
+<table><thead><tr><th>Fournisseur</th><th>N° Doc</th><th class="r">Total TTC</th><th class="r">Reste dû</th></tr></thead><tbody>$supInHtml<tr class="tot"><td colspan="2">TOTAL LIVRAISONS</td><td class="r">${_fmt(supBoughtTotal)} MRU</td><td class="r"></td></tr></tbody></table>
+<h3>3B. Règlements Fournisseurs versés (401)</h3>
+<table><thead><tr><th>Fournisseur</th><th>Mode</th><th>Pièce</th><th class="r">Versé</th></tr></thead><tbody>$supOutHtml<tr class="out"><td colspan="3">TOTAL RÈGLEMENTS FOURNISSEURS</td><td class="r">- ${_fmt(supTotal)} MRU</td></tr></tbody></table>
+<h3>4. Avances &amp; Salaires Personnel (421)</h3>
+<table><thead><tr><th>Employé</th><th>Type</th><th>Support</th><th class="r">Montant</th></tr></thead><tbody>$payHtml<tr class="out"><td colspan="3">TOTAL SALAIRES &amp; AVANCES</td><td class="r">- ${_fmt(salTotal)} MRU</td></tr></tbody></table>
+<h3>5. Répartition Coffre &amp; Portefeuilles</h3>
 <table>
   <thead><tr><th>Support</th><th class="r">Entrées</th><th class="r">Sorties</th><th class="r">Solde Net</th></tr></thead>
   <tbody>
