@@ -29,6 +29,7 @@ import 'general_settings_hub_view.dart';
 import 'market_ai_studio_view.dart';
 import 'market_catalog_view.dart';
 import 'market_financial_dashboard_view.dart';
+import 'market_pro_inventory_view.dart';
 import 'menu_stock_view.dart';
 import 'multi_depot_panel.dart';
 import 'owner_dashboard_view.dart';
@@ -350,6 +351,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
               ),
             ),
           // 3. CATALOGUE, STOCK & ACHATS
+          if (isMarketMode)
+            (
+              id: 'market_pro_inventory',
+              categoryKey: 'stock',
+              label: tr('📋 Inventaire Pro (Collecteur / PDA)', '📋 الجرد الذكي PDA', '📋 Pro Inventory (PDA)'),
+              icon: Icons.qr_code_scanner_rounded,
+              permission: PosPermission.boMenuStock,
+              view: MarketProInventoryView(store: store),
+            ),
           if (isMarketMode)
             (
               id: 'market_families',
