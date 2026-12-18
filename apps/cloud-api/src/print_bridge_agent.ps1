@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.4.0-lan-relay'
+$Version = '2.5.0-barcode-qr-lan-relay'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -306,7 +306,8 @@ function Build-EscPosBytes {
     [bool]$AutoCut = $true,
     [bool]$OpenDrawer = $false,
     [bool]$Buzzer = $false,
-    [int]$Copies = 1
+    [int]$Copies = 1,
+    [bool]$IncludeBarcodeQr = $true
   )
   $ms = New-Object System.IO.MemoryStream
   $safeCopies = [Math]::Max(1, [Math]::Min(3, $Copies))
@@ -348,9 +349,52 @@ function Build-EscPosBytes {
         }
       }
 
-      # Reset style + 3 minimal line feeds so paper clears the cutter blade cleanly
-      $reset = [byte[]]@(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x0A, 0x0A, 0x0A)
+      # Reset style + 1 line feed
+      $reset = [byte[]]@(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x0A)
       $ms.Write($reset, 0, $reset.Length)
+    }
+
+    if ((-not $IsKitchen) -and $IncludeBarcodeQr -and (-not [string]::IsNullOrWhiteSpace($Text))) {
+      $m = [regex]::Match("$Text", '(?i)(?:[A-Z]{1,6}\d*-\d+|#\d+)')
+      $rawCode = if ($m.Success) { $m.Value } else { 'FT-TICKET' }
+      $docCode = $rawCode.Replace('#', 'T-').ToUpper()
+
+      # Center + Code-128B (GS k 73)
+      $code128Payload = [System.Text.Encoding]::ASCII.GetBytes("{B$docCode")
+      $barHdr = [byte[]]@(
+        0x1B, 0x61, 0x01, # ESC a 1 : Center
+        0x1D, 0x48, 0x02, # GS H 2 : HRI below
+        0x1D, 0x68, 0x34, # GS h 52 : Height
+        0x1D, 0x77, 0x02, # GS w 2 : Module width
+        0x1D, 0x6B, 0x49, [byte]$code128Payload.Length
+      )
+      $ms.Write($barHdr, 0, $barHdr.Length)
+      $ms.Write($code128Payload, 0, $code128Payload.Length)
+      $lf = [byte[]]@(0x0A, 0x0A)
+      $ms.Write($lf, 0, $lf.Length)
+
+      # Native ESC/POS QR Code (Model 2, module size 6, EC Level M)
+      $qrBytes = [System.Text.Encoding]::UTF8.GetBytes("FULLTEK|TICKET|$docCode")
+      $qrLen = $qrBytes.Length + 3
+      $pL = [byte]($qrLen -band 0xFF)
+      $pH = [byte](($qrLen -shr 8) -band 0xFF)
+      $qrHdr = [byte[]]@(
+        0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00,
+        0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x06,
+        0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31,
+        0x1D, 0x28, 0x6B, $pL, $pH, 0x31, 0x50, 0x30
+      )
+      $ms.Write($qrHdr, 0, $qrHdr.Length)
+      $ms.Write($qrBytes, 0, $qrBytes.Length)
+      $qrPrint = [byte[]]@(
+        0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30,
+        0x0A, 0x0A, 0x0A,
+        0x1B, 0x61, 0x00 # Left align
+      )
+      $ms.Write($qrPrint, 0, $qrPrint.Length)
+    } else {
+      $padFeed = [byte[]]@(0x0A, 0x0A)
+      $ms.Write($padFeed, 0, $padFeed.Length)
     }
 
     if ($Buzzer) {
@@ -774,6 +818,7 @@ while ($listener.IsListening) {
         }
 
         $autoCut = if ($null -ne $b.autoCut) { [bool]$b.autoCut } else { $true }
+        $includeBarcodeQr = if ($null -ne $b.includeBarcodeQr) { [bool]$b.includeBarcodeQr } else { $true }
         $copies = if ($b.copies) { [int]$b.copies } else { 1 }
         $buf = Build-EscPosBytes `
           -Text "$($b.text)" `
@@ -781,7 +826,8 @@ while ($listener.IsListening) {
           -AutoCut $autoCut `
           -OpenDrawer ([bool]$b.openDrawer) `
           -Buzzer ([bool]$b.buzzer) `
-          -Copies $copies
+          -Copies $copies `
+          -IncludeBarcodeQr $includeBarcodeQr
 
         $r = Dispatch-Bytes $type $target $targetPort $buf
         Write-JsonResponse $res 200 @{ ok = $true; bytes = $buf.Length; transport = $r.transport; target = $r.target }
