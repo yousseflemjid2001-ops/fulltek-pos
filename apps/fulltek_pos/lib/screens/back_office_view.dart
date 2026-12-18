@@ -353,15 +353,6 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           // 3. CATALOGUE, STOCK & ACHATS
           if (isMarketMode)
             (
-              id: 'market_pro_inventory',
-              categoryKey: 'stock',
-              label: tr('📋 Inventaire Pro (Collecteur / PDA)', '📋 الجرد الذكي PDA', '📋 Pro Inventory (PDA)'),
-              icon: Icons.qr_code_scanner_rounded,
-              permission: PosPermission.boMenuStock,
-              view: MarketProInventoryView(store: store),
-            ),
-          if (isMarketMode)
-            (
               id: 'market_families',
               categoryKey: 'stock',
               label: tr('Familles, Rayons & Marques', 'العائلات والأقسام والماركات', 'Families, Aisles & Brands'),
@@ -430,10 +421,14 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           (
             id: 'inventory_waste',
             categoryKey: 'stock',
-            label: tr('Inventaire & Pertes Stock', 'الجرد وخسائر المخزون', 'Inventory & Waste'),
-            icon: Icons.fact_check_rounded,
+            label: isMarketMode
+                ? tr('📋 Inventaire Pro (Collecteur / PDA)', '📋 الجرد الذكي PDA', '📋 Pro Inventory (PDA)')
+                : tr('Inventaire & Pertes Stock', 'الجرد وخسائر المخزون', 'Inventory & Waste'),
+            icon: isMarketMode ? Icons.qr_code_scanner_rounded : Icons.fact_check_rounded,
             permission: PosPermission.boInventoryWaste,
-            view: _buildInventoryAndWaste(store, p),
+            view: isMarketMode
+                ? MarketProInventoryView(store: store)
+                : _buildInventoryAndWaste(store, p),
           ),
           (
             id: 'consumables_control',

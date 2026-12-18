@@ -78,9 +78,12 @@ class BackOfficeVisualHqView extends StatelessWidget {
             sectionId: isMarketMode ? 'market_mdm' : 'menu_stock'
           ),
           (label: 'Stock & Achats', sectionId: 'suppliers_purchases'),
-          if (isMarketMode)
-            (label: '📋 Inventaire Collecteur / PDA', sectionId: 'market_pro_inventory'),
-          (label: 'Inventaire & Pertes', sectionId: 'inventory_waste'),
+          (
+            label: isMarketMode
+                ? '📋 Inventaire Collecteur / PDA'
+                : 'Inventaire & Pertes',
+            sectionId: 'inventory_waste'
+          ),
           (label: 'Consommables Anti-Vol', sectionId: 'consumables_control'),
         ],
         customTap: null,
