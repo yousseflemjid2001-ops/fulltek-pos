@@ -7,6 +7,7 @@ import '../services/receipt_formatter.dart';
 import '../services/web_printer.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/qr_code_widget.dart';
 import '../widgets/touch_numpad.dart';
 
 class CheckoutDialog extends StatefulWidget {
@@ -822,6 +823,52 @@ void showReceiptPreviewDialog(
                   color: const Color(0xFF000000),
                 ),
               ),
+              if (!isKitchenTicket && globalThermalBarcodeQrEnabled) ...[
+                const SizedBox(height: 10),
+                const Divider(color: Color(0xFF94A3B8), height: 1),
+                const SizedBox(height: 10),
+                Builder(
+                  builder: (_) {
+                    final m = RegExp(
+                      r'(?:[A-Z]{1,6}\d*-\d+|#\d+)',
+                      caseSensitive: false,
+                    ).firstMatch('$title\n$receiptText');
+                    final rawCode = m?.group(0) ??
+                        RegExp(r'\b\d{4,10}\b')
+                            .firstMatch('$title\n$receiptText')
+                            ?.group(0) ??
+                        'FT-TICKET';
+                    final docCode =
+                        rawCode.replaceAll('#', 'T-').toUpperCase();
+                    return Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            border: Border.all(color: Colors.black26),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: QrCodeWidget(
+                            data: 'FULLTEK|TICKET|$docCode',
+                            size: 112,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'QR Ticket · $docCode',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
             ],
           ),
         ),

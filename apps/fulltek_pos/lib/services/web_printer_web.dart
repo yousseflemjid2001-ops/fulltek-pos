@@ -37,19 +37,23 @@ bool platformPrint80mm(
           RegExp(r'\b\d{4,10}\b').firstMatch('$title\n$receiptText')?.group(0) ??
           'FT-TICKET';
       final docCode = rawCode.replaceAll('#', 'T-').toUpperCase();
-      final bar = DocumentBarcodeHelper.code128Svg(
+      final barSvg = DocumentBarcodeHelper.code128Svg(
         docCode,
-        heightPx: 30,
-        moduleWidth: 1.15,
+        heightPx: 34,
+        moduleWidth: 1.25,
       );
-      final qr = DocumentBarcodeHelper.documentQrBadgeSvg(
+      final qrSvg = DocumentBarcodeHelper.documentQrBadgeSvg(
         'FULLTEK|TICKET|$docCode',
-        sizePx: 96,
+        sizePx: 116,
       );
+      final barDataUri =
+          'data:image/svg+xml;base64,${base64Encode(utf8.encode(barSvg))}';
+      final qrDataUri =
+          'data:image/svg+xml;base64,${base64Encode(utf8.encode(qrSvg))}';
       barcodeBlock =
           '<div class="qr-bar-wrap">'
-          '<div class="bar-box">$bar</div>'
-          '<div class="qr-box">$qr</div>'
+          '<div class="bar-box"><img src="$barDataUri" alt="Barcode $docCode" style="max-width:68mm;height:auto;"/></div>'
+          '<div class="qr-box"><img src="$qrDataUri" alt="QR $docCode" width="116" height="116" style="width:30mm;height:30mm;image-rendering:pixelated;"/></div>'
           '<div class="qr-cap">QR Ticket · $docCode</div>'
           '</div>';
     }
