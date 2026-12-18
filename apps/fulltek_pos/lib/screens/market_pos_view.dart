@@ -1979,13 +1979,59 @@ class _MarketPosViewState extends State<MarketPosView> {
           );
         }).toList(),
       );
+      final receiptText = ReceiptFormatter.formatMarketReceipt80mm(
+        ticketNumber: ticketNo,
+        storeName: store.tenantName,
+        address: store.storeAddress,
+        phone: store.storePhone,
+        nif: store.storeNif,
+        rc: store.storeRc,
+        cashierName:
+            '${store.currentStaff?.name ?? 'Caisse'} · ${_mkt.activeTerminal.code}',
+        footer: store.receiptFooter,
+        lines: _cart.map((l) {
+          final b = l.displayBreakdown(forTicket: true);
+          return (
+            qtyLabel: b.qtyLabel,
+            designation: b.designation,
+            totalMru: l.lineTotalTtc * discountFactor * ratio,
+          );
+        }).toList(),
+        totalHt: finalChargedMru,
+        totalVat: 0,
+        netTotal: finalChargedMru,
+        discountPercent: _discountPercent,
+        discountMru: (_netTotal - finalChargedMru).clamp(0.0, 1e12),
+        paymentMethodLabel: 'Compte $methodLabel',
+        showTva: store.tvaEnabled,
+      );
       setState(() {
+        _lastReceiptText = receiptText;
+        _lastReceiptNumber = ticketNo;
         _cart.clear();
         _resumedParkedTicketId = null;
         _selectedLineId = null;
         _discountPercent = 0;
         _tenderedCashMru = 0;
       });
+      if (!store.receiptTicketOff) {
+        Future.microtask(() async {
+          final bridgeErr = await store.sendDirectPrintJob(
+            stationKey: 'CAISSE',
+            text: receiptText,
+            openDrawerOverride: false,
+          );
+          if (bridgeErr != null) {
+            printThermal80mm(
+              'Ticket $ticketNo',
+              receiptText,
+              logoDataUrl: store.receiptLogoDataUrl,
+              logoPosition: store.receiptLogoPosition,
+              includeBarcodeQr: _mkt.printBarcodeQrOnThermalTicket,
+            );
+          }
+        });
+      }
     }
 
     await showDialog<void>(
@@ -7965,6 +8011,46 @@ class _MarketPosViewState extends State<MarketPosView> {
               }
               if (!ctx.mounted) return;
               Navigator.of(ctx).pop();
+              final now = DateTime.now();
+              String two(int n) => n.toString().padLeft(2, '0');
+              final refNo = 'DEP-${now.millisecondsSinceEpoch % 100000}';
+              final dtStr =
+                  '${two(now.day)}/${two(now.month)}/${now.year} ${two(now.hour)}:${two(now.minute)}';
+              final expTicket = StringBuffer()
+                ..writeln('====================================')
+                ..writeln(store.tenantName.toUpperCase())
+                ..writeln('BON DE DEPENSE CAISSE')
+                ..writeln('------------------------------------')
+                ..writeln('Ref    : $refNo')
+                ..writeln('Date   : $dtStr')
+                ..writeln(
+                    'Caiss. : ${store.currentStaff?.name ?? 'Caisse'} (${_mkt.activeTerminal.code})')
+                ..writeln('------------------------------------')
+                ..writeln('Nature : $expenseCategory')
+                ..writeln('Motif  : $lbl')
+                ..writeln('Mode   : $payMethod')
+                ..writeln('TOTAL  : ${amt.toStringAsFixed(0)} MRU')
+                ..writeln('------------------------------------')
+                ..writeln('Signature : ________________________');
+              final expTxt = expTicket.toString();
+              final isCashExp = payMethod.toLowerCase().contains('esp') ||
+                  payMethod.toLowerCase().contains('cash');
+              Future.microtask(() async {
+                final bErr = await store.sendDirectPrintJob(
+                  stationKey: 'CAISSE',
+                  text: expTxt,
+                  openDrawerOverride: isCashExp ? true : false,
+                );
+                if (bErr != null) {
+                  printThermal80mm(
+                    'Depense $refNo',
+                    expTxt,
+                    logoDataUrl: store.receiptLogoDataUrl,
+                    logoPosition: store.receiptLogoPosition,
+                    includeBarcodeQr: _mkt.printBarcodeQrOnThermalTicket,
+                  );
+                }
+              });
               _toast(
                 '✅ Dépense Caisse enregistrée : $lbl (-${amt.toStringAsFixed(0)} MRU · $payMethod)',
               );
