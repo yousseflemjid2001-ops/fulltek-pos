@@ -122,7 +122,10 @@ class _MarketFinancialDashboardViewState
   void initState() {
     super.initState();
     _exactDay = widget.store.currentBusinessDate;
-    Future.microtask(() => widget.store.fetchBackOfficeData());
+    Future.microtask(() async {
+      await widget.store.fetchBackOfficeData();
+      await widget.store.fetchMarketCloudState();
+    });
   }
 
   String _fmt(double v) {
@@ -285,8 +288,10 @@ class _MarketFinancialDashboardViewState
         final termTicketCount = <String, int>{};
         final clientCredits = <_ClientCreditRow>[];
         final seenInvoiceDocs = <String>{};
+        final seenOrderTickets = <String>{};
 
         for (final o in orders) {
+          seenOrderTickets.add(o.ticketNumber.trim().toUpperCase());
           final rawCode = o.ticketNumber.contains('-')
               ? o.ticketNumber.split('-').first.trim().toUpperCase()
               : 'C1';
@@ -320,6 +325,50 @@ class _MarketFinancialDashboardViewState
                 ));
               }
             }
+          }
+        }
+
+        // Merge Market Cloud saleRecords from OTHER terminals (e.g., C1 sales viewed from C2!)
+        final missingByTicket = <String, List<dynamic>>{};
+        for (final sr in store.market.saleRecords) {
+          if (!_inPeriod(sr.soldAt)) continue;
+          final tKey = sr.ticketNumber.trim().toUpperCase();
+          if (seenOrderTickets.contains(tKey)) continue;
+          missingByTicket.putIfAbsent(tKey, () => []).add(sr);
+        }
+        for (final entry in missingByTicket.entries) {
+          final lines = entry.value;
+          if (lines.isEmpty) continue;
+          final first = lines.first;
+          final rawTerm = '${first.terminalCode}'.trim().toUpperCase();
+          final code = rawTerm.isEmpty ? 'C1' : rawTerm;
+          final isBoCode =
+              code == 'FAC' || code == 'BL' || code == 'BO' || code == 'BACK-OFFICE';
+          final normCode = isBoCode ? 'BACK-OFFICE' : code;
+          termTicketCount[normCode] = (termTicketCount[normCode] ?? 0) + 1;
+          final row = termMap.putIfAbsent(
+            normCode,
+            () => _TerminalRow(
+              label: isBoCode
+                  ? '🏢 Back-Office (Gros / B2B)'
+                  : '🖥️ Caisse $normCode',
+              count: 0,
+              isBackOffice: isBoCode,
+            ),
+          );
+          final ticketSum = lines.fold<double>(
+            0.0,
+            (s, x) => s + ((x.lineTotalTtcMru as num).toDouble()),
+          );
+          final ch = _channelKeyFromString('${first.paymentMethod}');
+          _addToRow(row, ch, ticketSum);
+          if (ch == 'credit' && ticketSum > 0) {
+            clientCredits.add(_ClientCreditRow(
+              clientName: '${first.paymentMethod}',
+              docRef: '${first.ticketNumber}',
+              source: isBoCode ? 'Back-Office' : 'Caisse $normCode',
+              amountMru: ticketSum,
+            ));
           }
         }
 
@@ -405,7 +454,7 @@ class _MarketFinancialDashboardViewState
             totBimbankSales;
         final totCaGlobal = totCollectedSales + totCreditSales;
 
-        // ── 2. RECOUVREMENTS CLIENTS (411 / KARNI) — DÉTAIL CLIENT PAR CLIENT ──
+        // ── 2. RECOUVREMENTS CLIENTS (411 / KARNI) — MÊME SOURCE QUE GRAND LIVRE & COMPTA ──
         final recoveries = <_RecoveryRow>[];
         double recCash = 0,
             recBankily = 0,
@@ -413,11 +462,52 @@ class _MarketFinancialDashboardViewState
             recMasrivi = 0,
             recBimbank = 0;
 
+        void addRecoveryChannel(String method, double paid) {
+          switch (_channelKeyFromString(method)) {
+            case 'bankily':
+              recBankily += paid;
+              break;
+            case 'sedad':
+              recSedad += paid;
+              break;
+            case 'masrivi':
+              recMasrivi += paid;
+              break;
+            case 'bimbank':
+              recBimbank += paid;
+              break;
+            default:
+              recCash += paid;
+              break;
+          }
+        }
+
+        final seenClientSettlementKeys = <String>{};
+        for (final s in store.thirdPartySettlements) {
+          if (s.tierType == 'CLIENT_411' &&
+              s.amountMru > 0 &&
+              _inPeriod(s.createdAt)) {
+            final key =
+                '${s.tierName.toLowerCase()}|${s.amountMru.round()}|${s.createdAt.day}';
+            seenClientSettlementKeys.add(key);
+            recoveries.add(_RecoveryRow(
+              clientName: s.tierName,
+              method: s.paymentMethod.isEmpty ? 'Espèces' : s.paymentMethod,
+              reference:
+                  '${s.source}${s.note.isNotEmpty ? ' · ${s.note}' : ''}',
+              amountMru: s.amountMru,
+            ));
+            addRecoveryChannel(s.paymentMethod, s.amountMru);
+          }
+        }
         for (final ev in store.syncQueue) {
           if (ev.entityType == 'karni' && _inPeriod(ev.createdAt)) {
             final paid = ((ev.payload['paid_mru'] ?? 0) as num).toDouble();
             if (paid > 0) {
               final cname = '${ev.payload['customer_name'] ?? 'Client 411'}';
+              final key =
+                  '${cname.toLowerCase()}|${paid.round()}|${ev.createdAt.day}';
+              if (seenClientSettlementKeys.contains(key)) continue;
               final method = '${ev.payload['pay_method'] ?? 'Espèces'}';
               recoveries.add(_RecoveryRow(
                 clientName: cname,
@@ -425,23 +515,7 @@ class _MarketFinancialDashboardViewState
                 reference: ev.summary,
                 amountMru: paid,
               ));
-              switch (_channelKeyFromString(method)) {
-                case 'bankily':
-                  recBankily += paid;
-                  break;
-                case 'sedad':
-                  recSedad += paid;
-                  break;
-                case 'masrivi':
-                  recMasrivi += paid;
-                  break;
-                case 'bimbank':
-                  recBimbank += paid;
-                  break;
-                default:
-                  recCash += paid;
-                  break;
-              }
+              addRecoveryChannel(method, paid);
             }
           }
         }
@@ -549,6 +623,36 @@ class _MarketFinancialDashboardViewState
                   supCash += paidNow;
                   break;
               }
+            }
+          }
+        }
+        // Also include direct Supplier Settlements from Compta / Caisse (thirdPartySettlements)
+        for (final s in store.thirdPartySettlements) {
+          if (s.tierType != 'CLIENT_411' &&
+              s.amountMru > 0 &&
+              _inPeriod(s.createdAt)) {
+            supplierPayouts.add(_SupplierPayoutRow(
+              supplierName: s.tierName,
+              method: s.paymentMethod.isEmpty ? 'Espèces' : s.paymentMethod,
+              docRef: '${s.source}${s.note.isNotEmpty ? ' · ${s.note}' : ''}',
+              paidMru: s.amountMru,
+            ));
+            switch (_channelKeyFromString(s.paymentMethod)) {
+              case 'bankily':
+                supBankily += s.amountMru;
+                break;
+              case 'sedad':
+                supSedad += s.amountMru;
+                break;
+              case 'masrivi':
+                supMasrivi += s.amountMru;
+                break;
+              case 'bimbank':
+                supBimbank += s.amountMru;
+                break;
+              default:
+                supCash += s.amountMru;
+                break;
             }
           }
         }
@@ -767,6 +871,25 @@ $termLinesWa
                           ),
                         ),
                         const SizedBox(width: 6),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0284C7),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                          ),
+                          onPressed: () async {
+                            _toast('🔄 Synchronisation Multi-Caisses en cours…');
+                            await store.fetchBackOfficeData();
+                            await store.fetchMarketCloudState();
+                            await store.syncAllForNewPcFromCloud();
+                            if (mounted) setState(() {});
+                            _toast('✅ Données C1/C2/Back-Office synchronisées !');
+                          },
+                          icon: const Icon(Icons.sync_rounded, size: 16),
+                          label: const Text('Sync Multi-Caisses',
+                              style: TextStyle(fontSize: 12)),
+                        ),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF15803D),
