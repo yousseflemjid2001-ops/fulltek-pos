@@ -28,6 +28,7 @@ import 'delivery_drivers_view.dart';
 import 'general_settings_hub_view.dart';
 import 'market_ai_studio_view.dart';
 import 'market_catalog_view.dart';
+import 'market_financial_dashboard_view.dart';
 import 'menu_stock_view.dart';
 import 'multi_depot_panel.dart';
 import 'owner_dashboard_view.dart';
@@ -262,10 +263,14 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           (
             id: 'dashboard',
             categoryKey: 'pilotage',
-            label: tr('Tableau de Bord', 'لوحة القيادة', 'Dashboard'),
+            label: isMarketMode
+                ? tr('Tableau de Bord Financier', 'لوحة القيادة المالية', 'Financial Dashboard')
+                : tr('Tableau de Bord', 'لوحة القيادة', 'Dashboard'),
             icon: Icons.dashboard_rounded,
             permission: PosPermission.boDashboard,
-            view: OwnerDashboardView(store: store),
+            view: isMarketMode
+                ? MarketFinancialDashboardView(store: store)
+                : OwnerDashboardView(store: store),
           ),
           (
             id: 'reports_audit',
