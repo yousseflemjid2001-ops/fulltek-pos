@@ -80,6 +80,7 @@ class ReceiptFormatter {
     List<({String label, double amountMru, String? reference})>? splitPayments,
     double tenderedMru = 0.0,
     double changeDueMru = 0.0,
+    bool showTva = false,
   }) {
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
@@ -147,11 +148,13 @@ class ReceiptFormatter {
         '-${formatMru(discountMru)}',
       ));
     }
-    buf.writeln(_padRow('Total HT', formatMru(totalHt)));
-    buf.writeln(_padRow('TVA (16%)', formatMru(totalVat)));
+    if (showTva && totalVat > 0.01) {
+      buf.writeln(_padRow('Total HT', formatMru(totalHt)));
+      buf.writeln(_padRow('TVA (16%)', formatMru(totalVat)));
+    }
     buf.writeln(_line('='));
     buf.writeln(_padRow('NET A PAYER', formatMru(netTotal)));
-    buf.writeln(_line('='));
+    buf.writeln(_line('-'));
 
     if (splitPayments != null && splitPayments.isNotEmpty) {
       buf.writeln(_center('DETAIL MULTI-REGLEMENT'));
@@ -175,7 +178,6 @@ class ReceiptFormatter {
     for (final l in _wrapLines(cleanFooter, indent: '')) {
       buf.writeln(_center(l));
     }
-    buf.writeln(_line('='));
     return buf.toString();
   }
 

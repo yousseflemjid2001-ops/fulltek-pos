@@ -3861,6 +3861,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       splitPayments: splitPayments,
       tenderedMru: tendered,
       changeDueMru: changeDue,
+      showTva: widget.store.tvaEnabled,
     );
 
     setState(() {

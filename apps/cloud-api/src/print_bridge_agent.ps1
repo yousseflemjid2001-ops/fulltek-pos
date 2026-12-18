@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.5.0-barcode-qr-lan-relay'
+$Version = '2.5.1-compact-qr-lan-relay'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -324,8 +324,8 @@ function Build-EscPosBytes {
       $feed = [byte[]]@(0x0A, 0x0A, 0x0A)
       $ms.Write($feed, 0, $feed.Length)
     } else {
-      # ESC @ (Init) + GS L 28 0 (3.5mm left margin to center 36-col ticket on 80mm roll) + ESC t 19 (CP858) + ESC M 0 (Font A 12x24) + ESC 3 22 (tight eco-paper spacing)
-      $init = [byte[]]@(0x1B, 0x40, 0x1D, 0x4C, 0x1C, 0x00, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x16)
+      # ESC @ (Init) + GS L 28 0 + ESC t 19 (CP858) + ESC M 0 (Font A) + ESC 3 18 (ultra-compact tight line spacing)
+      $init = [byte[]]@(0x1B, 0x40, 0x1D, 0x4C, 0x1C, 0x00, 0x1B, 0x74, 0x13, 0x1B, 0x4D, 0x00, 0x1B, 0x33, 0x12)
       $ms.Write($init, 0, $init.Length)
 
       # Crisp Bold ON (ESC E 1) for readability, double-height ONLY on TOTAL/NET A PAYER to stay ultra-compact
@@ -359,28 +359,28 @@ function Build-EscPosBytes {
       $rawCode = if ($m.Success) { $m.Value } else { 'FT-TICKET' }
       $docCode = $rawCode.Replace('#', 'T-').ToUpper()
 
-      # Center + Code-128B (GS k 73)
+      # Center + Compact Code-128B (GS k 73, height 34 dots)
       $code128Payload = [System.Text.Encoding]::ASCII.GetBytes("{B$docCode")
       $barHdr = [byte[]]@(
         0x1B, 0x61, 0x01, # ESC a 1 : Center
         0x1D, 0x48, 0x02, # GS H 2 : HRI below
-        0x1D, 0x68, 0x34, # GS h 52 : Height
+        0x1D, 0x68, 0x22, # GS h 34 : Compact Height
         0x1D, 0x77, 0x02, # GS w 2 : Module width
         0x1D, 0x6B, 0x49, [byte]$code128Payload.Length
       )
       $ms.Write($barHdr, 0, $barHdr.Length)
       $ms.Write($code128Payload, 0, $code128Payload.Length)
-      $lf = [byte[]]@(0x0A, 0x0A)
+      $lf = [byte[]]@(0x0A)
       $ms.Write($lf, 0, $lf.Length)
 
-      # Native ESC/POS QR Code (Model 2, module size 6, EC Level M)
+      # Compact Native ESC/POS QR Code (Model 2, module size 4, EC Level M)
       $qrBytes = [System.Text.Encoding]::UTF8.GetBytes("FULLTEK|TICKET|$docCode")
       $qrLen = $qrBytes.Length + 3
       $pL = [byte]($qrLen -band 0xFF)
       $pH = [byte](($qrLen -shr 8) -band 0xFF)
       $qrHdr = [byte[]]@(
         0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00,
-        0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x06,
+        0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x04,
         0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31,
         0x1D, 0x28, 0x6B, $pL, $pH, 0x31, 0x50, 0x30
       )
@@ -388,7 +388,7 @@ function Build-EscPosBytes {
       $ms.Write($qrBytes, 0, $qrBytes.Length)
       $qrPrint = [byte[]]@(
         0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30,
-        0x0A, 0x0A, 0x0A,
+        0x0A, 0x0A,
         0x1B, 0x61, 0x00 # Left align
       )
       $ms.Write($qrPrint, 0, $qrPrint.Length)

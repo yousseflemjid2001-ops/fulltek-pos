@@ -39,12 +39,12 @@ bool platformPrint80mm(
       final docCode = rawCode.replaceAll('#', 'T-').toUpperCase();
       final barSvg = DocumentBarcodeHelper.code128Svg(
         docCode,
-        heightPx: 34,
-        moduleWidth: 1.25,
+        heightPx: 26,
+        moduleWidth: 1.05,
       );
       final qrSvg = DocumentBarcodeHelper.documentQrBadgeSvg(
         'FULLTEK|TICKET|$docCode',
-        sizePx: 116,
+        sizePx: 66,
       );
       final barDataUri =
           'data:image/svg+xml;base64,${base64Encode(utf8.encode(barSvg))}';
@@ -52,9 +52,8 @@ bool platformPrint80mm(
           'data:image/svg+xml;base64,${base64Encode(utf8.encode(qrSvg))}';
       barcodeBlock =
           '<div class="qr-bar-wrap">'
-          '<div class="bar-box"><img src="$barDataUri" alt="Barcode $docCode" style="max-width:68mm;height:auto;"/></div>'
-          '<div class="qr-box"><img src="$qrDataUri" alt="QR $docCode" width="116" height="116" style="width:30mm;height:30mm;image-rendering:pixelated;"/></div>'
-          '<div class="qr-cap">QR Ticket · $docCode</div>'
+          '<div class="bar-box"><img src="$barDataUri" alt="Barcode $docCode" style="max-width:48mm;height:auto;"/></div>'
+          '<div class="qr-box"><img src="$qrDataUri" alt="QR $docCode" width="66" height="66" style="width:18mm;height:18mm;image-rendering:pixelated;"/></div>'
           '</div>';
     }
     final docHtml = '''
@@ -96,23 +95,20 @@ bool platformPrint80mm(
     margin: 0;
   }
   .qr-bar-wrap {
-    margin-top: 8px;
-    padding-top: 6px;
+    margin-top: 5px;
+    padding-top: 4px;
     border-top: 1px dashed #000;
-    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
   }
-  .bar-box svg, .qr-box svg {
-    display: inline-block;
-    max-width: 100%;
-    height: auto;
+  .bar-box {
+    flex: 1;
+    text-align: left;
   }
   .qr-box {
-    margin-top: 6px;
-  }
-  .qr-cap {
-    font-size: 9.5px;
-    font-weight: 700;
-    margin-top: 2px;
+    flex-shrink: 0;
   }
   @media print {
     .no-print { display: none; }
