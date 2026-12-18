@@ -636,30 +636,61 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
                     color: p.success,
                     p: p,
                   ),
-                  _modernKpiCard(
-                    title: 'Marge Brute & Food Cost',
-                    value: '${store.grossMarginPercent.toStringAsFixed(1)} %',
-                    subtitle:
-                        'Food Cost : ${store.foodCostPercent.toStringAsFixed(1)}% (${_fmtMru(store.todayFoodCostMru)})',
-                    badge: store.foodCostPercent <= 35
-                        ? 'Optimal'
-                        : (store.foodCostPercent <= 45 ? 'À surveiller' : 'Élevé'),
-                    icon: Icons.pie_chart_rounded,
-                    color: fcColor,
-                    p: p,
-                  ),
-                  _modernKpiCard(
-                    title: 'Occupation Salle (En cours)',
-                    value: '$occupiedTables / $totalTables tables',
-                    subtitle:
-                        'Encours non encaissé : ${_fmtMru(openOrdersValue)}',
-                    badge: totalTables > 0
-                        ? '${((occupiedTables / totalTables) * 100).round()} %'
-                        : '0 %',
-                    icon: Icons.table_restaurant_rounded,
-                    color: p.warning,
-                    p: p,
-                  ),
+                  if (store.tenantModule.toLowerCase() == 'market') ...[
+                    _modernKpiCard(
+                      title: 'Marge Brute & Coût PMP',
+                      value: '${store.grossMarginPercent.toStringAsFixed(1)} %',
+                      subtitle:
+                          'Coût d\'achat PMP : ${_fmtMru(store.todayFoodCostMru)}',
+                      badge: store.grossMarginPercent >= 15
+                          ? 'Rentable'
+                          : 'À surveiller',
+                      icon: Icons.pie_chart_rounded,
+                      color: fcColor,
+                      p: p,
+                    ),
+                    _modernKpiCard(
+                      title: 'Catalogue & Alertes Stock',
+                      value: '${store.market.articles.length} articles',
+                      subtitle:
+                          'Ruptures / bas : ${store.market.articles.where((a) => a.trackStock && a.currentStockBaseUnit <= a.minStockAlert).length} · Lots suivis : ${store.market.lots.length}',
+                      badge: store.market.articles.any((a) =>
+                              a.trackStock &&
+                              a.currentStockBaseUnit <= a.minStockAlert)
+                          ? 'Réassort'
+                          : 'Stock OK',
+                      icon: Icons.inventory_2_rounded,
+                      color: p.warning,
+                      p: p,
+                    ),
+                  ] else ...[
+                    _modernKpiCard(
+                      title: 'Marge Brute & Food Cost',
+                      value: '${store.grossMarginPercent.toStringAsFixed(1)} %',
+                      subtitle:
+                          'Food Cost : ${store.foodCostPercent.toStringAsFixed(1)}% (${_fmtMru(store.todayFoodCostMru)})',
+                      badge: store.foodCostPercent <= 35
+                          ? 'Optimal'
+                          : (store.foodCostPercent <= 45
+                              ? 'À surveiller'
+                              : 'Élevé'),
+                      icon: Icons.pie_chart_rounded,
+                      color: fcColor,
+                      p: p,
+                    ),
+                    _modernKpiCard(
+                      title: 'Occupation Salle (En cours)',
+                      value: '$occupiedTables / $totalTables tables',
+                      subtitle:
+                          'Encours non encaissé : ${_fmtMru(openOrdersValue)}',
+                      badge: totalTables > 0
+                          ? '${((occupiedTables / totalTables) * 100).round()} %'
+                          : '0 %',
+                      icon: Icons.table_restaurant_rounded,
+                      color: p.warning,
+                      p: p,
+                    ),
+                  ],
                   _modernKpiCard(
                     title: 'Annulations, Retours & Offerts',
                     value: _fmtMru(voidsTotalMru),

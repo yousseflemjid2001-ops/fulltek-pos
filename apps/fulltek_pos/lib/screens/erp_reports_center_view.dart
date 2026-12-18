@@ -164,6 +164,39 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
     final rayonNames = {for (final t in mkt.taxonomy) t.id: t.nameFr};
     final catNames = {for (final c in store.categories) c.id: c.nameFr};
     final articleById = {for (final a in mkt.articles) a.id: a};
+    final articleByName = {
+      for (final a in mkt.articles) a.nameFr.trim().toLowerCase(): a,
+    };
+    final menuByName = {
+      for (final m in store.menuItems) m.nameFr.trim().toLowerCase(): m,
+    };
+
+    String resolveFamily({
+      String? articleId,
+      String? rayonId,
+      required String label,
+    }) {
+      final cleanLabel = label.trim().toLowerCase();
+      final art = (articleId != null ? articleById[articleId] : null) ??
+          articleByName[cleanLabel];
+      if (art != null) {
+        final famName =
+            art.familleId != null ? rayonNames[art.familleId!] : null;
+        if (famName != null && famName.trim().isNotEmpty) return famName.trim();
+        final rayName = art.rayonId != null ? rayonNames[art.rayonId!] : null;
+        if (rayName != null && rayName.trim().isNotEmpty) return rayName.trim();
+      }
+      if (rayonId != null) {
+        final rName = rayonNames[rayonId];
+        if (rName != null && rName.trim().isNotEmpty) return rName.trim();
+      }
+      final menu = menuByName[cleanLabel];
+      if (menu != null) {
+        final cName = catNames[menu.categoryId];
+        if (cName != null && cName.trim().isNotEmpty) return cName.trim();
+      }
+      return 'Non classé (Sans famille)';
+    }
 
     // Unified sales line iterator (Market saleRecords + Resto completedOrders + B2B invoices)
     final unifiedLines = <({
@@ -194,7 +227,11 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
 
     if (mktSales.isNotEmpty) {
       for (final r in mktSales) {
-        final fam = rayonNames[r.rayonId ?? ''] ?? 'Rayon Général';
+        final fam = resolveFamily(
+          articleId: r.articleId,
+          rayonId: r.rayonId,
+          label: r.articleName,
+        );
         final cInfo = clientByOrderTicket[r.ticketNumber];
         final cName = cInfo?.name ??
             (r.paymentMethod.contains('Compte Client')
@@ -248,15 +285,16 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
       final cname =
           inv.clientName.trim().isEmpty ? 'Client B2B' : inv.clientName.trim();
       for (final l in inv.items) {
+        final matchedArt = articleByName[l.label.trim().toLowerCase()];
         unifiedLines.add((
-          family: 'Facturation B2B / Gros',
+          family: resolveFamily(label: l.label),
           article: l.label,
           client: cname,
           clientGroup: 'Clients B2B / Gros (411)',
           terminal: 'BACK-OFFICE',
           qty: l.qty,
           caMru: l.lineTotalMru,
-          costMru: 0,
+          costMru: matchedArt != null ? matchedArt.pmpCostMru * l.qty : 0,
           date: dt,
         ));
       }

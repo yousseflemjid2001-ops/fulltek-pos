@@ -39,15 +39,19 @@ bool platformPrint80mm(
       final docCode = rawCode.replaceAll('#', 'T-').toUpperCase();
       final bar = DocumentBarcodeHelper.code128Svg(
         docCode,
-        heightPx: 26,
-        moduleWidth: 1.05,
+        heightPx: 30,
+        moduleWidth: 1.15,
       );
       final qr = DocumentBarcodeHelper.documentQrBadgeSvg(
         'FULLTEK|TICKET|$docCode',
-        sizePx: 40,
+        sizePx: 96,
       );
       barcodeBlock =
-          '<div style="margin-top:6px;padding-top:5px;border-top:1px dashed #000;display:flex;align-items:center;justify-content:space-between;gap:6px;"><div style="flex:1;overflow:hidden;">$bar</div>$qr</div>';
+          '<div class="qr-bar-wrap">'
+          '<div class="bar-box">$bar</div>'
+          '<div class="qr-box">$qr</div>'
+          '<div class="qr-cap">QR Ticket · $docCode</div>'
+          '</div>';
     }
     final docHtml = '''
 <!DOCTYPE html>
@@ -87,12 +91,31 @@ bool platformPrint80mm(
     word-break: break-word;
     margin: 0;
   }
+  .qr-bar-wrap {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px dashed #000;
+    text-align: center;
+  }
+  .bar-box svg, .qr-box svg {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+  }
+  .qr-box {
+    margin-top: 6px;
+  }
+  .qr-cap {
+    font-size: 9.5px;
+    font-weight: 700;
+    margin-top: 2px;
+  }
   @media print {
     .no-print { display: none; }
   }
 </style>
 </head>
-<body onload="window.focus(); window.print();">
+<body onload="setTimeout(function(){ window.focus(); window.print(); }, 180);">
   $logoBlock
   <pre>$escapedBody</pre>
   $barcodeBlock

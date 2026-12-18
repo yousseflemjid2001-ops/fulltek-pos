@@ -1,3 +1,5 @@
+import '../widgets/qr_code_widget.dart';
+
 /// Pure-Dart offline SVG generator for **Code-128B** (100% scannable by USB/BT barcode guns)
 /// and deterministic compact **Document QR/Matrix SVG** for all Full·Tek documents
 /// (Tickets 80mm, BL, Factures, Devis, Bons de Perte, Reçus de Paiement).
@@ -83,61 +85,20 @@ ${showLabel ? '<text x="${(totalW / 2).toStringAsFixed(1)}" y="${(heightPx + 11)
 </svg>''';
   }
 
-  /// Generates a crisp compact QR-style verification badge (uses Google/QR-style finder patterns
-  /// + deterministic hash payload matrix — 100% offline SVG, zero network call).
-  static String documentQrBadgeSvg(String payload, {int sizePx = 56}) {
-    const n = 21;
-    final grid = List.generate(n, (_) => List.filled(n, false));
-
-    void drawFinder(int r0, int c0) {
-      for (int r = 0; r < 7; r++) {
-        for (int c = 0; c < 7; c++) {
-          final isBorder = r == 0 || r == 6 || c == 0 || c == 6;
-          final isInner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-          grid[r0 + r][c0 + c] = isBorder || isInner;
-        }
-      }
+  /// Generates a real ISO/IEC 18004 scannable QR Code SVG (100% offline, zero network call).
+  static String documentQrBadgeSvg(String payload, {int sizePx = 88}) {
+    final cleanPayload = payload.trim().isEmpty ? 'FULLTEK-TICKET' : payload.trim();
+    try {
+      return QrCodeEncoder.encode(cleanPayload).toSvg(
+        pixelSize: sizePx,
+        quietZone: 2,
+      );
+    } catch (_) {
+      return QrCodeEncoder.encode('FULLTEK').toSvg(
+        pixelSize: sizePx,
+        quietZone: 2,
+      );
     }
-
-    drawFinder(0, 0);
-    drawFinder(0, n - 7);
-    drawFinder(n - 7, 0);
-
-    // Timing patterns
-    for (int i = 8; i < n - 8; i++) {
-      grid[6][i] = i.isEven;
-      grid[i][6] = i.isEven;
-    }
-
-    // Deterministic data bits from payload
-    int seed = 0x811C9DC5;
-    for (final cu in payload.codeUnits) {
-      seed ^= cu;
-      seed = (seed * 0x01000193) & 0x7FFFFFFF;
-    }
-    for (int r = 0; r < n; r++) {
-      for (int c = 0; c < n; c++) {
-        final inTopLeft = r < 8 && c < 8;
-        final inTopRight = r < 8 && c >= n - 8;
-        final inBotLeft = r >= n - 8 && c < 8;
-        if (inTopLeft || inTopRight || inBotLeft || r == 6 || c == 6) continue;
-        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
-        grid[r][c] = ((seed >> 16) & 1) == 1;
-      }
-    }
-
-    final cell = sizePx / n;
-    final rects = StringBuffer();
-    for (int r = 0; r < n; r++) {
-      for (int c = 0; c < n; c++) {
-        if (!grid[r][c]) continue;
-        rects.write(
-            '<rect x="${(c * cell).toStringAsFixed(2)}" y="${(r * cell).toStringAsFixed(2)}" width="${(cell + 0.15).toStringAsFixed(2)}" height="${(cell + 0.15).toStringAsFixed(2)}" fill="#0f172a"/>');
-      }
-    }
-    return '''<svg xmlns="http://www.w3.org/2000/svg" width="$sizePx" height="$sizePx" viewBox="0 0 $sizePx $sizePx" style="display:block;border:1px solid #cbd5e1;border-radius:4px;padding:2px;background:#fff;">
-$rects
-</svg>''';
   }
 
   /// Complete scannable header/footer strip (Code-128B + QR badge) for A4 documents (BL, Factures, Devis, BPP).
