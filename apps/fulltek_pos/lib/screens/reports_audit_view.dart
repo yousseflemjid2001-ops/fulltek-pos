@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/receipt_formatter.dart';
@@ -556,6 +557,81 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
         store.waitingOrders.where((o) => !o.isTraining).toList();
     final closedOrders =
         store.completedOrders.where((o) => !o.isTraining).toList();
+
+    // In Market mode, also include any ticket from store.market.saleRecords
+    // (e.g. synced from another terminal or retained after a Z closure) that is
+    // not already present in store.completedOrders so Aperçu Ventes always
+    // matches Tableau de Bord Financier and Rapports ERP Complets (24).
+    final isMarket = store.tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    if (isMarket && store.market.saleRecords.isNotEmpty) {
+      final existingTickets = closedOrders
+          .map((o) => o.ticketNumber.trim().toUpperCase())
+          .toSet();
+      final grouped = <String, List<MarketSaleLineRecord>>{};
+      for (final r in store.market.saleRecords) {
+        final tk = r.ticketNumber.trim().toUpperCase();
+        if (tk.isEmpty || existingTickets.contains(tk)) continue;
+        grouped.putIfAbsent(tk, () => <MarketSaleLineRecord>[]).add(r);
+      }
+      for (final entry in grouped.entries) {
+        final lines = entry.value;
+        if (lines.isEmpty) continue;
+        final first = lines.first;
+        final ticketTotal =
+            lines.fold<double>(0.0, (s, r) => s + r.lineTotalTtcMru);
+        final orderItems = <OrderItem>[];
+        for (int i = 0; i < lines.length; i++) {
+          final r = lines[i];
+          final qtyLabel = r.qtySold % 1 == 0
+              ? r.qtySold.toInt().toString()
+              : r.qtySold.toStringAsFixed(2);
+          orderItems.add(
+            OrderItem(
+              lineId: 'mkt-sr-${r.id}-$i',
+              item: MenuItem(
+                id: r.articleId,
+                categoryId: r.rayonId ?? 'market',
+                sku: r.sku,
+                nameFr: '$qtyLabel × ${r.articleName}',
+                nameAr: r.articleName,
+                nameEn: r.articleName,
+                priceMru: r.lineTotalTtcMru,
+                kitchenStation: 'MARKET',
+                available: true,
+                icon: '🛒',
+              ),
+              quantity: 1,
+            ),
+          );
+        }
+        closedOrders.add(
+          PosOrder(
+            id: 'mkt-syn-${entry.key}',
+            ticketNumber: first.ticketNumber,
+            staffName: first.terminalCode.isNotEmpty
+                ? 'Caisse ${first.terminalCode}'
+                : 'Caisse Market',
+            cashierName: first.terminalCode.isNotEmpty
+                ? 'Caisse ${first.terminalCode}'
+                : 'Caisse Market',
+            items: orderItems,
+            payments: [
+              PaymentEntry(
+                method: PaymentMethod.fromString(first.paymentMethod),
+                amountMru: ticketTotal,
+              ),
+            ],
+            status: 'paid',
+            createdAt: first.soldAt,
+            paidAt: first.soldAt,
+            serviceMode: ServiceMode.takeaway,
+          ),
+        );
+      }
+      closedOrders.sort((a, b) =>
+          (b.paidAt ?? b.createdAt).compareTo(a.paidAt ?? a.createdAt));
+    }
 
     final combined = <({PosOrder order, bool isOpen})>[
       if (_salesStatusFilter != 'closed')

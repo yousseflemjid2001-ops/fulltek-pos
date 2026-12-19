@@ -1244,9 +1244,8 @@ class MarketStore extends ChangeNotifier {
     if (RegExp(r'^2[0-9]\d{11}$').hasMatch(input)) {
       final prefix = int.parse(input.substring(0, 2));
       final plu5 = input.substring(2, 7);
-      final plu4 = input.substring(2, 6);
       final val5 = int.tryParse(input.substring(7, 12)) ?? 0;
-      final art = findByPlu(plu5) ?? findByPlu(plu4);
+      final art = findByPlu(plu5);
       if (art != null) {
         if (prefix <= 25) {
           // Weight-embedded in grams (e.g. 01250 = 1.250 kg)
