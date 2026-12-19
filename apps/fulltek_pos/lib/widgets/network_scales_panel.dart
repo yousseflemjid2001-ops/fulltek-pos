@@ -269,6 +269,8 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                                 value: 'RONGTA', child: Text('Rongta')),
                             DropdownMenuItem(
                                 value: 'ACLAS', child: Text('Aclas')),
+                            DropdownMenuItem(
+                                value: 'SUPREMA', child: Text('Suprema (Divon)')),
                           ],
                           onChanged: (v) {
                             if (v != null) setDlg(() => brand = v);

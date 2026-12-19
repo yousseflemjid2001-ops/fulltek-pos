@@ -476,6 +476,22 @@ $pageCss
         }
         break;
 
+      case 'SUPREMA':
+        // Suprema / Divon ScaleSetup (export.csv format)
+        buf.writeln(
+            'PLU;CODE;DESIGNATION;PRIX;UNITE;PREFIXE;DLC_JOURS');
+        for (int i = 0; i < weighed.length; i++) {
+          final a = weighed[i];
+          final plu = formatPluNumber(a.pluCode, fallbackIndex: i + 1);
+          final unit = a.isWeighed ? 'KG' : 'U';
+          final name = a.shortTicketLabel.trim().isNotEmpty
+              ? a.shortTicketLabel.trim()
+              : a.nameFr.trim();
+          buf.writeln(
+              '$plu;${_escCsv(a.sku)};${_escCsv(name)};${a.retailPriceMru.toStringAsFixed(2)};$unit;$prefix;${a.expiryAlertDays}');
+        }
+        break;
+
       case 'DIBAL':
       default:
         buf.writeln(

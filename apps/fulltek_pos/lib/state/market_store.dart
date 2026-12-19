@@ -48,6 +48,13 @@ class MarketStore extends ChangeNotifier {
   bool enableDimensionCalculator = false;
   bool enableBarcodeDocAccess = true;
   bool printBarcodeQrOnThermalTicket = true;
+  // Paramétrage Ticket Code-Barres Balance (CAB) — 100% configurable (Dibal, Rongta, Aclas, Suprema)
+  String scaleBarcodePrefix = '22'; // ex: 22, 25, 216 (2 ou 3 chiffres)
+  int scaleBarcodePluDigits = 5; // 4 ou 5 caractères pour le PLU
+  int scaleBarcodeValueDigits = 5; // 4, 5 ou 6 caractères pour Poids/Montant
+  bool scaleBarcodeContainsWeight = true; // true = Poids (g), false = Montant
+  bool scaleBarcodeInverseQty = true; // Calculer la Qté à l'inverse (Montant / PU)
+  int scaleBarcodeAmountDecimals = 0; // 0 (MRU entier), 2 ou 3 décimales
   // Branding « 100 % Mon Enseigne » & Expérience Visuelle (Login, QG Back-Office, Vitrine Client)
   String brandedLoginTheme = 'supermarket'; // supermarket | minimarket | restaurant | fastfood | cafe | wholesale
   String brandedLoginTagline = '';
@@ -535,6 +542,30 @@ class MarketStore extends ChangeNotifier {
     enableBarcodeDocAccess = m['enableBarcodeDocAccess'] != false;
     printBarcodeQrOnThermalTicket = m['printBarcodeQrOnThermalTicket'] != false;
     globalThermalBarcodeQrEnabled = printBarcodeQrOnThermalTicket;
+    if (m['scaleBarcodePrefix'] != null &&
+        '${m['scaleBarcodePrefix']}'.trim().isNotEmpty) {
+      scaleBarcodePrefix = '${m['scaleBarcodePrefix']}'
+          .replaceAll(RegExp(r'\D'), '');
+      if (scaleBarcodePrefix.isEmpty) scaleBarcodePrefix = '22';
+    }
+    if (m['scaleBarcodePluDigits'] is num) {
+      scaleBarcodePluDigits =
+          (m['scaleBarcodePluDigits'] as num).toInt().clamp(3, 6);
+    }
+    if (m['scaleBarcodeValueDigits'] is num) {
+      scaleBarcodeValueDigits =
+          (m['scaleBarcodeValueDigits'] as num).toInt().clamp(4, 6);
+    }
+    if (m['scaleBarcodeContainsWeight'] is bool) {
+      scaleBarcodeContainsWeight = m['scaleBarcodeContainsWeight'] as bool;
+    }
+    if (m['scaleBarcodeInverseQty'] is bool) {
+      scaleBarcodeInverseQty = m['scaleBarcodeInverseQty'] as bool;
+    }
+    if (m['scaleBarcodeAmountDecimals'] is num) {
+      scaleBarcodeAmountDecimals =
+          (m['scaleBarcodeAmountDecimals'] as num).toInt().clamp(0, 3);
+    }
     brandedLoginTheme = '${m['brandedLoginTheme'] ?? 'supermarket'}';
     brandedLoginTagline = '${m['brandedLoginTagline'] ?? ''}';
     brandedLoginBgUrl = '${m['brandedLoginBgUrl'] ?? ''}';
@@ -626,6 +657,12 @@ class MarketStore extends ChangeNotifier {
         'enableDimensionCalculator': enableDimensionCalculator,
         'enableBarcodeDocAccess': enableBarcodeDocAccess,
         'printBarcodeQrOnThermalTicket': printBarcodeQrOnThermalTicket,
+        'scaleBarcodePrefix': scaleBarcodePrefix,
+        'scaleBarcodePluDigits': scaleBarcodePluDigits,
+        'scaleBarcodeValueDigits': scaleBarcodeValueDigits,
+        'scaleBarcodeContainsWeight': scaleBarcodeContainsWeight,
+        'scaleBarcodeInverseQty': scaleBarcodeInverseQty,
+        'scaleBarcodeAmountDecimals': scaleBarcodeAmountDecimals,
         'brandedLoginTheme': brandedLoginTheme,
         'brandedLoginTagline': brandedLoginTagline,
         'brandedLoginBgUrl': brandedLoginBgUrl,
@@ -1240,7 +1277,60 @@ class MarketStore extends ChangeNotifier {
       );
     }
 
-    // 2. Check Weighing Scale EAN-13 barcode (13 digits starting with 20..29)
+    // 2A. Check Configured Weighing Scale Barcode (CAB — supports 2- or 3-digit prefix e.g. 22, 25, 216, 4/5-digit PLU, Weight or Amount + Inverse Qty)
+    final cfgPrefix = scaleBarcodePrefix.replaceAll(RegExp(r'\D'), '');
+    if (cfgPrefix.isNotEmpty &&
+        RegExp(r'^\d{12,13}$').hasMatch(input) &&
+        input.startsWith(cfgPrefix)) {
+      final pluStart = cfgPrefix.length;
+      final pluEnd = pluStart + scaleBarcodePluDigits;
+      final valEnd = pluEnd + scaleBarcodeValueDigits;
+      if (valEnd <= input.length) {
+        final rawPlu = input.substring(pluStart, pluEnd);
+        final rawVal = int.tryParse(input.substring(pluEnd, valEnd)) ?? 0;
+        final art = findByPlu(rawPlu);
+        if (art != null) {
+          if (scaleBarcodeContainsWeight) {
+            final weightKg = (rawVal / 1000.0).clamp(0.001, 999.0);
+            return (
+              article: art,
+              packaging: null,
+              qty: weightKg * multiplier,
+              overrideUnitPriceMru: art.retailPriceMru,
+              fromScaleBarcode: true,
+            );
+          } else {
+            final divisor = scaleBarcodeAmountDecimals == 3
+                ? 1000.0
+                : (scaleBarcodeAmountDecimals == 2
+                    ? 100.0
+                    : (scaleBarcodeAmountDecimals == 1 ? 10.0 : 1.0));
+            final embeddedAmount = rawVal / divisor;
+            if (scaleBarcodeInverseQty && art.retailPriceMru > 0) {
+              final calcQty =
+                  (embeddedAmount / art.retailPriceMru).clamp(0.001, 999.0);
+              return (
+                article: art,
+                packaging: null,
+                qty: calcQty * multiplier,
+                overrideUnitPriceMru: art.retailPriceMru,
+                fromScaleBarcode: true,
+              );
+            } else {
+              return (
+                article: art,
+                packaging: null,
+                qty: 1.0 * multiplier,
+                overrideUnitPriceMru: embeddedAmount,
+                fromScaleBarcode: true,
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // 2B. Fallback standard Weighing Scale EAN-13 barcode (13 digits starting with 20..29)
     if (RegExp(r'^2[0-9]\d{11}$').hasMatch(input)) {
       final prefix = int.parse(input.substring(0, 2));
       final plu5 = input.substring(2, 7);
@@ -2198,6 +2288,29 @@ class MarketStore extends ChangeNotifier {
     if (printBarcodeQrThermal != null) {
       printBarcodeQrOnThermalTicket = printBarcodeQrThermal;
       globalThermalBarcodeQrEnabled = printBarcodeQrThermal;
+    }
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  void setScaleBarcodeSettings({
+    String? prefix,
+    int? pluDigits,
+    int? valueDigits,
+    bool? containsWeight,
+    bool? inverseQty,
+    int? amountDecimals,
+  }) {
+    if (prefix != null) {
+      final clean = prefix.replaceAll(RegExp(r'\D'), '');
+      if (clean.isNotEmpty) scaleBarcodePrefix = clean;
+    }
+    if (pluDigits != null) scaleBarcodePluDigits = pluDigits.clamp(3, 6);
+    if (valueDigits != null) scaleBarcodeValueDigits = valueDigits.clamp(4, 6);
+    if (containsWeight != null) scaleBarcodeContainsWeight = containsWeight;
+    if (inverseQty != null) scaleBarcodeInverseQty = inverseQty;
+    if (amountDecimals != null) {
+      scaleBarcodeAmountDecimals = amountDecimals.clamp(0, 3);
     }
     _save(immediateCloud: true);
     notifyListeners();

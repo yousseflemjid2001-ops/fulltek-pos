@@ -2749,6 +2749,27 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                             onSelected: (_) =>
                                 setState(() => _scaleBrand = 'ACLAS'),
                           ),
+                          ChoiceChip(
+                            label: const Text('Suprema (Divon)'),
+                            selected: _scaleBrand == 'SUPREMA',
+                            onSelected: (_) =>
+                                setState(() => _scaleBrand = 'SUPREMA'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _openScaleBarcodeSettingsDialog(p),
+                            icon: const Icon(Icons.qr_code_scanner_rounded,
+                                size: 15),
+                            label: Text(
+                              'Param. CAB (${_mkt.scaleBarcodePrefix} · PLU ${_mkt.scaleBarcodePluDigits} · ${_mkt.scaleBarcodeContainsWeight ? 'Poids' : 'Montant'})',
+                              style: const TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.w800),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                            ),
+                          ),
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -2774,6 +2795,11 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                             ],
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '💡 Config Dibal 500 (1 fois) : EAN MENU→3→6→6 → 22CCCCCWWWWW · Devise MENU→7→1→5 → MRU · Format MENU→6→1',
+                        style: TextStyle(fontSize: 10.5, color: p.textMuted),
                       ),
                     ],
                   ),
@@ -5121,5 +5147,234 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
       ),
     );
     csvCtrl.dispose();
+  }
+
+  Future<void> _openScaleBarcodeSettingsDialog(PosPalette p) async {
+    final prefixCtrl = TextEditingController(text: _mkt.scaleBarcodePrefix);
+    int pluDigits = _mkt.scaleBarcodePluDigits;
+    int valueDigits = _mkt.scaleBarcodeValueDigits;
+    bool containsWeight = _mkt.scaleBarcodeContainsWeight;
+    bool inverseQty = _mkt.scaleBarcodeInverseQty;
+    int amountDecimals = _mkt.scaleBarcodeAmountDecimals;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final cleanPref = prefixCtrl.text.replaceAll(RegExp(r'\D'), '');
+          final pref = cleanPref.isEmpty ? '22' : cleanPref;
+          final samplePlu = '1'.padLeft(pluDigits, '0');
+          final sampleVal = containsWeight
+              ? '130'.padLeft(valueDigits, '0')
+              : '15600'.padLeft(valueDigits, '0');
+          final rawBody = '$pref$samplePlu$sampleVal';
+          final previewEan = rawBody.length >= 12
+              ? MarketLabelScaleService.normalizeToEan13(
+                  rawBody.substring(0, 12))
+              : rawBody;
+          final totalLen = pref.length + pluDigits + valueDigits + 1;
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.qr_code_scanner_rounded, color: p.primary, size: 22),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Paramétrage Ticket Code-Barres Balance (CAB)',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 470,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: prefixCtrl,
+                            keyboardType: TextInputType.number,
+                            onChanged: (_) => setDlg(() {}),
+                            decoration: const InputDecoration(
+                              labelText: 'Préfixe ticket (ex: 22, 25, 216)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: pluDigits,
+                            decoration: const InputDecoration(
+                              labelText: 'Nbr car. PLU',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 4, child: Text('4 caractères')),
+                              DropdownMenuItem(value: 5, child: Text('5 caractères')),
+                              DropdownMenuItem(value: 6, child: Text('6 caractères')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setDlg(() => pluDigits = v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: valueDigits,
+                            decoration: const InputDecoration(
+                              labelText: 'Long. Poids/Montant',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 4, child: Text('4 chiffres')),
+                              DropdownMenuItem(value: 5, child: Text('5 chiffres')),
+                              DropdownMenuItem(value: 6, child: Text('6 chiffres')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setDlg(() => valueDigits = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: amountDecimals,
+                            decoration: const InputDecoration(
+                              labelText: 'Décimales Montant',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 0, child: Text('0 (MRU entier)')),
+                              DropdownMenuItem(value: 2, child: Text('2 décimales')),
+                              DropdownMenuItem(value: 3, child: Text('3 décimales')),
+                            ],
+                            onChanged: containsWeight
+                                ? null
+                                : (v) {
+                                    if (v != null) {
+                                      setDlg(() => amountDecimals = v);
+                                    }
+                                  },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: containsWeight,
+                      onChanged: (v) =>
+                          setDlg(() => containsWeight = v ?? true),
+                      title: const Text(
+                        'Le CAB contient le poids (et non le montant)',
+                        style: TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        containsWeight
+                            ? 'Ex: 00130 = 0.130 kg → Caisse calcule Poids × Prix/kg'
+                            : 'Ex: montant encodé dans le code-barres de la balance',
+                        style: TextStyle(fontSize: 11, color: p.textMuted),
+                      ),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      value: inverseQty,
+                      onChanged: containsWeight
+                          ? null
+                          : (v) => setDlg(() => inverseQty = v ?? true),
+                      title: const Text(
+                        'Calculer la Qté à l\'inverse (Montant ÷ Prix/kg)',
+                        style: TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        'Déduit automatiquement le poids exact du stock à partir du montant scanné',
+                        style: TextStyle(fontSize: 11, color: p.textMuted),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Aperçu structure ($totalLen chiffres) : [$pref] + [PLU:$samplePlu] + [${containsWeight ? 'Poids' : 'Montant'}:$sampleVal] + [Clé]',
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Exemple EAN-13 : $previewEan',
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.w900,
+                                color: p.primary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  _mkt.setScaleBarcodeSettings(
+                    prefix: pref,
+                    pluDigits: pluDigits,
+                    valueDigits: valueDigits,
+                    containsWeight: containsWeight,
+                    inverseQty: inverseQty,
+                    amountDecimals: amountDecimals,
+                  );
+                  Navigator.of(ctx).pop();
+                  setState(() {});
+                  _toast(
+                      '✅ Paramétrage CAB Balance enregistré (Préfixe $pref · PLU $pluDigits car.).');
+                },
+                icon: const Icon(Icons.check_rounded, size: 17),
+                label: const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    prefixCtrl.dispose();
   }
 }
