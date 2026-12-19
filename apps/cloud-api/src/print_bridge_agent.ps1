@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.6.5-dibal-500-price90'
+$Version = '2.6.6-dibal-template-studio'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -1025,6 +1025,173 @@ while ($listener.IsListening) {
           Write-JsonResponse $res 200 @{
             ok = $false
             error = "Erreur transfert TCP vers ${ip}:${rxPort} : $($_.Exception.Message)"
+          }
+        }
+        continue
+      }
+
+      # ── Dibal 500 Label/EAN/Currency Template Studio (Capture once -> Apply on any scale) ──
+      if ($path -eq '/scale/dibal/template' -and $req.HttpMethod -eq 'GET') {
+        $tplDir = Join-Path $env:LOCALAPPDATA 'FullTekPrintBridge'
+        $tplFile = Join-Path $tplDir 'dibal-500-template.bin'
+        if (Test-Path $tplFile) {
+          $rawBytes = [System.IO.File]::ReadAllBytes($tplFile)
+          $b64 = [System.Convert]::ToBase64String($rawBytes)
+          $info = Get-Item $tplFile
+          Write-JsonResponse $res 200 @{
+            ok = $true
+            hasTemplate = $true
+            bytes = $rawBytes.Length
+            blocks = [int][Math]::Ceiling($rawBytes.Length / 130.0)
+            updatedAt = $info.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')
+            base64 = $b64
+          }
+        } else {
+          Write-JsonResponse $res 200 @{ ok = $true; hasTemplate = $false; bytes = 0; blocks = 0; base64 = '' }
+        }
+        continue
+      }
+
+      if ($path -eq '/scale/dibal/template/capture' -and $req.HttpMethod -eq 'POST') {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $rawBody = $reader.ReadToEnd()
+        $reader.Close()
+        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
+        $listenPort = if ($b.port) { [int]$b.port } else { 3000 }
+        $timeoutSec = if ($b.timeoutSec) { [int]$b.timeoutSec } else { 45 }
+
+        $listener = $null
+        $msCap = New-Object System.IO.MemoryStream
+        try {
+          $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $listenPort)
+          $listener.Start()
+          $deadline = (Get-Date).AddSeconds($timeoutSec)
+          $gotAny = $false
+          $lastRx = Get-Date
+          while ((Get-Date) -lt $deadline) {
+            if ($listener.Pending()) {
+              $cli = $listener.AcceptTcpClient()
+              try {
+                $st = $cli.GetStream()
+                $st.ReadTimeout = 1200
+                $buf = New-Object byte[] 4096
+                while ($true) {
+                  try {
+                    $n = $st.Read($buf, 0, $buf.Length)
+                    if ($n -le 0) { break }
+                    $msCap.Write($buf, 0, $n)
+                    $gotAny = $true
+                    $lastRx = Get-Date
+                  } catch { break }
+                }
+              } finally {
+                try { $cli.Close() } catch {}
+              }
+            } else {
+              if ($gotAny -and ((Get-Date) - $lastRx).TotalMilliseconds -ge 1500) { break }
+              Start-Sleep -Milliseconds 100
+            }
+          }
+          if ($msCap.Length -eq 0) {
+            Write-JsonResponse $res 200 @{
+              ok = $false
+              error = "Aucune trame reçue sur 127.0.0.1:${listenPort} en ${timeoutSec}s. Dans DFS, mettez IP=127.0.0.1 puis cliquez Envoyer."
+            }
+          } else {
+            $capBytes = $msCap.ToArray()
+            $tplDir = Join-Path $env:LOCALAPPDATA 'FullTekPrintBridge'
+            if (-not (Test-Path $tplDir)) { New-Item -ItemType Directory -Path $tplDir -Force | Out-Null }
+            $tplFile = Join-Path $tplDir 'dibal-500-template.bin'
+            [System.IO.File]::WriteAllBytes($tplFile, $capBytes)
+            $b64 = [System.Convert]::ToBase64String($capBytes)
+            $blkCount = [int][Math]::Ceiling($capBytes.Length / 130.0)
+            Write-JsonResponse $res 200 @{
+              ok = $true
+              bytes = $capBytes.Length
+              blocks = $blkCount
+              base64 = $b64
+              message = "✅ Modèle Dibal capturé ($($capBytes.Length) octets · $blkCount blocs) et sauvegardé !"
+            }
+          }
+        } catch {
+          Write-JsonResponse $res 200 @{
+            ok = $false
+            error = "Erreur capture port ${listenPort} : $($_.Exception.Message)"
+          }
+        } finally {
+          try { if ($listener) { $listener.Stop() } } catch {}
+        }
+        continue
+      }
+
+      if ($path -eq '/scale/dibal/template/apply' -and $req.HttpMethod -eq 'POST') {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $rawBody = $reader.ReadToEnd()
+        $reader.Close()
+        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
+        $ip = if ($b.ip) { "$($b.ip)".Trim() } else { '' }
+        $rxPort = if ($b.rxPort) { [int]$b.rxPort } else { 3000 }
+        $b64In = if ($b.base64) { "$($b.base64)".Trim() } else { '' }
+
+        if ([string]::IsNullOrWhiteSpace($ip)) {
+          Write-JsonResponse $res 400 @{ ok = $false; error = 'Adresse IP de la balance requise.' }
+          continue
+        }
+
+        $tplBytes = $null
+        if (-not [string]::IsNullOrWhiteSpace($b64In)) {
+          try { $tplBytes = [System.Convert]::FromBase64String($b64In) } catch {}
+        }
+        if ($null -eq $tplBytes -or $tplBytes.Length -eq 0) {
+          $tplFile = Join-Path (Join-Path $env:LOCALAPPDATA 'FullTekPrintBridge') 'dibal-500-template.bin'
+          if (Test-Path $tplFile) {
+            $tplBytes = [System.IO.File]::ReadAllBytes($tplFile)
+          }
+        }
+        if ($null -eq $tplBytes -or $tplBytes.Length -eq 0) {
+          Write-JsonResponse $res 200 @{
+            ok = $false
+            error = 'Aucun modèle Dibal enregistré. Capturez d''abord le modèle une fois (ou collez un modèle Base64).'
+          }
+          continue
+        }
+
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $sentBlocks = 0
+        try {
+          for ($off = 0; $off -lt $tplBytes.Length; $off += 130) {
+            $chunkLen = [Math]::Min(130, $tplBytes.Length - $off)
+            $tcp = New-Object System.Net.Sockets.TcpClient
+            try {
+              $iar = $tcp.BeginConnect($ip, $rxPort, $null, $null)
+              $okConn = $iar.AsyncWaitHandle.WaitOne(3500, $false)
+              if (-not ($okConn -and $tcp.Connected)) {
+                throw "Connexion impossible vers ${ip}:${rxPort} (bloc #$($sentBlocks + 1))"
+              }
+              $tcp.EndConnect($iar)
+              $st = $tcp.GetStream()
+              $st.WriteTimeout = 5000
+              $st.Write($tplBytes, $off, $chunkLen)
+              $st.Flush()
+              $sentBlocks++
+              Start-Sleep -Milliseconds 160
+            } finally {
+              try { $tcp.Close() } catch {}
+            }
+            Start-Sleep -Milliseconds 180
+          }
+          $sw.Stop()
+          Write-JsonResponse $res 200 @{
+            ok = $true
+            blocks = $sentBlocks
+            bytes = $tplBytes.Length
+            elapsedMs = [int]$sw.ElapsedMilliseconds
+            message = "✅ Modèle Étiquette + MRU + EAN appliqué sur ${ip}:${rxPort} ($sentBlocks blocs · $($tplBytes.Length) octets)"
+          }
+        } catch {
+          Write-JsonResponse $res 200 @{
+            ok = $false
+            error = "Erreur envoi modèle vers ${ip}:${rxPort} : $($_.Exception.Message)"
           }
         }
         continue

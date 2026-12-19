@@ -55,6 +55,7 @@ class MarketStore extends ChangeNotifier {
   bool scaleBarcodeContainsWeight = true; // true = Poids (g), false = Montant
   bool scaleBarcodeInverseQty = true; // Calculer la Qté à l'inverse (Montant / PU)
   int scaleBarcodeAmountDecimals = 0; // 0 (MRU entier), 2 ou 3 décimales
+  String dibalLabelTemplateB64 = ''; // Modèle étiquette + MRU + EAN Dibal 500 (capturé 1 fois -> réutilisable partout)
   // Branding « 100 % Mon Enseigne » & Expérience Visuelle (Login, QG Back-Office, Vitrine Client)
   String brandedLoginTheme = 'supermarket'; // supermarket | minimarket | restaurant | fastfood | cafe | wholesale
   String brandedLoginTagline = '';
@@ -566,6 +567,9 @@ class MarketStore extends ChangeNotifier {
       scaleBarcodeAmountDecimals =
           (m['scaleBarcodeAmountDecimals'] as num).toInt().clamp(0, 3);
     }
+    if (m['dibalLabelTemplateB64'] is String) {
+      dibalLabelTemplateB64 = (m['dibalLabelTemplateB64'] as String).trim();
+    }
     brandedLoginTheme = '${m['brandedLoginTheme'] ?? 'supermarket'}';
     brandedLoginTagline = '${m['brandedLoginTagline'] ?? ''}';
     brandedLoginBgUrl = '${m['brandedLoginBgUrl'] ?? ''}';
@@ -663,6 +667,7 @@ class MarketStore extends ChangeNotifier {
         'scaleBarcodeContainsWeight': scaleBarcodeContainsWeight,
         'scaleBarcodeInverseQty': scaleBarcodeInverseQty,
         'scaleBarcodeAmountDecimals': scaleBarcodeAmountDecimals,
+        'dibalLabelTemplateB64': dibalLabelTemplateB64,
         'brandedLoginTheme': brandedLoginTheme,
         'brandedLoginTagline': brandedLoginTagline,
         'brandedLoginBgUrl': brandedLoginBgUrl,
@@ -2312,6 +2317,12 @@ class MarketStore extends ChangeNotifier {
     if (amountDecimals != null) {
       scaleBarcodeAmountDecimals = amountDecimals.clamp(0, 3);
     }
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
+  void setDibalLabelTemplateB64(String b64) {
+    dibalLabelTemplateB64 = b64.trim();
     _save(immediateCloud: true);
     notifyListeners();
   }

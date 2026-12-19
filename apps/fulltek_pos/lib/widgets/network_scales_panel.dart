@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/market_models.dart';
 import '../services/http_bridge.dart';
 import '../state/pos_store.dart';
@@ -628,6 +629,22 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                       onPressed: busy ? null : () => _testScale(sc),
                     ),
                     const SizedBox(width: 4),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: busy
+                          ? null
+                          : () => _openConfigureBalanceDialog(sc),
+                      icon: const Icon(Icons.palette_rounded, size: 13),
+                      label: const Text('Configurer Balance',
+                          style: TextStyle(
+                              fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(width: 4),
                     FilledButton.tonalIcon(
                       style: FilledButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
@@ -655,5 +672,241 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
         ],
       ),
     );
+  }
+
+  Future<void> _openConfigureBalanceDialog(MarketNetworkScale sc) async {
+    final p = FullTekThemes.paletteOf(context);
+    final mkt = widget.store.market;
+    String savedB64 = mkt.dibalLabelTemplateB64;
+    bool working = false;
+    String statusMsg = savedB64.isNotEmpty
+        ? '✅ Modèle Étiquette + MRU + EAN prêt (${(savedB64.length * 3 ~/ 4)} octets) — réutilisable sur toutes vos balances Dibal 500 !'
+        : 'Aucun modèle enregistré pour le moment. Capturez-le 1 seule fois depuis DFS (ou collez un modèle Base64).';
+    final importCtrl = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          Future<void> runCapture() async {
+            setDlg(() {
+              working = true;
+              statusMsg =
+                  '⏳ Écoute active sur 127.0.0.1:3000 (45 sec)... Dans DFS, mettez IP = 127.0.0.1 et envoyez le design d\'étiquette + MRU + EAN 25CCCCCIIIII.';
+            });
+            try {
+              final resp = await httpBridgeRequest(
+                'POST',
+                '$_bridgeBaseUrl/scale/dibal/template/capture',
+                headers: const {'Content-Type': 'application/json'},
+                body: jsonEncode({'port': 3000, 'timeoutSec': 45}),
+                timeoutMs: 48000,
+              );
+              if (resp.statusCode == 0) {
+                setDlg(() => statusMsg =
+                    '⚠️ Print Bridge v2.6.6+ non détecté sur 127.0.0.1:19100.');
+              } else {
+                final data = jsonDecode(resp.body) as Map<String, dynamic>;
+                if (data['ok'] == true &&
+                    '${data['base64'] ?? ''}'.isNotEmpty) {
+                  savedB64 = '${data['base64']}';
+                  mkt.setDibalLabelTemplateB64(savedB64);
+                  setDlg(() => statusMsg =
+                      '${data['message'] ?? '✅ Modèle capturé et sauvegardé !'}');
+                } else {
+                  setDlg(() => statusMsg =
+                      '⚠️ ${data['error'] ?? 'Aucune trame capturée.'}');
+                }
+              }
+            } catch (e) {
+              setDlg(() => statusMsg = '⚠️ Erreur capture : $e');
+            } finally {
+              setDlg(() => working = false);
+            }
+          }
+
+          Future<void> runApply() async {
+            setDlg(() {
+              working = true;
+              statusMsg =
+                  '🚀 Envoi du modèle Étiquette + MRU + EAN vers ${sc.ip}:${sc.rxPort}...';
+            });
+            try {
+              final resp = await httpBridgeRequest(
+                'POST',
+                '$_bridgeBaseUrl/scale/dibal/template/apply',
+                headers: const {'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'ip': sc.ip,
+                  'rxPort': sc.rxPort,
+                  'base64': savedB64,
+                }),
+                timeoutMs: 60000,
+              );
+              if (resp.statusCode == 0) {
+                setDlg(() => statusMsg =
+                    '⚠️ Print Bridge v2.6.6+ non détecté sur 127.0.0.1:19100.');
+              } else {
+                final data = jsonDecode(resp.body) as Map<String, dynamic>;
+                if (data['ok'] == true) {
+                  setDlg(() => statusMsg =
+                      '${data['message'] ?? '✅ Modèle appliqué sur la balance !'}');
+                } else {
+                  setDlg(() => statusMsg =
+                      '⚠️ ${data['error'] ?? 'Erreur envoi modèle.'}');
+                }
+              }
+            } catch (e) {
+              setDlg(() => statusMsg = '⚠️ Erreur application : $e');
+            } finally {
+              setDlg(() => working = false);
+            }
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.palette_rounded, color: p.primary, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '🎨 Configurer Balance — ${sc.name} (${sc.ip})',
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 500,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Text(
+                        statusMsg,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Étape 1 (une seule fois) : Capturer le modèle parfait (Design Étiquette 60×40 / 58×40 / 50×30 + Devise MRU + EAN 25CCCCCIIIII)',
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: p.textPrimary),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: working ? null : runCapture,
+                          icon: const Icon(Icons.download_for_offline_rounded,
+                              size: 16),
+                          label: const Text('📥 Capturer depuis DFS (1 fois)'),
+                        ),
+                        FilledButton.icon(
+                          onPressed: (working || savedB64.isEmpty)
+                              ? null
+                              : runApply,
+                          icon: working
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.rocket_launch_rounded,
+                                  size: 16),
+                          label: Text(
+                              '🚀 Appliquer sur ${sc.ip}:${sc.rxPort}'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Divider(),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Partager / Importer un modèle déjà capturé (0 DFS sur les nouveaux PC)',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: p.textMuted),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: importCtrl,
+                            decoration: const InputDecoration(
+                              hintText: 'Coller un modèle Base64 ici...',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton(
+                          onPressed: working
+                              ? null
+                              : () {
+                                  final v = importCtrl.text.trim();
+                                  if (v.isNotEmpty) {
+                                    savedB64 = v;
+                                    mkt.setDibalLabelTemplateB64(v);
+                                    importCtrl.clear();
+                                    setDlg(() => statusMsg =
+                                        '✅ Modèle importé (${v.length * 3 ~/ 4} octets) — prêt à appliquer !');
+                                  }
+                                },
+                          child: const Text('Importer'),
+                        ),
+                        if (savedB64.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Copier le modèle (Base64)',
+                            icon: const Icon(Icons.copy_rounded, size: 17),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: savedB64));
+                              _toast(
+                                  '📋 Modèle Balance copié (réutilisable sur tous vos clients) !');
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: working ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    importCtrl.dispose();
   }
 }
