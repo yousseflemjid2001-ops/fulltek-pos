@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.6.2-dibal-l2-130-scale'
+$Version = '2.6.3-dibal-500-exact'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -905,7 +905,7 @@ while ($listener.IsListening) {
           continue
         }
 
-        $msPayload = New-Object System.IO.MemoryStream
+        $records = New-Object System.Collections.Generic.List[byte[]]
         $grpStr = $groupId.ToString().PadLeft(2, '0')
         $sclStr = $scaleId.ToString().PadLeft(2, '0')
         $secStr = $sectionCode.ToString().PadLeft(2, '0')
@@ -914,6 +914,8 @@ while ($listener.IsListening) {
           if ([string]::IsNullOrWhiteSpace($pluDigits)) { $pluDigits = '1' }
           $plu6 = $pluDigits.PadLeft(6, '0')
           if ($plu6.Length -gt 6) { $plu6 = $plu6.Substring($plu6.Length - 6) }
+          $key3 = $pluDigits.PadLeft(3, '0')
+          if ($key3.Length -gt 3) { $key3 = $key3.Substring($key3.Length - 3) }
           $srcName = if ($it.nameFr) { "$($it.nameFr)" } else { "$($it.name)" }
           $rawName = ($srcName -replace '[^\x20-\x7E]', ' ').Trim().ToUpper()
           if ($rawName.Length -gt 24) { $rawName = $rawName.Substring(0, 24) }
@@ -928,84 +930,100 @@ while ($listener.IsListening) {
           $exp3 = $expDays.ToString().PadLeft(3, '0')
 
           if ($brand -eq 'RONGTA' -or $brand -eq 'ACLAS') {
-            $lineBytes = [System.Text.Encoding]::ASCII.GetBytes("$plu6;$rawName;$priceCents;$typeFlag;$prefix`r`n")
-            $msPayload.Write($lineBytes, 0, $lineBytes.Length)
+            $records.Add([System.Text.Encoding]::ASCII.GetBytes("$plu6;$rawName;$priceCents;$typeFlag;$prefix`r`n"))
           } else {
-            # Dibal 500/M-500/Wind/Mistral/D-900 Official Register 00L2 — EXACT 130-byte fixed-length record (NO CR/LF)
-            # Layout: GG(2) + L2(2) + EE(2) + M(1) + CODE(6) + DIRECT_KEY(6) + NAME1(24) + NAME2(24) + PRICE(8) + SEC(2) + TYPE(1) + VAT(1) + FMT(2) + EXP(3) + PAD(46) = 130 bytes
-            $rec = "${grpStr}L2${sclStr}M${plu6}${plu6}${name24}${name2_24}${price8}${secStr}${typeFlag}001${exp3}"
+            # Dibal 500-Range (D545F / M-525 / W-025) VERIFIED Register 00L2 — EXACT 130 bytes (NO CR/LF)
+            # Verified on physical D545F:
+            # 0..1=GG(2), 2..3=L2(2), 4..5=EE(2), 6=M(1), 7..12=CODE(6), 13..15=DIRECT_KEY(3),
+            # 16..39=NAME1(24), 40..63=NAME2(24), 64..71=PRICE(8), 72..73=SEC(2), 74=TYPE(1), 75=VAT(1), 76..77=FMT(2), 78..80=EXP(3), 81..129=PAD(49)
+            $rec = "${grpStr}L2${sclStr}M${plu6}${key3}${name24}${name2_24}${price8}${secStr}${typeFlag}000${exp3}"
             if ($rec.Length -lt 130) { $rec = $rec.PadRight(130, '0') }
             elseif ($rec.Length -gt 130) { $rec = $rec.Substring(0, 130) }
-            $recBytes = [System.Text.Encoding]::ASCII.GetBytes($rec)
-            $msPayload.Write($recBytes, 0, $recBytes.Length)
+            $records.Add([System.Text.Encoding]::ASCII.GetBytes($rec))
           }
         }
-        $payloadBytes = $msPayload.ToArray()
 
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $tcp = New-Object System.Net.Sockets.TcpClient
+        $totalBytes = 0
+        $sentOk = 0
+        $replyText = ''
+        $replyHex = ''
         try {
-          $iar = $tcp.BeginConnect($ip, $rxPort, $null, $null)
-          $okConn = $iar.AsyncWaitHandle.WaitOne(3500, $false)
-          if (-not ($okConn -and $tcp.Connected)) {
-            Write-JsonResponse $res 200 @{
-              ok = $false
-              error = "Impossible de joindre la balance sur ${ip}:${rxPort}."
-            }
-            continue
-          }
-          $tcp.EndConnect($iar)
-          $stream = $tcp.GetStream()
-          $stream.WriteTimeout = 5000
-          $stream.ReadTimeout = 600
-          # Send each 130-byte block cleanly (for Dibal) or full buffer
-          if ($brand -eq 'DIBAL' -and $payloadBytes.Length -ge 130) {
-            for ($off = 0; $off -lt $payloadBytes.Length; $off += 130) {
-              $chunkLen = [Math]::Min(130, $payloadBytes.Length - $off)
-              $stream.Write($payloadBytes, $off, $chunkLen)
-              $stream.Flush()
-              Start-Sleep -Milliseconds 60
+          if ($brand -eq 'DIBAL') {
+            # Dibal 500 TCP 3000 processes 1 register reliably per TCP transaction (prevents dropping PLU #2+)
+            foreach ($recBytes in $records) {
+              $tcp = New-Object System.Net.Sockets.TcpClient
+              try {
+                $iar = $tcp.BeginConnect($ip, $rxPort, $null, $null)
+                $okConn = $iar.AsyncWaitHandle.WaitOne(3500, $false)
+                if (-not ($okConn -and $tcp.Connected)) {
+                  throw "Connexion impossible vers ${ip}:${rxPort} (PLU #$($sentOk + 1))"
+                }
+                $tcp.EndConnect($iar)
+                $stream = $tcp.GetStream()
+                $stream.WriteTimeout = 5000
+                $stream.ReadTimeout = 300
+                $stream.Write($recBytes, 0, $recBytes.Length)
+                $stream.Flush()
+                $totalBytes += $recBytes.Length
+                $sentOk++
+                Start-Sleep -Milliseconds 140
+                try {
+                  if ($stream.DataAvailable) {
+                    $rxBuf = New-Object byte[] 128
+                    $nRead = $stream.Read($rxBuf, 0, $rxBuf.Length)
+                    if ($nRead -gt 0) {
+                      $slice = $rxBuf[0..($nRead - 1)]
+                      $replyText = ([System.Text.Encoding]::ASCII.GetString($slice) -replace '[^\x20-\x7E]', '.').Trim()
+                      $replyHex = ([System.BitConverter]::ToString($slice))
+                    }
+                  }
+                } catch {}
+              } finally {
+                try { $tcp.Close() } catch {}
+              }
+              Start-Sleep -Milliseconds 90
             }
           } else {
-            $stream.Write($payloadBytes, 0, $payloadBytes.Length)
-            $stream.Flush()
-          }
-
-          # Capture any ACK / reply bytes returned by the Dibal scale on socket
-          $replyText = ''
-          $replyHex = ''
-          try {
-            Start-Sleep -Milliseconds 200
-            if ($stream.DataAvailable) {
-              $rxBuf = New-Object byte[] 256
-              $nRead = $stream.Read($rxBuf, 0, $rxBuf.Length)
-              if ($nRead -gt 0) {
-                $slice = $rxBuf[0..($nRead - 1)]
-                $replyText = ([System.Text.Encoding]::ASCII.GetString($slice) -replace '[^\x20-\x7E]', '.').Trim()
-                $replyHex = ([System.BitConverter]::ToString($slice))
+            $tcp = New-Object System.Net.Sockets.TcpClient
+            try {
+              $iar = $tcp.BeginConnect($ip, $rxPort, $null, $null)
+              $okConn = $iar.AsyncWaitHandle.WaitOne(3500, $false)
+              if (-not ($okConn -and $tcp.Connected)) {
+                throw "Impossible de joindre la balance sur ${ip}:${rxPort}."
               }
+              $tcp.EndConnect($iar)
+              $stream = $tcp.GetStream()
+              $stream.WriteTimeout = 5000
+              foreach ($recBytes in $records) {
+                $stream.Write($recBytes, 0, $recBytes.Length)
+                $totalBytes += $recBytes.Length
+                $sentOk++
+              }
+              $stream.Flush()
+              Start-Sleep -Milliseconds 200
+            } finally {
+              try { $tcp.Close() } catch {}
             }
-          } catch {}
+          }
           $sw.Stop()
-          $replySuffix = if (-not [string]::IsNullOrWhiteSpace($replyHex)) { " · Réponse balance: $replyText ($replyHex)" } else { '' }
+          $replySuffix = if (-not [string]::IsNullOrWhiteSpace($replyHex)) { " · Réponse: $replyText ($replyHex)" } else { '' }
           Write-JsonResponse $res 200 @{
             ok = $true
-            sentCount = $items.Count
-            bytes = $payloadBytes.Length
+            sentCount = $sentOk
+            bytes = $totalBytes
             elapsedMs = [int]$sw.ElapsedMilliseconds
             brand = $brand
-            protocol = 'DIBAL_L2_130B'
+            protocol = 'DIBAL_500_L2_130B'
             scaleReply = $replyText
             scaleReplyHex = $replyHex
-            message = "✅ $($items.Count) PLU envoyés (trame 00L2 130o) sur $brand (${ip}:${rxPort}) — $($payloadBytes.Length) octets$replySuffix"
+            message = "✅ $sentOk/$($records.Count) PLU envoyés (Dibal 500 00L2) sur $brand (${ip}:${rxPort}) — $totalBytes octets$replySuffix"
           }
         } catch {
           Write-JsonResponse $res 200 @{
             ok = $false
             error = "Erreur transfert TCP vers ${ip}:${rxPort} : $($_.Exception.Message)"
           }
-        } finally {
-          try { $tcp.Close() } catch {}
         }
         continue
       }
