@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.6.4-dibal-500-price56'
+$Version = '2.6.5-dibal-500-price90'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -920,27 +920,27 @@ while ($listener.IsListening) {
           $rawName = ($srcName -replace '[^\x20-\x7E]', ' ').Trim().ToUpper()
           if ($rawName.Length -gt 20) { $rawName = $rawName.Substring(0, 20) }
           $name20 = $rawName.PadRight(20, ' ')
-          $name2_20 = ''.PadRight(20, ' ')
           $promoVal = if ($it.promoPriceMru) { [double]$it.promoPriceMru } else { 0.0 }
           $priceNum = if ($promoVal -gt 0) { $promoVal } else { [double]($it.priceMru) }
+          # Dibal 500-Range (D545F) default 3 decimals (0.001) — configurable via priceDecimals (0, 2, or 3)
+          $priceDecimals = if ($null -ne $b.priceDecimals) { [int]$b.priceDecimals } else { 3 }
+          $priceMult = [Math]::Pow(10, [Math]::Max(0, [Math]::Min(3, $priceDecimals)))
+          $priceUnits = [int][Math]::Round($priceNum * $priceMult)
+          if ($priceUnits -gt 999999) { $priceUnits = 999999 }
+          $price6 = $priceUnits.ToString().PadLeft(6, '0')
           $priceCents = [int][Math]::Round($priceNum * 100)
-          $price8 = $priceCents.ToString().PadLeft(8, '0')
-          $offerCents = if ($promoVal -gt 0) { [int][Math]::Round($promoVal * 100) } else { 0 }
-          $offer8 = $offerCents.ToString().PadLeft(8, '0')
           $typeFlag = if ($it.isWeighed -eq $false) { '1' } else { '0' }
-          $expDays = if ($it.dlcDays) { [int]$it.dlcDays } elseif ($it.expiryDays) { [int]$it.expiryDays } else { 0 }
-          $exp3 = $expDays.ToString().PadLeft(3, '0')
 
           if ($brand -eq 'RONGTA' -or $brand -eq 'ACLAS') {
             $records.Add([System.Text.Encoding]::ASCII.GetBytes("$plu6;$rawName;$priceCents;$typeFlag;$prefix`r`n"))
           } else {
-            # Dibal 500-Range (D545F / M-525 / W-025) Official Register 00L2 — EXACT 130 bytes (NO CR/LF)
+            # Dibal 500-Range (D545F / M-525 / W-025) HARDWARE-VERIFIED Register 00L2 — EXACT 130 bytes (NO CR/LF)
+            # Verified byte-for-byte on physical Dibal D545F:
             # 0..1=GG(2), 2..3=L2(2), 4..5=EE(2), 6=M(1), 7..12=CODE(6), 13..15=DIRECT_KEY(3),
-            # 16..35=NAME1(20), 36..55=NAME2(20), 56..63=PRICE(8), 64..71=OFFER_PRICE(8),
-            # 72..73=SEC(2), 74=TYPE(1), 75=VAT(1), 76..77=FMT(2), 78..80=EXP(3), 81..129=PAD(49)
-            $rec = "${grpStr}L2${sclStr}M${plu6}${key3}${name20}${name2_20}${price8}${offer8}${secStr}${typeFlag}000${exp3}"
-            if ($rec.Length -lt 130) { $rec = $rec.PadRight(130, '0') }
-            elseif ($rec.Length -gt 130) { $rec = $rec.Substring(0, 130) }
+            # 16..35=NAME1(20), 36..89=FIELDS(54 zeros), 90..95=PRICE(6 digits), 96..129=PAD(34 zeros)
+            $pad54 = ''.PadRight(54, '0')
+            $rec = ("${grpStr}L2${sclStr}M${plu6}${key3}${name20}${pad54}${price6}").PadRight(130, '0')
+            if ($rec.Length -gt 130) { $rec = $rec.Substring(0, 130) }
             $records.Add([System.Text.Encoding]::ASCII.GetBytes($rec))
           }
         }
@@ -969,7 +969,7 @@ while ($listener.IsListening) {
                 $stream.Flush()
                 $totalBytes += $recBytes.Length
                 $sentOk++
-                Start-Sleep -Milliseconds 140
+                Start-Sleep -Milliseconds 180
                 try {
                   if ($stream.DataAvailable) {
                     $rxBuf = New-Object byte[] 128
@@ -984,7 +984,7 @@ while ($listener.IsListening) {
               } finally {
                 try { $tcp.Close() } catch {}
               }
-              Start-Sleep -Milliseconds 90
+              Start-Sleep -Milliseconds 250
             }
           } else {
             $tcp = New-Object System.Net.Sockets.TcpClient
