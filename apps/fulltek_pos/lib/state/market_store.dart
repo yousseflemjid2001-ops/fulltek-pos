@@ -55,6 +55,7 @@ class MarketStore extends ChangeNotifier {
   bool scaleBarcodeContainsWeight = true; // true = Poids (g), false = Montant
   bool scaleBarcodeInverseQty = true; // Calculer la Qté à l'inverse (Montant / PU)
   int scaleBarcodeAmountDecimals = 0; // 0 (MRU entier), 2 ou 3 décimales
+  String cashRoundingMode = 'FLOOR'; // FLOOR (Faveur Client / Zéro Tatfif) | EXACT (2 décimales) | NEAREST (Standard)
   String dibalLabelTemplateB64 = ''; // Modèle étiquette + MRU + EAN Dibal 500 (capturé 1 fois -> réutilisable partout)
   // Branding « 100 % Mon Enseigne » & Expérience Visuelle (Login, QG Back-Office, Vitrine Client)
   String brandedLoginTheme = 'supermarket'; // supermarket | minimarket | restaurant | fastfood | cafe | wholesale
@@ -567,6 +568,11 @@ class MarketStore extends ChangeNotifier {
       scaleBarcodeAmountDecimals =
           (m['scaleBarcodeAmountDecimals'] as num).toInt().clamp(0, 3);
     }
+    if (m['cashRoundingMode'] == 'FLOOR' ||
+        m['cashRoundingMode'] == 'EXACT' ||
+        m['cashRoundingMode'] == 'NEAREST') {
+      cashRoundingMode = '${m['cashRoundingMode']}';
+    }
     if (m['dibalLabelTemplateB64'] is String) {
       dibalLabelTemplateB64 = (m['dibalLabelTemplateB64'] as String).trim();
     }
@@ -667,6 +673,7 @@ class MarketStore extends ChangeNotifier {
         'scaleBarcodeContainsWeight': scaleBarcodeContainsWeight,
         'scaleBarcodeInverseQty': scaleBarcodeInverseQty,
         'scaleBarcodeAmountDecimals': scaleBarcodeAmountDecimals,
+        'cashRoundingMode': cashRoundingMode,
         'dibalLabelTemplateB64': dibalLabelTemplateB64,
         'brandedLoginTheme': brandedLoginTheme,
         'brandedLoginTagline': brandedLoginTagline,
@@ -2298,6 +2305,23 @@ class MarketStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  double applyCashRounding(double raw) {
+    final safe = raw.clamp(0.0, 1e12).toDouble();
+    return switch (cashRoundingMode) {
+      'EXACT' => (safe * 100.0).round() / 100.0,
+      'NEAREST' => safe.roundToDouble(),
+      _ => (safe + 1e-6).floorToDouble(), // FLOOR: 42.6 -> 42.0 (Zéro Tatfif), while keeping exact 42.000000 -> 42.0
+    };
+  }
+
+  String formatCashMru(double raw) {
+    final v = applyCashRounding(raw);
+    if (cashRoundingMode == 'EXACT' && (v - v.roundToDouble()).abs() > 0.001) {
+      return v.toStringAsFixed(2);
+    }
+    return v.toStringAsFixed(0);
+  }
+
   void setScaleBarcodeSettings({
     String? prefix,
     int? pluDigits,
@@ -2305,6 +2329,7 @@ class MarketStore extends ChangeNotifier {
     bool? containsWeight,
     bool? inverseQty,
     int? amountDecimals,
+    String? roundingMode,
   }) {
     if (prefix != null) {
       final clean = prefix.replaceAll(RegExp(r'\D'), '');
@@ -2316,6 +2341,11 @@ class MarketStore extends ChangeNotifier {
     if (inverseQty != null) scaleBarcodeInverseQty = inverseQty;
     if (amountDecimals != null) {
       scaleBarcodeAmountDecimals = amountDecimals.clamp(0, 3);
+    }
+    if (roundingMode == 'FLOOR' ||
+        roundingMode == 'EXACT' ||
+        roundingMode == 'NEAREST') {
+      cashRoundingMode = roundingMode!;
     }
     _save(immediateCloud: true);
     notifyListeners();

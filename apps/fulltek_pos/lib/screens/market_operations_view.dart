@@ -5178,6 +5178,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     bool containsWeight = _mkt.scaleBarcodeContainsWeight;
     bool inverseQty = _mkt.scaleBarcodeInverseQty;
     int amountDecimals = _mkt.scaleBarcodeAmountDecimals;
+    String roundingMode = _mkt.cashRoundingMode;
 
     await showDialog<void>(
       context: context,
@@ -5335,6 +5336,40 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                       ),
                     ),
                     const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: roundingMode,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Arrondi Caisse MRU (Articles pesés / décimales)',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'FLOOR',
+                          child: Text(
+                              '🛡️ Arrondi inférieur — Faveur Client / Zéro Tatfif (42,6 → 42)',
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                        DropdownMenuItem(
+                          value: 'EXACT',
+                          child: Text(
+                              '📏 Montant exact avec décimales (42,60 MRU)',
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                        DropdownMenuItem(
+                          value: 'NEAREST',
+                          child: Text(
+                              '⚖️ Arrondi mathématique classique (42,6 → 43)',
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setDlg(() => roundingMode = v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
@@ -5383,6 +5418,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                     containsWeight: containsWeight,
                     inverseQty: inverseQty,
                     amountDecimals: amountDecimals,
+                    roundingMode: roundingMode,
                   );
                   Navigator.of(ctx).pop();
                   setState(() {});

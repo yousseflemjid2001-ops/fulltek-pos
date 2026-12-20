@@ -487,7 +487,8 @@ class _MarketPosViewState extends State<MarketPosView> {
     return _afterPromoTtc * (_discountPercent / 100.0);
   }
 
-  double get _netTotal => (_afterPromoTtc - _discountMru).clamp(0.0, 1e12);
+  double get _netTotal =>
+      _mkt.applyCashRounding((_afterPromoTtc - _discountMru).clamp(0.0, 1e12));
 
   double get _totalVat16 {
     final ratio = _grossTtc > 0 ? (_netTotal / _grossTtc) : 1.0;
@@ -6742,7 +6743,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       SizedBox(
                                         width: 82,
                                         child: Text(
-                                          '${l.lineTotalTtc.toStringAsFixed(0)} MRU',
+                                          '${_mkt.formatCashMru(l.lineTotalTtc)} MRU',
                                           textAlign: TextAlign.right,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
@@ -6831,7 +6832,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     fontSize: 14,
                                     color: p.textPrimary)),
                             Text(
-                              '${_netTotal.toStringAsFixed(0)} MRU',
+                              '${_mkt.formatCashMru(_netTotal)} MRU',
                               style: TextStyle(
                                 fontWeight: FontWeight.w900,
                                 fontSize: 22,
