@@ -500,6 +500,9 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   double get _totalHt => _netTotal - _totalVat16;
 
+  bool get _isAr => widget.store.lang == 'ar';
+  String _t(String fr, String ar) => _isAr ? ar : fr;
+
   void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -6826,7 +6829,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('NET À PAYER',
+                            Text(_t('NET À PAYER', 'الصافي للدفع'),
                                 style: TextStyle(
                                     fontWeight: FontWeight.w900,
                                     fontSize: 14,
@@ -6847,11 +6850,11 @@ class _MarketPosViewState extends State<MarketPosView> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                  'Reçu Cash : ${_tenderedCashMru.toStringAsFixed(0)} MRU',
+                                  '${_t('Reçu Cash', 'المستلم نقداً')} : ${_tenderedCashMru.toStringAsFixed(0)} MRU',
                                   style: TextStyle(
                                       fontSize: 11.5, color: p.textMuted)),
                               Text(
-                                'Rendu : ${changeDue.toStringAsFixed(0)} MRU',
+                                '${_t('Rendu', 'الباقي')} : ${changeDue.toStringAsFixed(0)} MRU',
                                 style: const TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w900,
@@ -6889,7 +6892,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Fonctions Caisse Supermarché',
+                          _t('Fonctions Caisse Supermarché',
+                              'وظائف صندوق السوبرماركت'),
                           style: TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 12.5,
@@ -6933,7 +6937,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.numbers_rounded,
-                          label: 'Qté [F5]',
+                          label: _t('Qté [F5]', 'الكمية [F5]'),
                           color: const Color(0xFF0EA5E9),
                           onTap: _openQuantityDialog,
                           compact: true,
@@ -6943,7 +6947,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.qr_code_scanner_rounded,
-                          label: 'Code/Nom [F2]',
+                          label: _t('Code/Nom [F2]', 'بحث منتج [F2]'),
                           color: p.primary,
                           onTap: _openArticleSearchDialog,
                           compact: true,
@@ -6953,7 +6957,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.percent_rounded,
-                          label: 'Remise [F8]',
+                          label: _t('Remise [F8]', 'تخفيض [F8]'),
                           color: const Color(0xFF0284C7),
                           onTap: _cart.isEmpty ? null : _openDiscountDialog,
                           compact: true,
@@ -6967,7 +6971,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.pause_circle_filled_rounded,
-                          label: 'Attente [F6]',
+                          label: _t('Attente [F6]', 'تعليق [F6]'),
                           color: const Color(0xFFF59E0B),
                           onTap: _cart.isEmpty ? null : _parkCurrentTicket,
                           compact: true,
@@ -6977,8 +6981,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.history_rounded,
-                          label:
-                              'Rappel (${_mkt.parkedTickets.length + _mkt.kioskTickets.length}) [F7]',
+                          label: _t(
+                            'Rappel (${_mkt.parkedTickets.length + _mkt.kioskTickets.length}) [F7]',
+                            'استرجاع (${_mkt.parkedTickets.length + _mkt.kioskTickets.length}) [F7]',
+                          ),
                           color: const Color(0xFF8B5CF6),
                           onTap: _openParkedTicketsDialog,
                           compact: true,
@@ -6988,7 +6994,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.swap_horiz_rounded,
-                          label: 'Transf. [F10]',
+                          label: _t('Transf. [F10]', 'كريدي/تحويل [F10]'),
                           color: const Color(0xFF7C3AED),
                           onTap: _cart.isEmpty
                               ? null
@@ -7004,7 +7010,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.price_check_rounded,
-                          label: 'Prix [F3]',
+                          label: _t('Prix [F3]', 'السعر [F3]'),
                           color: const Color(0xFF059669),
                           onTap: _openQuickPriceCheckerDialog,
                           compact: true,
@@ -7015,7 +7021,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.assignment_return_rounded,
-                          label: 'Annul. [F9]',
+                          label: _t('Annul. [F9]', 'إلغاء/إرجاع [F9]'),
                           color: const Color(0xFFD97706),
                           onTap: _openCancellationsDialog,
                           compact: true,
@@ -7026,7 +7032,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.remove_shopping_cart_rounded,
-                          label: 'Suppr. [Del]',
+                          label: _t('Suppr. [Del]', 'حذف [Del]'),
                           color: const Color(0xFFEA580C),
                           onTap: _cart.isEmpty ? null : _deleteSelectedLine,
                           compact: true,
@@ -7071,7 +7077,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     size: 16, color: Color(0xFF10B981)),
                                 const SizedBox(width: 6),
                                 Text(
-                                  'Encaissement 100% Clavier (Sans Tactile)',
+                                  _t('Encaissement 100% Clavier (Sans Tactile)',
+                                      'التحصيل السريع بلوحة المفاتيح'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
@@ -7105,11 +7112,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                                 _completeMarketCheckout('Espèces');
                               },
                               decoration: InputDecoration(
-                                labelText:
+                                labelText: _t(
                                     'Montant Reçu Cash (MRU) [F4] → Entrée valide',
+                                    'المبلغ المستلم نقداً (MRU) [F4] ← Enter للتأكيد'),
                                 hintText: _netTotal > 0
-                                    ? 'Ex: ${_netTotal.toStringAsFixed(0)} ou 2000'
-                                    : 'Tapez le montant remis par le client',
+                                    ? _t('Ex: ${_netTotal.toStringAsFixed(0)} ou 2000',
+                                        'مثال: ${_netTotal.toStringAsFixed(0)} أو 2000')
+                                    : _t('Tapez le montant remis par le client',
+                                        'أدخل المبلغ المسلم من الزبون'),
                                 filled: true,
                                 fillColor: p.surface,
                                 prefixIcon: const Icon(Icons.payments_rounded,
@@ -7130,7 +7140,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                           });
                                           _completeMarketCheckout('Espèces');
                                         },
-                                  child: const Text('Encaisser ↵'),
+                                  child: Text(_t('Encaisser ↵', 'تأكيد ↵')),
                                 ),
                               ),
                             ),
@@ -7168,8 +7178,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                                   children: [
                                     Text(
                                       isShort
-                                          ? '⛔ MANQUE À PAYER'
-                                          : 'RENDU MONNAIE',
+                                          ? _t('⛔ MANQUE À PAYER', '⛔ المبلغ المتبقي')
+                                          : _t('RENDU MONNAIE', 'الباقي للزبون'),
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w900,
@@ -7629,7 +7639,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                     decoration: InputDecoration(
                       prefixIcon: Icon(Icons.search_rounded,
                           size: 18, color: p.primary),
-                      hintText: 'Rechercher par nom (2–4 lettres)...',
+                      hintText: _t('Rechercher par nom (2–4 lettres)...',
+                          'ابحث عن منتج بالاسم...'),
                       filled: true,
                       fillColor: p.surfaceAlt,
                       isDense: true,
@@ -7659,12 +7670,24 @@ class _MarketPosViewState extends State<MarketPosView> {
                   const SizedBox(height: 6),
                   Builder(builder: (_) {
                     final filters = <({String id, String label})>[
-                      (id: 'WEIGHED', label: '⚖️ Pesés / Sans EAN'),
-                      (id: 'ALL', label: 'Tout (${_mkt.articles.length})'),
+                      (
+                        id: 'WEIGHED',
+                        label: _t('⚖️ Pesés / Sans EAN', '⚖️ الموزون / بدون باركود')
+                      ),
+                      (
+                        id: 'ALL',
+                        label: _t('Tout (${_mkt.articles.length})',
+                            'الكل (${_mkt.articles.length})')
+                      ),
                       for (final r in (_mkt.famillesOf(null).isNotEmpty
                           ? _mkt.famillesOf(null)
                           : _mkt.rayons))
-                        (id: r.id, label: r.nameFr),
+                        (
+                          id: r.id,
+                          label: (_isAr && r.nameAr.trim().isNotEmpty)
+                              ? r.nameAr
+                              : r.nameFr
+                        ),
                     ];
                     final rows = <Widget>[];
                     for (var i = 0; i < filters.length; i += 2) {
@@ -7777,7 +7800,12 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                a.nameFr,
+                                                (_isAr &&
+                                                        a.nameAr
+                                                            .trim()
+                                                            .isNotEmpty)
+                                                    ? a.nameAr
+                                                    : a.nameFr,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
@@ -7788,13 +7816,16 @@ class _MarketPosViewState extends State<MarketPosView> {
                                               ),
                                               Text(
                                                 a.isWeighed
-                                                    ? '⚖️ PLU ${a.pluCode} · Saisie poids'
-                                                    : '${a.sku} · Stock ${a.currentStockBaseUnit.toStringAsFixed(0)}',
+                                                    ? '⚖️ PLU ${a.pluCode} · ${_t('Saisie poids', 'إدخال الوزن')}'
+                                                    : '${a.sku} · ${_t('Stock', 'المخزون')} ${a.currentStockBaseUnit.toStringAsFixed(0)}',
                                                 style: TextStyle(
                                                   fontSize: 10.5,
-                                                  color: a.isWeighed
-                                                      ? Colors.teal
-                                                      : p.textMuted,
+                                                  color: a.currentStockBaseUnit <
+                                                          -0.0001
+                                                      ? Colors.redAccent
+                                                      : (a.isWeighed
+                                                          ? Colors.teal
+                                                          : p.textMuted),
                                                   fontWeight: a.isWeighed
                                                       ? FontWeight.w700
                                                       : FontWeight.w500,
@@ -7827,7 +7858,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.account_balance_wallet_rounded,
-                          label: 'Règlements',
+                          label: _t('Règlements', 'التسديدات والمصاريف'),
                           color: const Color(0xFF059669),
                           onTap: () => _openMarketTreasuryDialog(0),
                           compact: true,
@@ -7838,7 +7869,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.report_problem_rounded,
-                          label: 'Perte [Ctrl+L]',
+                          label: _t('Perte [Ctrl+L]', 'خسارة [Ctrl+L]'),
                           color: const Color(0xFFBE123C),
                           onTap: _openMarketStockLossDialog,
                           compact: true,
@@ -7853,7 +7884,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.point_of_sale_rounded,
-                          label: 'Tiroir',
+                          label: _t('Tiroir', 'الدرج'),
                           color: const Color(0xFFD97706),
                           onTap: _openMarketCashDrawer,
                           compact: true,
@@ -7867,8 +7898,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                               ? Icons.print_disabled_rounded
                               : Icons.receipt_rounded,
                           label: widget.store.receiptTicketOff
-                              ? 'Ticket OFF'
-                              : 'Ticket ON',
+                              ? _t('Ticket OFF', 'تذكرة OFF')
+                              : _t('Ticket ON', 'تذكرة ON'),
                           color: widget.store.receiptTicketOff
                               ? const Color(0xFFDC2626)
                               : const Color(0xFF10B981),
@@ -7881,7 +7912,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.print_rounded,
-                          label: 'Réimpr.',
+                          label: _t('Réimpr.', 'إعادة طباعة'),
                           color: const Color(0xFF0284C7),
                           onTap: _lastReceiptText == null
                               ? null

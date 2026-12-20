@@ -1465,12 +1465,14 @@ class MarketStore extends ChangeNotifier {
       final addedBase = line.addedBaseUnits;
       if (addedBase <= 0) continue;
 
-      final oldStock = art.currentStockBaseUnit < 0 ? 0.0 : art.currentStockBaseUnit;
+      final realOldStock = art.currentStockBaseUnit;
+      final pmpOldQty = realOldStock > 0 ? realOldStock : 0.0;
       final oldPmp = art.effectiveCostMru;
       final unitCostBase = line.unitCostBaseHtMru;
-      final newStock = oldStock + addedBase;
-      final newPmp = newStock > 0
-          ? ((oldStock * oldPmp) + (addedBase * unitCostBase)) / newStock
+      final newStock = realOldStock + addedBase;
+      final pmpDenom = pmpOldQty + addedBase;
+      final newPmp = pmpDenom > 0
+          ? ((pmpOldQty * oldPmp) + (addedBase * unitCostBase)) / pmpDenom
           : unitCostBase;
 
       articles[idx] = art.copyWith(
@@ -1599,8 +1601,7 @@ class MarketStore extends ChangeNotifier {
             if (compLotRef.isEmpty) compLotRef = lot.lotNumber;
           }
 
-          final newCompStock =
-              (comp.currentStockBaseUnit - compDeduct).clamp(0.0, 1e9);
+          final newCompStock = comp.currentStockBaseUnit - compDeduct;
           articles[cIdx] = comp.copyWith(currentStockBaseUnit: newCompStock);
           movements.insert(
             0,
@@ -1653,9 +1654,8 @@ class MarketStore extends ChangeNotifier {
           if (consumedLotRef.isEmpty) consumedLotRef = lot.lotNumber;
         }
 
-        // 2. Update article stock
-        final newStock =
-            (art.currentStockBaseUnit - line.baseUnitsQty).clamp(0.0, 1e9);
+        // 2. Update article stock (allow real negative stock when blockZeroNegativeStockSale is OFF, e.g. 0 - 33 = -33)
+        final newStock = art.currentStockBaseUnit - line.baseUnitsQty;
         articles[idx] = art.copyWith(currentStockBaseUnit: newStock);
 
         // 3. Write Stock Card movement (SALE)
@@ -2068,8 +2068,9 @@ class MarketStore extends ChangeNotifier {
       final idx = articles.indexWhere((a) => a.id == line.articleId);
       if (idx == -1) continue;
       final art = articles[idx];
+      final prevStock = art.currentStockBaseUnit;
       final newStock = line.countedQtyBase.clamp(0.0, 1e9);
-      final delta = newStock - art.currentStockBaseUnit;
+      final delta = newStock - prevStock;
       articles[idx] = art.copyWith(currentStockBaseUnit: newStock);
 
       // If shrinkage (negative delta), consume from earliest FEFO lots
@@ -2102,6 +2103,9 @@ class MarketStore extends ChangeNotifier {
         final mvType = (delta < 0 && line.reason != 'INVENTAIRE')
             ? 'LOSS'
             : 'ADJUSTMENT';
+        final negRegNote = prevStock < -0.0001
+            ? ' · Régularisation stock négatif (${prevStock.toStringAsFixed(0)} → ${newStock.toStringAsFixed(0)}, +${delta.toStringAsFixed(0)})'
+            : '';
         movements.insert(
           0,
           MarketStockMovement(
@@ -2114,7 +2118,7 @@ class MarketStore extends ChangeNotifier {
             unitCostMru: art.effectiveCostMru,
             refDoc: invId,
             note:
-                '${line.reason}${note.trim().isNotEmpty ? ' · ${note.trim()}' : ''}',
+                '${line.reason}${note.trim().isNotEmpty ? ' · ${note.trim()}' : ''}$negRegNote',
             staffName: staffName,
             createdAt: now,
           ),

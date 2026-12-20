@@ -736,7 +736,8 @@ class _MarketProInventoryViewState extends State<MarketProInventoryView> {
     // Option A : mettre à 0 les articles du périmètre non scannés
     if (_zeroUnscanned) {
       for (final art in _perimeterArticles) {
-        if (!scannedIds.contains(art.id) && art.currentStockBaseUnit > 0) {
+        if (!scannedIds.contains(art.id) &&
+            art.currentStockBaseUnit.abs() > 0.0001) {
           lines.add(MarketInventoryCountLine(
             articleId: art.id,
             sku: art.sku,
@@ -1338,9 +1339,22 @@ $strip
                                     Expanded(
                                       flex: 2,
                                       child: Text(
-                                        _fmt(l.article.currentStockBaseUnit),
+                                        l.article.currentStockBaseUnit < -0.0001
+                                            ? '${_fmt(l.article.currentStockBaseUnit)} ⚠️'
+                                            : _fmt(
+                                                l.article.currentStockBaseUnit),
                                         textAlign: TextAlign.right,
-                                        style: TextStyle(color: p.textMuted),
+                                        style: TextStyle(
+                                          color: l.article.currentStockBaseUnit <
+                                                  -0.0001
+                                              ? Colors.redAccent
+                                              : p.textMuted,
+                                          fontWeight:
+                                              l.article.currentStockBaseUnit <
+                                                      -0.0001
+                                                  ? FontWeight.w900
+                                                  : FontWeight.normal,
+                                        ),
                                       ),
                                     ),
                                     Expanded(
