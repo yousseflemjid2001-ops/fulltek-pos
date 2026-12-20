@@ -6266,8 +6266,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                     decoration: InputDecoration(
                       prefixIcon:
                           Icon(Icons.qr_code_scanner_rounded, color: p.primary),
-                      hintText:
+                      hintText: _t(
                           'Scanner EAN, 1,33* ou 15* + Scan/Clic, Balance (20...) ou Nom',
+                          'امسح الباركود EAN، أو 15* + مسح، أو باركود الميزان (22...) أو اسم المنتج'),
                       filled: true,
                       fillColor: p.surfaceAlt,
                       isDense: true,
@@ -6446,7 +6447,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: p.primary, size: 19),
                       const SizedBox(width: 6),
                       Text(
-                        'Ticket #${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}',
+                        '${_t('Ticket', 'تذكرة')} #${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}',
                         style: TextStyle(
                           fontWeight: FontWeight.w900,
                           fontSize: 14,
@@ -6462,7 +6463,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          '${_cart.length} ligne(s)',
+                          '${_cart.length} ${_t('ligne(s)', 'سطر')}',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -8159,7 +8160,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Trésorerie Caisse — Règlements & Dépenses',
+                          _t('Trésorerie Caisse — Règlements & Dépenses',
+                              'خزينة الصندوق — التسديدات والمصاريف'),
                           style: TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 15.5,
@@ -8180,9 +8182,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                         child: ChoiceChip(
                           showCheckmark: false,
                           selected: tab == 0,
-                          label: const Center(
-                            child: Text('Règl. Client (411)',
-                                style: TextStyle(
+                          label: Center(
+                            child: Text(
+                                _t('Règl. Client (411)', 'تسديد زبون (411)'),
+                                style: const TextStyle(
                                     fontWeight: FontWeight.w800, fontSize: 12)),
                           ),
                           onSelected: (_) => setDlg(() {
@@ -8196,9 +8199,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                         child: ChoiceChip(
                           showCheckmark: false,
                           selected: tab == 1,
-                          label: const Center(
-                            child: Text('Règl. Fourn. (401)',
-                                style: TextStyle(
+                          label: Center(
+                            child: Text(
+                                _t('Règl. Fourn. (401)', 'تسديد مورد (401)'),
+                                style: const TextStyle(
                                     fontWeight: FontWeight.w800, fontSize: 12)),
                           ),
                           onSelected: (_) => setDlg(() {
@@ -8212,9 +8216,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                         child: ChoiceChip(
                           showCheckmark: false,
                           selected: tab == 2,
-                          label: const Center(
-                            child: Text('Dépense Caisse',
-                                style: TextStyle(
+                          label: Center(
+                            child: Text(_t('Dépense Caisse', 'مصروف الصندوق'),
+                                style: const TextStyle(
                                     fontWeight: FontWeight.w800, fontSize: 12)),
                           ),
                           onSelected: (_) => setDlg(() {
@@ -8235,22 +8239,24 @@ class _MarketPosViewState extends State<MarketPosView> {
                           if (tab == 0) ...[
                             if (store.karniCustomers.isEmpty)
                               Text(
-                                'Aucun client (411) enregistré.',
+                                _t('Aucun client (411) enregistré.',
+                                    'لا يوجد زبون (411) مسجل.'),
                                 style: TextStyle(color: p.textMuted),
                               )
                             else
                               DropdownButtonFormField<String>(
                                 initialValue: selectedClientId,
                                 isDense: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Client (Compte 411) *',
+                                decoration: InputDecoration(
+                                  labelText: _t('Client (Compte 411) *',
+                                      'الزبون (حساب 411) *'),
                                   isDense: true,
                                 ),
                                 items: store.karniCustomers
                                     .map((c) => DropdownMenuItem(
                                           value: c.id,
                                           child: Text(
-                                            '${c.name} · Solde: ${c.formattedSignedBalance}',
+                                            '${c.name} · ${_t('Solde', 'الرصيد')}: ${c.formattedSignedBalance}',
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ))
@@ -8265,15 +8271,16 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     ? selectedSupplierName
                                     : null,
                                 isDense: true,
-                                decoration: const InputDecoration(
-                                  labelText: 'Fournisseur (401)',
+                                decoration: InputDecoration(
+                                  labelText: _t(
+                                      'Fournisseur (401)', 'المورد (حساب 401)'),
                                   isDense: true,
                                 ),
                                 items: store.restoSuppliers
                                     .map((s) => DropdownMenuItem(
                                           value: s.name,
                                           child: Text(
-                                            '${s.name} (Dû: ${s.balanceDueMru.toStringAsFixed(0)} MRU)',
+                                            '${s.name} (${_t('Dû', 'مستحق')}: ${s.balanceDueMru.toStringAsFixed(0)} MRU)',
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ))
@@ -8287,8 +8294,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                             ],
                             TextField(
                               controller: supplierCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Nom Fournisseur *',
+                              decoration: InputDecoration(
+                                labelText: _t(
+                                    'Nom Fournisseur *', 'اسم المورد *'),
                                 isDense: true,
                               ),
                             ),
@@ -8296,9 +8304,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                             TextField(
                               controller: pinCtrl,
                               obscureText: true,
-                              decoration: const InputDecoration(
-                                labelText:
+                              decoration: InputDecoration(
+                                labelText: _t(
                                     'PIN Gérant (si caissier non manager)',
+                                    'الرمز السري للمدير (إن لزم)'),
                                 isDense: true,
                               ),
                             ),
@@ -8306,8 +8315,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                             DropdownButtonFormField<String>(
                               initialValue: expenseCategory,
                               isDense: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Catégorie Dépense',
+                              decoration: InputDecoration(
+                                labelText: _t(
+                                    'Catégorie Dépense', 'فئة المصروف'),
                                 isDense: true,
                               ),
                               items: const [
@@ -8337,8 +8347,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                           decimal: true),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Montant (MRU) * [↵]',
+                                  decoration: InputDecoration(
+                                    labelText: _t('Montant (MRU) * [↵]',
+                                        'المبلغ (MRU) * [↵]'),
                                     isDense: true,
                                   ),
                                 ),
@@ -8348,8 +8359,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                                 child: DropdownButtonFormField<String>(
                                   initialValue: payMethod,
                                   isDense: true,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Mode de paiement',
+                                  decoration: InputDecoration(
+                                    labelText: _t(
+                                        'Mode de paiement', 'طريقة الدفع'),
                                     isDense: true,
                                   ),
                                   items: const [
@@ -8377,8 +8389,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                             onSubmitted: (_) => submitTreasury(),
                             decoration: InputDecoration(
                               labelText: tab == 2
-                                  ? 'Libellé / Motif de la dépense * [↵ Valider]'
-                                  : 'Note / Référence reçu (optionnel) [↵ Valider]',
+                                  ? _t('Libellé / Motif de la dépense * [↵ Valider]',
+                                      'بيان / سبب المصروف * [↵ تأكيد]')
+                                  : _t('Note / Référence reçu (optionnel) [↵ Valider]',
+                                      'ملاحظة / مرجع الوصل (اختياري) [↵ تأكيد]'),
                               isDense: true,
                             ),
                           ),
@@ -8400,13 +8414,13 @@ class _MarketPosViewState extends State<MarketPosView> {
                     children: [
                       TextButton(
                         onPressed: () => Navigator.of(ctx).pop(),
-                        child: const Text('Annuler'),
+                        child: Text(_t('Annuler', 'إلغاء')),
                       ),
                       const SizedBox(width: 8),
                       FilledButton.icon(
                         onPressed: submitTreasury,
                         icon: const Icon(Icons.check_rounded, size: 18),
-                        label: const Text('Valider [Entrée]'),
+                        label: Text(_t('Valider [Entrée]', 'تأكيد [Enter]')),
                       ),
                     ],
                   ),

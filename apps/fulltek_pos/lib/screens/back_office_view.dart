@@ -565,7 +565,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           ),
           (
             key: 'settings',
-            label: tr('PARAMÈTRES & ÉQUIPE', 'الإعدادات والفريق', 'SETTINGS & TEAM'),
+            label: tr('PARAMÈTRES & ÉQUIPE', 'PARAMÈTRES & ÉQUIPE', 'SETTINGS & TEAM'),
             icon: Icons.tune_rounded,
             accent: const Color(0xFFC084FC),
           ),

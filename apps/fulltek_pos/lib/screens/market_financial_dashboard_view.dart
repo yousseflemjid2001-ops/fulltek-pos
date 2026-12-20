@@ -143,22 +143,25 @@ class _MarketFinancialDashboardViewState
   String _fmtDate(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
+  bool get _isAr => widget.store.lang == 'ar';
+  String _t(String fr, String ar) => _isAr ? ar : fr;
+
   String _periodLabel() {
     switch (_period) {
       case _MktFinPeriod.today:
-        return "Aujourd'hui (En cours)";
+        return _t("Aujourd'hui (En cours)", 'اليوم (جاري)');
       case _MktFinPeriod.yesterday:
-        return 'Hier';
+        return _t('Hier', 'أمس');
       case _MktFinPeriod.week:
-        return '7 jours';
+        return _t('7 jours', '7 أيام');
       case _MktFinPeriod.month:
-        return 'Ce mois (30j)';
+        return _t('Ce mois (30j)', 'هذا الشهر (30 يوم)');
       case _MktFinPeriod.year:
-        return 'Annuel (365j)';
+        return _t('Annuel (365j)', 'سنوي (365 يوم)');
       case _MktFinPeriod.all:
-        return 'Tout';
+        return _t('Tout', 'الكل');
       case _MktFinPeriod.exactDay:
-        return 'Jour précis : ${_fmtDate(_exactDay)}';
+        return '${_t('Jour précis', 'يوم محدد')} : ${_fmtDate(_exactDay)}';
     }
   }
 
@@ -835,16 +838,22 @@ $termLinesWa
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                '📊 Tableau de Bord Financier & Trésorerie Patron (Temps Réel)',
-                                style: TextStyle(
+                              Text(
+                                _t(
+                                  '📊 Tableau de Bord Financier & Trésorerie Patron (Temps Réel)',
+                                  '📊 لوحة القيادة المالية وخزينة المدير (مباشر)',
+                                ),
+                                style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 17,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
                               Text(
-                                'Ventes par Caisse · Détail Crédits & Recouvrements 411 · Détail Fournisseurs 401 · Détail Salaires & Avances · Solde Net Coffre',
+                                _t(
+                                  'Ventes par Caisse · Détail Crédits & Recouvrements 411 · Détail Fournisseurs 401 · Détail Salaires & Avances · Solde Net Coffre',
+                                  'المبيعات حسب الصندوق · تفاصيل ديون وتحصيلات الزبناء 411 · تفاصيل الموردين 401 · الرواتب والسلف · الرصيد الصافي للخزينة',
+                                ),
                                 style: TextStyle(
                                   color: Colors.white.withValues(alpha: 0.88),
                                   fontSize: 12,
@@ -861,12 +870,17 @@ $termLinesWa
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        _periodButton(_MktFinPeriod.today, "🟢 Aujourd'hui"),
-                        _periodButton(_MktFinPeriod.yesterday, 'Hier'),
-                        _periodButton(_MktFinPeriod.week, '7 jours'),
-                        _periodButton(_MktFinPeriod.month, 'Ce mois'),
-                        _periodButton(_MktFinPeriod.year, 'Annuel'),
-                        _periodButton(_MktFinPeriod.all, 'Tout'),
+                        _periodButton(_MktFinPeriod.today,
+                            _t("🟢 Aujourd'hui", '🟢 اليوم')),
+                        _periodButton(
+                            _MktFinPeriod.yesterday, _t('Hier', 'أمس')),
+                        _periodButton(
+                            _MktFinPeriod.week, _t('7 jours', '7 أيام')),
+                        _periodButton(
+                            _MktFinPeriod.month, _t('Ce mois', 'هذا الشهر')),
+                        _periodButton(
+                            _MktFinPeriod.year, _t('Annuel', 'سنوي')),
+                        _periodButton(_MktFinPeriod.all, _t('Tout', 'الكل')),
                         InkWell(
                           onTap: _pickExactDay,
                           borderRadius: BorderRadius.circular(9),
@@ -887,7 +901,7 @@ $termLinesWa
                             child: Text(
                               _period == _MktFinPeriod.exactDay
                                   ? '📅 ${_fmtDate(_exactDay)}'
-                                  : '📅 Jour précis',
+                                  : _t('📅 Jour précis', '📅 يوم محدد'),
                               style: TextStyle(
                                 color: _period == _MktFinPeriod.exactDay
                                     ? const Color(0xFF0F172A)
@@ -915,8 +929,9 @@ $termLinesWa
                             _toast('✅ Données C1/C2/Back-Office synchronisées !');
                           },
                           icon: const Icon(Icons.sync_rounded, size: 16),
-                          label: const Text('Sync Multi-Caisses',
-                              style: TextStyle(fontSize: 12)),
+                          label: Text(
+                              _t('Sync Multi-Caisses', 'مزامنة الصناديق'),
+                              style: const TextStyle(fontSize: 12)),
                         ),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
