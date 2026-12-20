@@ -2797,9 +2797,31 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        '💡 Config Dibal 500 (1 fois) : EAN MENU→3→6→6 → 22CCCCCWWWWW · Devise MENU→7→1→5 → MRU · Format MENU→6→1',
-                        style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                      InkWell(
+                        onTap: () => _openDibalQuickGuideDialog(p),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 3, horizontal: 4),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.menu_book_rounded,
+                                  size: 14, color: Color(0xFF0284C7)),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  '📖 Guide Dibal 500 (Sans DFS) : 3.6.6→F.81 · 3.6.7→22CCCCCWWWWW · Données→Param.Impr→Param.Étiq→Sortie=160 & Format=15 · En-tête 4.1',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textMuted,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -5376,5 +5398,86 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
       ),
     );
     prefixCtrl.dispose();
+  }
+
+  Future<void> _openDibalQuickGuideDialog(PosPalette p) async {
+    const guideText = '''📋 GUIDE INSTALLATION EXPRESS — BALANCE DIBAL SÉRIE 500 / D545F (100% SANS DFS NI RGI)
+
+1️⃣ RÉSEAU ETHERNET (MENU 2 sec → 5 → 1) :
+   • 5.1.1 IP Balance : ex. 192.168.1.50
+   • 5.1.2 IP PC Caisse : ex. 192.168.1.20
+   • Port RX = 3000 · Port TX = 3001 · Maître = 00
+
+2️⃣ SORTIE & FORMAT ÉTIQUETTE PROPRE (MENU 2 sec → descendre jusqu'à DONNÉES [7]) :
+   • Entrer dans DONNÉES → Paramètres d'impression → Paramètres étiquette :
+     - Sortie étiquette = 160  (valider *)
+     - Format étiquette = 15   (valider *)
+
+3️⃣ CODE-BARRES EAN-13 POIDS FIXE (MENU 2 sec → 3 → 6) :
+   • 3.6.6 (FORMAT EAN 13) : choisir F.81 (valider *)
+   • 3.6.7 (ETIQUETTE EAN) : taper 22CCCCCWWWWW (valider *, puis maintenir MENU 2 sec)
+
+4️⃣ NOM DU SUPERMARCHÉ & DEVISE (sur la balance) :
+   • En-tête magasin : MENU 2 sec → 4 → 1 (Ligne 1 : ex. DREAM MARKET) → *
+   • Devise : MENU 2 sec → 7 → 1 → 5 → MRU → *
+
+5️⃣ DANS FULL·TEK MARKET (Étiquettes & Balances PLU) :
+   • Param. CAB : Préfixe = 22 · PLU = 5 · Long = 5 · [✓] Le CAB contient le poids → Enregistrer
+   • Cliquer sur « > Envoyer PLU » (ou « ⚡ Tout Sync » pour toutes les balances en 1 clic) !''';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        title: Row(
+          children: [
+            Icon(Icons.menu_book_rounded, color: p.primary, size: 22),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                '📖 Guide Installation Dibal 500 (100% Sans DFS)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 540,
+          child: SingleChildScrollView(
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: p.surfaceAlt,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.border),
+              ),
+              child: SelectableText(
+                guideText,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.45,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () {
+              Clipboard.setData(const ClipboardData(text: guideText));
+              _toast('📋 Guide Dibal 500 copié (prêt à envoyer sur WhatsApp) !');
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copier pour WhatsApp'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fermer'),
+          ),
+        ],
+      ),
+    );
   }
 }
