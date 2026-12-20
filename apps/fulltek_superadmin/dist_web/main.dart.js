@@ -27174,7 +27174,7 @@ if(d)if(h){j=$.mq
 j=j!=null&&j.length!==0}if(j)i.n(0,"Authorization","Bearer "+A.j($.mq))
 j=c==null?null:B.ey.VF(c,null)
 s=3
-return A.M(A.aWC(a,"http://localhost:4000"+b,j,i,e),$async$eq)
+return A.M(A.aWC(a,"https://api.full-tek.com"+b,j,i,e),$async$eq)
 case 3:p=a0
 o=B.ec
 if(B.c.aN(p.a).length!==0)try{n=B.ey.V8(p.a,null)

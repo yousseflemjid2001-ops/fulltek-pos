@@ -48,7 +48,7 @@ class ApiResult<T> {
 class ApiService {
   static const String defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:4000',
+    defaultValue: 'https://api.full-tek.com',
   );
   static String baseUrl = defaultBaseUrl;
   static HttpTransport httpTransport = httpRequest;
