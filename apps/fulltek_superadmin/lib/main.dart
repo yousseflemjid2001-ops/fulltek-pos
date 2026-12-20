@@ -1128,6 +1128,25 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
               ],
             ),
           ),
+          // Guide Technique Balances (Confidentiel Super-Admin)
+          Tooltip(
+            message: 'Guide Technique Balances (Dibal 500 / Sans DFS — Usage Interne)',
+            child: OutlinedButton.icon(
+              onPressed: _openScaleTechnicianGuideModal,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: FTColors.ochre,
+                side: BorderSide(color: FTColors.ochre.withValues(alpha: 0.45)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.scale_rounded, size: 15),
+              label: const Text(
+                'Guide Balances',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
           // Language Switcher FR | AR | EN
           Container(
             padding: const EdgeInsets.all(2),
@@ -1384,6 +1403,34 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
             ),
           ),
           const SizedBox(width: 6),
+          // Guide Technique Balances (Confidentiel Super-Admin)
+          Tooltip(
+            message: 'Guide Balances (Interne)',
+            child: Material(
+              color: FTColors.night2,
+              borderRadius: BorderRadius.circular(11),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(11),
+                onTap: _openScaleTechnicianGuideModal,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: FTColors.ochre.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.scale_rounded,
+                    color: FTColors.ochre,
+                    size: 18,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
           // + New Store Quick Button
           Material(
             color: FTColors.ochre,
@@ -1419,6 +1466,137 @@ class _SuperAdminHomeState extends State<SuperAdminHome> {
                   ),
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openScaleTechnicianGuideModal() async {
+    const guideText = '''🔒 GUIDE INTERNE FULL·TEK — INSTALLATION BALANCE DIBAL SÉRIE 500 / D545F (100% SANS DFS NI RGI)
+(Usage réservé équipe technique Full·Tek — Ne pas exposer aux concurrents)
+
+1️⃣ RÉSEAU ETHERNET (MENU 2 sec → 5 → 1) :
+   • 5.1.1 IP Balance : ex. 192.168.1.50
+   • 5.1.2 IP PC Caisse : ex. 192.168.1.20
+   • Port RX = 3000 · Port TX = 3001 · Maître = 00
+
+2️⃣ SORTIE & FORMAT ÉTIQUETTE PROPRE (MENU 2 sec → descendre jusqu'à DONNÉES [7]) :
+   • Entrer dans DONNÉES → Paramètres d'impression → Paramètres étiquette :
+     - Sortie étiquette = 160  (valider *)
+     - Format étiquette = 15   (valider *)
+
+3️⃣ CODE-BARRES EAN-13 POIDS FIXE (MENU 2 sec → 3 → 6) :
+   • 3.6.6 (FORMAT EAN 13) : choisir F.81 (valider *)
+   • 3.6.7 (ETIQUETTE EAN) : taper 22CCCCCWWWWW (valider *, puis maintenir MENU 2 sec)
+
+4️⃣ NOM DU SUPERMARCHÉ (EN-TÊTE) :
+   • MENU 2 sec → 4 → 1 (Ligne 1 : ex. DREAM MARKET) → * (activer En-tête dans 6 → 1)
+
+5️⃣ DEVISE SUR L'ÉTIQUETTE (DT → MRU) :
+   • Sur Dibal 500 configurée usine Tunisie, le format fixe 15 imprime la devise pays (DT / DT/kg, 3 décimales).
+   • MENU 2s → 7 → 1 → 5 gère les devises programmables / taux de change (symbole jusqu'à 7 car. + D1/D2).
+   • Pour remplacer totalement DT par MRU sur l'étiquette :
+     - Option A : Changer le Pays/Devise principale dans le Menu Technicien Dibal (code revendeur).
+     - Option B (recommandée pour 12 balances) : Créer 1 format libre (F.21–F.60) avec texte "MRU" / "MRU/kg" via DFS/DLD une seule fois, le capturer dans Full·Tek (« 🎨 Configurer Balance »), puis l'appliquer sur toutes les balances sans DFS !
+
+6️⃣ MULTI-BALANCES (1 magasin = 3, 4 ou 12 balances IP) :
+   • Donner une IP unique à chaque balance (192.168.1.50, .51, .52, .53...)
+   • Dans Full·Tek Market : « + Balance IP » pour chaque balance + choisir son Rayon → « ⚡ Tout Sync »
+
+7️⃣ PARAMÈTRES FULL·TEK MARKET (Param. CAB) :
+   • Préfixe = 22 · PLU = 5 · Long = 5 · [✓] Le CAB contient le poids → Enregistrer''';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: FTColors.night,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: FTColors.ochre.withValues(alpha: 0.4)),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: FTColors.ochre.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.scale_rounded,
+                color: FTColors.ochre,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Guide Technique Balances (Interne)',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Text(
+                    'Dibal 500 / D545F — 100% Sans DFS · Confidentiel Super-Admin',
+                    style: TextStyle(fontSize: 11, color: FTColors.muted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 580,
+          child: SingleChildScrollView(
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: FTColors.night2,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              child: const SelectableText(
+                guideText,
+                style: TextStyle(
+                  fontSize: 12.2,
+                  height: 1.5,
+                  fontWeight: FontWeight.w500,
+                  color: FTColors.ink2,
+                ),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          OutlinedButton.icon(
+            onPressed: () {
+              Clipboard.setData(const ClipboardData(text: guideText));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('📋 Guide technique Dibal 500 copié !'),
+                  duration: Duration(seconds: 2),
+                ),
+              );
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copier le guide'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: FTColors.ochre,
+              foregroundColor: const Color(0xFF101916),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Fermer',
+              style: TextStyle(fontWeight: FontWeight.w800),
             ),
           ),
         ],

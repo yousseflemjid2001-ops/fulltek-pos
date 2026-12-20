@@ -789,49 +789,6 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color: const Color(0xFF0284C7)
-                                .withValues(alpha: 0.35)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            '✅ Configuration Clavier Dibal 500 / D545F (100% Sans DFS — 1 seule fois) :',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF0284C7),
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            '1. Réseau (MENU 2s → 5 → 1) : IP Balance=${sc.ip} · IP PC · RX=3000 · TX=3001 · Maître=00\n'
-                            '2. Étiquette & Sortie (MENU 2s → DONNÉES [7] → Param. impression → Param. étiquette) :\n'
-                            '   • Sortie étiquette = 160 (*)\n'
-                            '   • Format étiquette = 15  (*)\n'
-                            '3. Code-Barres Poids (MENU 2s → 3 → 6) : 3.6.6 = F.81 (*) · 3.6.7 = 22CCCCCWWWWW (*)\n'
-                            '4. Nom du Magasin (En-tête) : MENU 2s → 4 → 1 (Ligne 1 : ex. DREAM MARKET) → * (activer En-tête dans 6 → 1)\n'
-                            '5. Devise MRU : MENU 2s → 7 → 1 → 5 → remplacer DT par MRU → *\n'
-                            '6. Multi-Balances (3, 4 ou 12 balances) : ajouter chaque IP (+ Balance IP) + choisir son Rayon → ⚡ Tout Sync\n'
-                            '7. Full·Tek Param. CAB : Préfixe 22 · PLU 5 · Long 5 · [✓] Le CAB contient le poids',
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 1.4,
-                              fontWeight: FontWeight.w600,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
                         color: p.surfaceAlt,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: p.border),
@@ -847,7 +804,7 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Option avancée (facultative) : Cloner un modèle complet (60×40 / 58×40 / 50×30 + MRU + EAN 22CCCCCWWWWW) sur plusieurs balances',
+                      'Cloner un modèle d\'étiquette sur vos balances réseau (option avancée) :',
                       style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w800,
