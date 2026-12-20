@@ -808,13 +808,15 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                           ),
                           const SizedBox(height: 5),
                           Text(
-                            '1. Réseau (MENU 2s → 5 → 1) : IP Balance=${sc.ip} · IP PC · RX=3000 · TX=3001\n'
+                            '1. Réseau (MENU 2s → 5 → 1) : IP Balance=${sc.ip} · IP PC · RX=3000 · TX=3001 · Maître=00\n'
                             '2. Étiquette & Sortie (MENU 2s → DONNÉES [7] → Param. impression → Param. étiquette) :\n'
                             '   • Sortie étiquette = 160 (*)\n'
                             '   • Format étiquette = 15  (*)\n'
                             '3. Code-Barres Poids (MENU 2s → 3 → 6) : 3.6.6 = F.81 (*) · 3.6.7 = 22CCCCCWWWWW (*)\n'
-                            '4. En-tête Magasin : MENU 2s → 4 → 1 · Devise MRU : MENU 2s → 7 → 1 → 5\n'
-                            '5. Full·Tek Param. CAB : Préfixe 22 · PLU 5 · Long 5 · [✓] Le CAB contient le poids',
+                            '4. Nom du Magasin (En-tête) : MENU 2s → 4 → 1 (Ligne 1 : ex. DREAM MARKET) → * (activer En-tête dans 6 → 1)\n'
+                            '5. Devise MRU : MENU 2s → 7 → 1 → 5 → remplacer DT par MRU → *\n'
+                            '6. Multi-Balances (3, 4 ou 12 balances) : ajouter chaque IP (+ Balance IP) + choisir son Rayon → ⚡ Tout Sync\n'
+                            '7. Full·Tek Param. CAB : Préfixe 22 · PLU 5 · Long 5 · [✓] Le CAB contient le poids',
                             style: TextStyle(
                               fontSize: 11,
                               height: 1.4,
@@ -845,7 +847,7 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Étape 1 (une seule fois) : Capturer le modèle parfait (Design Étiquette 60×40 / 58×40 / 50×30 + Devise MRU + EAN 25CCCCCIIIII)',
+                      'Option avancée (facultative) : Cloner un modèle complet (60×40 / 58×40 / 50×30 + MRU + EAN 22CCCCCWWWWW) sur plusieurs balances',
                       style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w800,

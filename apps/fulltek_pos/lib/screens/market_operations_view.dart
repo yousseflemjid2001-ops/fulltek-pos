@@ -5418,12 +5418,17 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
    • 3.6.7 (ETIQUETTE EAN) : taper 22CCCCCWWWWW (valider *, puis maintenir MENU 2 sec)
 
 4️⃣ NOM DU SUPERMARCHÉ & DEVISE (sur la balance) :
-   • En-tête magasin : MENU 2 sec → 4 → 1 (Ligne 1 : ex. DREAM MARKET) → *
-   • Devise : MENU 2 sec → 7 → 1 → 5 → MRU → *
+   • En-tête magasin : MENU 2 sec → 4 → 1 (Ligne 1 : ex. DREAM MARKET) → * (activer En-tête dans 6 → 1)
+   • Devise : MENU 2 sec → 7 → 1 → 5 → remplacer DT par MRU → *
 
-5️⃣ DANS FULL·TEK MARKET (Étiquettes & Balances PLU) :
+5️⃣ MULTI-BALANCES (1 magasin = 3, 4 ou 12 balances IP) :
+   • Donner une IP unique à chaque balance (192.168.1.50, .51, .52, .53...)
+   • Dans Full·Tek : cliquer « + Balance IP » pour chaque balance (Fruits, Boucherie, Fromagerie, Noix...)
+   • Cliquer « ⚡ Tout Sync » : toutes les balances se mettent à jour en 1 seul clic !
+
+6️⃣ DANS FULL·TEK MARKET (Étiquettes & Balances PLU) :
    • Param. CAB : Préfixe = 22 · PLU = 5 · Long = 5 · [✓] Le CAB contient le poids → Enregistrer
-   • Cliquer sur « > Envoyer PLU » (ou « ⚡ Tout Sync » pour toutes les balances en 1 clic) !''';
+   • Cliquer sur « > Envoyer PLU » ou « ⚡ Tout Sync » !''';
 
     await showDialog<void>(
       context: context,
