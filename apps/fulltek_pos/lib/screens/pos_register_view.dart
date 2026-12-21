@@ -9168,19 +9168,64 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     required VoidCallback? onTap,
   }) {
     final active = onTap != null;
+    final darkLip =
+        Color.alphaBlend(Colors.black.withValues(alpha: 0.38), color);
+    final topGloss =
+        Color.alphaBlend(Colors.white.withValues(alpha: 0.16), color);
     return Expanded(
       child: SizedBox(
         height: 48,
         child: Material(
-          color: active ? color : color.withValues(alpha: 0.35),
-          elevation: active ? 1.5 : 0,
+          color: _is3dCardsMode
+              ? Colors.transparent
+              : (active ? color : color.withValues(alpha: 0.35)),
+          elevation: (!_is3dCardsMode && active) ? 1.5 : 0,
           borderRadius: BorderRadius.circular(11),
           child: InkWell(
             key: key,
             onTap: onTap,
             borderRadius: BorderRadius.circular(11),
-            child: Padding(
+            child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: _is3dCardsMode
+                  ? BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: active
+                            ? [topGloss, color]
+                            : [
+                                topGloss.withValues(alpha: 0.42),
+                                color.withValues(alpha: 0.38),
+                              ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border(
+                        top: BorderSide(
+                          color: Colors.white
+                              .withValues(alpha: active ? 0.38 : 0.15),
+                          width: 1.3,
+                        ),
+                        left: BorderSide(
+                            color: darkLip.withValues(alpha: active ? 0.5 : 0.25)),
+                        right: BorderSide(
+                            color: darkLip.withValues(alpha: active ? 0.5 : 0.25)),
+                        bottom: BorderSide(
+                          color: active ? darkLip : darkLip.withValues(alpha: 0.4),
+                          width: 4.5,
+                        ),
+                      ),
+                      boxShadow: active
+                          ? [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.30),
+                                blurRadius: 7,
+                                offset: const Offset(0, 4),
+                              ),
+                            ]
+                          : null,
+                    )
+                  : null,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
