@@ -1,0 +1,61 @@
+name: Build FullTek PayBridge Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apps/fulltek_paybridge/**'
+      - '.github/workflows/build-paybridge-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK (signed & ready to install)
+        working-directory: apps/fulltek_paybridge
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK to FullTekPayBridge.apk
+        run: |
+          mkdir -p release-apk
+          cp apps/fulltek_paybridge/app/build/outputs/apk/debug/app-debug.apk release-apk/FullTekPayBridge.apk
+          ls -lh release-apk/FullTekPayBridge.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FullTekPayBridge-APK
+          path: release-apk/FullTekPayBridge.apk
+
+      - name: Publish Direct Download Release (paybridge-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: paybridge-latest
+          name: Full·Tek PayBridge Android APK (Push + SMS)
+          body: |
+            Application Android **Full·Tek PayBridge** (Hybride Notifications Push + SMS Code Commerçant).
+            1. Téléchargez et installez `FullTekPayBridge.apk` sur votre téléphone Android.
+            2. Copiez votre clé `FTPB-...` depuis **Full·Tek POS → Back-Office → Paramètres → Imprimantes & Matériel → Poste Caisse & Écran → Full·Tek PayBridge**.
+            3. Autorisez **Accès Notifications (Push)** et/ou **Lecture SMS (Code Commerçant)**.
+          files: release-apk/FullTekPayBridge.apk
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
