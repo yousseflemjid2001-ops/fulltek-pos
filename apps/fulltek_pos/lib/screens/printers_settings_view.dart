@@ -4,6 +4,7 @@ import '../services/export_helper.dart';
 import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/paybridge_panel.dart';
 
 class PrintersSettingsView extends StatefulWidget {
   final PosStore store;
@@ -869,13 +870,14 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                             size: 16),
                                         label: const Text('Tester'),
                                       ),
-                                    ],
-                                  ),
-                                );
-                              }),
-                            ],
+                                      ],
+                                    ),
+                                  );
+                                }),
+                                PayBridgeSettingsCard(store: store),
+                              ],
+                            ),
                           ),
-                        ),
                         const SizedBox(height: 12),
                         Container(
                           padding: const EdgeInsets.all(16),

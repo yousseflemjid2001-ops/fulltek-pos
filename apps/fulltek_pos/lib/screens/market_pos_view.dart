@@ -8,11 +8,13 @@ import '../services/export_helper.dart';
 import '../services/customer_display_bridge.dart';
 import '../services/depot_pos_link_service.dart';
 import '../services/local_storage.dart';
+import '../services/paybridge_service.dart';
 import '../services/receipt_formatter.dart';
 import '../services/web_printer.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/paybridge_panel.dart';
 import '../widgets/touch_keyboard.dart';
 
 class _MarketCartLine {
@@ -3709,6 +3711,31 @@ class _MarketPosViewState extends State<MarketPosView> {
                           ],
                         ],
                       ),
+                    ),
+                    PayBridgeLiveBanner(
+                      store: widget.store,
+                      walletCode: walletCode,
+                      expectedAmountMru: total,
+                      onConfirmMatch: (ev) async {
+                        final ticketCode =
+                            '${_mkt.activeTerminal.code}-${_mkt.activeTerminal.nextTicketSeq}';
+                        final ok = await PayBridgeService.claimEvent(
+                          widget.store,
+                          eventId: ev.id,
+                          ticketNumber: ticketCode,
+                          claimedBy:
+                              widget.store.currentStaff?.name ?? 'Caisse Market',
+                        );
+                        if (!ctx.mounted) return;
+                        if (!ok) {
+                          _toast(
+                            '⚠️ Ce paiement a déjà été validé sur un autre ticket.',
+                            isError: true,
+                          );
+                          return;
+                        }
+                        Navigator.of(ctx).pop(true);
+                      },
                     ),
                     const SizedBox(height: 12),
                     Container(

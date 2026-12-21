@@ -31,6 +31,7 @@ const {
 const { importCatalog } = require('./catalogImport');
 const { handleCommercialRoute, ensureCommercialDefaults } = require('./commercial');
 const { ensureQrMenuSchema, touchPosHeartbeat, handlePublicQrRoute, handlePosQrRoute } = require('./qrMenu');
+const { ensurePayBridgeSchema, handlePayBridgeRoute } = require('./paybridge');
 
 const DEFAULT_ENABLED_THEMES = ['01', '04', '06', '07', '11'];
 const DEFAULT_PAY_METHODS = ['Cash', 'Bankily', 'Masrivi', 'Sedad', 'Bimbank', 'Click', 'Karni'];
@@ -2132,6 +2133,21 @@ function createApp(options = {}) {
         if (handledQr) return;
       }
 
+      // 2a-paybridge. Public Android PayBridge Device Ingest (Push Notifications + Merchant SMS)
+      if (p === '/api/paybridge/ingest') {
+        const handledPb = await handlePayBridgeRoute({
+          req,
+          res,
+          url,
+          pathname: p,
+          database,
+          currentTenant: null,
+          sendJson,
+          readJsonBody,
+        });
+        if (handledPb) return;
+      }
+
       // 2b. Centralized Tenant JWT Auth Guard for ALL /api/pos/* routes
       let currentTenant = null;
       if (p === '/api/pos' || p.startsWith('/api/pos/')) {
@@ -2154,6 +2170,21 @@ function createApp(options = {}) {
             standardLimit,
           });
           if (handledPosQr) return;
+        }
+
+        // 2b-paybridge. POS PayBridge Config, Live Verification & Anti-Replay Claim
+        if (p.startsWith('/api/pos/paybridge/')) {
+          const handledPbPos = await handlePayBridgeRoute({
+            req,
+            res,
+            url,
+            pathname: p,
+            database,
+            currentTenant,
+            sendJson,
+            readJsonBody,
+          });
+          if (handledPbPos) return;
         }
 
         // 2b-session. Single-Session Anti-Concurrent Login Lock (Resto / Market / Hotel)

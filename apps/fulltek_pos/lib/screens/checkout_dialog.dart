@@ -5,8 +5,10 @@ import '../models/pos_models.dart';
 import '../services/hotel_store.dart';
 import '../services/receipt_formatter.dart';
 import '../services/web_printer.dart';
+import '../services/paybridge_service.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/paybridge_panel.dart';
 import '../widgets/qr_code_widget.dart';
 import '../widgets/touch_numpad.dart';
 
@@ -509,6 +511,44 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                         '${i18n.t('reference_tx')}${_selectedWalletLabel != null ? ' ($_selectedWalletLabel)' : ''}',
                     prefixIcon: const Icon(Icons.tag_rounded),
                   ),
+                ),
+                PayBridgeLiveBanner(
+                  store: widget.store,
+                  walletCode: (_selectedWalletLabel ?? _method.name).toUpperCase(),
+                  expectedAmountMru:
+                      double.tryParse(_amountCtrl.text.trim()) ?? _remaining,
+                  onConfirmMatch: (ev) async {
+                    final ok = await PayBridgeService.claimEvent(
+                      widget.store,
+                      eventId: ev.id,
+                      ticketNumber:
+                          widget.store.activeOrder?.ticketNumber ?? 'POS',
+                      claimedBy: widget.store.currentStaff?.name ?? 'Caisse',
+                    );
+                    if (!mounted) return;
+                    if (!ok) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('⚠️ Ce paiement a déjà été validé sur un autre ticket.'),
+                        ),
+                      );
+                      return;
+                    }
+                    setState(() {
+                      _refCtrl.text = ev.txRef.isNotEmpty
+                          ? ev.txRef
+                          : '${ev.wallet}-${ev.senderPhone}';
+                      _amountCtrl.text = ev.amountMru.toStringAsFixed(0);
+                    });
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        backgroundColor: const Color(0xFF059669),
+                        content: Text(
+                          '✅ Paiement ${ev.wallet} (${ev.amountMru.toStringAsFixed(0)} MRU) confirmé & verrouillé !',
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
               ],
