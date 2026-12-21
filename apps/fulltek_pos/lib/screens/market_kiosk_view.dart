@@ -29,6 +29,7 @@ class _MarketKioskViewState extends State<MarketKioskView> {
   int _selectedLineIndex = -1;
   double? _pendingMultiplier;
   bool _mode3D = true;
+  bool _cartGridCardsMode = false;
   MarketKioskTicket? _issuedTicket;
 
   MarketStore get _mkt => widget.store.market;
@@ -985,6 +986,94 @@ class _MarketKioskViewState extends State<MarketKioskView> {
                   color: p.textPrimary,
                 ),
               ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: p.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(7),
+                      onTap: () => setState(() => _cartGridCardsMode = false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: !_cartGridCardsMode
+                              ? p.primary
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.view_list_rounded,
+                              size: 13,
+                              color: !_cartGridCardsMode
+                                  ? p.onPrimary
+                                  : p.textMuted,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              isAr ? 'قائمة' : 'Liste',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                color: !_cartGridCardsMode
+                                    ? p.onPrimary
+                                    : p.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(7),
+                      onTap: () => setState(() => _cartGridCardsMode = true),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: _cartGridCardsMode
+                              ? p.primary
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.grid_view_rounded,
+                              size: 13,
+                              color: _cartGridCardsMode
+                                  ? p.onPrimary
+                                  : p.textMuted,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              isAr ? 'مربعات' : 'Carrés',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                color: _cartGridCardsMode
+                                    ? p.onPrimary
+                                    : p.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const Spacer(),
               if (_lines.isNotEmpty)
                 TextButton.icon(
@@ -1008,31 +1097,278 @@ class _MarketKioskViewState extends State<MarketKioskView> {
                       style: TextStyle(color: p.textMuted, fontSize: 14),
                     ),
                   )
-                : ListView.separated(
-                    itemCount: _lines.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 6),
-                    itemBuilder: (_, i) {
-                      final l = _lines[i];
-                      final selected = i == selIdx;
-                      final qtyStr = l.qty % 1 == 0
-                          ? l.qty.toStringAsFixed(0)
-                          : l.qty.toStringAsFixed(2);
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => setState(() => _selectedLineIndex = i),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? p.primary.withValues(alpha: 0.1)
-                                : p.surfaceAlt,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: selected ? p.primary : p.border,
-                              width: selected ? 1.5 : 1,
+                : _cartGridCardsMode
+                    ? GridView.builder(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 1.05,
+                        ),
+                        itemCount: _lines.length,
+                        itemBuilder: (_, i) {
+                          final l = _lines[i];
+                          final selected = i == selIdx;
+                          final qtyStr = l.qty % 1 == 0
+                              ? l.qty.toStringAsFixed(0)
+                              : l.qty.toStringAsFixed(2);
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => setState(() => _selectedLineIndex = i),
+                            child: Container(
+                              padding: const EdgeInsets.all(9),
+                              decoration: BoxDecoration(
+                                gradient: _mode3D
+                                    ? LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: selected
+                                            ? [
+                                                p.primary
+                                                    .withValues(alpha: 0.22),
+                                                p.primary
+                                                    .withValues(alpha: 0.08),
+                                              ]
+                                            : [
+                                                Color.lerp(p.surfaceAlt,
+                                                    Colors.white, 0.08)!,
+                                                p.surfaceAlt,
+                                              ],
+                                      )
+                                    : null,
+                                color: _mode3D
+                                    ? null
+                                    : (selected
+                                        ? p.primary.withValues(alpha: 0.12)
+                                        : p.surfaceAlt),
+                                borderRadius: BorderRadius.circular(14),
+                                border: _mode3D
+                                    ? Border(
+                                        top: BorderSide(
+                                          color: Colors.white.withValues(
+                                              alpha: selected ? 0.38 : 0.22),
+                                          width: 1.2,
+                                        ),
+                                        left: BorderSide(
+                                          color:
+                                              selected ? p.primary : p.border,
+                                          width: selected ? 1.8 : 1.0,
+                                        ),
+                                        right: BorderSide(
+                                          color:
+                                              selected ? p.primary : p.border,
+                                          width: selected ? 1.8 : 1.0,
+                                        ),
+                                        bottom: BorderSide(
+                                          color: selected
+                                              ? Color.lerp(p.primary,
+                                                  Colors.black, 0.44)!
+                                              : Color.lerp(p.border,
+                                                  Colors.black, 0.36)!,
+                                          width: 4.5,
+                                        ),
+                                      )
+                                    : Border.all(
+                                        color: selected ? p.primary : p.border,
+                                        width: selected ? 1.8 : 1.0,
+                                      ),
+                                boxShadow: _mode3D
+                                    ? [
+                                        BoxShadow(
+                                          color: selected
+                                              ? p.primary
+                                                  .withValues(alpha: 0.24)
+                                              : Colors.black
+                                                  .withValues(alpha: 0.14),
+                                          blurRadius: selected ? 12 : 7,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: p.primary,
+                                          borderRadius:
+                                              BorderRadius.circular(99),
+                                        ),
+                                        child: Text(
+                                          '×$qtyStr',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            color: p.onPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      InkWell(
+                                        onTap: () => setState(() {
+                                          _lines.removeAt(i);
+                                          if (_selectedLineIndex >=
+                                              _lines.length) {
+                                            _selectedLineIndex =
+                                                _lines.length - 1;
+                                          }
+                                        }),
+                                        child: Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 17,
+                                            color: p.danger),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Expanded(
+                                    child: Text(
+                                      l.articleName,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 12.5,
+                                        color: p.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${l.unitPriceMru.toStringAsFixed(0)} MRU/u',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: p.textMuted,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${l.lineTotalMru.toStringAsFixed(0)} MRU',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 13.5,
+                                            color: p.primary,
+                                          ),
+                                        ),
+                                      ),
+                                      InkWell(
+                                        onTap: () => _changeLineQty(i, -1),
+                                        child: const Icon(
+                                          Icons.remove_circle_outline_rounded,
+                                          size: 20,
+                                          color: Color(0xFFF59E0B),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      InkWell(
+                                        onTap: () => _changeLineQty(i, 1),
+                                        child: const Icon(
+                                          Icons.add_circle_outline_rounded,
+                                          size: 20,
+                                          color: Color(0xFF10B981),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
+                          );
+                        },
+                      )
+                    : ListView.separated(
+                        itemCount: _lines.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        itemBuilder: (_, i) {
+                          final l = _lines[i];
+                          final selected = i == selIdx;
+                          final qtyStr = l.qty % 1 == 0
+                              ? l.qty.toStringAsFixed(0)
+                              : l.qty.toStringAsFixed(2);
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setState(() => _selectedLineIndex = i),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                gradient: _mode3D
+                                    ? LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: selected
+                                            ? [
+                                                p.primary
+                                                    .withValues(alpha: 0.18),
+                                                p.primary
+                                                    .withValues(alpha: 0.08),
+                                              ]
+                                            : [
+                                                Color.lerp(p.surfaceAlt,
+                                                    Colors.white, 0.07)!,
+                                                p.surfaceAlt,
+                                              ],
+                                      )
+                                    : null,
+                                color: _mode3D
+                                    ? null
+                                    : (selected
+                                        ? p.primary.withValues(alpha: 0.1)
+                                        : p.surfaceAlt),
+                                borderRadius: BorderRadius.circular(12),
+                                border: _mode3D
+                                    ? Border(
+                                        top: BorderSide(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.22),
+                                          width: 1.1,
+                                        ),
+                                        left: BorderSide(
+                                          color:
+                                              selected ? p.primary : p.border,
+                                          width: selected ? 1.5 : 1,
+                                        ),
+                                        right: BorderSide(
+                                          color:
+                                              selected ? p.primary : p.border,
+                                          width: selected ? 1.5 : 1,
+                                        ),
+                                        bottom: BorderSide(
+                                          color: selected
+                                              ? Color.lerp(p.primary,
+                                                  Colors.black, 0.42)!
+                                              : Color.lerp(p.border,
+                                                  Colors.black, 0.34)!,
+                                          width: 3.8,
+                                        ),
+                                      )
+                                    : Border.all(
+                                        color: selected ? p.primary : p.border,
+                                        width: selected ? 1.5 : 1,
+                                      ),
+                                boxShadow: _mode3D
+                                    ? [
+                                        BoxShadow(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.10),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 3),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
                           child: Row(
                             children: [
                               Expanded(
@@ -1146,21 +1482,76 @@ class _MarketKioskViewState extends State<MarketKioskView> {
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 52,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: _lines.isEmpty ? null : _issueKioskTicket,
-              icon: const Icon(Icons.confirmation_number_rounded, size: 22),
-              label: const Text(
-                'Valider & Obtenir Ticket Borne (BRN)',
-                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
-              ),
-            ),
+            height: 54,
+            child: _mode3D
+                ? InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: _lines.isEmpty ? null : _issueKioskTicket,
+                    child: Opacity(
+                      opacity: _lines.isEmpty ? 0.45 : 1.0,
+                      child: Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF34D399), Color(0xFF10B981)],
+                          ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border(
+                            top: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.42),
+                              width: 1.3,
+                            ),
+                            bottom: const BorderSide(
+                              color: Color(0xFF047857),
+                              width: 4.8,
+                            ),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.34),
+                              blurRadius: 14,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.confirmation_number_rounded,
+                                size: 22, color: Colors.white),
+                            SizedBox(width: 8),
+                            Text(
+                              'Valider & Obtenir Ticket Borne (BRN)',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                    onPressed: _lines.isEmpty ? null : _issueKioskTicket,
+                    icon: const Icon(Icons.confirmation_number_rounded,
+                        size: 22),
+                    label: const Text(
+                      'Valider & Obtenir Ticket Borne (BRN)',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                    ),
+                  ),
           ),
         ],
       ),
