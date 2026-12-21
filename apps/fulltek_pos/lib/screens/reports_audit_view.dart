@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
+import '../services/document_barcode_helper.dart';
 import '../services/export_helper.dart';
 import '../services/receipt_formatter.dart';
 import '../services/web_printer.dart';
@@ -464,7 +465,8 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
     <tr class="total-row"><td colspan="4" class="num">TOTAL NET À PAYER (TTC)</td><td class="num">${grandTotal.toStringAsFixed(0)} MRU</td></tr>
   </tbody>
 </table>
-<p class="meta">Facture acquittée en caisse · Générée par ${isMarket ? 'Full-Tek Market POS' : 'Full-Tek Resto POS'}.</p>
+${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: invNo, docType: 'FACTURE', storeName: store.tenantName, totalMru: grandTotal)}
+<p class="meta">Facture acquittée en caisse (sans double mouvement de stock) · Générée par ${isMarket ? 'Full-Tek Market POS' : 'Full-Tek Resto POS'}.</p>
 ''';
 
     final printed = printReportA4Html('Facture $invNo', html);
