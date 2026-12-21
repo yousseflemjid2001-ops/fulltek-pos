@@ -7,6 +7,7 @@ import '../services/market_label_scale_service.dart';
 import '../state/market_store.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/social_promo_studio_dialog.dart';
 
 /// 🚀 Studio IA Market — Top 3 Prioritaire (Étude Stratégique IA 2026)
 /// - LOT 1 : 🛒 Générateur IA de Flyers & Catalogues Promo WhatsApp (A4 Couleur + WhatsApp + Synchro Caisse)
@@ -529,6 +530,18 @@ class _MarketAiStudioViewState extends State<MarketAiStudioView> {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFEC4899),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => openSocialPromoStudioDialog(
+                            context,
+                            store: widget.store,
+                          ),
+                          icon: const Icon(Icons.photo_camera_rounded, size: 16),
+                          label: const Text('📲 FB / Insta / TikTok (.PNG)'),
+                        ),
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
                             backgroundColor: const Color(0xFF0F172A),

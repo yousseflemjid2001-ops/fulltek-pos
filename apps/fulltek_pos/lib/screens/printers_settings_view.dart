@@ -489,6 +489,96 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                 value: store.customerCallScreenEnabled,
                                 onChanged: store.setCustomerCallScreenEnabled,
                               ),
+                              const Divider(height: 16),
+                              Text(
+                                '🧾 Code-Barres & QR Code sur Factures A4 et Tickets 80mm',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 14,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Choisissez librement d’afficher ou de masquer le Code-Barres (Code-128) et le QR Code sur vos tickets de caisse et factures A4.',
+                                style: TextStyle(
+                                    fontSize: 12, color: p.textMuted),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  FilterChip(
+                                    selected: store.market.printBarcodeQrOnThermalTicket,
+                                    onSelected: (v) => store.market
+                                        .setCommercialSettings(
+                                            printBarcodeQrThermal: v),
+                                    label: const Text(
+                                      'Ticket Caisse 80mm',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                                  FilterChip(
+                                    selected: store.market.enableBarcodeDocAccess,
+                                    onSelected: (v) => store.market
+                                        .setCommercialSettings(
+                                            barcodeDocAccess: v),
+                                    label: const Text(
+                                      'Factures & BL A4',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                                  FilterChip(
+                                    selected: store.market.printBarcodeOnDocs,
+                                    onSelected: (v) => store.market
+                                        .setCommercialSettings(
+                                            printBarcodeDocs: v),
+                                    avatar: const Icon(Icons.barcode_reader,
+                                        size: 16),
+                                    label: const Text(
+                                      'Code-Barres',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                                  FilterChip(
+                                    selected: store.market.printQrOnDocs,
+                                    onSelected: (v) => store.market
+                                        .setCommercialSettings(printQrDocs: v),
+                                    avatar: const Icon(Icons.qr_code_2_rounded,
+                                        size: 16),
+                                    label: const Text(
+                                      'QR Code',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: () => store.market
+                                        .setCommercialSettings(
+                                      barcodeDocAccess: false,
+                                      printBarcodeQrThermal: false,
+                                      printBarcodeDocs: false,
+                                      printQrDocs: false,
+                                    ),
+                                    icon: const Icon(Icons.block_rounded,
+                                        size: 15),
+                                    label: const Text(
+                                      'Sans Code-Barres ni QR',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),

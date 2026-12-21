@@ -302,11 +302,11 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
                     onChanged: (v) =>
                         mkt.setCommercialSettings(barcodeDocAccess: v),
                     title: const Text(
-                      'Activer l’accès rapide aux BL & Factures par Code-Barres (1 bip douchette)',
+                      'Activer Identification Factures A4 / BL / Devis (N° + Code-Barres / QR)',
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                     ),
                     subtitle: const Text(
-                      'Chaque Facture A4, BL, Devis, Avoir, BR, Reçu et Bon de Perte porte son Code-128 + QR Code.',
+                      'Décochez pour supprimer tout bloc Code-Barres & QR en bas des Factures A4, BL, Devis, BR et Reçus.',
                       style: TextStyle(fontSize: 11.5),
                     ),
                   ),
@@ -317,12 +317,73 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
                     onChanged: (v) =>
                         mkt.setCommercialSettings(printBarcodeQrThermal: v),
                     title: const Text(
-                      'Imprimer Code-Barres & QR sur Tickets 80mm (Caisse Resto & Market)',
+                      'Imprimer Code-Barres / QR sur Tickets Thermiques 80mm (Caisse Resto & Market)',
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                     ),
                     subtitle: const Text(
-                      'Désactivez cette option si vous souhaitez économiser du papier thermique sur les tickets de caisse 80mm.',
+                      'Décochez pour imprimer des tickets de caisse 80mm épurés SANS code-barres ni QR Code.',
                       style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8, top: 2),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilterChip(
+                          selected: mkt.printBarcodeOnDocs,
+                          onSelected: (v) =>
+                              mkt.setCommercialSettings(printBarcodeDocs: v),
+                          avatar: const Icon(Icons.barcode_reader, size: 16),
+                          label: const Text(
+                            'Code-Barres (Code-128)',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 12),
+                          ),
+                        ),
+                        FilterChip(
+                          selected: mkt.printQrOnDocs,
+                          onSelected: (v) =>
+                              mkt.setCommercialSettings(printQrDocs: v),
+                          avatar: const Icon(Icons.qr_code_2_rounded, size: 16),
+                          label: const Text(
+                            'QR Code',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 12),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => mkt.setCommercialSettings(
+                            barcodeDocAccess: false,
+                            printBarcodeQrThermal: false,
+                            printBarcodeDocs: false,
+                            printQrDocs: false,
+                          ),
+                          icon: const Icon(Icons.block_rounded, size: 15),
+                          label: const Text(
+                            'Factures & Tickets SANS Code-Barres ni QR',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 11.5),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => mkt.setCommercialSettings(
+                            barcodeDocAccess: true,
+                            printBarcodeQrThermal: true,
+                            printBarcodeDocs: true,
+                            printQrDocs: true,
+                          ),
+                          icon: const Icon(Icons.check_circle_outline_rounded,
+                              size: 15),
+                          label: const Text(
+                            'Tout réactiver',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 11.5),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   SwitchListTile(

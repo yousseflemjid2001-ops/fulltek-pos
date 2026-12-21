@@ -101,29 +101,42 @@ ${showLabel ? '<text x="${(totalW / 2).toStringAsFixed(1)}" y="${(heightPx + 11)
     }
   }
 
+  /// Global flags synced with MarketStore so stores can hide Barcode and/or QR on A4 Factures / BL / Devis / Reçus.
+  static bool globalShowBarcodeOnDocs = true;
+  static bool globalShowQrOnDocs = true;
+
   /// Complete scannable header/footer strip (Code-128B + QR badge) for A4 documents (BL, Factures, Devis, BPP).
+  /// Respects [globalShowBarcodeOnDocs] & [globalShowQrOnDocs] (returns empty string when both are disabled).
   static String buildA4DocumentBarcodeStrip({
     required String docNumber,
     required String docType,
     required String storeName,
     double? totalMru,
+    bool? showBarcode,
+    bool? showQr,
   }) {
+    final useBarcode = showBarcode ?? globalShowBarcodeOnDocs;
+    final useQr = showQr ?? globalShowQrOnDocs;
+    if (!useBarcode && !useQr) return '';
+
     final cleanNo = docNumber.trim().toUpperCase();
     final qrPayload =
         'FULLTEK|$docType|$cleanNo|$storeName|${totalMru != null ? totalMru.toStringAsFixed(0) : ''}';
-    final bar = code128Svg(cleanNo, heightPx: 34, moduleWidth: 1.35);
-    final qr = documentQrBadgeSvg(qrPayload, sizePx: 54);
+    final bar = useBarcode
+        ? code128Svg(cleanNo, heightPx: 34, moduleWidth: 1.35)
+        : '';
+    final qr = useQr ? documentQrBadgeSvg(qrPayload, sizePx: 54) : '';
     return '''
 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;padding:8px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;">
   <div style="display:flex;align-items:center;gap:10px;">
     $qr
     <div>
-      <div style="font-size:10.5px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.4px;">Identification Document · Scan Rapide</div>
+      <div style="font-size:10.5px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.4px;">Identification Document · Réf. N°</div>
       <div style="font-size:13px;font-weight:900;color:#0f172a;">$cleanNo</div>
-      <div style="font-size:10px;color:#64748b;">Scanner le code-barres pour ouvrir / régler ce document en 1 bip</div>
+      <div style="font-size:10px;color:#64748b;">Référence unique vérifiable en caisse / back-office</div>
     </div>
   </div>
-  <div>$bar</div>
+  ${useBarcode ? '<div>$bar</div>' : ''}
 </div>''';
   }
 }

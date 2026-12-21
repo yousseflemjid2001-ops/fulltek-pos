@@ -6,6 +6,7 @@ import '../services/export_helper.dart';
 import '../services/local_storage.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/social_promo_studio_dialog.dart';
 
 /// 🚀 Studio IA Resto — Plan Prioritaire Top 3 (Étude Stratégique IA 2026)
 /// - LOT 1 : ⭐ Bouclier Avis Clients & Booster Google Maps (4-5⭐ → Google Maps, 1-3⭐ → Alerte privée Patron WhatsApp)
@@ -276,6 +277,19 @@ class _RestoAiStudioViewState extends State<RestoAiStudioView> {
                       ],
                     ),
                   ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFEC4899),
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => openSocialPromoStudioDialog(
+                      context,
+                      store: widget.store,
+                    ),
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: const Text('📲 Soldes Réseaux Sociaux (.PNG)'),
+                  ),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,

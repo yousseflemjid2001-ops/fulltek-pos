@@ -6,6 +6,8 @@ import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/customer_display_bridge.dart';
+import '../services/depot_pos_link_service.dart';
+import '../services/local_storage.dart';
 import '../services/receipt_formatter.dart';
 import '../services/web_printer.dart';
 import '../state/market_store.dart';
@@ -141,6 +143,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   String _lastCfdSig = '';
   DateTime? _cfdPaidUntil;
   Timer? _kioskSyncTimer;
+  bool _is3dMarketMode = false;
 
   MarketStore get _mkt => widget.store.market;
 
@@ -192,6 +195,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   @override
   void initState() {
     super.initState();
+    _is3dMarketMode = localStorageRead('fulltek_market_3d_mode_v1') == 'true';
     _mkt.bindTenant(widget.store.tenantCode);
     _mkt.addListener(_onStoreChanged);
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
@@ -5521,11 +5525,16 @@ class _MarketPosViewState extends State<MarketPosView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
-          final qTicket = ticketSearchCtrl.text.trim().toLowerCase();
+          final rawQTicket = ticketSearchCtrl.text.trim();
+          final normQTicket = rawQTicket.contains('|')
+              ? rawQTicket.split('|').last.trim().toLowerCase()
+              : rawQTicket
+                  .replaceFirst(RegExp(r'^t-', caseSensitive: false), '')
+                  .toLowerCase();
           final sold = _mkt.recentSoldTickets
               .where((t) =>
-                  qTicket.isEmpty ||
-                  t.ticketNumber.toLowerCase().contains(qTicket))
+                  normQTicket.isEmpty ||
+                  t.ticketNumber.toLowerCase().contains(normQTicket))
               .toList();
           final logs = _mkt.voidLogs;
 
@@ -7612,14 +7621,80 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: Colors.teal, size: 18),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Text(
-                          'Articles au Poids & Recherche Rapide',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 12.5,
-                            color: p.textPrimary,
+                        child: Builder(builder: (_) {
+                          final dep =
+                              DepotPosLinkService.linkedDepotForTerminal(
+                            widget.store.tenantCode,
+                            _mkt.activeTerminal.code,
+                            isMarket: true,
+                          );
+                          return Text(
+                            '${dep.iconEmoji} ${dep.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 12,
+                              color: p.textPrimary,
+                            ),
+                          );
+                        }),
+                      ),
+                      InkWell(
+                        key: const Key('market_pos_3d_toggle_btn'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          setState(() => _is3dMarketMode = !_is3dMarketMode);
+                          localStorageWrite(
+                            'fulltek_market_3d_mode_v1',
+                            _is3dMarketMode ? 'true' : 'false',
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            gradient: _is3dMarketMode
+                                ? const LinearGradient(
+                                    colors: [
+                                      Color(0xFF10B981),
+                                      Color(0xFF047857)
+                                    ],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                  )
+                                : null,
+                            color: _is3dMarketMode ? null : p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border(
+                              top: BorderSide(
+                                  color: _is3dMarketMode
+                                      ? const Color(0xFF6EE7B7)
+                                      : p.border),
+                              left: BorderSide(
+                                  color: _is3dMarketMode
+                                      ? const Color(0xFF059669)
+                                      : p.border),
+                              right: BorderSide(
+                                  color: _is3dMarketMode
+                                      ? const Color(0xFF059669)
+                                      : p.border),
+                              bottom: BorderSide(
+                                color: _is3dMarketMode
+                                    ? const Color(0xFF064E3B)
+                                    : p.border,
+                                width: _is3dMarketMode ? 2.5 : 1.0,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            _is3dMarketMode ? '🧊 3D ON' : '🧊 3D',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              color:
+                                  _is3dMarketMode ? Colors.white : p.textPrimary,
+                            ),
                           ),
                         ),
                       ),
@@ -7765,12 +7840,150 @@ class _MarketPosViewState extends State<MarketPosView> {
                             child: Text(
                               'Aucun article dans ce filtre.\nTouchez « Tout » ou scannez un code-barres.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  color: p.textMuted, fontSize: 11.5),
-                            ),
-                          )
-                        : ListView.separated(
-                            itemCount: filtered.length,
+                                style: TextStyle(
+                                    color: p.textMuted, fontSize: 11.5),
+                              ),
+                            )
+                          : (_is3dMarketMode
+                              ? GridView.builder(
+                                  itemCount: filtered.length,
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 2,
+                                    mainAxisSpacing: 8,
+                                    crossAxisSpacing: 8,
+                                    childAspectRatio: 1.38,
+                                  ),
+                                  itemBuilder: (_, idx) {
+                                    final a = filtered[idx];
+                                    return Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: () => _onTapArticle(a),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(9),
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [
+                                                p.surface,
+                                                p.surfaceAlt
+                                                    .withValues(alpha: 0.9),
+                                              ],
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border(
+                                              top: BorderSide(
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.25),
+                                                width: 1.3,
+                                              ),
+                                              left: BorderSide(color: p.border),
+                                              right:
+                                                  BorderSide(color: p.border),
+                                              bottom: BorderSide(
+                                                color: a.isWeighed
+                                                    ? Colors.teal
+                                                    : const Color(0xFF059669),
+                                                width: 4.5,
+                                              ),
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withValues(alpha: 0.22),
+                                                blurRadius: 8,
+                                                offset: const Offset(0, 4),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text(
+                                                (_isAr &&
+                                                        a.nameAr
+                                                            .trim()
+                                                            .isNotEmpty)
+                                                    ? a.nameAr
+                                                    : a.nameFr,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w900,
+                                                  fontSize: 11.5,
+                                                  height: 1.15,
+                                                  color: p.textPrimary,
+                                                ),
+                                              ),
+                                              Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment
+                                                        .spaceBetween,
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      a.isWeighed
+                                                          ? '⚖️ PLU ${a.pluCode}'
+                                                          : 'Stk ${a.currentStockBaseUnit.toStringAsFixed(0)}',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 9.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: a.currentStockBaseUnit <
+                                                                -0.0001
+                                                            ? Colors.redAccent
+                                                            : p.textMuted,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2.5),
+                                                    decoration: BoxDecoration(
+                                                      gradient:
+                                                          const LinearGradient(
+                                                        colors: [
+                                                          Color(0xFF10B981),
+                                                          Color(0xFF059669),
+                                                        ],
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                    ),
+                                                    child: Text(
+                                                      '${a.retailPriceMru.toStringAsFixed(0)} MRU',
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        fontSize: 10.5,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                )
+                              : ListView.separated(
+                                  itemCount: filtered.length,
                             separatorBuilder: (_, __) =>
                                 const SizedBox(height: 6),
                             itemBuilder: (_, idx) {
@@ -7844,13 +8057,13 @@ class _MarketPosViewState extends State<MarketPosView> {
                                             color: p.primary,
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                    ],
                                   ),
                                 ),
-                              );
-                            },
-                          ),
+                              ),
+                            );
+                          },
+                        )),
                   ),
                   const SizedBox(height: 8),
                   // Boutons Règlements + Passage en Perte + Tiroir + Ticket ON/OFF + Réimpression

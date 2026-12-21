@@ -1,114 +1,33 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import '../models/pos_models.dart';
+import '../services/depot_pos_link_service.dart';
 import '../services/export_helper.dart';
-import '../services/local_storage.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
-class _StockDepot {
+class _UnifiedDepotItem {
   final String id;
-  final String name;
-  final String type; // CENTRAL | CUISINE | BAR | FROID | VENTE
-  final bool isDefault;
-
-  const _StockDepot({
-    required this.id,
-    required this.name,
-    required this.type,
-    this.isDefault = false,
-  });
-
-  String get iconEmoji => switch (type) {
-        'CENTRAL' => '🏬',
-        'CUISINE' => '🍳',
-        'BAR' => '🥤',
-        'FROID' => '❄️',
-        _ => '🏪',
-      };
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'type': type,
-        'isDefault': isDefault,
-      };
-
-  factory _StockDepot.fromJson(Map<String, dynamic> m) => _StockDepot(
-        id: '${m['id'] ?? ''}',
-        name: '${m['name'] ?? ''}',
-        type: '${m['type'] ?? 'CENTRAL'}',
-        isDefault: m['isDefault'] == true,
-      );
-}
-
-class _DepotTransfer {
-  final String id; // TRF-001
-  final String date; // YYYY-MM-DD HH:mm
-  final String fromDepotId;
-  final String fromDepotName;
-  final String toDepotId;
-  final String toDepotName;
-  final String ingredientId;
-  final String ingredientName;
+  final String sku;
+  final String nameFr;
+  final String nameAr;
   final String unit;
-  final double qty;
-  final double unitCostMru;
-  final String note;
-  final String staffName;
+  final double currentStock;
+  final double pmpCostMru;
+  final double minStock;
 
-  const _DepotTransfer({
+  const _UnifiedDepotItem({
     required this.id,
-    required this.date,
-    required this.fromDepotId,
-    required this.fromDepotName,
-    required this.toDepotId,
-    required this.toDepotName,
-    required this.ingredientId,
-    required this.ingredientName,
+    required this.sku,
+    required this.nameFr,
+    required this.nameAr,
     required this.unit,
-    required this.qty,
-    required this.unitCostMru,
-    required this.note,
-    required this.staffName,
+    required this.currentStock,
+    required this.pmpCostMru,
+    this.minStock = 5.0,
   });
-
-  double get totalValueMru => qty * unitCostMru;
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'date': date,
-        'fromDepotId': fromDepotId,
-        'fromDepotName': fromDepotName,
-        'toDepotId': toDepotId,
-        'toDepotName': toDepotName,
-        'ingredientId': ingredientId,
-        'ingredientName': ingredientName,
-        'unit': unit,
-        'qty': qty,
-        'unitCostMru': unitCostMru,
-        'note': note,
-        'staffName': staffName,
-      };
-
-  factory _DepotTransfer.fromJson(Map<String, dynamic> m) => _DepotTransfer(
-        id: '${m['id'] ?? ''}',
-        date: '${m['date'] ?? ''}',
-        fromDepotId: '${m['fromDepotId'] ?? ''}',
-        fromDepotName: '${m['fromDepotName'] ?? ''}',
-        toDepotId: '${m['toDepotId'] ?? ''}',
-        toDepotName: '${m['toDepotName'] ?? ''}',
-        ingredientId: '${m['ingredientId'] ?? ''}',
-        ingredientName: '${m['ingredientName'] ?? ''}',
-        unit: '${m['unit'] ?? ''}',
-        qty: ((m['qty'] ?? 0) as num).toDouble(),
-        unitCostMru: ((m['unitCostMru'] ?? 0) as num).toDouble(),
-        note: '${m['note'] ?? ''}',
-        staffName: '${m['staffName'] ?? ''}',
-      );
 }
 
-/// Gestion Multi-Dépôts (Dépôt Central, Cuisine, Bar, Chambre Froide, Succursales)
+/// Gestion Multi-Dépôts (Dépôt Central, Point de Vente, Cuisine, Bar, Chambre Froide, Succursales)
+/// + Liaison Dépôt <-> Point de Vente (déduction automatique par Caisse + Réapprovisionnement 1-Clic)
 /// + Stock valorisé au PMP par dépôt + Transferts inter-dépôts avec Bons de Transfert PDF A4 & CSV.
 class MultiDepotPanel extends StatefulWidget {
   final PosStore store;
@@ -119,38 +38,47 @@ class MultiDepotPanel extends StatefulWidget {
 }
 
 class _MultiDepotPanelState extends State<MultiDepotPanel> {
-  static const List<_StockDepot> _defaultDepots = [
-    _StockDepot(
-        id: 'DEP-CENTRAL',
-        name: 'Dépôt Central / Économat',
-        type: 'CENTRAL',
-        isDefault: true),
-    _StockDepot(
-        id: 'DEP-CUISINE',
-        name: 'Dépôt Cuisine',
-        type: 'CUISINE',
-        isDefault: true),
-    _StockDepot(
-        id: 'DEP-BAR',
-        name: 'Dépôt Bar / Comptoir',
-        type: 'BAR',
-        isDefault: true),
-  ];
-
-  final List<_StockDepot> _depots = [];
-  // depotId -> { ingredientId -> qty }
+  final List<StockDepotInfo> _depots = [];
   final Map<String, Map<String, double>> _stockByDepot = {};
-  final List<_DepotTransfer> _transfers = [];
+  final List<DepotTransferRecord> _transfers = [];
+  final Map<String, String> _posDepotLinks = {};
+  String _receiptDepotId = 'DEP-CENTRAL';
 
-  String _selectedDepotFilter = 'ALL'; // ALL or depotId
-  int _viewMode = 0; // 0 = Stock par Dépôt, 1 = Bons de Transfert
+  String _selectedDepotFilter = 'ALL';
+  int _viewMode = 0; // 0 = Stock par Dépôt, 1 = Liaison Dépôt <-> Point de Vente, 2 = Bons de Transfert
   String _search = '';
 
-  String get _storageKey {
-    final code = widget.store.tenantCode.trim();
-    return code.isNotEmpty
-        ? 'fulltek_multi_depots_v1_$code'
-        : 'fulltek_multi_depots_v1';
+  bool get _isMarketMode =>
+      widget.store.tenantModule == 'market' ||
+      Uri.base.host.toLowerCase().contains('market.');
+
+  List<_UnifiedDepotItem> get _catalogItems {
+    if (_isMarketMode && widget.store.market.articles.isNotEmpty) {
+      return widget.store.market.articles
+          .map((a) => _UnifiedDepotItem(
+                id: a.id,
+                sku: a.sku,
+                nameFr: a.nameFr,
+                nameAr: a.nameAr,
+                unit: a.baseUnit,
+                currentStock: a.currentStockBaseUnit,
+                pmpCostMru: a.effectiveCostMru,
+                minStock: a.minStockAlert > 0 ? a.minStockAlert : 5.0,
+              ))
+          .toList();
+    }
+    return widget.store.ingredients
+        .map((i) => _UnifiedDepotItem(
+              id: i.id,
+              sku: i.sku,
+              nameFr: i.nameFr,
+              nameAr: i.nameAr,
+              unit: i.unit,
+              currentStock: i.currentStock,
+              pmpCostMru: i.pmpCostMru,
+              minStock: i.minStock > 0 ? i.minStock : 5.0,
+            ))
+        .toList();
   }
 
   @override
@@ -160,55 +88,34 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
   }
 
   void _load() {
+    final st = DepotPosLinkService.load(
+      widget.store.tenantCode,
+      isMarket: _isMarketMode,
+    );
     _depots
       ..clear()
-      ..addAll(_defaultDepots);
-    _stockByDepot.clear();
-    _transfers.clear();
-    try {
-      final raw = localStorageRead(_storageKey);
-      if (raw != null && raw.trim().isNotEmpty) {
-        final m = jsonDecode(raw);
-        if (m is Map) {
-          final dList = m['depots'];
-          if (dList is List && dList.isNotEmpty) {
-            _depots
-              ..clear()
-              ..addAll(dList
-                  .whereType<Map>()
-                  .map((e) => _StockDepot.fromJson(Map<String, dynamic>.from(e))));
-          }
-          final sMap = m['stockByDepot'];
-          if (sMap is Map) {
-            for (final entry in sMap.entries) {
-              if (entry.value is Map) {
-                _stockByDepot['${entry.key}'] = {
-                  for (final inner in (entry.value as Map).entries)
-                    '${inner.key}': ((inner.value ?? 0) as num).toDouble(),
-                };
-              }
-            }
-          }
-          final tList = m['transfers'];
-          if (tList is List) {
-            _transfers.addAll(tList
-                .whereType<Map>()
-                .map((e) => _DepotTransfer.fromJson(Map<String, dynamic>.from(e))));
-          }
-        }
-      }
-    } catch (_) {}
+      ..addAll(st.depots);
+    _stockByDepot
+      ..clear()
+      ..addAll(st.stockByDepot);
+    _transfers
+      ..clear()
+      ..addAll(st.transfers);
+    _posDepotLinks
+      ..clear()
+      ..addAll(st.posDepotLinks);
+    _receiptDepotId = st.receiptDepotId;
 
-    // Auto-seed Dépôt Central for any ingredient that has global stock > 0 but 0 across all depots
-    if (_depots.isNotEmpty && widget.store.ingredients.isNotEmpty) {
+    final items = _catalogItems;
+    if (_depots.isNotEmpty && items.isNotEmpty) {
       final centralId = _depots.first.id;
       bool seeded = false;
-      for (final ing in widget.store.ingredients) {
+      for (final it in items) {
         final totalInDepots = _depots.fold<double>(
-            0.0, (s, d) => s + (_stockByDepot[d.id]?[ing.id] ?? 0.0));
-        if (totalInDepots <= 0.0001 && ing.currentStock > 0) {
+            0.0, (s, d) => s + (_stockByDepot[d.id]?[it.id] ?? 0.0));
+        if (totalInDepots.abs() <= 0.0001 && it.currentStock > 0) {
           _stockByDepot.putIfAbsent(centralId, () => <String, double>{});
-          _stockByDepot[centralId]![ing.id] = ing.currentStock;
+          _stockByDepot[centralId]![it.id] = it.currentStock;
           seeded = true;
         }
       }
@@ -217,30 +124,31 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
   }
 
   void _save() {
-    try {
-      localStorageWrite(
-        _storageKey,
-        jsonEncode({
-          'depots': _depots.map((d) => d.toJson()).toList(),
-          'stockByDepot': _stockByDepot,
-          'transfers': _transfers.map((t) => t.toJson()).toList(),
-        }),
-      );
-    } catch (_) {}
+    DepotPosLinkService.save(
+      widget.store.tenantCode,
+      DepotLedgerState(
+        depots: _depots,
+        stockByDepot: _stockByDepot,
+        transfers: _transfers,
+        posDepotLinks: _posDepotLinks,
+        receiptDepotId: _receiptDepotId,
+      ),
+    );
   }
 
-  double _qtyInDepot(String depotId, String ingredientId) =>
-      _stockByDepot[depotId]?[ingredientId] ?? 0.0;
+  double _qtyInDepot(String depotId, String itemId) =>
+      _stockByDepot[depotId]?[itemId] ?? 0.0;
 
-  void _setQtyInDepot(String depotId, String ingredientId, double qty) {
+  void _setQtyInDepot(String depotId, String itemId, double qty) {
     _stockByDepot.putIfAbsent(depotId, () => <String, double>{});
-    _stockByDepot[depotId]![ingredientId] = qty < 0 ? 0 : qty;
+    _stockByDepot[depotId]![itemId] = qty;
   }
 
   double _depotValuation(String depotId) {
     double sum = 0;
-    for (final ing in widget.store.ingredients) {
-      sum += _qtyInDepot(depotId, ing.id) * ing.pmpCostMru;
+    for (final it in _catalogItems) {
+      final q = _qtyInDepot(depotId, it.id);
+      if (q > 0) sum += q * it.pmpCostMru;
     }
     return sum;
   }
@@ -251,10 +159,90 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
         '${n.hour.toString().padLeft(2, '0')}:${n.minute.toString().padLeft(2, '0')}';
   }
 
+  String _linkedDepotIdForTerminal(String termCode) {
+    final k = termCode.trim().toUpperCase();
+    final saved = _posDepotLinks[k];
+    if (saved != null && _depots.any((d) => d.id == saved)) return saved;
+    if (_isMarketMode) {
+      for (final d in _depots) {
+        if (d.type == 'VENTE') return d.id;
+      }
+    } else {
+      for (final d in _depots) {
+        if (d.type == 'CUISINE') return d.id;
+      }
+    }
+    return _depots.first.id;
+  }
+
+  Future<void> _replenishPosDepotFromCentral(String targetDepotId) async {
+    final central = _depots.firstWhere(
+      (d) => d.type == 'CENTRAL',
+      orElse: () => _depots.first,
+    );
+    final dest = _depots.firstWhere(
+      (d) => d.id == targetDepotId,
+      orElse: () => _depots.last,
+    );
+    if (central.id == dest.id) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Le Point de Vente utilise déjà directement le Dépôt Central (aucun transfert nécessaire).'),
+        ),
+      );
+      return;
+    }
+
+    int countMoved = 0;
+    final staff = widget.store.currentStaff?.name ?? 'Gérant';
+    setState(() {
+      for (final it in _catalogItems) {
+        final qCentral = _qtyInDepot(central.id, it.id);
+        final qDest = _qtyInDepot(dest.id, it.id);
+        final targetMin = it.minStock > 0 ? it.minStock * 2 : 10.0;
+        if (qCentral > 0.001 && qDest < targetMin) {
+          final need = (targetMin - qDest).clamp(0.0, qCentral);
+          if (need > 0.001) {
+            _setQtyInDepot(central.id, it.id, qCentral - need);
+            _setQtyInDepot(dest.id, it.id, qDest + need);
+            _transfers.insert(
+              0,
+              DepotTransferRecord(
+                id: 'TRF-${1001 + _transfers.length}',
+                date: _nowStamp(),
+                fromDepotId: central.id,
+                fromDepotName: central.name,
+                toDepotId: dest.id,
+                toDepotName: dest.name,
+                ingredientId: it.id,
+                ingredientName: it.nameFr,
+                unit: it.unit,
+                qty: need,
+                unitCostMru: it.pmpCostMru,
+                staffName: staff,
+                note: 'Réapprovisionnement auto Dépôt → Point de Vente',
+              ),
+            );
+            countMoved++;
+          }
+        }
+      }
+    });
+    _save();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(countMoved > 0
+            ? '✅ $countMoved article(s) réapprovisionné(s) de "${central.name}" vers "${dest.name}" !'
+            : 'ℹ️ Tous les articles du Point de Vente "${dest.name}" sont déjà au niveau optimal (ou stock Central à 0).'),
+      ),
+    );
+  }
+
   Future<void> _openCreateDepotDialog() async {
-    final isAr = widget.store.lang == 'ar';
     final nameCtrl = TextEditingController();
-    String type = 'CENTRAL';
+    String type = _isMarketMode ? 'VENTE' : 'CENTRAL';
     String? err;
 
     await showDialog<void>(
@@ -262,9 +250,9 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: Text(isAr ? '🏬 إضافة مخزن جديد' : '🏬 Nouveau Dépôt / Magasin'),
+          title: const Text('🏬 Nouveau Dépôt / Point de Vente'),
           content: SizedBox(
-            width: 390,
+            width: 400,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -277,23 +265,29 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                 TextField(
                   controller: nameCtrl,
                   autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: isAr
-                        ? 'اسم المخزن *'
-                        : 'Nom du dépôt (ex: Chambre Froide, Succursale...) *',
+                  decoration: const InputDecoration(
+                    labelText:
+                        'Nom du dépôt (ex: Réserve Nord, Magasin 2, Chambre Froide) *',
                   ),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue: type,
-                  decoration:
-                      InputDecoration(labelText: isAr ? 'النوع' : 'Type de dépôt'),
+                  decoration: const InputDecoration(labelText: 'Type de dépôt'),
                   items: const [
-                    DropdownMenuItem(value: 'CENTRAL', child: Text('🏬 Dépôt Central / Économat')),
-                    DropdownMenuItem(value: 'CUISINE', child: Text('🍳 Dépôt Cuisine')),
-                    DropdownMenuItem(value: 'BAR', child: Text('🥤 Dépôt Bar / Comptoir')),
-                    DropdownMenuItem(value: 'FROID', child: Text('❄️ Chambre Froide / Congélateur')),
-                    DropdownMenuItem(value: 'VENTE', child: Text('🏪 Point de Vente / Succursale')),
+                    DropdownMenuItem(
+                        value: 'CENTRAL',
+                        child: Text('🏬 Dépôt Central / Réserve')),
+                    DropdownMenuItem(
+                        value: 'VENTE',
+                        child: Text('🏪 Point de Vente / Surface Magasin')),
+                    DropdownMenuItem(
+                        value: 'CUISINE', child: Text('🍳 Dépôt Cuisine')),
+                    DropdownMenuItem(
+                        value: 'BAR', child: Text('🥤 Dépôt Bar / Comptoir')),
+                    DropdownMenuItem(
+                        value: 'FROID',
+                        child: Text('❄️ Chambre Froide / Congélateur')),
                   ],
                   onChanged: (v) {
                     if (v != null) setD(() => type = v);
@@ -305,7 +299,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(isAr ? 'إلغاء' : 'Annuler')),
+                child: const Text('Annuler')),
             FilledButton(
               onPressed: () {
                 final name = nameCtrl.text.trim();
@@ -314,7 +308,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                   return;
                 }
                 setState(() {
-                  _depots.add(_StockDepot(
+                  _depots.add(StockDepotInfo(
                     id: 'DEP-${DateTime.now().millisecondsSinceEpoch}',
                     name: name,
                     type: type,
@@ -323,7 +317,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                 _save();
                 Navigator.of(ctx).pop();
               },
-              child: Text(isAr ? 'إضافة' : 'Créer Dépôt'),
+              child: const Text('Créer Dépôt'),
             ),
           ],
         ),
@@ -332,10 +326,9 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
     nameCtrl.dispose();
   }
 
-  Future<void> _openTransferDialog({Ingredient? preselected}) async {
-    final store = widget.store;
-    final isAr = store.lang == 'ar';
-    if (_depots.length < 2 || store.ingredients.isEmpty) {
+  Future<void> _openTransferDialog({_UnifiedDepotItem? preselected}) async {
+    final items = _catalogItems;
+    if (_depots.length < 2 || items.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
             content: Text(
@@ -346,7 +339,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
 
     String fromId = _depots.first.id;
     String toId = _depots[1].id;
-    String ingId = (preselected ?? store.ingredients.first).id;
+    String itemId = (preselected ?? items.first).id;
     final qtyCtrl = TextEditingController(text: '1');
     final noteCtrl = TextEditingController();
     String? err;
@@ -356,17 +349,15 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
-          final ing = store.ingredients.firstWhere((x) => x.id == ingId,
-              orElse: () => store.ingredients.first);
-          final availSource = _qtyInDepot(fromId, ing.id);
-          final availDest = _qtyInDepot(toId, ing.id);
+          final it = items.firstWhere((x) => x.id == itemId,
+              orElse: () => items.first);
+          final availSource = _qtyInDepot(fromId, it.id);
+          final availDest = _qtyInDepot(toId, it.id);
 
           return AlertDialog(
-            title: Text(isAr
-                ? '🔁 تحويل مخزون بين المخازن'
-                : '🔁 Transfert Inter-Dépôts (Bon de Transfert)'),
+            title: const Text('🔁 Transfert Dépôt → Point de Vente'),
             content: SizedBox(
-              width: 440,
+              width: 450,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -382,9 +373,8 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                       ),
                     DropdownButtonFormField<String>(
                       initialValue: fromId,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                          labelText: isAr ? 'من المخزن (المصدر)' : 'Dépôt Source (Sortie)'),
+                      decoration: const InputDecoration(
+                          labelText: 'Dépôt Source (Expéditeur)'),
                       items: _depots
                           .map((d) => DropdownMenuItem(
                               value: d.id,
@@ -394,12 +384,11 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                         if (v != null) setD(() => fromId = v);
                       },
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       initialValue: toId,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                          labelText: isAr ? 'إلى المخزن (الوجهة)' : 'Dépôt Destination (Entrée)'),
+                      decoration: const InputDecoration(
+                          labelText: 'Dépôt / Point de Vente Destination'),
                       items: _depots
                           .map((d) => DropdownMenuItem(
                               value: d.id,
@@ -409,51 +398,45 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                         if (v != null) setD(() => toId = v);
                       },
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: ingId,
+                      initialValue: itemId,
                       isExpanded: true,
-                      decoration: InputDecoration(
-                          labelText: isAr ? 'المادة / الصنف' : 'Article / Ingrédient'),
-                      items: store.ingredients
-                          .map((i) => DropdownMenuItem(
-                              value: i.id,
-                              child: Text(
-                                  '${i.nameFr} (${i.unit}) — PMP ${i.pmpCostMru.toStringAsFixed(0)} MRU',
-                                  overflow: TextOverflow.ellipsis)))
+                      decoration:
+                          const InputDecoration(labelText: 'Article à transférer'),
+                      items: items
+                          .map((x) => DropdownMenuItem(
+                                value: x.id,
+                                child: Text(
+                                  '${x.nameFr} (${_qtyInDepot(fromId, x.id).toStringAsFixed(1)} ${x.unit} dispo)',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ))
                           .toList(),
                       onChanged: (v) {
-                        if (v != null) setD(() => ingId = v);
+                        if (v != null) setD(() => itemId = v);
                       },
                     ),
                     const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.blueGrey.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        'Stock Source : ${availSource.toStringAsFixed(2)} ${ing.unit}  →  Stock Destination : ${availDest.toStringAsFixed(2)} ${ing.unit}',
-                        style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w700),
-                      ),
+                    Text(
+                      'Dispo source : ${availSource.toStringAsFixed(2)} ${it.unit}  ·  Actuel destination : ${availDest.toStringAsFixed(2)} ${it.unit}',
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.blueGrey),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: qtyCtrl,
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(
-                        labelText: 'Quantité à transférer (${ing.unit}) *',
-                      ),
+                          labelText: 'Quantité à transférer (${it.unit}) *'),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: noteCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Motif / Référence (optionnel)',
-                        hintText: 'Ex: Approvisionnement service du soir',
+                        labelText:
+                            'Motif / Note (ex: Réapprovisionnement Caisse 1)',
                       ),
                     ),
                   ],
@@ -463,57 +446,56 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
             actions: [
               TextButton(
                   onPressed: () => Navigator.of(ctx).pop(),
-                  child: Text(isAr ? 'إلغاء' : 'Annuler')),
+                  child: const Text('Annuler')),
               FilledButton.icon(
-                icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                label: Text(isAr ? 'تأكيد التحويل' : 'Valider Transfert'),
+                icon: const Icon(Icons.check_rounded, size: 17),
+                label: const Text('Valider le Transfert'),
                 onPressed: () {
-                  final qty = double.tryParse(
-                          qtyCtrl.text.trim().replaceAll(',', '.')) ??
-                      0;
                   if (fromId == toId) {
                     setD(() => err =
-                        'Le dépôt source et le dépôt destination doivent être différents.');
+                        'Le dépôt source et destination doivent être différents.');
                     return;
                   }
-                  if (qty <= 0) {
-                    setD(() => err = 'Quantité invalide (> 0).');
+                  final q = double.tryParse(
+                          qtyCtrl.text.trim().replaceAll(',', '.')) ??
+                      0;
+                  if (q <= 0) {
+                    setD(() => err = 'Quantité invalide.');
                     return;
                   }
-                  if (qty > availSource + 0.0001) {
+                  if (q > availSource + 0.0001) {
                     setD(() => err =
-                        'Stock insuffisant dans le dépôt source (${availSource.toStringAsFixed(2)} ${ing.unit} dispo).');
+                        'Stock insuffisant dans le dépôt source (${availSource.toStringAsFixed(2)} ${it.unit}).');
                     return;
                   }
-                  final fromD = _depots.firstWhere((d) => d.id == fromId);
-                  final toD = _depots.firstWhere((d) => d.id == toId);
-                  final trf = _DepotTransfer(
-                    id: 'TRF-${(_transfers.length + 1).toString().padLeft(3, '0')}',
+                  final srcDep = _depots.firstWhere((d) => d.id == fromId);
+                  final dstDep = _depots.firstWhere((d) => d.id == toId);
+                  final trf = DepotTransferRecord(
+                    id: 'TRF-${1001 + _transfers.length}',
                     date: _nowStamp(),
-                    fromDepotId: fromD.id,
-                    fromDepotName: fromD.name,
-                    toDepotId: toD.id,
-                    toDepotName: toD.name,
-                    ingredientId: ing.id,
-                    ingredientName: ing.nameFr,
-                    unit: ing.unit,
-                    qty: qty,
-                    unitCostMru: ing.pmpCostMru,
+                    fromDepotId: srcDep.id,
+                    fromDepotName: srcDep.name,
+                    toDepotId: dstDep.id,
+                    toDepotName: dstDep.name,
+                    ingredientId: it.id,
+                    ingredientName: it.nameFr,
+                    unit: it.unit,
+                    qty: q,
+                    unitCostMru: it.pmpCostMru,
+                    staffName: widget.store.currentStaff?.name ?? 'Gérant',
                     note: noteCtrl.text.trim(),
-                    staffName: store.currentStaff?.name ?? 'Admin',
                   );
                   setState(() {
-                    _setQtyInDepot(fromId, ing.id, availSource - qty);
-                    _setQtyInDepot(toId, ing.id, availDest + qty);
+                    _setQtyInDepot(fromId, it.id, availSource - q);
+                    _setQtyInDepot(toId, it.id, availDest + q);
                     _transfers.insert(0, trf);
                   });
                   _save();
                   Navigator.of(ctx).pop();
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text(
-                          'Bon ${trf.id} validé : ${qty.toStringAsFixed(2)} ${ing.unit} (${fromD.name} → ${toD.name})'),
-                    ),
+                        content: Text(
+                            '✅ Transfert ${trf.id} validé (${srcDep.name} → ${dstDep.name}).')),
                   );
                 },
               ),
@@ -527,19 +509,19 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
   }
 
   Future<void> _openAdjustDepotStockDialog(
-      _StockDepot depot, Ingredient ing) async {
-    final current = _qtyInDepot(depot.id, ing.id);
-    final ctrl = TextEditingController(text: current.toStringAsFixed(2));
+      StockDepotInfo depot, _UnifiedDepotItem it) async {
+    final cur = _qtyInDepot(depot.id, it.id);
+    final ctrl = TextEditingController(
+        text: cur.toStringAsFixed(cur % 1 == 0 ? 0 : 2));
     await showDialog<void>(
       context: context,
-      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: Text('${depot.iconEmoji} Stock ${depot.name}'),
+        title: Text('${depot.iconEmoji} ${depot.name}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${ing.nameFr} (${ing.unit})',
+            Text('${it.nameFr} (${it.unit})',
                 style: const TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 10),
             TextField(
@@ -548,7 +530,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(
-                labelText: 'Quantité réelle dans ce dépôt (${ing.unit})',
+                labelText: 'Quantité réelle dans ce dépôt (${it.unit})',
               ),
             ),
           ],
@@ -561,7 +543,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
             onPressed: () {
               final v =
                   double.tryParse(ctrl.text.trim().replaceAll(',', '.')) ?? 0;
-              setState(() => _setQtyInDepot(depot.id, ing.id, v));
+              setState(() => _setQtyInDepot(depot.id, it.id, v));
               _save();
               Navigator.of(ctx).pop();
             },
@@ -573,17 +555,17 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
     ctrl.dispose();
   }
 
-  void _printTransferSlipPdf(_DepotTransfer t) {
+  void _printTransferSlipPdf(DepotTransferRecord t) {
     final html = '''
 <div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:14px;">
-  <h2 style="margin:0 0 4px;color:#1e3a8a;">BON DE TRANSFERT INTER-DÉPÔTS #${t.id}</h2>
+  <h2 style="margin:0 0 4px;color:#1e3a8a;">BON DE TRANSFERT DÉPÔT ↔ POINT DE VENTE #${t.id}</h2>
   <div style="font-size:12px;color:#475569;margin-bottom:14px;">
     Établissement : <b>${widget.store.tenantName}</b> · Date : ${t.date} · Agent : ${t.staffName}
   </div>
   <table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:16px;">
     <tr><td style="width:35%;background:#f8fafc;font-weight:800;">Dépôt Source (Expéditeur)</td><td><b>${t.fromDepotName}</b></td></tr>
-    <tr><td style="background:#f8fafc;font-weight:800;">Dépôt Destination (Réception)</td><td><b>${t.toDepotName}</b></td></tr>
-    <tr><td style="background:#f8fafc;font-weight:800;">Article / Ingrédient</td><td><b>${t.ingredientName}</b></td></tr>
+    <tr><td style="background:#f8fafc;font-weight:800;">Destination (Point de Vente / Dépôt)</td><td><b>${t.toDepotName}</b></td></tr>
+    <tr><td style="background:#f8fafc;font-weight:800;">Article</td><td><b>${t.ingredientName}</b></td></tr>
     <tr><td style="background:#f8fafc;font-weight:800;">Quantité Transférée</td><td><b>${t.qty.toStringAsFixed(2)} ${t.unit}</b></td></tr>
     <tr><td style="background:#f8fafc;font-weight:800;">Valorisation PMP</td><td>${t.unitCostMru.toStringAsFixed(0)} MRU / ${t.unit} → <b>${t.totalValueMru.toStringAsFixed(0)} MRU</b></td></tr>
     ${t.note.isNotEmpty ? '<tr><td style="background:#f8fafc;font-weight:800;">Motif / Observations</td><td>${t.note}</td></tr>' : ''}
@@ -599,7 +581,9 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
   }
 
   void _exportMultiDepotCsv() {
+    final items = _catalogItems;
     final headers = <String>[
+      'SKU',
       'Article',
       'Unite',
       'PMP_MRU',
@@ -608,25 +592,238 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
       'Valeur_Totale_MRU',
     ];
     final rows = <List<String>>[headers];
-    for (final ing in widget.store.ingredients) {
+    for (final it in items) {
       double tot = 0;
       final depotCols = _depots.map((d) {
-        final q = _qtyInDepot(d.id, ing.id);
+        final q = _qtyInDepot(d.id, it.id);
         tot += q;
         return q.toStringAsFixed(2);
       }).toList();
       rows.add([
-        ing.nameFr,
-        ing.unit,
-        ing.pmpCostMru.toStringAsFixed(0),
+        it.sku,
+        it.nameFr,
+        it.unit,
+        it.pmpCostMru.toStringAsFixed(0),
         ...depotCols,
         tot.toStringAsFixed(2),
-        (tot * ing.pmpCostMru).toStringAsFixed(0),
+        (tot * it.pmpCostMru).toStringAsFixed(0),
       ]);
     }
     downloadTextFile(
       'multi_depots_stocks.csv',
       '\uFEFF${rows.map((r) => r.map((c) => '"${c.replaceAll('"', '""')}"').join(';')).join('\n')}',
+    );
+  }
+
+  Widget _buildPosLinkTab(PosPalette p) {
+    final terminals = _isMarketMode && widget.store.market.terminals.isNotEmpty
+        ? widget.store.market.terminals
+            .where((t) =>
+                t.role == 'POS' ||
+                t.role == 'TABLET_POS' ||
+                t.role == 'SELF_CHECKOUT')
+            .map((t) => (
+                  code: t.code,
+                  name: '${t.roleEmoji} ${t.code} — ${t.name}',
+                  subtitle: '${t.roleLabel} · ${t.location}',
+                ))
+            .toList()
+        : [
+            (
+              code: 'RESTO-POS',
+              name: '🖥️ Caisse Principale & Salle (Point de Vente)',
+              subtitle: 'Déduction automatique des fiches techniques à la vente',
+            ),
+          ];
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.border),
+      ),
+      child: ListView(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: p.primary.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.primary.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.link_rounded, color: p.primary, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '🔗 Liaison Directe Dépôts ↔ Points de Vente (Caisses & Réceptions)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13.5,
+                            color: p.textPrimary),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Chaque vente encaissée déduit automatiquement le stock du Dépôt lié à cette Caisse, et chaque Bon de Réception (BR) alimente le Dépôt de Réception choisi.',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          // 1. Dépôt de Réception Fournisseurs (BR)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: p.surfaceAlt,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                const Text('📥', style: TextStyle(fontSize: 22)),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Dépôt d’Entrée des Achats / Bons de Réception (BR)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                            color: p.textPrimary),
+                      ),
+                      Text(
+                        'Où arrivent les marchandises livrées par les fournisseurs avant transfert vers la surface de vente.',
+                        style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _depots.any((d) => d.id == _receiptDepotId)
+                        ? _receiptDepotId
+                        : _depots.first.id,
+                    isDense: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Dépôt Réception BR',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _depots
+                        .map((d) => DropdownMenuItem(
+                              value: d.id,
+                              child: Text('${d.iconEmoji} ${d.name}',
+                                  overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() => _receiptDepotId = v);
+                      _save();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            '🏪 Points de Vente / Terminaux Caisse Connectés (${terminals.length})',
+            style: TextStyle(
+                fontWeight: FontWeight.w900, fontSize: 13, color: p.textPrimary),
+          ),
+          const SizedBox(height: 8),
+          ...terminals.map((term) {
+            final linkedId = _linkedDepotIdForTerminal(term.code);
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: p.surfaceAlt.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.border),
+              ),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 260,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          term.name,
+                          style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 13,
+                              color: p.textPrimary),
+                        ),
+                        Text(
+                          term.subtitle,
+                          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: 250,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: linkedId,
+                      isDense: true,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Dépôt lié à ce Point de Vente',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: _depots
+                          .map((d) => DropdownMenuItem(
+                                value: d.id,
+                                child: Text('${d.iconEmoji} ${d.name}',
+                                    overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() {
+                          _posDepotLinks[term.code.trim().toUpperCase()] = v;
+                        });
+                        _save();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                                '🔗 ${term.code} est maintenant lié au dépôt "${_depots.firstWhere((d) => d.id == v).name}".'),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _replenishPosDepotFromCentral(linkedId),
+                    icon: const Icon(Icons.bolt_rounded, size: 17),
+                    label: const Text('Réappro. depuis Central'),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
     );
   }
 
@@ -636,7 +833,8 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
     final p = FullTekThemes.paletteOf(context);
     final isAr = store.lang == 'ar';
     final q = _search.trim().toLowerCase();
-    final filteredIngredients = store.ingredients.where((i) {
+    final allItems = _catalogItems;
+    final filteredItems = allItems.where((i) {
       if (q.isEmpty) return true;
       return i.nameFr.toLowerCase().contains(q) ||
           i.nameAr.toLowerCase().contains(q) ||
@@ -646,7 +844,6 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Top action bar
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -655,20 +852,22 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
           children: [
             Wrap(
               spacing: 6,
+              runSpacing: 6,
               children: [
                 ChoiceChip(
                   selected: _viewMode == 0,
                   onSelected: (_) => setState(() => _viewMode = 0),
-                  label: Text(isAr
-                      ? '🏬 المخزون حسب المخزن (${_depots.length})'
-                      : '🏬 Stock par Dépôt (${_depots.length})'),
+                  label: Text('🏬 Stock par Dépôt (${_depots.length})'),
                 ),
                 ChoiceChip(
                   selected: _viewMode == 1,
                   onSelected: (_) => setState(() => _viewMode = 1),
-                  label: Text(isAr
-                      ? '🔁 التحويلات (${_transfers.length})'
-                      : '🔁 Bons de Transfert (${_transfers.length})'),
+                  label: const Text('🔗 Liaison Dépôt ↔ Point de Vente'),
+                ),
+                ChoiceChip(
+                  selected: _viewMode == 2,
+                  onSelected: (_) => setState(() => _viewMode = 2),
+                  label: Text('🔁 Bons de Transfert (${_transfers.length})'),
                 ),
               ],
             ),
@@ -678,7 +877,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
               children: [
                 OutlinedButton.icon(
                   icon: const Icon(Icons.add_business_rounded, size: 16),
-                  label: Text(isAr ? '+ مخزن جديد' : '+ Nouveau Dépôt'),
+                  label: const Text('+ Nouveau Dépôt'),
                   onPressed: _openCreateDepotDialog,
                 ),
                 OutlinedButton.icon(
@@ -688,7 +887,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                 ),
                 FilledButton.icon(
                   icon: const Icon(Icons.swap_horiz_rounded, size: 17),
-                  label: Text(isAr ? 'تحويل بين المخازن' : 'Nouveau Transfert'),
+                  label: const Text('Transfert Dépôt → POS'),
                   onPressed: () => _openTransferDialog(),
                 ),
               ],
@@ -696,7 +895,6 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
           ],
         ),
         const SizedBox(height: 10),
-        // Depot summary cards
         SizedBox(
           height: 68,
           child: ListView(
@@ -707,7 +905,8 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                 selected: _selectedDepotFilter == 'ALL',
                 emoji: '🌐',
                 title: isAr ? 'كل المخازن' : 'Tous les Dépôts',
-                subtitle: '${_depots.length} dépôts · ${_transfers.length} transferts',
+                subtitle:
+                    '${_depots.length} dépôts · ${_transfers.length} transferts',
                 onTap: () => setState(() => _selectedDepotFilter = 'ALL'),
               ),
               ..._depots.map((d) => _depotCard(
@@ -715,7 +914,8 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                     selected: _selectedDepotFilter == d.id,
                     emoji: d.iconEmoji,
                     title: d.name,
-                    subtitle: 'Val. PMP : ${_depotValuation(d.id).toStringAsFixed(0)} MRU',
+                    subtitle:
+                        'Val. PMP : ${_depotValuation(d.id).toStringAsFixed(0)} MRU',
                     onTap: () => setState(() => _selectedDepotFilter = d.id),
                     onDelete: d.isDefault
                         ? null
@@ -733,17 +933,17 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
           ),
         ),
         const SizedBox(height: 10),
-        if (_viewMode == 0) ...[
+        if (_viewMode == 1)
+          Expanded(child: _buildPosLinkTab(p))
+        else if (_viewMode == 0) ...[
           Row(
             children: [
               Expanded(
                 child: TextField(
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     isDense: true,
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    hintText: isAr
-                        ? 'بحث عن مادة في المخازن...'
-                        : 'Rechercher un article / ingrédient...',
+                    prefixIcon: Icon(Icons.search_rounded, size: 18),
+                    hintText: 'Rechercher un article / SKU...',
                   ),
                   onChanged: (v) => setState(() => _search = v),
                 ),
@@ -755,13 +955,13 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                 onPressed: () {
                   final centralId = _depots.first.id;
                   setState(() {
-                    for (final ing in store.ingredients) {
+                    for (final it in allItems) {
                       final others = _depots
                           .where((d) => d.id != centralId)
                           .fold<double>(
-                              0, (s, d) => s + _qtyInDepot(d.id, ing.id));
-                      _setQtyInDepot(
-                          centralId, ing.id, (ing.currentStock - others).clamp(0, 999999));
+                              0, (s, d) => s + _qtyInDepot(d.id, it.id));
+                      _setQtyInDepot(centralId, it.id,
+                          (it.currentStock - others).clamp(0, 999999));
                     }
                   });
                   _save();
@@ -777,7 +977,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: p.border),
               ),
-              child: filteredIngredients.isEmpty
+              child: filteredItems.isEmpty
                   ? Center(
                       child: Text('Aucun article en stock.',
                           style: TextStyle(color: p.textMuted)))
@@ -790,7 +990,6 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                 .toList();
                         return Column(
                           children: [
-                            // En-tête tableau ERP aligné
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 14, vertical: 10),
@@ -806,9 +1005,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                   Expanded(
                                     flex: 3,
                                     child: Text(
-                                      isAr
-                                          ? 'المادة / الوحدة'
-                                          : 'Article / Ingrédient',
+                                      'Article / SKU',
                                       style: TextStyle(
                                           fontWeight: FontWeight.w900,
                                           fontSize: 12,
@@ -830,9 +1027,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                   Expanded(
                                     flex: 2,
                                     child: Text(
-                                      isAr
-                                          ? 'المجموع · القيمة'
-                                          : 'Total · Val. PMP',
+                                      'Total · Val. PMP',
                                       textAlign: TextAlign.right,
                                       style: TextStyle(
                                           fontWeight: FontWeight.w900,
@@ -846,14 +1041,16 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                             ),
                             Expanded(
                               child: ListView.separated(
-                                itemCount: filteredIngredients.length,
+                                itemCount: filteredItems.length,
                                 separatorBuilder: (_, __) =>
                                     Divider(height: 1, color: p.border),
                                 itemBuilder: (_, idx) {
-                                  final ing = filteredIngredients[idx];
-                                  final sumDepots = _depots.fold<double>(
-                                      0, (s, d) => s + _qtyInDepot(d.id, ing.id));
-                                  final valMru = sumDepots * ing.pmpCostMru;
+                                  final it = filteredItems[idx];
+                                  final sumDepots = _depots.fold<double>(0,
+                                      (s, d) => s + _qtyInDepot(d.id, it.id));
+                                  final valMru =
+                                      (sumDepots > 0 ? sumDepots : 0) *
+                                          it.pmpCostMru;
                                   return Container(
                                     color: idx.isOdd
                                         ? p.surfaceAlt.withValues(alpha: 0.35)
@@ -869,7 +1066,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                ing.nameFr,
+                                                it.nameFr,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
@@ -878,7 +1075,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                                     color: p.textPrimary),
                                               ),
                                               Text(
-                                                'Unité : ${ing.unit} · PMP : ${ing.pmpCostMru.toStringAsFixed(0)} MRU',
+                                                '${it.sku.isNotEmpty ? '${it.sku} · ' : ''}${it.unit} · PMP : ${it.pmpCostMru.toStringAsFixed(0)} MRU',
                                                 style: TextStyle(
                                                     fontSize: 10.5,
                                                     color: p.textMuted),
@@ -887,7 +1084,8 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                           ),
                                         ),
                                         ...visibleDepots.map((d) {
-                                          final qd = _qtyInDepot(d.id, ing.id);
+                                          final qd = _qtyInDepot(d.id, it.id);
+                                          final isNeg = qd < -0.0001;
                                           final hasQty = qd > 0.0001;
                                           return Expanded(
                                             flex: 2,
@@ -897,36 +1095,45 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                                     BorderRadius.circular(8),
                                                 onTap: () =>
                                                     _openAdjustDepotStockDialog(
-                                                        d, ing),
+                                                        d, it),
                                                 child: Container(
                                                   padding: const EdgeInsets
                                                       .symmetric(
                                                       horizontal: 10,
                                                       vertical: 5),
                                                   decoration: BoxDecoration(
-                                                    color: hasQty
-                                                        ? p.primary.withValues(
-                                                            alpha: 0.10)
-                                                        : p.surfaceAlt,
+                                                    color: isNeg
+                                                        ? p.danger.withValues(
+                                                            alpha: 0.14)
+                                                        : (hasQty
+                                                            ? p.primary
+                                                                .withValues(
+                                                                    alpha: 0.10)
+                                                            : p.surfaceAlt),
                                                     borderRadius:
                                                         BorderRadius.circular(8),
                                                     border: Border.all(
-                                                      color: hasQty
-                                                          ? p.primary
-                                                              .withValues(
-                                                                  alpha: 0.35)
-                                                          : p.border,
+                                                      color: isNeg
+                                                          ? p.danger
+                                                          : (hasQty
+                                                              ? p.primary
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.35)
+                                                              : p.border),
                                                     ),
                                                   ),
                                                   child: Text(
-                                                    '${qd.toStringAsFixed(qd % 1 == 0 ? 0 : 2)} ${ing.unit}',
+                                                    '${qd.toStringAsFixed(qd % 1 == 0 ? 0 : 2)} ${it.unit}',
                                                     style: TextStyle(
                                                       fontSize: 11.5,
                                                       fontWeight:
                                                           FontWeight.w800,
-                                                      color: hasQty
-                                                          ? p.primary
-                                                          : p.textMuted,
+                                                      color: isNeg
+                                                          ? p.danger
+                                                          : (hasQty
+                                                              ? p.primary
+                                                              : p.textMuted),
                                                     ),
                                                   ),
                                                 ),
@@ -941,7 +1148,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                                 CrossAxisAlignment.end,
                                             children: [
                                               Text(
-                                                '${sumDepots.toStringAsFixed(sumDepots % 1 == 0 ? 0 : 2)} ${ing.unit}',
+                                                '${sumDepots.toStringAsFixed(sumDepots % 1 == 0 ? 0 : 2)} ${it.unit}',
                                                 style: TextStyle(
                                                     fontSize: 12,
                                                     fontWeight: FontWeight.w900,
@@ -960,14 +1167,14 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                         SizedBox(
                                           width: 44,
                                           child: IconButton(
-                                            tooltip: 'Transférer cet article',
+                                            tooltip: 'Transférer vers Point de Vente',
                                             icon: Icon(
                                                 Icons.swap_horiz_rounded,
                                                 color: p.primary,
                                                 size: 20),
                                             onPressed: () =>
                                                 _openTransferDialog(
-                                                    preselected: ing),
+                                                    preselected: it),
                                           ),
                                         ),
                                       ],
@@ -993,7 +1200,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
               child: _transfers.isEmpty
                   ? Center(
                       child: Text(
-                        'Aucun bon de transfert enregistré. Cliquez sur "Nouveau Transfert".',
+                        'Aucun bon de transfert enregistré. Cliquez sur "Transfert Dépôt → POS".',
                         style: TextStyle(color: p.textMuted),
                       ),
                     )
@@ -1055,9 +1262,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: selected
-                ? p.primary.withValues(alpha: 0.14)
-                : p.surface,
+            color: selected ? p.primary.withValues(alpha: 0.14) : p.surface,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: selected ? p.primary : p.border,

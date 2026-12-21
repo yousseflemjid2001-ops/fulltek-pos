@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../models/market_models.dart';
+import '../services/depot_pos_link_service.dart';
 import '../services/document_barcode_helper.dart';
 import '../services/local_storage.dart';
 import '../services/web_printer.dart';
@@ -48,6 +49,20 @@ class MarketStore extends ChangeNotifier {
   bool enableDimensionCalculator = false;
   bool enableBarcodeDocAccess = true;
   bool printBarcodeQrOnThermalTicket = true;
+  bool printBarcodeOnDocs = true; // Code-Barres (Code-128) sur Factures A4 & Tickets 80mm
+  bool printQrOnDocs = true; // QR Code sur Factures A4 & Tickets 80mm
+
+  void _syncBarcodeQrGlobals() {
+    DocumentBarcodeHelper.globalShowBarcodeOnDocs =
+        enableBarcodeDocAccess && printBarcodeOnDocs;
+    DocumentBarcodeHelper.globalShowQrOnDocs =
+        enableBarcodeDocAccess && printQrOnDocs;
+    globalThermalBarcodeQrEnabled =
+        printBarcodeQrOnThermalTicket && (printBarcodeOnDocs || printQrOnDocs);
+    globalThermalBarcodeEnabled =
+        printBarcodeQrOnThermalTicket && printBarcodeOnDocs;
+    globalThermalQrEnabled = printBarcodeQrOnThermalTicket && printQrOnDocs;
+  }
   // Paramétrage Ticket Code-Barres Balance (CAB) — 100% configurable (Dibal, Rongta, Aclas, Suprema)
   String scaleBarcodePrefix = '22'; // ex: 22, 25, 216 (2 ou 3 chiffres)
   int scaleBarcodePluDigits = 5; // 4 ou 5 caractères pour le PLU
@@ -543,7 +558,9 @@ class MarketStore extends ChangeNotifier {
     enableDimensionCalculator = m['enableDimensionCalculator'] == true;
     enableBarcodeDocAccess = m['enableBarcodeDocAccess'] != false;
     printBarcodeQrOnThermalTicket = m['printBarcodeQrOnThermalTicket'] != false;
-    globalThermalBarcodeQrEnabled = printBarcodeQrOnThermalTicket;
+    printBarcodeOnDocs = m['printBarcodeOnDocs'] != false;
+    printQrOnDocs = m['printQrOnDocs'] != false;
+    _syncBarcodeQrGlobals();
     if (m['scaleBarcodePrefix'] != null &&
         '${m['scaleBarcodePrefix']}'.trim().isNotEmpty) {
       scaleBarcodePrefix = '${m['scaleBarcodePrefix']}'
@@ -667,6 +684,8 @@ class MarketStore extends ChangeNotifier {
         'enableDimensionCalculator': enableDimensionCalculator,
         'enableBarcodeDocAccess': enableBarcodeDocAccess,
         'printBarcodeQrOnThermalTicket': printBarcodeQrOnThermalTicket,
+        'printBarcodeOnDocs': printBarcodeOnDocs,
+        'printQrOnDocs': printQrOnDocs,
         'scaleBarcodePrefix': scaleBarcodePrefix,
         'scaleBarcodePluDigits': scaleBarcodePluDigits,
         'scaleBarcodeValueDigits': scaleBarcodeValueDigits,
@@ -1480,6 +1499,16 @@ class MarketStore extends ChangeNotifier {
         purchasePriceHtMru: unitCostBase,
         pmpCostMru: newPmp,
       );
+      final recDepot =
+          DepotPosLinkService.receiptDepot(_tenantKey, isMarket: true);
+      DepotPosLinkService.recordAutoDepotDelta(
+        _tenantKey,
+        isMarket: true,
+        depotId: recDepot.id,
+        itemId: art.id,
+        qtyDelta: addedBase,
+        currentTotalBeforeDelta: realOldStock,
+      );
 
       final lotNo = line.lotNumber.trim().isNotEmpty
           ? line.lotNumber.trim()
@@ -1655,8 +1684,23 @@ class MarketStore extends ChangeNotifier {
         }
 
         // 2. Update article stock (allow real negative stock when blockZeroNegativeStockSale is OFF, e.g. 0 - 33 = -33)
-        final newStock = art.currentStockBaseUnit - line.baseUnitsQty;
+        final prevArtStock = art.currentStockBaseUnit;
+        final newStock = prevArtStock - line.baseUnitsQty;
         articles[idx] = art.copyWith(currentStockBaseUnit: newStock);
+        final posDepot = DepotPosLinkService.linkedDepotForTerminal(
+          _tenantKey,
+          activeTerminal.code,
+          isMarket: true,
+        );
+        DepotPosLinkService.recordAutoDepotDelta(
+          _tenantKey,
+          isMarket: true,
+          depotId: posDepot.id,
+          itemId: art.id,
+          qtyDelta: -line.baseUnitsQty,
+          currentTotalBeforeDelta: prevArtStock,
+          allowNegative: !blockZeroNegativeStockSale,
+        );
 
         // 3. Write Stock Card movement (SALE)
         movements.insert(
@@ -1671,7 +1715,7 @@ class MarketStore extends ChangeNotifier {
             unitCostMru: costPerBase,
             refDoc: ticketNumber,
             lotNumber: consumedLotRef,
-            note: 'Vente Caisse ($paymentMethod)',
+            note: 'Vente Caisse ${activeTerminal.code} (${posDepot.name} · $paymentMethod)',
             staffName: staffName,
             createdAt: now,
           ),
@@ -2275,6 +2319,8 @@ class MarketStore extends ChangeNotifier {
     bool? dimCalc,
     bool? barcodeDocAccess,
     bool? printBarcodeQrThermal,
+    bool? printBarcodeDocs,
+    bool? printQrDocs,
   }) {
     if (alertLoss != null) alertLossOnSale = alertLoss;
     if (alertLowMargin != null) alertLowMarginOnSale = alertLowMargin;
@@ -2303,8 +2349,10 @@ class MarketStore extends ChangeNotifier {
     if (barcodeDocAccess != null) enableBarcodeDocAccess = barcodeDocAccess;
     if (printBarcodeQrThermal != null) {
       printBarcodeQrOnThermalTicket = printBarcodeQrThermal;
-      globalThermalBarcodeQrEnabled = printBarcodeQrThermal;
     }
+    if (printBarcodeDocs != null) printBarcodeOnDocs = printBarcodeDocs;
+    if (printQrDocs != null) printQrOnDocs = printQrDocs;
+    _syncBarcodeQrGlobals();
     _save(immediateCloud: true);
     notifyListeners();
   }

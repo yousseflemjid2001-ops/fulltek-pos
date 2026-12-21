@@ -7,6 +7,7 @@ import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
 import '../services/catalog_mapper.dart';
 import '../services/customer_display_bridge.dart';
+import '../services/depot_pos_link_service.dart';
 import '../services/http_bridge.dart';
 import '../services/local_storage.dart';
 import '../services/menu_ai_design.dart';
@@ -8710,7 +8711,8 @@ class PosStore extends ChangeNotifier {
           txt,
           logoDataUrl: receiptLogoDataUrl,
           logoPosition: receiptLogoPosition,
-          includeBarcodeQr: market.printBarcodeQrOnThermalTicket,
+          includeBarcodeQr: market.printBarcodeQrOnThermalTicket &&
+              (market.printBarcodeOnDocs || market.printQrOnDocs),
         );
       }
     });
@@ -10669,8 +10671,9 @@ class PosStore extends ChangeNotifier {
           'openDrawer': openDrawerOverride ?? (cfg['openDrawer'] == true),
           'buzzer': cfg['buzzer'] == true,
           'copies': (cfg['copies'] as num?)?.toInt() ?? 1,
-          'includeBarcodeQr':
-              !isKitchen && market.printBarcodeQrOnThermalTicket,
+          'includeBarcodeQr': !isKitchen &&
+              market.printBarcodeQrOnThermalTicket &&
+              (market.printBarcodeOnDocs || market.printQrOnDocs),
         }),
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -11246,8 +11249,22 @@ TOTAL TEST :                     250 MRU
         if (ingIdx == -1) continue;
         final ing = ingredients[ingIdx];
         final used = b.qtyPerUnit * qty;
-        final nextStock = (ing.currentStock - used).clamp(0.0, double.infinity);
+        final prevIngStock = ing.currentStock;
+        final nextStock = (prevIngStock - used).clamp(0.0, double.infinity);
         ingredients[ingIdx] = ing.copyWith(currentStock: nextStock);
+        final restoDepot = DepotPosLinkService.linkedDepotForTerminal(
+          tenantCode,
+          'RESTO-POS',
+          isMarket: false,
+        );
+        DepotPosLinkService.recordAutoDepotDelta(
+          tenantCode,
+          isMarket: false,
+          depotId: restoDepot.id,
+          itemId: ing.id,
+          qtyDelta: -used,
+          currentTotalBeforeDelta: prevIngStock,
+        );
         cost += used * ing.pmpCostMru;
       }
     }

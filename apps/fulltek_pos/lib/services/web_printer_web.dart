@@ -10,6 +10,8 @@ bool platformPrint80mm(
   String logoPosition = 'center',
   bool isKitchenTicket = false,
   bool includeBarcodeQr = true,
+  bool showBarcode = true,
+  bool showQr = true,
 }) {
   try {
     final escapedTitle = const HtmlEscape().convert(title);
@@ -26,9 +28,11 @@ bool platformPrint80mm(
     final fontSizeCss = isKitchenTicket ? '12.5px' : '11.5px';
     final fontWeightCss = isKitchenTicket ? '800' : '700';
     final lineHeightCss = isKitchenTicket ? '1.14' : '1.12';
-    // Auto Code-128B + QR Code compact sur chaque ticket 80mm (paramétrable ON/OFF pour économie papier)
+    // Auto Code-128B + QR Code compact sur chaque ticket 80mm (paramétrable séparément ON/OFF)
+    final effBar = !isKitchenTicket && includeBarcodeQr && showBarcode;
+    final effQr = !isKitchenTicket && includeBarcodeQr && showQr;
     String barcodeBlock = '';
-    if (!isKitchenTicket && includeBarcodeQr) {
+    if (effBar || effQr) {
       final m = RegExp(
         r'(?:[A-Z]{1,6}\d*-\d+|#\d+)',
         caseSensitive: false,
@@ -37,24 +41,30 @@ bool platformPrint80mm(
           RegExp(r'\b\d{4,10}\b').firstMatch('$title\n$receiptText')?.group(0) ??
           'FT-TICKET';
       final docCode = rawCode.replaceAll('#', 'T-').toUpperCase();
-      final barSvg = DocumentBarcodeHelper.code128Svg(
-        docCode,
-        heightPx: 26,
-        moduleWidth: 1.05,
-      );
-      final qrSvg = DocumentBarcodeHelper.documentQrBadgeSvg(
-        'FULLTEK|TICKET|$docCode',
-        sizePx: 66,
-      );
-      final barDataUri =
-          'data:image/svg+xml;base64,${base64Encode(utf8.encode(barSvg))}';
-      final qrDataUri =
-          'data:image/svg+xml;base64,${base64Encode(utf8.encode(qrSvg))}';
-      barcodeBlock =
-          '<div class="qr-bar-wrap">'
-          '<div class="bar-box"><img src="$barDataUri" alt="Barcode $docCode" style="max-width:48mm;height:auto;"/></div>'
-          '<div class="qr-box"><img src="$qrDataUri" alt="QR $docCode" width="66" height="66" style="width:18mm;height:18mm;image-rendering:pixelated;"/></div>'
-          '</div>';
+      String barHtml = '';
+      if (effBar) {
+        final barSvg = DocumentBarcodeHelper.code128Svg(
+          docCode,
+          heightPx: 26,
+          moduleWidth: 1.05,
+        );
+        final barDataUri =
+            'data:image/svg+xml;base64,${base64Encode(utf8.encode(barSvg))}';
+        barHtml =
+            '<div class="bar-box"><img src="$barDataUri" alt="Barcode $docCode" style="max-width:48mm;height:auto;"/></div>';
+      }
+      String qrHtml = '';
+      if (effQr) {
+        final qrSvg = DocumentBarcodeHelper.documentQrBadgeSvg(
+          'FULLTEK|TICKET|$docCode',
+          sizePx: 66,
+        );
+        final qrDataUri =
+            'data:image/svg+xml;base64,${base64Encode(utf8.encode(qrSvg))}';
+        qrHtml =
+            '<div class="qr-box"><img src="$qrDataUri" alt="QR $docCode" width="66" height="66" style="width:18mm;height:18mm;image-rendering:pixelated;"/></div>';
+      }
+      barcodeBlock = '<div class="qr-bar-wrap">$barHtml$qrHtml</div>';
     }
     final docHtml = '''
 <!DOCTYPE html>

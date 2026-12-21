@@ -2,6 +2,28 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:html' as html;
+import 'dart:typed_data';
+
+bool platformDownloadBinaryFile(
+  String filename,
+  Uint8List bytes, {
+  String mimeType = 'image/png',
+}) {
+  try {
+    final blob = html.Blob([bytes], mimeType);
+    final url = html.Url.createObjectUrlFromBlob(blob);
+    final anchor = html.AnchorElement(href: url)
+      ..setAttribute('download', filename)
+      ..style.display = 'none';
+    html.document.body?.append(anchor);
+    anchor.click();
+    anchor.remove();
+    html.Url.revokeObjectUrl(url);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 bool platformDownloadTextFile(
   String filename,

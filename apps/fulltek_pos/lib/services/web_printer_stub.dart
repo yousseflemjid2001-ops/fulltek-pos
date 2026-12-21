@@ -5,5 +5,7 @@ bool platformPrint80mm(
   String logoPosition = 'center',
   bool isKitchenTicket = false,
   bool includeBarcodeQr = true,
+  bool showBarcode = true,
+  bool showQr = true,
 }) =>
     false;

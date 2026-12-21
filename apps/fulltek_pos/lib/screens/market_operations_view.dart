@@ -10,6 +10,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/network_scales_panel.dart';
 import '../widgets/pricing_assistants.dart';
+import '../widgets/social_promo_studio_dialog.dart';
 
 /// Full·Tek Market M1 + M2 + M3 Operations Hub:
 /// - Tab 1: Réceptions & Achats (BR) — Scan EAN-13, Multi-UoM, Auto-PMP, Lots/DLC, 401
@@ -3004,6 +3005,19 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                           ],
                         ),
                       ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFEC4899),
+                          side: const BorderSide(color: Color(0xFFEC4899)),
+                        ),
+                        onPressed: () => openSocialPromoStudioDialog(
+                          context,
+                          store: widget.store,
+                        ),
+                        icon: const Icon(Icons.share_rounded, size: 16),
+                        label: const Text('📲 Réseaux Sociaux'),
+                      ),
+                      const SizedBox(width: 6),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF10B981),

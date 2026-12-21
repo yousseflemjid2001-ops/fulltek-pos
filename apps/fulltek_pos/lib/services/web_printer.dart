@@ -1,9 +1,11 @@
 import 'web_printer_stub.dart'
     if (dart.library.html) 'web_printer_web.dart';
 
-/// Paramètre global (synchronisé avec MarketStore.printBarcodeQrOnThermalTicket)
-/// pour activer/désactiver l'impression du Code-Barres + QR sur tickets 80mm (économie de papier).
+/// Paramètres globaux (synchronisés avec MarketStore)
+/// pour activer/désactiver individuellement le Code-Barres et le QR sur tickets 80mm.
 bool globalThermalBarcodeQrEnabled = true;
+bool globalThermalBarcodeEnabled = true;
+bool globalThermalQrEnabled = true;
 
 bool printThermal80mm(
   String title,
@@ -12,12 +14,18 @@ bool printThermal80mm(
   String logoPosition = 'center',
   bool isKitchenTicket = false,
   bool? includeBarcodeQr,
-}) =>
-    platformPrint80mm(
-      title,
-      receiptText,
-      logoDataUrl: logoDataUrl,
-      logoPosition: logoPosition,
-      isKitchenTicket: isKitchenTicket,
-      includeBarcodeQr: includeBarcodeQr ?? globalThermalBarcodeQrEnabled,
-    );
+  bool? showBarcode,
+  bool? showQr,
+}) {
+  final masterOn = includeBarcodeQr ?? globalThermalBarcodeQrEnabled;
+  return platformPrint80mm(
+    title,
+    receiptText,
+    logoDataUrl: logoDataUrl,
+    logoPosition: logoPosition,
+    isKitchenTicket: isKitchenTicket,
+    includeBarcodeQr: masterOn,
+    showBarcode: masterOn && (showBarcode ?? globalThermalBarcodeEnabled),
+    showQr: masterOn && (showQr ?? globalThermalQrEnabled),
+  );
+}

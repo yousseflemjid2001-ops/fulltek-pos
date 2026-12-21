@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/local_storage.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/touch_numpad.dart';
@@ -24,6 +25,7 @@ class FloorPlanView extends StatefulWidget {
 class _FloorPlanViewState extends State<FloorPlanView> {
   String _selectedZoneId = 'all';
   bool _visualMapMode = true;
+  bool _is3dFloorMode = false;
   bool _editLayoutMode = false;
   final Map<String, Offset> _dragOverrides = {};
   Timer? _chronoTimer;
@@ -31,6 +33,7 @@ class _FloorPlanViewState extends State<FloorPlanView> {
   @override
   void initState() {
     super.initState();
+    _is3dFloorMode = localStorageRead('fulltek_floor_3d_mode_v1') == 'true';
     _chronoTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() {});
     });
@@ -1094,19 +1097,57 @@ class _FloorPlanViewState extends State<FloorPlanView> {
                   children: [
                     ChoiceChip(
                       key: const Key('floor_mode_visual_btn'),
-                      selected: _visualMapMode,
-                      onSelected: (_) => setState(() => _visualMapMode = true),
+                      selected: _visualMapMode && !_is3dFloorMode,
+                      onSelected: (_) {
+                        setState(() {
+                          _visualMapMode = true;
+                          _is3dFloorMode = false;
+                        });
+                        localStorageWrite('fulltek_floor_3d_mode_v1', 'false');
+                      },
                       avatar: const Icon(Icons.map_outlined, size: 16),
-                      label: const Text('Plan visuel',
+                      label: const Text('Plan 2D',
                           style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    ChoiceChip(
+                      key: const Key('floor_mode_3d_btn'),
+                      selected: _visualMapMode && _is3dFloorMode,
+                      selectedColor: const Color(0xFF059669),
+                      onSelected: (_) {
+                        setState(() {
+                          _visualMapMode = true;
+                          _is3dFloorMode = true;
+                        });
+                        localStorageWrite('fulltek_floor_3d_mode_v1', 'true');
+                      },
+                      avatar: Icon(
+                        Icons.view_in_ar_rounded,
+                        size: 16,
+                        color: (_visualMapMode && _is3dFloorMode)
+                            ? Colors.white
+                            : const Color(0xFF059669),
+                      ),
+                      label: Text(
+                        '🧊 Vue 3D',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          color: (_visualMapMode && _is3dFloorMode)
+                              ? Colors.white
+                              : null,
+                        ),
+                      ),
                     ),
                     ChoiceChip(
                       key: const Key('floor_mode_grid_btn'),
                       selected: !_visualMapMode,
-                      onSelected: (_) => setState(() {
-                        _visualMapMode = false;
-                        _editLayoutMode = false;
-                      }),
+                      onSelected: (_) {
+                        setState(() {
+                          _visualMapMode = false;
+                          _is3dFloorMode = false;
+                          _editLayoutMode = false;
+                        });
+                        localStorageWrite('fulltek_floor_3d_mode_v1', 'false');
+                      },
                       avatar: const Icon(Icons.grid_view_rounded, size: 16),
                       label: const Text('Grille',
                           style: TextStyle(fontWeight: FontWeight.w800)),
@@ -1804,20 +1845,70 @@ class _FloorPlanViewState extends State<FloorPlanView> {
     required double canvasW,
     required double canvasH,
   }) {
-    return SizedBox(
+    return Container(
       width: canvasW,
       height: canvasH,
+      decoration: _is3dFloorMode
+          ? const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF0B1526), Color(0xFF13233B), Color(0xFF0E1B2E)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+            )
+          : null,
       child: Stack(
         children: [
-          // Subtle architectural floor dots grid
+          // Subtle architectural floor dots grid (2D) or Isometric 3D Floor Tiles (3D)
           Positioned.fill(
             child: CustomPaint(
-              painter: _FloorGridPainter(
-                dotColor: p.border.withValues(alpha: 0.7),
-                showGridLines: _editLayoutMode,
-              ),
+              painter: _is3dFloorMode
+                  ? _Isometric3dFloorPainter(showGridLines: _editLayoutMode)
+                  : _FloorGridPainter(
+                      dotColor: p.border.withValues(alpha: 0.7),
+                      showGridLines: _editLayoutMode,
+                    ),
             ),
           ),
+          if (_is3dFloorMode)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFF10B981).withValues(alpha: 0.25),
+                      const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                      Colors.transparent,
+                    ],
+                  ),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: const Color(0xFF34D399).withValues(alpha: 0.35),
+                    ),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.view_in_ar_rounded,
+                        size: 14, color: Color(0xFF34D399)),
+                    SizedBox(width: 6),
+                    Text(
+                      'MODE SALLE 3D ISOMÉTRIQUE ACTIF · Cliquez sur une table pour commander (ou basculez en Plan 2D à tout moment)',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFA7F3D0),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ...tables.asMap().entries.map((entry) {
             final idx = entry.key;
             final t = entry.value;
@@ -1892,6 +1983,34 @@ class _FloorPlanViewState extends State<FloorPlanView> {
         store.canCurrent(PosPermission.manageMenuStock);
 
     Widget chairDot({required bool horizontal}) {
+      if (_is3dFloorMode) {
+        return Container(
+          width: horizontal ? 24 : 11,
+          height: horizontal ? 11 : 24,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                const Color(0xFF475569),
+                statusColor.withValues(alpha: 0.85),
+              ],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.25),
+              width: 0.8,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.45),
+                blurRadius: 4,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+        );
+      }
       return Container(
         width: horizontal ? 20 : 8,
         height: horizontal ? 8 : 20,
@@ -1905,7 +2024,122 @@ class _FloorPlanViewState extends State<FloorPlanView> {
     final topChairsCount = isKhaima ? 3 : (table.capacity >= 6 ? 3 : (table.capacity >= 4 ? 2 : 1));
     final sideChairs = table.capacity >= 4 && !isRound;
 
-    final tableCard = Container(
+    final tableCard = _is3dFloorMode
+        ? Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0012)
+              ..rotateX(-0.18),
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: isKhaima
+                      ? const [Color(0xFF78350F), Color(0xFF451A03)]
+                      : (hasItems
+                          ? const [Color(0xFF3B2618), Color(0xFF1F1610)]
+                          : const [Color(0xFF27364B), Color(0xFF172232)]),
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                shape: isRound ? BoxShape.circle : BoxShape.rectangle,
+                borderRadius:
+                    isRound ? null : BorderRadius.circular(isKhaima ? 20 : 14),
+                border: Border(
+                  top: BorderSide(
+                      color: statusColor.withValues(alpha: 0.95), width: 2.2),
+                  left: BorderSide(
+                      color: statusColor.withValues(alpha: 0.75), width: 1.6),
+                  right: BorderSide(
+                      color: statusColor.withValues(alpha: 0.75), width: 1.6),
+                  // 3D Extruded physical table thickness lip!
+                  bottom: BorderSide(color: statusColor, width: 7.0),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    blurRadius: 14,
+                    offset: const Offset(0, 9),
+                  ),
+                  BoxShadow(
+                    color: statusColor.withValues(alpha: hasItems ? 0.38 : 0.2),
+                    blurRadius: 12,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                          color: statusColor.withValues(alpha: 0.7)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                              color: statusColor, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            isKhaima ? '👑 ${table.code}' : table.code,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  if (hasItems) ...[
+                    Text(
+                      '${order.netTotal.toStringAsFixed(0)} MRU',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        color: statusColor,
+                      ),
+                    ),
+                    Text(
+                      _formatChrono(table.occupiedSince ?? order.createdAt),
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFFCBD5E1),
+                      ),
+                    ),
+                  ] else
+                    Text(
+                      '${table.capacity} pl. · ${table.status == TableStatus.reserved ? 'VIP' : 'Libre'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: statusColor,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          )
+        : Container(
       decoration: BoxDecoration(
         color: statusColor.withValues(alpha: hasItems ? 0.22 : 0.13),
         shape: isRound ? BoxShape.circle : BoxShape.rectangle,
@@ -2201,5 +2435,49 @@ class _FloorGridPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _FloorGridPainter oldDelegate) =>
       oldDelegate.dotColor != dotColor ||
+      oldDelegate.showGridLines != showGridLines;
+}
+
+class _Isometric3dFloorPainter extends CustomPainter {
+  final bool showGridLines;
+  const _Isometric3dFloorPainter({required this.showGridLines});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tileLine = Paint()
+      ..color = const Color(0xFF334155).withValues(alpha: showGridLines ? 0.55 : 0.28)
+      ..strokeWidth = 1.0;
+
+    // Perspective isometric diamond floor tiles
+    const step = 44.0;
+    for (double x = -size.height; x < size.width + size.height; x += step) {
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x + size.height * 0.85, size.height),
+        tileLine,
+      );
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x - size.height * 0.85, size.height),
+        tileLine,
+      );
+    }
+
+    // Subtle warm floor ambient spotlight in center
+    final glow = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFF10B981).withValues(alpha: 0.08),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromCircle(
+        center: Offset(size.width * 0.5, size.height * 0.45),
+        radius: size.width * 0.45,
+      ));
+    canvas.drawRect(Offset.zero & size, glow);
+  }
+
+  @override
+  bool shouldRepaint(covariant _Isometric3dFloorPainter oldDelegate) =>
       oldDelegate.showGridLines != showGridLines;
 }

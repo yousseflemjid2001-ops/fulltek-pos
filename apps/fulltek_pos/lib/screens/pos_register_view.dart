@@ -42,6 +42,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
   DateTime? _lastTappedItemAt;
   int _mobilePaneTab = 0; // Smartphone (<600px): 0 = Menu, 1 = Panier
   String _categoryBarPos = 'TOP'; // TOP (En haut, défaut) | CENTER (Entre Plats & Panier) | LEFT (Gauche)
+  bool _is3dCardsMode = false;
   final ScrollController _catTopScrollCtrl = ScrollController();
   final ScrollController _catVertScrollCtrl = ScrollController();
 
@@ -52,6 +53,7 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     if (savedPos == 'TOP' || savedPos == 'CENTER' || savedPos == 'LEFT') {
       _categoryBarPos = savedPos!;
     }
+    _is3dCardsMode = localStorageRead('fulltek_resto_3d_cards_v1') == 'true';
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
   }
 
@@ -5130,6 +5132,64 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   ),
                 ),
               ),
+              const SizedBox(width: 4),
+              Tooltip(
+                message: 'Basculer Affichage Caisse 2D ↔ Relief 3D',
+                child: InkWell(
+                  key: const Key('pos_3d_mode_toggle_btn'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    setState(() => _is3dCardsMode = !_is3dCardsMode);
+                    localStorageWrite(
+                      'fulltek_resto_3d_cards_v1',
+                      _is3dCardsMode ? 'true' : 'false',
+                    );
+                  },
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      gradient: _is3dCardsMode
+                          ? const LinearGradient(
+                              colors: [Color(0xFF10B981), Color(0xFF047857)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            )
+                          : null,
+                      color: _is3dCardsMode ? null : p.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border(
+                        top: BorderSide(
+                            color: _is3dCardsMode
+                                ? const Color(0xFF6EE7B7)
+                                : p.border),
+                        left: BorderSide(
+                            color: _is3dCardsMode
+                                ? const Color(0xFF059669)
+                                : p.border),
+                        right: BorderSide(
+                            color: _is3dCardsMode
+                                ? const Color(0xFF059669)
+                                : p.border),
+                        bottom: BorderSide(
+                          color: _is3dCardsMode
+                              ? const Color(0xFF064E3B)
+                              : p.border,
+                          width: _is3dCardsMode ? 3.0 : 1.0,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      _is3dCardsMode ? '🧊 3D ON' : '🧊 3D',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        color: _is3dCardsMode ? Colors.white : p.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               const SizedBox(width: 2),
               IconButton(
                 key: const Key('pos_shortcuts_help_btn'),
@@ -5227,11 +5287,52 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                           onTap: oos ? null : () => _onTapItem(item),
                           borderRadius: BorderRadius.circular(p.radius),
                           child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(p.radius),
-                              border: Border.all(
-                                  color: oos ? p.danger : p.border),
-                            ),
+                            decoration: _is3dCardsMode
+                                ? BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        p.surface,
+                                        p.surfaceAlt.withValues(alpha: 0.85),
+                                      ],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                    ),
+                                    borderRadius:
+                                        BorderRadius.circular(p.radius + 2),
+                                    border: Border(
+                                      top: BorderSide(
+                                        color: oos
+                                            ? p.danger
+                                            : Colors.white
+                                                .withValues(alpha: 0.28),
+                                        width: 1.5,
+                                      ),
+                                      left: BorderSide(
+                                          color: oos ? p.danger : p.border),
+                                      right: BorderSide(
+                                          color: oos ? p.danger : p.border),
+                                      bottom: BorderSide(
+                                        color: oos
+                                            ? p.danger
+                                            : p.primary.withValues(alpha: 0.85),
+                                        width: 5.0,
+                                      ),
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black
+                                            .withValues(alpha: 0.28),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 5),
+                                      ),
+                                    ],
+                                  )
+                                : BoxDecoration(
+                                    borderRadius:
+                                        BorderRadius.circular(p.radius),
+                                    border: Border.all(
+                                        color: oos ? p.danger : p.border),
+                                  ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -5391,15 +5492,53 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                             ),
                                           ],
                                           const Spacer(),
-                                          Text(
-                                            '${item.priceForChannel(store.serviceMode).toStringAsFixed(0)} ${i18n.t('mru')}',
-                                            textAlign: TextAlign.right,
-                                            style: TextStyle(
-                                              fontSize: 17.5,
-                                              fontWeight: FontWeight.w900,
-                                              color: p.primary,
+                                          if (_is3dCardsMode)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 9,
+                                                      vertical: 3),
+                                              decoration: BoxDecoration(
+                                                gradient: const LinearGradient(
+                                                  colors: [
+                                                    Color(0xFF10B981),
+                                                    Color(0xFF059669),
+                                                  ],
+                                                  begin: Alignment.topCenter,
+                                                  end: Alignment.bottomCenter,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: const Color(
+                                                            0xFF059669)
+                                                        .withValues(
+                                                            alpha: 0.35),
+                                                    blurRadius: 6,
+                                                    offset: const Offset(0, 2),
+                                                  ),
+                                                ],
+                                              ),
+                                              child: Text(
+                                                '${item.priceForChannel(store.serviceMode).toStringAsFixed(0)} ${i18n.t('mru')}',
+                                                style: const TextStyle(
+                                                  fontSize: 15.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            Text(
+                                              '${item.priceForChannel(store.serviceMode).toStringAsFixed(0)} ${i18n.t('mru')}',
+                                              textAlign: TextAlign.right,
+                                              style: TextStyle(
+                                                fontSize: 17.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: p.primary,
+                                              ),
                                             ),
-                                          ),
                                         ],
                                       ),
                                     ],
