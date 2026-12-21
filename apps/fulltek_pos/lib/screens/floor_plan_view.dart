@@ -2025,120 +2025,229 @@ class _FloorPlanViewState extends State<FloorPlanView> {
     final sideChairs = table.capacity >= 4 && !isRound;
 
     final tableCard = _is3dFloorMode
-        ? Transform(
-            alignment: Alignment.center,
-            transform: Matrix4.identity()
-              ..setEntry(3, 2, 0.0012)
-              ..rotateX(-0.18),
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: isKhaima
-                      ? const [Color(0xFF78350F), Color(0xFF451A03)]
-                      : (hasItems
-                          ? const [Color(0xFF3B2618), Color(0xFF1F1610)]
-                          : const [Color(0xFF27364B), Color(0xFF172232)]),
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                shape: isRound ? BoxShape.circle : BoxShape.rectangle,
-                borderRadius:
-                    isRound ? null : BorderRadius.circular(isKhaima ? 20 : 14),
-                border: Border(
-                  top: BorderSide(
-                      color: statusColor.withValues(alpha: 0.95), width: 2.2),
-                  left: BorderSide(
-                      color: statusColor.withValues(alpha: 0.75), width: 1.6),
-                  right: BorderSide(
-                      color: statusColor.withValues(alpha: 0.75), width: 1.6),
-                  // 3D Extruded physical table thickness lip!
-                  bottom: BorderSide(color: statusColor, width: 7.0),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    blurRadius: 14,
-                    offset: const Offset(0, 9),
+        ? Builder(builder: (_) {
+            final labelColumn = Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.50),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                        color: statusColor.withValues(alpha: 0.78)),
                   ),
-                  BoxShadow(
-                    color: statusColor.withValues(alpha: hasItems ? 0.38 : 0.2),
-                    blurRadius: 12,
-                    spreadRadius: 1,
-                  ),
-                ],
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(99),
-                      border: Border.all(
-                          color: statusColor.withValues(alpha: 0.7)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                              color: statusColor, shape: BoxShape.circle),
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            isKhaima ? '👑 ${table.code}' : table.code,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                            ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                            color: statusColor, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          isKhaima ? '👑 ${table.code}' : table.code,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
                           ),
                         ),
-                      ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 3),
+                if (hasItems) ...[
+                  Text(
+                    '${order.netTotal.toStringAsFixed(0)} MRU',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      color: statusColor,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  if (hasItems) ...[
-                    Text(
-                      '${order.netTotal.toStringAsFixed(0)} MRU',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                        color: statusColor,
+                  Text(
+                    _formatChrono(table.occupiedSince ?? order.createdAt),
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFCBD5E1),
+                    ),
+                  ),
+                ] else
+                  Text(
+                    '${table.capacity} pl. · ${table.status == TableStatus.reserved ? 'VIP' : 'Libre'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: statusColor,
+                    ),
+                  ),
+              ],
+            );
+
+            // 1) TABLE RONDE EN 3D (Vrai cylindre circulaire avec épaisseur 3D dessous)
+            if (isRound) {
+              return Center(
+                child: AspectRatio(
+                  aspectRatio: 1.0,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // Cylindre 3D / épaisseur inférieure décalée vers le bas
+                      Positioned(
+                        left: 2,
+                        right: 2,
+                        top: 7,
+                        bottom: -5,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: statusColor.withValues(alpha: 0.85),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                blurRadius: 12,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // Plateau circulaire bois/ardoise 3D
+                      Positioned.fill(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              center: const Alignment(-0.3, -0.35),
+                              radius: 0.95,
+                              colors: hasItems
+                                  ? const [Color(0xFF5C3A21), Color(0xFF26170D)]
+                                  : const [Color(0xFF334155), Color(0xFF172232)],
+                            ),
+                            border: Border.all(
+                              color: statusColor,
+                              width: 2.2,
+                            ),
+                          ),
+                          padding: const EdgeInsets.all(6),
+                          child: labelColumn,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            // 2) KHAIMA / TENTE VIP EN 3D (Toit pyramidal doré + halo VIP)
+            if (isKhaima) {
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF92400E), Color(0xFF451A03)],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border(
+                          top: BorderSide(color: p.vipGold, width: 2.5),
+                          left: BorderSide(
+                              color: p.vipGold.withValues(alpha: 0.8),
+                              width: 1.8),
+                          right: BorderSide(
+                              color: p.vipGold.withValues(alpha: 0.8),
+                              width: 1.8),
+                          bottom: BorderSide(color: statusColor, width: 7.5),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            blurRadius: 14,
+                            offset: const Offset(0, 8),
+                          ),
+                          BoxShadow(
+                            color: p.vipGold.withValues(alpha: 0.30),
+                            blurRadius: 14,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      child: CustomPaint(
+                        painter: _Khaima3dRoofPainter(
+                          ridgeColor: p.vipGold.withValues(alpha: 0.55),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          child: labelColumn,
+                        ),
                       ),
                     ),
-                    Text(
-                      _formatChrono(table.occupiedSince ?? order.createdAt),
-                      maxLines: 1,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFFCBD5E1),
-                      ),
-                    ),
-                  ] else
-                    Text(
-                      '${table.capacity} pl. · ${table.status == TableStatus.reserved ? 'VIP' : 'Libre'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: statusColor,
-                      ),
-                    ),
+                  ),
                 ],
+              );
+            }
+
+            // 3) TABLE CARRÉE / RECTANGULAIRE EN 3D
+            return Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.0012)
+                ..rotateX(-0.18),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: hasItems
+                        ? const [Color(0xFF4B2E1A), Color(0xFF1F1610)]
+                        : const [Color(0xFF27364B), Color(0xFF172232)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border(
+                    top: BorderSide(
+                        color: statusColor.withValues(alpha: 0.95), width: 2.2),
+                    left: BorderSide(
+                        color: statusColor.withValues(alpha: 0.75), width: 1.6),
+                    right: BorderSide(
+                        color: statusColor.withValues(alpha: 0.75), width: 1.6),
+                    bottom: BorderSide(color: statusColor, width: 7.0),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      blurRadius: 14,
+                      offset: const Offset(0, 9),
+                    ),
+                    BoxShadow(
+                      color:
+                          statusColor.withValues(alpha: hasItems ? 0.38 : 0.2),
+                      blurRadius: 12,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: labelColumn,
               ),
-            ),
-          )
+            );
+          })
         : Container(
       decoration: BoxDecoration(
         color: statusColor.withValues(alpha: hasItems ? 0.22 : 0.13),
@@ -2480,4 +2589,29 @@ class _Isometric3dFloorPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _Isometric3dFloorPainter oldDelegate) =>
       oldDelegate.showGridLines != showGridLines;
+}
+
+class _Khaima3dRoofPainter extends CustomPainter {
+  final Color ridgeColor;
+  const _Khaima3dRoofPainter({required this.ridgeColor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = ridgeColor
+      ..strokeWidth = 1.4
+      ..style = PaintingStyle.stroke;
+    final peak = Offset(size.width * 0.5, size.height * 0.16);
+    // 4 arêtes pyramidales de la tente Khaima VIP 3D
+    canvas.drawLine(peak, const Offset(8, 8), p);
+    canvas.drawLine(peak, Offset(size.width - 8, 8), p);
+    canvas.drawLine(peak, Offset(8, size.height - 8), p);
+    canvas.drawLine(peak, Offset(size.width - 8, size.height - 8), p);
+    // Sommet doré
+    canvas.drawCircle(peak, 3.2, Paint()..color = ridgeColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _Khaima3dRoofPainter oldDelegate) =>
+      oldDelegate.ridgeColor != ridgeColor;
 }

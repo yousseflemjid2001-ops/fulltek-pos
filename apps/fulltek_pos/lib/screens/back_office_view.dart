@@ -5,6 +5,7 @@ import '../models/backoffice_models.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/backoffice_drafts.dart';
+import '../services/depot_pos_link_service.dart';
 import '../services/document_barcode_helper.dart';
 import '../services/export_helper.dart';
 import '../services/local_storage.dart';
@@ -12539,6 +12540,13 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
           '${dueDt.year}-${dueDt.month.toString().padLeft(2, '0')}-${dueDt.day.toString().padLeft(2, '0')}',
     );
     bool isSaving = false;
+    final isMarketTenant = store.tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    final saleDepotLedger = DepotPosLinkService.load(
+      store.tenantCode,
+      isMarket: isMarketTenant,
+    );
+    String selectedSaleDepotId = saleDepotLedger.depots.first.id;
 
     await showDialog<void>(
       context: context,
@@ -12654,6 +12662,36 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         ),
                       ],
                     ),
+                    if (docType != 'DEVIS' &&
+                        saleDepotLedger.depots.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        initialValue: saleDepotLedger.depots
+                                .any((d) => d.id == selectedSaleDepotId)
+                            ? selectedSaleDepotId
+                            : saleDepotLedger.depots.first.id,
+                        isDense: true,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText:
+                              '🏬 Dépôt de sortie Stock (Facture / BL Back-Office)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: saleDepotLedger.depots
+                            .map((d) => DropdownMenuItem(
+                                  value: d.id,
+                                  child: Text(
+                                    '${d.iconEmoji} ${d.name}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setD(() => selectedSaleDepotId = v);
+                        },
+                      ),
+                    ],
                     const Divider(height: 20),
                     Text(
                       (store.tenantModule == 'market' ||
@@ -13381,7 +13419,13 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 dueDateCtrl.text.trim().isNotEmpty)
                             ? 'Échéance : ${dueDateCtrl.text.trim()}'
                             : '';
+                        final chosenDepot = saleDepotLedger.depots.firstWhere(
+                          (d) => d.id == selectedSaleDepotId,
+                          orElse: () => saleDepotLedger.depots.first,
+                        );
                         final combinedNotes = [
+                          if (docType != 'DEVIS')
+                            'Dépôt : ${chosenDepot.name}',
                           if (dueNote.isNotEmpty) dueNote,
                           if (notesCtrl.text.trim().isNotEmpty)
                             notesCtrl.text.trim(),
@@ -13403,6 +13447,46 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           if (ctx.mounted) setD(() => isSaving = false);
                           _toast(err, isError: true);
                           return;
+                        }
+                        if (docType != 'DEVIS') {
+                          for (final ln in lines) {
+                            final norm = ln.label.trim().toLowerCase();
+                            if (isMarketTenant) {
+                              final art = store.market.articles
+                                  .where((a) =>
+                                      a.nameFr.trim().toLowerCase() == norm ||
+                                      norm.contains(a.nameFr.trim().toLowerCase()))
+                                  .firstOrNull;
+                              if (art != null) {
+                                DepotPosLinkService.recordAutoDepotDelta(
+                                  store.tenantCode,
+                                  isMarket: true,
+                                  depotId: chosenDepot.id,
+                                  itemId: art.id,
+                                  qtyDelta: -ln.qty,
+                                  currentTotalBeforeDelta:
+                                      art.currentStockBaseUnit,
+                                  allowNegative:
+                                      !store.market.blockZeroNegativeStockSale,
+                                );
+                              }
+                            } else {
+                              final ing = store.ingredients
+                                  .where((g) =>
+                                      g.nameFr.trim().toLowerCase() == norm)
+                                  .firstOrNull;
+                              if (ing != null) {
+                                DepotPosLinkService.recordAutoDepotDelta(
+                                  store.tenantCode,
+                                  isMarket: false,
+                                  depotId: chosenDepot.id,
+                                  itemId: ing.id,
+                                  qtyDelta: -ln.qty,
+                                  currentTotalBeforeDelta: ing.currentStock,
+                                );
+                              }
+                            }
+                          }
                         }
                         if (resumeDraft != null) {
                           BackOfficeDraftStore.remove(
