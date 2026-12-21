@@ -28,6 +28,7 @@ class _MarketKioskViewState extends State<MarketKioskView> {
   final List<MarketKioskTicketLine> _lines = [];
   int _selectedLineIndex = -1;
   double? _pendingMultiplier;
+  bool _mode3D = true;
   MarketKioskTicket? _issuedTicket;
 
   MarketStore get _mkt => widget.store.market;
@@ -413,9 +414,40 @@ class _MarketKioskViewState extends State<MarketKioskView> {
             constraints: const BoxConstraints(maxWidth: 520),
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: p.primary, width: 2),
+              gradient: _mode3D
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(p.surface, Colors.white, 0.06)!,
+                        p.surface,
+                      ],
+                    )
+                  : null,
+              color: _mode3D ? null : p.surface,
+              borderRadius: BorderRadius.circular(22),
+              border: _mode3D
+                  ? Border(
+                      top: BorderSide(
+                          color: Color.lerp(p.primary, Colors.white, 0.35)!,
+                          width: 2),
+                      left: BorderSide(color: p.primary, width: 2),
+                      right: BorderSide(color: p.primary, width: 2),
+                      bottom: BorderSide(
+                        color: Color.lerp(p.primary, Colors.black, 0.45)!,
+                        width: 7,
+                      ),
+                    )
+                  : Border.all(color: p.primary, width: 2),
+              boxShadow: _mode3D
+                  ? [
+                      BoxShadow(
+                        color: p.primary.withValues(alpha: 0.26),
+                        blurRadius: 26,
+                        offset: const Offset(0, 12),
+                      ),
+                    ]
+                  : null,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -523,9 +555,38 @@ class _MarketKioskViewState extends State<MarketKioskView> {
     final leftPanel = Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: p.border),
+        gradient: _mode3D
+            ? LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color.lerp(p.surface, Colors.white, 0.04)!,
+                  p.surface,
+                ],
+              )
+            : null,
+        color: _mode3D ? null : p.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: _mode3D
+            ? Border(
+                top: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.16), width: 1.2),
+                left: BorderSide(color: p.border),
+                right: BorderSide(color: p.border),
+                bottom: BorderSide(
+                    color: Color.lerp(p.border, Colors.black, 0.35)!,
+                    width: 5),
+              )
+            : Border.all(color: p.border),
+        boxShadow: _mode3D
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  blurRadius: 16,
+                  offset: const Offset(0, 7),
+                ),
+              ]
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -568,6 +629,48 @@ class _MarketKioskViewState extends State<MarketKioskView> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                InkWell(
+                  onTap: () => setState(() => _mode3D = !_mode3D),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      gradient: _mode3D
+                          ? LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Color.lerp(p.primary, Colors.white, 0.16)!,
+                                p.primary,
+                              ],
+                            )
+                          : null,
+                      color: _mode3D ? null : p.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: _mode3D
+                          ? Border(
+                              top: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.35)),
+                              bottom: BorderSide(
+                                color:
+                                    Color.lerp(p.primary, Colors.black, 0.42)!,
+                                width: 3,
+                              ),
+                            )
+                          : Border.all(color: p.border),
+                    ),
+                    child: Text(
+                      _mode3D ? '🧊 3D' : '2D',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: _mode3D ? p.onPrimary : p.textMuted,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 OutlinedButton.icon(
                   onPressed: widget.onExitKiosk,
                   icon: const Icon(Icons.arrow_back_rounded, size: 16),
@@ -752,7 +855,7 @@ class _MarketKioskViewState extends State<MarketKioskView> {
               itemBuilder: (_, idx) {
                 final a = quickItems[idx];
                 return Material(
-                  color: p.surfaceAlt,
+                  color: Colors.transparent,
                   borderRadius: BorderRadius.circular(12),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
@@ -760,8 +863,42 @@ class _MarketKioskViewState extends State<MarketKioskView> {
                     child: Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
+                        gradient: _mode3D
+                            ? LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Color.lerp(p.surfaceAlt, Colors.white, 0.08)!,
+                                  p.surfaceAlt,
+                                ],
+                              )
+                            : null,
+                        color: _mode3D ? null : p.surfaceAlt,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: p.border),
+                        border: _mode3D
+                            ? Border(
+                                top: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                  width: 1.1,
+                                ),
+                                left: BorderSide(color: p.border),
+                                right: BorderSide(color: p.border),
+                                bottom: BorderSide(
+                                  color:
+                                      Color.lerp(p.border, Colors.black, 0.36)!,
+                                  width: 4.2,
+                                ),
+                              )
+                            : Border.all(color: p.border),
+                        boxShadow: _mode3D
+                            ? [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.14),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : null,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -800,9 +937,38 @@ class _MarketKioskViewState extends State<MarketKioskView> {
     final rightPanel = Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: p.border),
+        gradient: _mode3D
+            ? LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color.lerp(p.surface, Colors.white, 0.04)!,
+                  p.surface,
+                ],
+              )
+            : null,
+        color: _mode3D ? null : p.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: _mode3D
+            ? Border(
+                top: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.16), width: 1.2),
+                left: BorderSide(color: p.border),
+                right: BorderSide(color: p.border),
+                bottom: BorderSide(
+                    color: Color.lerp(p.border, Colors.black, 0.35)!,
+                    width: 5),
+              )
+            : Border.all(color: p.border),
+        boxShadow: _mode3D
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  blurRadius: 16,
+                  offset: const Offset(0, 7),
+                ),
+              ]
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

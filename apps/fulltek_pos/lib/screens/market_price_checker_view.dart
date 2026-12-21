@@ -37,6 +37,7 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
   double? _weighedPriceMru;
   double? _weighedQtyKg;
   String? _notFoundCode;
+  bool _mode3D = true;
   Timer? _resetTimer;
 
   MarketStore get _mkt => widget.store.market;
@@ -226,6 +227,48 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
                     ],
                   ),
                 ),
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () => setState(() => _mode3D = !_mode3D),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      gradient: _mode3D
+                          ? LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Color.lerp(p.primary, Colors.white, 0.16)!,
+                                p.primary,
+                              ],
+                            )
+                          : null,
+                      color: _mode3D ? null : p.surfaceAlt,
+                      borderRadius: BorderRadius.circular(10),
+                      border: _mode3D
+                          ? Border(
+                              top: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.35)),
+                              bottom: BorderSide(
+                                color:
+                                    Color.lerp(p.primary, Colors.black, 0.42)!,
+                                width: 3,
+                              ),
+                            )
+                          : Border.all(color: p.border),
+                    ),
+                    child: Text(
+                      _mode3D ? '🧊 3D' : '2D',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: _mode3D ? p.onPrimary : p.textMuted,
+                      ),
+                    ),
+                  ),
+                ),
                 if (!widget.isStandaloneKiosk) ...[
                   const SizedBox(width: 10),
                   OutlinedButton.icon(
@@ -318,17 +361,50 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 34, vertical: 28),
                             decoration: BoxDecoration(
-                              color: p.surface,
+                              gradient: _mode3D
+                                  ? LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Color.lerp(p.surface, Colors.white, 0.06)!,
+                                        p.surface,
+                                      ],
+                                    )
+                                  : null,
+                              color: _mode3D ? null : p.surface,
                               borderRadius: BorderRadius.circular(26),
-                              border: Border.all(
-                                color: p.primary.withValues(alpha: 0.35),
-                                width: 2,
-                              ),
+                              border: _mode3D
+                                  ? Border(
+                                      top: BorderSide(
+                                        color: Color.lerp(
+                                            p.primary, Colors.white, 0.35)!,
+                                        width: 2,
+                                      ),
+                                      left: BorderSide(
+                                        color: p.primary.withValues(alpha: 0.4),
+                                        width: 1.8,
+                                      ),
+                                      right: BorderSide(
+                                        color: p.primary.withValues(alpha: 0.4),
+                                        width: 1.8,
+                                      ),
+                                      bottom: BorderSide(
+                                        color: Color.lerp(
+                                            p.primary, Colors.black, 0.45)!,
+                                        width: 7,
+                                      ),
+                                    )
+                                  : Border.all(
+                                      color: p.primary.withValues(alpha: 0.35),
+                                      width: 2,
+                                    ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.08),
-                                  blurRadius: 24,
-                                  offset: const Offset(0, 10),
+                                  color: _mode3D
+                                      ? p.primary.withValues(alpha: 0.22)
+                                      : Colors.black.withValues(alpha: 0.08),
+                                  blurRadius: _mode3D ? 30 : 24,
+                                  offset: Offset(0, _mode3D ? 14 : 10),
                                 ),
                               ],
                             ),
@@ -606,9 +682,45 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
                           constraints: const BoxConstraints(maxWidth: 820),
                           padding: const EdgeInsets.all(28),
                           decoration: BoxDecoration(
-                            color: p.surface,
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(color: p.primary, width: 2.5),
+                            gradient: _mode3D
+                                ? LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Color.lerp(p.surface, Colors.white, 0.06)!,
+                                      p.surface,
+                                    ],
+                                  )
+                                : null,
+                            color: _mode3D ? null : p.surface,
+                            borderRadius: BorderRadius.circular(24),
+                            border: _mode3D
+                                ? Border(
+                                    top: BorderSide(
+                                      color: Color.lerp(
+                                          p.primary, Colors.white, 0.35)!,
+                                      width: 2.2,
+                                    ),
+                                    left:
+                                        BorderSide(color: p.primary, width: 2),
+                                    right:
+                                        BorderSide(color: p.primary, width: 2),
+                                    bottom: BorderSide(
+                                      color: Color.lerp(
+                                          p.primary, Colors.black, 0.45)!,
+                                      width: 7.5,
+                                    ),
+                                  )
+                                : Border.all(color: p.primary, width: 2.5),
+                            boxShadow: _mode3D
+                                ? [
+                                    BoxShadow(
+                                      color: p.primary.withValues(alpha: 0.28),
+                                      blurRadius: 32,
+                                      offset: const Offset(0, 14),
+                                    ),
+                                  ]
+                                : null,
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -719,12 +831,58 @@ class _MarketPriceCheckerViewState extends State<MarketPriceCheckerView> {
                                 padding: const EdgeInsets.symmetric(
                                     vertical: 18, horizontal: 20),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF10B981)
-                                      .withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                      color: const Color(0xFF10B981)
-                                          .withValues(alpha: 0.45)),
+                                  gradient: _mode3D
+                                      ? LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            const Color(0xFF10B981)
+                                                .withValues(alpha: 0.22),
+                                            const Color(0xFF059669)
+                                                .withValues(alpha: 0.10),
+                                          ],
+                                        )
+                                      : null,
+                                  color: _mode3D
+                                      ? null
+                                      : const Color(0xFF10B981)
+                                          .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: _mode3D
+                                      ? Border(
+                                          top: BorderSide(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.35),
+                                            width: 1.5,
+                                          ),
+                                          left: BorderSide(
+                                            color: const Color(0xFF10B981)
+                                                .withValues(alpha: 0.6),
+                                            width: 1.5,
+                                          ),
+                                          right: BorderSide(
+                                            color: const Color(0xFF10B981)
+                                                .withValues(alpha: 0.6),
+                                            width: 1.5,
+                                          ),
+                                          bottom: const BorderSide(
+                                            color: Color(0xFF047857),
+                                            width: 6,
+                                          ),
+                                        )
+                                      : Border.all(
+                                          color: const Color(0xFF10B981)
+                                              .withValues(alpha: 0.45)),
+                                  boxShadow: _mode3D
+                                      ? [
+                                          BoxShadow(
+                                            color: const Color(0xFF10B981)
+                                                .withValues(alpha: 0.24),
+                                            blurRadius: 18,
+                                            offset: const Offset(0, 8),
+                                          ),
+                                        ]
+                                      : null,
                                 ),
                                 child: Column(
                                   children: [

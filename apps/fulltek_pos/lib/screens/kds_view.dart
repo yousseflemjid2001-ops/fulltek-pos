@@ -20,6 +20,7 @@ class KdsView extends StatefulWidget {
 class _KdsViewState extends State<KdsView> {
   KdsStationFilter _filter = KdsStationFilter.all;
   bool _showCustomerCallScreen = false;
+  bool _mode3D = true;
   Timer? _ticker;
 
   @override
@@ -133,6 +134,48 @@ class _KdsViewState extends State<KdsView> {
                                   !_showCustomerCallScreen),
                         ),
                     ],
+                  ),
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _mode3D = !_mode3D),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  margin: const EdgeInsets.only(right: 10),
+                  decoration: BoxDecoration(
+                    gradient: _mode3D
+                        ? LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color.lerp(p.primary, Colors.white, 0.16)!,
+                              p.primary,
+                            ],
+                          )
+                        : null,
+                    color: _mode3D ? null : p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(10),
+                    border: _mode3D
+                        ? Border(
+                            top: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.35),
+                                width: 1),
+                            left: BorderSide(color: p.primary, width: 1),
+                            right: BorderSide(color: p.primary, width: 1),
+                            bottom: BorderSide(
+                                color: Color.lerp(p.primary, Colors.black, 0.42)!,
+                                width: 3.2),
+                          )
+                        : Border.all(color: p.border),
+                  ),
+                  child: Text(
+                    _mode3D ? '🧊 3D' : '2D',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      color: _mode3D ? p.onPrimary : p.textMuted,
+                    ),
                   ),
                 ),
               ),
@@ -274,11 +317,42 @@ class _KdsViewState extends State<KdsView> {
       void Function(String code)? onTapCard,
       String? tapHint,
     }) {
+      final darkAccent = Color.lerp(accent, Colors.black, 0.45)!;
+      final lightSurface = Color.lerp(p.surface, Colors.white, 0.05)!;
       return Container(
         decoration: BoxDecoration(
-          color: p.surface,
+          gradient: _mode3D
+              ? LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [lightSurface, p.surface],
+                )
+              : null,
+          color: _mode3D ? null : p.surface,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: accent, width: 2),
+          border: _mode3D
+              ? Border(
+                  top: BorderSide(
+                      color: Color.lerp(accent, Colors.white, 0.3)!, width: 2),
+                  left: BorderSide(color: accent, width: 1.8),
+                  right: BorderSide(color: accent, width: 1.8),
+                  bottom: BorderSide(color: darkAccent, width: 6),
+                )
+              : Border.all(color: accent, width: 2),
+          boxShadow: _mode3D
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.22),
+                    blurRadius: 22,
+                    offset: const Offset(0, 10),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ]
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -374,9 +448,41 @@ class _KdsViewState extends State<KdsView> {
                               alignment: Alignment.center,
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: accent.withValues(alpha: 0.16),
+                                gradient: _mode3D
+                                    ? LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          accent.withValues(alpha: 0.28),
+                                          accent.withValues(alpha: 0.12),
+                                        ],
+                                      )
+                                    : null,
+                                color: _mode3D ? null : accent.withValues(alpha: 0.16),
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: accent, width: 2.2),
+                                border: _mode3D
+                                    ? Border(
+                                        top: BorderSide(
+                                          color: Colors.white.withValues(alpha: 0.35),
+                                          width: 1.4,
+                                        ),
+                                        left: BorderSide(color: accent, width: 1.6),
+                                        right: BorderSide(color: accent, width: 1.6),
+                                        bottom: BorderSide(
+                                          color: darkAccent,
+                                          width: 5,
+                                        ),
+                                      )
+                                    : Border.all(color: accent, width: 2.2),
+                                boxShadow: _mode3D
+                                    ? [
+                                        BoxShadow(
+                                          color: accent.withValues(alpha: 0.28),
+                                          blurRadius: 14,
+                                          offset: const Offset(0, 6),
+                                        ),
+                                      ]
+                                    : null,
                               ),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -483,19 +589,62 @@ class _KdsViewState extends State<KdsView> {
     final color = _urgencyColor(urgency, p);
     final items = t.itemsForFilter(_filter);
 
+    final darkLip = Color.lerp(color, Colors.black, 0.42)!;
+    final lightHeader = Color.lerp(color, Colors.white, 0.18)!;
+
     return Container(
       key: Key('kds_ticket_${t.id}'),
       decoration: BoxDecoration(
-        color: p.surface,
+        gradient: _mode3D
+            ? LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color.lerp(p.surface, Colors.white, 0.05)!,
+                  p.surface,
+                ],
+              )
+            : null,
+        color: _mode3D ? null : p.surface,
         borderRadius: BorderRadius.circular(p.radius),
-        border: Border.all(color: p.border),
+        border: _mode3D
+            ? Border(
+                top: BorderSide(color: color.withValues(alpha: 0.7), width: 1.4),
+                left: BorderSide(color: p.border, width: 1.2),
+                right: BorderSide(color: p.border, width: 1.2),
+                bottom: BorderSide(color: darkLip, width: 5),
+              )
+            : Border.all(color: p.border),
+        boxShadow: _mode3D
+            ? [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.2),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.22),
+                  blurRadius: 10,
+                  offset: const Offset(0, 5),
+                ),
+              ]
+            : null,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            color: color,
+            decoration: BoxDecoration(
+              gradient: _mode3D
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [lightHeader, color],
+                    )
+                  : null,
+              color: _mode3D ? null : color,
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -585,16 +734,67 @@ class _KdsViewState extends State<KdsView> {
           ),
           Padding(
             padding: const EdgeInsets.all(8),
-            child: ElevatedButton(
-              key: Key('kds_ready_${t.id}'),
-              onPressed: () => store.markKdsTicketReady(
-                t.id,
-                station: _filter == KdsStationFilter.all
-                    ? null
-                    : _filter.name.toUpperCase(),
-              ),
-              child: Text(i18n.t('kds_dish_ready')),
-            ),
+            child: _mode3D
+                ? InkWell(
+                    key: Key('kds_ready_${t.id}'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => store.markKdsTicketReady(
+                      t.id,
+                      station: _filter == KdsStationFilter.all
+                          ? null
+                          : _filter.name.toUpperCase(),
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color.lerp(p.primary, Colors.white, 0.18)!,
+                            p.primary,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border(
+                          top: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.35),
+                            width: 1,
+                          ),
+                          bottom: BorderSide(
+                            color: Color.lerp(p.primary, Colors.black, 0.42)!,
+                            width: 3.8,
+                          ),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: p.primary.withValues(alpha: 0.3),
+                            blurRadius: 8,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        i18n.t('kds_dish_ready'),
+                        style: TextStyle(
+                          color: p.onPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                  )
+                : ElevatedButton(
+                    key: Key('kds_ready_${t.id}'),
+                    onPressed: () => store.markKdsTicketReady(
+                      t.id,
+                      station: _filter == KdsStationFilter.all
+                          ? null
+                          : _filter.name.toUpperCase(),
+                    ),
+                    child: Text(i18n.t('kds_dish_ready')),
+                  ),
           ),
         ],
       ),

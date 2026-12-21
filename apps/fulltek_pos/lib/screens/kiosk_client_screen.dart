@@ -35,6 +35,7 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
   final List<OrderItem> _cart = [];
   int _lineSeq = 1;
   bool _submitting = false;
+  bool _mode3D = true;
   PosOrder? _confirmedOrder;
   Timer? _autoResetTimer;
 
@@ -450,6 +451,50 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
               ],
             ),
           ),
+          // 2D / 3D visual toggle
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: InkWell(
+              onTap: () => setState(() => _mode3D = !_mode3D),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  gradient: _mode3D
+                      ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color.lerp(p.primary, Colors.white, 0.16)!,
+                            p.primary,
+                          ],
+                        )
+                      : null,
+                  color: _mode3D ? null : p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(10),
+                  border: _mode3D
+                      ? Border(
+                          top: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.35)),
+                          bottom: BorderSide(
+                            color: Color.lerp(p.primary, Colors.black, 0.42)!,
+                            width: 3,
+                          ),
+                        )
+                      : Border.all(color: p.border),
+                ),
+                child: Text(
+                  _mode3D ? '🧊 3D' : '2D',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: _mode3D ? p.onPrimary : p.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
           // Language switcher
           for (final code in const ['fr', 'ar', 'en'])
             Padding(
@@ -496,14 +541,36 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            p.primary.withValues(alpha: 0.24),
-            p.accent.withValues(alpha: 0.16),
+            p.primary.withValues(alpha: _mode3D ? 0.30 : 0.24),
+            p.accent.withValues(alpha: _mode3D ? 0.20 : 0.16),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: p.primary.withValues(alpha: 0.45), width: 1.5),
+        border: _mode3D
+            ? Border(
+                top: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.32), width: 1.4),
+                left: BorderSide(
+                    color: p.primary.withValues(alpha: 0.45), width: 1.2),
+                right: BorderSide(
+                    color: p.primary.withValues(alpha: 0.45), width: 1.2),
+                bottom: BorderSide(
+                  color: Color.lerp(p.primary, Colors.black, 0.45)!,
+                  width: 5,
+                ),
+              )
+            : Border.all(color: p.primary.withValues(alpha: 0.45), width: 1.5),
+        boxShadow: _mode3D
+            ? [
+                BoxShadow(
+                  color: p.primary.withValues(alpha: 0.20),
+                  blurRadius: 16,
+                  offset: const Offset(0, 8),
+                ),
+              ]
+            : null,
       ),
       child: Row(
         children: [
@@ -601,12 +668,60 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
               decoration: BoxDecoration(
-                color: selected ? p.primary : p.surfaceAlt,
+                gradient: _mode3D
+                    ? LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: selected
+                            ? [
+                                Color.lerp(p.primary, Colors.white, 0.18)!,
+                                p.primary,
+                              ]
+                            : [
+                                Color.lerp(p.surfaceAlt, Colors.white, 0.06)!,
+                                p.surfaceAlt,
+                              ],
+                      )
+                    : null,
+                color: _mode3D ? null : (selected ? p.primary : p.surfaceAlt),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: selected ? p.primary : p.border,
-                  width: selected ? 2 : 1,
-                ),
+                border: _mode3D
+                    ? Border(
+                        top: BorderSide(
+                          color: Colors.white
+                              .withValues(alpha: selected ? 0.38 : 0.14),
+                          width: 1.2,
+                        ),
+                        left: BorderSide(
+                          color: selected ? p.primary : p.border,
+                          width: 1.2,
+                        ),
+                        right: BorderSide(
+                          color: selected ? p.primary : p.border,
+                          width: 1.2,
+                        ),
+                        bottom: BorderSide(
+                          color: selected
+                              ? Color.lerp(p.primary, Colors.black, 0.44)!
+                              : Color.lerp(p.border, Colors.black, 0.35)!,
+                          width: selected ? 4.5 : 3.5,
+                        ),
+                      )
+                    : Border.all(
+                        color: selected ? p.primary : p.border,
+                        width: selected ? 2 : 1,
+                      ),
+                boxShadow: _mode3D
+                    ? [
+                        BoxShadow(
+                          color: selected
+                              ? p.primary.withValues(alpha: 0.30)
+                              : Colors.black.withValues(alpha: 0.16),
+                          blurRadius: selected ? 12 : 6,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
               child: Row(
                 children: [
@@ -702,12 +817,56 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           onTap: () => _addItem(item),
           child: Container(
             decoration: BoxDecoration(
-              color: p.surface,
+              gradient: _mode3D
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(p.surface, Colors.white, 0.06)!,
+                        p.surface,
+                      ],
+                    )
+                  : null,
+              color: _mode3D ? null : p.surface,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: inCartQty > 0 ? p.primary : p.border,
-                width: inCartQty > 0 ? 2.5 : 1,
-              ),
+              border: _mode3D
+                  ? Border(
+                      top: BorderSide(
+                        color: inCartQty > 0
+                            ? Color.lerp(p.primary, Colors.white, 0.35)!
+                            : Colors.white.withValues(alpha: 0.22),
+                        width: 1.5,
+                      ),
+                      left: BorderSide(
+                        color: inCartQty > 0 ? p.primary : p.border,
+                        width: inCartQty > 0 ? 2 : 1,
+                      ),
+                      right: BorderSide(
+                        color: inCartQty > 0 ? p.primary : p.border,
+                        width: inCartQty > 0 ? 2 : 1,
+                      ),
+                      bottom: BorderSide(
+                        color: inCartQty > 0
+                            ? Color.lerp(p.primary, Colors.black, 0.45)!
+                            : Color.lerp(p.border, Colors.black, 0.35)!,
+                        width: 5.5,
+                      ),
+                    )
+                  : Border.all(
+                      color: inCartQty > 0 ? p.primary : p.border,
+                      width: inCartQty > 0 ? 2.5 : 1,
+                    ),
+              boxShadow: _mode3D
+                  ? [
+                      BoxShadow(
+                        color: inCartQty > 0
+                            ? p.primary.withValues(alpha: 0.28)
+                            : Colors.black.withValues(alpha: 0.22),
+                        blurRadius: inCartQty > 0 ? 18 : 12,
+                        offset: const Offset(0, 7),
+                      ),
+                    ]
+                  : null,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1093,9 +1252,40 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           constraints: const BoxConstraints(maxWidth: 620),
           padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
-            color: p.surface,
+            gradient: _mode3D
+                ? LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color.lerp(p.surface, Colors.white, 0.06)!,
+                      p.surface,
+                    ],
+                  )
+                : null,
+            color: _mode3D ? null : p.surface,
             borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: p.success, width: 2.5),
+            border: _mode3D
+                ? Border(
+                    top: BorderSide(
+                        color: Color.lerp(p.success, Colors.white, 0.35)!,
+                        width: 2),
+                    left: BorderSide(color: p.success, width: 2),
+                    right: BorderSide(color: p.success, width: 2),
+                    bottom: BorderSide(
+                      color: Color.lerp(p.success, Colors.black, 0.45)!,
+                      width: 7,
+                    ),
+                  )
+                : Border.all(color: p.success, width: 2.5),
+            boxShadow: _mode3D
+                ? [
+                    BoxShadow(
+                      color: p.success.withValues(alpha: 0.28),
+                      blurRadius: 28,
+                      offset: const Offset(0, 14),
+                    ),
+                  ]
+                : null,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1138,9 +1328,40 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 42, vertical: 16),
                 decoration: BoxDecoration(
-                  color: p.primary.withValues(alpha: 0.16),
+                  gradient: _mode3D
+                      ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            p.primary.withValues(alpha: 0.26),
+                            p.primary.withValues(alpha: 0.12),
+                          ],
+                        )
+                      : null,
+                  color: _mode3D ? null : p.primary.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: p.primary, width: 3),
+                  border: _mode3D
+                      ? Border(
+                          top: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.35),
+                              width: 1.5),
+                          left: BorderSide(color: p.primary, width: 2.5),
+                          right: BorderSide(color: p.primary, width: 2.5),
+                          bottom: BorderSide(
+                            color: Color.lerp(p.primary, Colors.black, 0.45)!,
+                            width: 6.5,
+                          ),
+                        )
+                      : Border.all(color: p.primary, width: 3),
+                  boxShadow: _mode3D
+                      ? [
+                          BoxShadow(
+                            color: p.primary.withValues(alpha: 0.28),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Text(
                   order.ticketNumber,
@@ -1246,12 +1467,54 @@ class _KioskClientScreenState extends State<KioskClientScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? p.primary : p.surface,
+            gradient: _mode3D
+                ? LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: selected
+                        ? [
+                            Color.lerp(p.primary, Colors.white, 0.18)!,
+                            p.primary,
+                          ]
+                        : [
+                            Color.lerp(p.surface, Colors.white, 0.06)!,
+                            p.surface,
+                          ],
+                  )
+                : null,
+            color: _mode3D ? null : (selected ? p.primary : p.surface),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected ? p.primary : p.border,
-              width: 1.5,
-            ),
+            border: _mode3D
+                ? Border(
+                    top: BorderSide(
+                      color: Colors.white
+                          .withValues(alpha: selected ? 0.38 : 0.16),
+                      width: 1.1,
+                    ),
+                    left: BorderSide(
+                        color: selected ? p.primary : p.border, width: 1.2),
+                    right: BorderSide(
+                        color: selected ? p.primary : p.border, width: 1.2),
+                    bottom: BorderSide(
+                      color: selected
+                          ? Color.lerp(p.primary, Colors.black, 0.44)!
+                          : Color.lerp(p.border, Colors.black, 0.32)!,
+                      width: 3.5,
+                    ),
+                  )
+                : Border.all(
+                    color: selected ? p.primary : p.border,
+                    width: 1.5,
+                  ),
+            boxShadow: _mode3D && selected
+                ? [
+                    BoxShadow(
+                      color: p.primary.withValues(alpha: 0.28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ]
+                : null,
           ),
           child: Text(
             label,

@@ -86,8 +86,134 @@
     font-size: 13px;
     font-weight: 700;
     cursor: pointer;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
   }
   .btn-fs:hover { background: rgba(255, 255, 255, 0.16); }
+  .btn-3d {
+    background: linear-gradient(180deg, rgba(16, 185, 129, 0.28) 0%, rgba(5, 150, 105, 0.22) 100%);
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    border-bottom: 3px solid #047857;
+    color: #A7F3D0;
+    padding: 7px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 900;
+    cursor: pointer;
+    box-shadow: 0 5px 14px rgba(16, 185, 129, 0.25);
+  }
+  body:not(.mode-3d) .btn-3d {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    box-shadow: none;
+  }
+
+  /* 3D PREMIUM CUSTOMER DISPLAY THEME */
+  body.mode-3d .topbar {
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(12px);
+  }
+  body.mode-3d .badge-logo {
+    background: linear-gradient(155deg, #34D399 0%, #10B981 50%, #059669 100%);
+    border-top: 1px solid rgba(255, 255, 255, 0.45);
+    border-bottom: 4px solid #047857;
+    box-shadow: 0 10px 24px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  body.mode-3d .panel {
+    background: linear-gradient(165deg, #162944 0%, #0D1B30 100%);
+    border: 1.5px solid rgba(148, 163, 184, 0.3);
+    border-top: 1.5px solid rgba(255, 255, 255, 0.2);
+    border-bottom: 6px solid #040B16;
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  body.mode-3d .item-row {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.03) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 3.5px solid rgba(2, 6, 23, 0.72);
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  body.mode-3d .total-card {
+    background: linear-gradient(155deg, #0E4D45 0%, #083338 55%, #06212C 100%);
+    border: 2px solid rgba(52, 211, 153, 0.7);
+    border-top: 2px solid rgba(167, 243, 208, 0.55);
+    border-bottom: 8px solid #022C22;
+    box-shadow: 0 28px 60px rgba(16, 185, 129, 0.32), 0 12px 24px rgba(0, 0, 0, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.22);
+  }
+  body.mode-3d .total-val {
+    text-shadow: 0 6px 24px rgba(16, 185, 129, 0.45), 0 2px 0 rgba(0, 0, 0, 0.35);
+  }
+  body.mode-3d .wallet-layout {
+    border-top: 2.5px solid rgba(110, 231, 183, 0.7);
+    border-bottom: 8px solid #047857;
+    box-shadow: 0 32px 72px rgba(0, 0, 0, 0.65), 0 0 40px rgba(16, 185, 129, 0.22);
+  }
+  body.mode-3d .account-box {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.05) 100%);
+    border-top: 1.5px solid rgba(255, 255, 255, 0.28);
+    border-bottom: 4.5px solid rgba(2, 6, 23, 0.7);
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.35);
+  }
+  body.mode-3d .qr-frame {
+    border: 4px solid #0F172A;
+    border-bottom: 8px solid #0F172A;
+    box-shadow: 0 18px 36px rgba(15, 23, 42, 0.22);
+  }
+  body.mode-3d .paid-box {
+    background: linear-gradient(155deg, #059669 0%, #047857 52%, #064E3B 100%);
+    border-top: 2px solid rgba(167, 243, 208, 0.65);
+    border-bottom: 8px solid #022C22;
+    box-shadow: 0 30px 68px rgba(16, 185, 129, 0.42), inset 0 2px 0 rgba(255, 255, 255, 0.25);
+  }
+  body.mode-3d .paid-change {
+    border: 1px solid rgba(253, 230, 138, 0.45);
+    border-bottom: 4px solid rgba(0, 0, 0, 0.45);
+    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+  }
+  .promo-card {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 16px;
+    padding: 16px 18px;
+  }
+  body.mode-3d .promo-card {
+    background: linear-gradient(160deg, rgba(30, 58, 95, 0.88) 0%, rgba(15, 29, 50, 0.94) 100%);
+    border: 1.5px solid rgba(148, 163, 184, 0.32);
+    border-top: 1.5px solid rgba(255, 255, 255, 0.25);
+    border-bottom: 5.5px solid #040B16;
+    border-radius: 18px;
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  .promo-tag {
+    display: inline-block;
+    background: #EF4444;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 900;
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 6px;
+    letter-spacing: 0.5px;
+  }
+  body.mode-3d .promo-tag {
+    background: linear-gradient(180deg, #F87171 0%, #DC2626 100%);
+    border-bottom: 2.5px solid #991B1B;
+    box-shadow: 0 4px 10px rgba(239, 68, 68, 0.35);
+  }
+  .vitrine-qr-card {
+    background: #FFFFFF;
+    color: #0F172A;
+    border-radius: 22px;
+    padding: 24px 20px;
+    text-align: center;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  }
+  body.mode-3d .vitrine-qr-card {
+    background: linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 100%);
+    border: 2px solid rgba(255, 255, 255, 0.95);
+    border-bottom: 8px solid #94A3B8;
+    border-radius: 24px;
+    box-shadow: 0 28px 58px rgba(0, 0, 0, 0.52), 0 0 36px rgba(16, 185, 129, 0.2);
+  }
 
   .stage {
     flex: 1;
@@ -347,7 +473,7 @@
   }
 </style>
 </head>
-<body>
+<body class="mode-3d">
   <div class="topbar">
     <div class="brand">
       <div class="badge-logo">FT</div>
@@ -358,6 +484,7 @@
     </div>
     <div class="top-actions">
       <div class="live-dot">● متزامن مباشرة · Synchronisé en direct</div>
+      <button class="btn-3d" id="btn3d" onclick="toggle3d()">🧊 3D ON</button>
       <button class="btn-fs" onclick="toggleFs()">⛶ ملء الشاشة · Plein Écran</button>
     </div>
   </div>
@@ -366,7 +493,27 @@
 
 <script>
   const STORAGE_KEY = 'fulltek_cfd_live_state_v1';
+  const MODE_3D_KEY = 'fulltek_cfd_3d_mode_v1';
   let idleTimer = null;
+
+  function apply3dMode(enabled) {
+    document.body.classList.toggle('mode-3d', enabled);
+    const b = document.getElementById('btn3d');
+    if (b) b.textContent = enabled ? '🧊 3D ON' : '⬜ 2D';
+  }
+
+  function toggle3d() {
+    const next = !document.body.classList.contains('mode-3d');
+    apply3dMode(next);
+    try { localStorage.setItem(MODE_3D_KEY, next ? '1' : '0'); } catch (_) {}
+  }
+
+  try {
+    const saved3d = localStorage.getItem(MODE_3D_KEY);
+    apply3dMode(saved3d !== '0');
+  } catch (_) {
+    apply3dMode(true);
+  }
 
   function toggleFs() {
     if (!document.fullscreenElement) {
@@ -495,8 +642,8 @@
     const showVitrine = data.vitrineEnabled !== false && (promos.length > 0 || data.qrSvg);
     if (showVitrine) {
       const cardsHtml = promos.slice(0, 4).map((pr) => `
-        <div style="background:rgba(255,255,255,0.08);border:1px solid rgba(148,163,184,0.28);border-radius:16px;padding:16px 18px;">
-          <div style="display:inline-block;background:#EF4444;color:#fff;font-size:11px;font-weight:900;padding:3px 10px;border-radius:999px;margin-bottom:6px;letter-spacing:0.5px;">${esc(pr.tag || 'PROMO')}</div>
+        <div class="promo-card">
+          <div class="promo-tag">${esc(pr.tag || 'PROMO')}</div>
           <div style="font-size:19px;font-weight:900;color:#F8FAFC;margin-bottom:4px;">${esc(pr.title)}</div>
           <div style="font-size:21px;font-weight:900;color:#FBBF24;">${esc(pr.price)}</div>
         </div>
@@ -509,7 +656,7 @@
             <p style="font-size:16px;color:#94A3B8;margin-bottom:16px;">${esc(data.tagline || 'Profitez de nos offres spéciales & meilleurs prix du jour !')}${data.phone ? ' · 📱 ' + esc(data.phone) : ''}</p>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">${cardsHtml}</div>
           </div>
-          <div style="background:#FFFFFF;color:#0F172A;border-radius:22px;padding:24px 20px;text-align:center;box-shadow:0 18px 40px rgba(0,0,0,0.35);">
+          <div class="vitrine-qr-card">
             <div style="display:inline-block;margin-bottom:10px;">${data.qrSvg || ''}</div>
             <div dir="rtl" style="font-size:20px;font-weight:900;color:#059669;margin-bottom:4px;">امسح الرمز للعروض والقائمة</div>
             <div style="font-size:15px;font-weight:900;color:#0F172A;">Scannez &amp; Découvrez nos Offres</div>
