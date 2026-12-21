@@ -99,6 +99,7 @@ class _MarketKioskViewState extends State<MarketKioskView> {
       packagingBarcode: res.packaging?.barcode,
       unitPriceMru: res.overrideUnitPriceMru ??
           res.article.unitPriceForQty(finalQty),
+      overrideLabel: res.packaging?.label,
     );
     _scanCtrl.clear();
     _scanFocus.requestFocus();
@@ -109,6 +110,7 @@ class _MarketKioskViewState extends State<MarketKioskView> {
     double qty = 1.0,
     String? packagingBarcode,
     double? unitPriceMru,
+    String? overrideLabel,
   }) {
     final effQty = _pendingMultiplier != null ? qty * _pendingMultiplier! : qty;
     setState(() {
@@ -120,10 +122,16 @@ class _MarketKioskViewState extends State<MarketKioskView> {
         final newQty = old.qty + effQty;
         _lines[idx] = MarketKioskTicketLine(
           articleId: old.articleId,
-          articleName: art.displayLabelForQty(newQty),
+          articleName: overrideLabel ??
+              (old.packagingBarcode != null
+                  ? old.articleName
+                  : art.displayLabelForQty(newQty)),
           packagingBarcode: old.packagingBarcode,
           qty: newQty,
-          unitPriceMru: unitPriceMru ?? art.unitPriceForQty(newQty),
+          unitPriceMru: unitPriceMru ??
+              (old.packagingBarcode != null
+                  ? old.unitPriceMru
+                  : art.unitPriceForQty(newQty)),
         );
         _selectedLineIndex = idx;
       } else {
@@ -131,7 +139,7 @@ class _MarketKioskViewState extends State<MarketKioskView> {
           0,
           MarketKioskTicketLine(
             articleId: art.id,
-            articleName: art.displayLabelForQty(effQty),
+            articleName: overrideLabel ?? art.displayLabelForQty(effQty),
             packagingBarcode: packagingBarcode,
             qty: effQty,
             unitPriceMru: unitPriceMru ?? art.unitPriceForQty(effQty),
@@ -140,6 +148,191 @@ class _MarketKioskViewState extends State<MarketKioskView> {
         _selectedLineIndex = 0;
       }
     });
+  }
+
+  Future<void> _selectArticleOrPackaging(MarketArticle art) async {
+    if (art.packagings.isEmpty) {
+      _addLine(art, qty: 1);
+      return;
+    }
+    final p = FullTekThemes.paletteOf(context);
+    final chosen = await showDialog<MarketPackagingUnit?>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            const Text('📦', style: TextStyle(fontSize: 22)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Choisir Conditionnement — ${art.nameFr}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w900,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 430,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Option 1: Unité
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => Navigator.of(ctx).pop(
+                  const MarketPackagingUnit(
+                    id: '__UNIT__',
+                    label: 'Unité',
+                    barcode: '',
+                    conversionFactor: 1.0,
+                    sellingPriceMru: 0,
+                  ),
+                ),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: p.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.primary, width: 1.8),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 24,
+                        height: 24,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: p.primary,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '1',
+                          style: TextStyle(
+                            color: p.onPrimary,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Unité (1 ${art.baseUnit})',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color: p.primary,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${art.retailPriceMru.toStringAsFixed(0)} MRU',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
+                          color: p.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              // Options Pack / Carton
+              ...art.packagings.map((pk) {
+                final factorStr = pk.conversionFactor % 1 == 0
+                    ? pk.conversionFactor.toStringAsFixed(0)
+                    : pk.conversionFactor.toStringAsFixed(2);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => Navigator.of(ctx).pop(pk),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: p.border, width: 1.4),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.inventory_2_rounded,
+                              color: p.primary, size: 22),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${pk.label} (×$factorStr ${art.baseUnit})',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                if (pk.barcode.trim().isNotEmpty)
+                                  Text(
+                                    'EAN: ${pk.barcode}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.textMuted,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '${pk.sellingPriceMru.toStringAsFixed(0)} MRU',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              color: p.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('Annuler'),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    if (chosen.id == '__UNIT__') {
+      _addLine(art, qty: 1);
+    } else {
+      _addLine(
+        art,
+        qty: 1,
+        packagingBarcode:
+            chosen.barcode.trim().isNotEmpty ? chosen.barcode : chosen.id,
+        unitPriceMru: chosen.sellingPriceMru,
+        overrideLabel: chosen.label,
+      );
+    }
   }
 
   void _changeLineQty(int index, double delta) {
@@ -860,7 +1053,7 @@ class _MarketKioskViewState extends State<MarketKioskView> {
                   borderRadius: BorderRadius.circular(12),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
-                    onTap: () => _addLine(a, qty: 1),
+                    onTap: () => _selectArticleOrPackaging(a),
                     child: Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
