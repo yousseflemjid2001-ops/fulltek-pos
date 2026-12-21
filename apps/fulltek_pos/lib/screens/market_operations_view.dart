@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/backoffice_models.dart';
 import '../models/market_models.dart';
+import '../services/depot_pos_link_service.dart';
 import '../services/export_helper.dart';
 import '../services/market_csv_replenish_service.dart';
 import '../services/market_label_scale_service.dart';
@@ -726,6 +727,9 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     final costFocus = FocusNode();
     final lotFocus = FocusNode();
     String paymentMode = 'CREDIT_401';
+    final depotLedger =
+        DepotPosLinkService.load(widget.store.tenantCode, isMarket: true);
+    String selectedDepotId = depotLedger.receiptDepotId;
 
     MarketArticle selectedArticle = _mkt.articles.first;
     // Packaging options: null = Base Unit, or a MarketPackagingUnit
@@ -896,6 +900,36 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                             ],
                             onChanged: (v) {
                               if (v != null) setDlg(() => paymentMode = v);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<String>(
+                            initialValue: depotLedger.depots
+                                    .any((d) => d.id == selectedDepotId)
+                                ? selectedDepotId
+                                : depotLedger.depots.first.id,
+                            isDense: true,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Dépôt d’entrée (Stock)',
+                              isDense: true,
+                            ),
+                            items: depotLedger.depots
+                                .map((d) => DropdownMenuItem(
+                                      value: d.id,
+                                      child: Text(
+                                        '${d.iconEmoji} ${d.name}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setDlg(() => selectedDepotId = v);
+                              }
                             },
                           ),
                         ),
@@ -1261,6 +1295,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                             lines: List<MarketGoodsReceiptLine>.from(draftLines),
                             staffName:
                                 widget.store.currentStaff?.name ?? 'Gérant',
+                            destinationDepotId: selectedDepotId,
                           );
                           await widget.store.createRestoPurchase(
                             supplierId: matchedSup?.id,

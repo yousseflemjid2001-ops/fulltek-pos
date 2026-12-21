@@ -319,4 +319,25 @@ class DepotPosLinkService {
         allowNegative ? next : (next < 0 ? 0.0 : next);
     save(tenantCode, st);
   }
+
+  static Map<String, dynamic> exportJsonMap(
+    String tenantCode, {
+    required bool isMarket,
+  }) {
+    final st = load(tenantCode, isMarket: isMarket);
+    return {
+      'depots': st.depots.map((d) => d.toJson()).toList(),
+      'stockByDepot': st.stockByDepot,
+      'transfers': st.transfers.take(300).map((t) => t.toJson()).toList(),
+      'posDepotLinks': st.posDepotLinks,
+      'receiptDepotId': st.receiptDepotId,
+    };
+  }
+
+  static void importJsonMap(String tenantCode, Map<String, dynamic> m) {
+    try {
+      if (m.isEmpty) return;
+      localStorageWrite(storageKeyFor(tenantCode), jsonEncode(m));
+    } catch (_) {}
+  }
 }

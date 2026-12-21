@@ -561,6 +561,12 @@ class MarketStore extends ChangeNotifier {
     printBarcodeOnDocs = m['printBarcodeOnDocs'] != false;
     printQrOnDocs = m['printQrOnDocs'] != false;
     _syncBarcodeQrGlobals();
+    if (m['multiDepotLedger'] is Map) {
+      DepotPosLinkService.importJsonMap(
+        _tenantKey,
+        Map<String, dynamic>.from(m['multiDepotLedger'] as Map),
+      );
+    }
     if (m['scaleBarcodePrefix'] != null &&
         '${m['scaleBarcodePrefix']}'.trim().isNotEmpty) {
       scaleBarcodePrefix = '${m['scaleBarcodePrefix']}'
@@ -701,6 +707,8 @@ class MarketStore extends ChangeNotifier {
         'enableVitrineCustomerDisplay': enableVitrineCustomerDisplay,
         'draftOrders': draftOrders.take(200).map((e) => e.toJson()).toList(),
         'networkScales': networkScales.map((e) => e.toJson()).toList(),
+        'multiDepotLedger':
+            DepotPosLinkService.exportJsonMap(_tenantKey, isMarket: true),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       };
@@ -1463,6 +1471,7 @@ class MarketStore extends ChangeNotifier {
     String paymentMode = 'CREDIT_401',
     required List<MarketGoodsReceiptLine> lines,
     String staffName = 'Gérant',
+    String? destinationDepotId,
   }) {
     final now = DateTime.now();
     final brId = nextReceiptNumber;
@@ -1499,8 +1508,16 @@ class MarketStore extends ChangeNotifier {
         purchasePriceHtMru: unitCostBase,
         pmpCostMru: newPmp,
       );
-      final recDepot =
-          DepotPosLinkService.receiptDepot(_tenantKey, isMarket: true);
+      final recDepot = (destinationDepotId != null &&
+              destinationDepotId.trim().isNotEmpty)
+          ? DepotPosLinkService.load(_tenantKey, isMarket: true)
+              .depots
+              .firstWhere(
+                (d) => d.id == destinationDepotId.trim(),
+                orElse: () =>
+                    DepotPosLinkService.receiptDepot(_tenantKey, isMarket: true),
+              )
+          : DepotPosLinkService.receiptDepot(_tenantKey, isMarket: true);
       DepotPosLinkService.recordAutoDepotDelta(
         _tenantKey,
         isMarket: true,
