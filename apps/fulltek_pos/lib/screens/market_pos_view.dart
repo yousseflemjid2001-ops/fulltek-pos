@@ -144,6 +144,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   DateTime? _cfdPaidUntil;
   Timer? _kioskSyncTimer;
   bool _is3dMarketMode = false;
+  bool _cartGridCardsMode = false;
 
   MarketStore get _mkt => widget.store.market;
 
@@ -6465,6 +6466,96 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                       const Spacer(),
                       Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt,
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            InkWell(
+                              borderRadius: BorderRadius.circular(7),
+                              onTap: () =>
+                                  setState(() => _cartGridCardsMode = false),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: !_cartGridCardsMode
+                                      ? p.primary
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.view_list_rounded,
+                                      size: 13,
+                                      color: !_cartGridCardsMode
+                                          ? p.onPrimary
+                                          : p.textMuted,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      _t('Liste', 'قائمة'),
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: !_cartGridCardsMode
+                                            ? p.onPrimary
+                                            : p.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(7),
+                              onTap: () =>
+                                  setState(() => _cartGridCardsMode = true),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: _cartGridCardsMode
+                                      ? p.primary
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.grid_view_rounded,
+                                      size: 13,
+                                      color: _cartGridCardsMode
+                                          ? p.onPrimary
+                                          : p.textMuted,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      _t('Carrés', 'مربعات'),
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: _cartGridCardsMode
+                                            ? p.onPrimary
+                                            : p.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
@@ -6587,8 +6678,298 @@ class _MarketPosViewState extends State<MarketPosView> {
                               ],
                             ),
                           )
-                        : ListView.separated(
-                            itemCount: _cart.length,
+                        : _cartGridCardsMode
+                            ? LayoutBuilder(builder: (_, box) {
+                                final cols = box.maxWidth >= 520
+                                    ? 3
+                                    : (box.maxWidth >= 250 ? 2 : 1);
+                                return GridView.builder(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 4),
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: cols,
+                                    mainAxisSpacing: 8,
+                                    crossAxisSpacing: 8,
+                                    childAspectRatio: 1.06,
+                                  ),
+                                  itemCount: _cart.length,
+                                  itemBuilder: (_, idx) {
+                                    final l = _cart[idx];
+                                    final isSelected =
+                                        activeLine?.lineId == l.lineId;
+                                    final promoHit = _mkt.bestPromoForLine(
+                                      article: l.article,
+                                      qty: l.qty,
+                                      unitPriceMru: l.effectiveUnitPriceMru,
+                                      isPackaging: l.packaging != null,
+                                      packMultiplier:
+                                          l.packaging?.conversionFactor ?? 1.0,
+                                    );
+                                    final b =
+                                        l.displayBreakdown(forTicket: false);
+                                    final hasPhoto =
+                                        l.article.photoUrl.trim().isNotEmpty;
+                                    return InkWell(
+                                      borderRadius: BorderRadius.circular(14),
+                                      onTap: () => setState(
+                                          () => _selectedLineId = l.lineId),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(8),
+                                        decoration: BoxDecoration(
+                                          gradient: _is3dMarketMode
+                                              ? LinearGradient(
+                                                  begin: Alignment.topCenter,
+                                                  end: Alignment.bottomCenter,
+                                                  colors: isSelected
+                                                      ? [
+                                                          p.primary.withValues(
+                                                              alpha: 0.24),
+                                                          p.primary.withValues(
+                                                              alpha: 0.10),
+                                                        ]
+                                                      : [
+                                                          Color.lerp(
+                                                              p.surfaceAlt,
+                                                              Colors.white,
+                                                              0.08)!,
+                                                          p.surfaceAlt,
+                                                        ],
+                                                )
+                                              : null,
+                                          color: _is3dMarketMode
+                                              ? null
+                                              : (isSelected
+                                                  ? p.primary
+                                                      .withValues(alpha: 0.14)
+                                                  : p.surfaceAlt),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: _is3dMarketMode
+                                              ? Border(
+                                                  top: BorderSide(
+                                                    color: Colors.white
+                                                        .withValues(
+                                                            alpha: isSelected
+                                                                ? 0.38
+                                                                : 0.22),
+                                                    width: 1.2,
+                                                  ),
+                                                  left: BorderSide(
+                                                    color: isSelected
+                                                        ? p.primary
+                                                        : p.border,
+                                                    width:
+                                                        isSelected ? 1.8 : 1.0,
+                                                  ),
+                                                  right: BorderSide(
+                                                    color: isSelected
+                                                        ? p.primary
+                                                        : p.border,
+                                                    width:
+                                                        isSelected ? 1.8 : 1.0,
+                                                  ),
+                                                  bottom: BorderSide(
+                                                    color: isSelected
+                                                        ? Color.lerp(
+                                                            p.primary,
+                                                            Colors.black,
+                                                            0.42)!
+                                                        : Color.lerp(
+                                                            p.border,
+                                                            Colors.black,
+                                                            0.36)!,
+                                                    width: 4.5,
+                                                  ),
+                                                )
+                                              : Border.all(
+                                                  color: isSelected
+                                                      ? p.primary
+                                                      : p.border,
+                                                  width:
+                                                      isSelected ? 2.0 : 1.0,
+                                                ),
+                                          boxShadow: _is3dMarketMode
+                                              ? [
+                                                  BoxShadow(
+                                                    color: isSelected
+                                                        ? p.primary.withValues(
+                                                            alpha: 0.26)
+                                                        : Colors.black
+                                                            .withValues(
+                                                                alpha: 0.14),
+                                                    blurRadius:
+                                                        isSelected ? 12 : 7,
+                                                    offset: const Offset(0, 4),
+                                                  ),
+                                                ]
+                                              : null,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Container(
+                                                  width: 30,
+                                                  height: 30,
+                                                  decoration: BoxDecoration(
+                                                    color: p.primary
+                                                        .withValues(alpha: 0.14),
+                                                    borderRadius:
+                                                        BorderRadius.circular(8),
+                                                  ),
+                                                  clipBehavior: Clip.antiAlias,
+                                                  child: hasPhoto
+                                                      ? Image.network(
+                                                          l.article.photoUrl
+                                                              .trim(),
+                                                          fit: BoxFit.cover,
+                                                          errorBuilder:
+                                                              (_, __, ___) =>
+                                                                  Icon(
+                                                            l.article.isWeighed
+                                                                ? Icons
+                                                                    .scale_rounded
+                                                                : Icons
+                                                                    .shopping_bag_rounded,
+                                                            size: 16,
+                                                            color: p.primary,
+                                                          ),
+                                                        )
+                                                      : Icon(
+                                                          l.article.isWeighed
+                                                              ? Icons
+                                                                  .scale_rounded
+                                                              : Icons
+                                                                  .shopping_bag_rounded,
+                                                          size: 16,
+                                                          color: p.primary,
+                                                        ),
+                                                ),
+                                                const Spacer(),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: p.primary,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            99),
+                                                  ),
+                                                  child: Text(
+                                                    b.qtyLabel,
+                                                    style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: p.onPrimary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 5),
+                                            Expanded(
+                                              child: Text(
+                                                l.displayLabel,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w900,
+                                                  fontSize: 11.5,
+                                                  height: 1.15,
+                                                  color: p.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            if (promoHit != null ||
+                                                l.tierTag.isNotEmpty)
+                                              Text(
+                                                promoHit != null
+                                                    ? '🎁 -${promoHit.discountMru.toStringAsFixed(0)} MRU'
+                                                    : l.tierTag,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Color(0xFF10B981),
+                                                ),
+                                              ),
+                                            const SizedBox(height: 3),
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    '${_mkt.formatCashMru(l.lineTotalTtc)} MRU',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      fontSize: 12.5,
+                                                      color: p.primary,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (!l.article.isWeighed) ...[
+                                                  InkWell(
+                                                    onTap: () {
+                                                      if (l.qty <= 1 &&
+                                                          _resumedParkedTicketId !=
+                                                              null &&
+                                                          _cart.length <= 1) {
+                                                        _guardResumedParkedTicketEmpty(
+                                                          actionLabel:
+                                                              'Retrait dernier article (${l.displayLabel})',
+                                                        );
+                                                        return;
+                                                      }
+                                                      setState(() {
+                                                        if (l.qty > 1) {
+                                                          l.qty -= 1;
+                                                        } else {
+                                                          _cart.removeAt(idx);
+                                                        }
+                                                      });
+                                                    },
+                                                    child: Icon(
+                                                      Icons
+                                                          .remove_circle_outline,
+                                                      size: 18,
+                                                      color: p.textMuted,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  InkWell(
+                                                    onTap: () => setState(
+                                                        () => l.qty += 1),
+                                                    child: Icon(
+                                                      Icons.add_circle_outline,
+                                                      size: 18,
+                                                      color: p.primary,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                );
+                              })
+                            : ListView.separated(
+                                itemCount: _cart.length,
                             separatorBuilder: (_, __) =>
                                 Divider(height: 1, color: p.border),
                             itemBuilder: (_, idx) {
@@ -7070,12 +7451,53 @@ class _MarketPosViewState extends State<MarketPosView> {
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: p.surfaceAlt,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: const Color(0xFF10B981)
-                                .withValues(alpha: 0.45),
-                          ),
+                          gradient: _is3dMarketMode
+                              ? LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color.lerp(p.surfaceAlt, Colors.white, 0.06)!,
+                                    p.surfaceAlt,
+                                  ],
+                                )
+                              : null,
+                          color: _is3dMarketMode ? null : p.surfaceAlt,
+                          borderRadius: BorderRadius.circular(14),
+                          border: _is3dMarketMode
+                              ? Border(
+                                  top: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                    width: 1.2,
+                                  ),
+                                  left: BorderSide(
+                                    color: const Color(0xFF10B981)
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                  right: BorderSide(
+                                    color: const Color(0xFF10B981)
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                  bottom: BorderSide(
+                                    color: Color.lerp(
+                                        const Color(0xFF10B981),
+                                        Colors.black,
+                                        0.48)!,
+                                    width: 4.5,
+                                  ),
+                                )
+                              : Border.all(
+                                  color: const Color(0xFF10B981)
+                                      .withValues(alpha: 0.45),
+                                ),
+                          boxShadow: _is3dMarketMode
+                              ? [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.14),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 5),
+                                  ),
+                                ]
+                              : null,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -7098,7 +7520,49 @@ class _MarketPosViewState extends State<MarketPosView> {
                               ],
                             ),
                             const SizedBox(height: 8),
-                            TextField(
+                            Container(
+                              decoration: _is3dMarketMode
+                                  ? BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Color.lerp(
+                                              p.surface, Colors.white, 0.08)!,
+                                          p.surface,
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border(
+                                        top: BorderSide(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.28),
+                                          width: 1.2,
+                                        ),
+                                        left: BorderSide(
+                                          color: const Color(0xFF10B981)
+                                              .withValues(alpha: 0.45),
+                                        ),
+                                        right: BorderSide(
+                                          color: const Color(0xFF10B981)
+                                              .withValues(alpha: 0.45),
+                                        ),
+                                        bottom: const BorderSide(
+                                          color: Color(0xFF047857),
+                                          width: 4.0,
+                                        ),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: const Color(0xFF10B981)
+                                              .withValues(alpha: 0.16),
+                                          blurRadius: 10,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                      ],
+                                    )
+                                  : null,
+                              child: TextField(
                               controller: _cashReceivedCtrl,
                               focusNode: _cashReceivedFocus,
                               keyboardType:
@@ -7130,29 +7594,56 @@ class _MarketPosViewState extends State<MarketPosView> {
                                         'مثال: ${_netTotal.toStringAsFixed(0)} أو 2000')
                                     : _t('Tapez le montant remis par le client',
                                         'أدخل المبلغ المسلم من الزبون'),
-                                filled: true,
+                                filled: !_is3dMarketMode,
                                 fillColor: p.surface,
+                                border: _is3dMarketMode
+                                    ? InputBorder.none
+                                    : null,
+                                enabledBorder: _is3dMarketMode
+                                    ? InputBorder.none
+                                    : null,
+                                focusedBorder: _is3dMarketMode
+                                    ? InputBorder.none
+                                    : null,
+                                contentPadding: _is3dMarketMode
+                                    ? const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 10)
+                                    : null,
                                 prefixIcon: const Icon(Icons.payments_rounded,
                                     color: Color(0xFF10B981)),
-                                suffixIcon: FilledButton(
-                                  onPressed: _cart.isEmpty
-                                      ? null
-                                      : () {
-                                          final v = double.tryParse(
-                                              _cashReceivedCtrl.text
-                                                  .trim()
-                                                  .replaceAll(',', '.'));
-                                          setState(() {
-                                            _tenderedCashMru =
-                                                (v != null && v > 0)
-                                                    ? v
-                                                    : _netTotal;
-                                          });
-                                          _completeMarketCheckout('Espèces');
-                                        },
-                                  child: Text(_t('Encaisser ↵', 'تأكيد ↵')),
+                                suffixIcon: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xFF10B981),
+                                      foregroundColor: Colors.white,
+                                      elevation: _is3dMarketMode ? 4 : 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    onPressed: _cart.isEmpty
+                                        ? null
+                                        : () {
+                                            final v = double.tryParse(
+                                                _cashReceivedCtrl.text
+                                                    .trim()
+                                                    .replaceAll(',', '.'));
+                                            setState(() {
+                                              _tenderedCashMru =
+                                                  (v != null && v > 0)
+                                                      ? v
+                                                      : _netTotal;
+                                            });
+                                            _completeMarketCheckout('Espèces');
+                                          },
+                                    child: Text(_t('Encaisser ↵', 'تأكيد ↵'),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w900)),
+                                  ),
                                 ),
                               ),
+                            ),
                             ),
                             const SizedBox(height: 10),
                             Builder(builder: (_) {
@@ -7162,25 +7653,81 @@ class _MarketPosViewState extends State<MarketPosView> {
                               final shortfall = isShort
                                   ? (_netTotal - _tenderedCashMru)
                                   : 0.0;
+                              final accentBorder = isShort
+                                  ? const Color(0xFFDC2626)
+                                  : (changeDue > 0
+                                      ? const Color(0xFFF59E0B)
+                                      : p.border);
                               return Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 12, vertical: 10),
                                 decoration: BoxDecoration(
-                                  color: isShort
-                                      ? const Color(0xFFDC2626)
-                                          .withValues(alpha: 0.14)
-                                      : (changeDue > 0
-                                          ? const Color(0xFFF59E0B)
-                                              .withValues(alpha: 0.16)
-                                          : p.surface),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: isShort
-                                        ? const Color(0xFFDC2626)
-                                        : (changeDue > 0
-                                            ? const Color(0xFFF59E0B)
-                                            : p.border),
-                                  ),
+                                  gradient: _is3dMarketMode
+                                      ? LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: isShort
+                                              ? [
+                                                  const Color(0xFFDC2626)
+                                                      .withValues(alpha: 0.22),
+                                                  const Color(0xFFDC2626)
+                                                      .withValues(alpha: 0.10),
+                                                ]
+                                              : (changeDue > 0
+                                                  ? [
+                                                      const Color(0xFFF59E0B)
+                                                          .withValues(
+                                                              alpha: 0.24),
+                                                      const Color(0xFFF59E0B)
+                                                          .withValues(
+                                                              alpha: 0.12),
+                                                    ]
+                                                  : [
+                                                      Color.lerp(
+                                                          p.surface,
+                                                          Colors.white,
+                                                          0.08)!,
+                                                      p.surface,
+                                                    ]),
+                                        )
+                                      : null,
+                                  color: _is3dMarketMode
+                                      ? null
+                                      : (isShort
+                                          ? const Color(0xFFDC2626)
+                                              .withValues(alpha: 0.14)
+                                          : (changeDue > 0
+                                              ? const Color(0xFFF59E0B)
+                                                  .withValues(alpha: 0.16)
+                                              : p.surface)),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: _is3dMarketMode
+                                      ? Border(
+                                          top: BorderSide(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.28),
+                                            width: 1.2,
+                                          ),
+                                          left: BorderSide(color: accentBorder),
+                                          right:
+                                              BorderSide(color: accentBorder),
+                                          bottom: BorderSide(
+                                            color: Color.lerp(accentBorder,
+                                                Colors.black, 0.38)!,
+                                            width: 4.0,
+                                          ),
+                                        )
+                                      : Border.all(color: accentBorder),
+                                  boxShadow: _is3dMarketMode
+                                      ? [
+                                          BoxShadow(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.12),
+                                            blurRadius: 8,
+                                            offset: const Offset(0, 4),
+                                          ),
+                                        ]
+                                      : null,
                                 ),
                                 child: Row(
                                   mainAxisAlignment:
