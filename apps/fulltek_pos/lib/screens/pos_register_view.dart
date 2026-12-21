@@ -4638,13 +4638,70 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 ? () => _openQuickCategoryImageDialog(category)
                 : null,
             child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(p.radius),
-                border: Border.all(
-                  color: sel ? accentCol : accentCol.withValues(alpha: 0.45),
-                  width: sel ? 2 : 1.2,
-                ),
-              ),
+              decoration: _is3dCardsMode
+                  ? BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: sel
+                            ? [
+                                accentCol,
+                                Color.alphaBlend(
+                                    Colors.black.withValues(alpha: 0.25),
+                                    accentCol),
+                              ]
+                            : [
+                                Color.alphaBlend(
+                                    accentCol.withValues(alpha: 0.22),
+                                    p.surface),
+                                Color.alphaBlend(
+                                    accentCol.withValues(alpha: 0.08),
+                                    p.surfaceAlt),
+                              ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                      borderRadius: BorderRadius.circular(p.radius + 2),
+                      border: Border(
+                        top: BorderSide(
+                          color: Colors.white
+                              .withValues(alpha: sel ? 0.45 : 0.25),
+                          width: 1.4,
+                        ),
+                        left: BorderSide(
+                          color: sel
+                              ? accentCol
+                              : accentCol.withValues(alpha: 0.5),
+                        ),
+                        right: BorderSide(
+                          color: sel
+                              ? accentCol
+                              : accentCol.withValues(alpha: 0.5),
+                        ),
+                        bottom: BorderSide(
+                          color: sel
+                              ? Color.alphaBlend(
+                                  Colors.black.withValues(alpha: 0.35),
+                                  accentCol)
+                              : accentCol.withValues(alpha: 0.85),
+                          width: 4.5,
+                        ),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          blurRadius: 7,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    )
+                  : BoxDecoration(
+                      borderRadius: BorderRadius.circular(p.radius),
+                      border: Border.all(
+                        color: sel
+                            ? accentCol
+                            : accentCol.withValues(alpha: 0.45),
+                        width: sel ? 2 : 1.2,
+                      ),
+                    ),
               child: Stack(
                 children: [
                   SizedBox(
@@ -4798,13 +4855,58 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                 : null,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(p.radius + 2),
-                border: Border.all(
-                  color: catCardBorder,
-                  width: sel ? 2.0 : 1.2,
-                ),
-              ),
+              decoration: _is3dCardsMode
+                  ? BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: sel
+                            ? [
+                                catCardBg,
+                                Color.alphaBlend(
+                                    Colors.black.withValues(alpha: 0.25),
+                                    catCardBg),
+                              ]
+                            : [
+                                catCardBg,
+                                Color.alphaBlend(
+                                    Colors.black.withValues(alpha: 0.14),
+                                    catCardBg),
+                              ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                      borderRadius: BorderRadius.circular(p.radius + 3),
+                      border: Border(
+                        top: BorderSide(
+                          color: Colors.white
+                              .withValues(alpha: sel ? 0.45 : 0.24),
+                          width: 1.5,
+                        ),
+                        left: BorderSide(color: catCardBorder),
+                        right: BorderSide(color: catCardBorder),
+                        bottom: BorderSide(
+                          color: sel
+                              ? Color.alphaBlend(
+                                  Colors.black.withValues(alpha: 0.38),
+                                  catCardBg)
+                              : catCardBorder,
+                          width: 4.5,
+                        ),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    )
+                  : BoxDecoration(
+                      borderRadius: BorderRadius.circular(p.radius + 2),
+                      border: Border.all(
+                        color: catCardBorder,
+                        width: sel ? 2.0 : 1.2,
+                      ),
+                    ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

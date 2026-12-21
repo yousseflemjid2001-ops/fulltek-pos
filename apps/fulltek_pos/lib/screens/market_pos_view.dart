@@ -7433,20 +7433,116 @@ class _MarketPosViewState extends State<MarketPosView> {
                                             onTap: () => _tapKeypad(k),
                                             child: Container(
                                               alignment: Alignment.center,
-                                              decoration: BoxDecoration(
-                                                borderRadius:
-                                                    BorderRadius.circular(9),
-                                                border: Border.all(
-                                                    color: isClear
-                                                        ? p.danger.withValues(
-                                                            alpha: 0.35)
-                                                        : (isMult
-                                                            ? const Color(
-                                                                    0xFF059669)
-                                                                .withValues(
-                                                                    alpha: 0.55)
-                                                            : p.border)),
-                                              ),
+                                              decoration: _is3dMarketMode
+                                                  ? BoxDecoration(
+                                                      gradient: LinearGradient(
+                                                        colors: isClear
+                                                            ? [
+                                                                p.danger.withValues(
+                                                                    alpha: 0.25),
+                                                                p.danger.withValues(
+                                                                    alpha: 0.10),
+                                                              ]
+                                                            : (isMult
+                                                                ? [
+                                                                    const Color(
+                                                                            0xFF10B981)
+                                                                        .withValues(
+                                                                            alpha:
+                                                                                0.28),
+                                                                    const Color(
+                                                                            0xFF059669)
+                                                                        .withValues(
+                                                                            alpha:
+                                                                                0.12),
+                                                                  ]
+                                                                : [
+                                                                    p.surface,
+                                                                    p.surfaceAlt,
+                                                                  ]),
+                                                        begin:
+                                                            Alignment.topCenter,
+                                                        end: Alignment
+                                                            .bottomCenter,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              10),
+                                                      border: Border(
+                                                        top: BorderSide(
+                                                          color: Colors.white
+                                                              .withValues(
+                                                                  alpha: 0.26),
+                                                          width: 1.3,
+                                                        ),
+                                                        left: BorderSide(
+                                                            color: isClear
+                                                                ? p.danger
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.45)
+                                                                : (isMult
+                                                                    ? const Color(
+                                                                            0xFF059669)
+                                                                        .withValues(
+                                                                            alpha:
+                                                                                0.6)
+                                                                    : p.border)),
+                                                        right: BorderSide(
+                                                            color: isClear
+                                                                ? p.danger
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.45)
+                                                                : (isMult
+                                                                    ? const Color(
+                                                                            0xFF059669)
+                                                                        .withValues(
+                                                                            alpha:
+                                                                                0.6)
+                                                                    : p.border)),
+                                                        bottom: BorderSide(
+                                                          color: isClear
+                                                              ? p.danger
+                                                              : (isMult
+                                                                  ? const Color(
+                                                                      0xFF059669)
+                                                                  : p.primary
+                                                                      .withValues(
+                                                                          alpha:
+                                                                              0.55)),
+                                                          width: 4.0,
+                                                        ),
+                                                      ),
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: Colors.black
+                                                              .withValues(
+                                                                  alpha: 0.24),
+                                                          blurRadius: 6,
+                                                          offset: const Offset(
+                                                              0, 3),
+                                                        ),
+                                                      ],
+                                                    )
+                                                  : BoxDecoration(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              9),
+                                                      border: Border.all(
+                                                          color: isClear
+                                                              ? p.danger
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.35)
+                                                              : (isMult
+                                                                  ? const Color(
+                                                                          0xFF059669)
+                                                                      .withValues(
+                                                                          alpha:
+                                                                              0.55)
+                                                                  : p.border)),
+                                                    ),
                                               child: FittedBox(
                                                 fit: BoxFit.scaleDown,
                                                 child: Text(
@@ -7783,17 +7879,62 @@ class _MarketPosViewState extends State<MarketPosView> {
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 7),
                               alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? const Color(0xFF10B981)
-                                    : p.surfaceAlt,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: selected
-                                      ? const Color(0xFF059669)
-                                      : p.border,
-                                ),
-                              ),
+                              decoration: _is3dMarketMode
+                                  ? BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: selected
+                                            ? const [
+                                                Color(0xFF10B981),
+                                                Color(0xFF047857)
+                                              ]
+                                            : [p.surface, p.surfaceAlt],
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                      ),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border(
+                                        top: BorderSide(
+                                          color: Colors.white.withValues(
+                                              alpha: selected ? 0.38 : 0.22),
+                                        ),
+                                        left: BorderSide(
+                                          color: selected
+                                              ? const Color(0xFF059669)
+                                              : p.border,
+                                        ),
+                                        right: BorderSide(
+                                          color: selected
+                                              ? const Color(0xFF059669)
+                                              : p.border,
+                                        ),
+                                        bottom: BorderSide(
+                                          color: selected
+                                              ? const Color(0xFF064E3B)
+                                              : p.primary
+                                                  .withValues(alpha: 0.55),
+                                          width: 3.5,
+                                        ),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.22),
+                                          blurRadius: 5,
+                                          offset: const Offset(0, 3),
+                                        ),
+                                      ],
+                                    )
+                                  : BoxDecoration(
+                                      color: selected
+                                          ? const Color(0xFF10B981)
+                                          : p.surfaceAlt,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: selected
+                                            ? const Color(0xFF059669)
+                                            : p.border,
+                                      ),
+                                    ),
                               child: Text(
                                 item.label,
                                 maxLines: 1,
@@ -8757,8 +8898,77 @@ class _MarketPosViewState extends State<MarketPosView> {
     bool compact = false,
     double? height,
   }) {
+    final h = height ?? (compact ? 40.0 : 46.0);
+    if (_is3dMarketMode) {
+      final enabled = onTap != null;
+      final darkLip = Color.alphaBlend(
+          Colors.black.withValues(alpha: 0.36), color);
+      return Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: SizedBox(
+          height: h,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: onTap,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color.alphaBlend(
+                          Colors.white.withValues(alpha: 0.14), color),
+                      color,
+                    ],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border(
+                    top: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.35),
+                      width: 1.2,
+                    ),
+                    left: BorderSide(color: darkLip.withValues(alpha: 0.5)),
+                    right: BorderSide(color: darkLip.withValues(alpha: 0.5)),
+                    bottom: BorderSide(color: darkLip, width: 4.0),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      blurRadius: 6,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: compact ? 15 : 18, color: Colors.white),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: compact ? 11 : 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return SizedBox(
-      height: height ?? (compact ? 40 : 46),
+      height: h,
       child: FilledButton.icon(
         style: FilledButton.styleFrom(
           backgroundColor: color,
@@ -8788,6 +8998,68 @@ class _MarketPosViewState extends State<MarketPosView> {
     required Color color,
     required VoidCallback? onTap,
   }) {
+    if (_is3dMarketMode) {
+      final enabled = onTap != null;
+      final darkLip = Color.alphaBlend(
+          Colors.black.withValues(alpha: 0.36), color);
+      return Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: SizedBox(
+          height: 38,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color.alphaBlend(
+                          Colors.white.withValues(alpha: 0.16), color),
+                      color,
+                    ],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border(
+                    top: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.38),
+                      width: 1.2,
+                    ),
+                    left: BorderSide(color: darkLip.withValues(alpha: 0.5)),
+                    right: BorderSide(color: darkLip.withValues(alpha: 0.5)),
+                    bottom: BorderSide(color: darkLip, width: 4.0),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      blurRadius: 6,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return SizedBox(
       height: 38,
       child: FilledButton(
