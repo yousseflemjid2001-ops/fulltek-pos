@@ -7251,33 +7251,107 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     Widget cell((String, String, String) sc) {
                                       return Container(
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: p.surfaceAlt,
-                                          borderRadius:
-                                              BorderRadius.circular(7),
-                                          border: Border.all(color: p.border),
-                                        ),
+                                            horizontal: 6, vertical: 5),
+                                        decoration: _is3dMarketMode
+                                            ? BoxDecoration(
+                                                gradient: LinearGradient(
+                                                  colors: [
+                                                    p.surface,
+                                                    p.surfaceAlt,
+                                                  ],
+                                                  begin: Alignment.topCenter,
+                                                  end: Alignment.bottomCenter,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                border: Border(
+                                                  top: BorderSide(
+                                                    color: Colors.white
+                                                        .withValues(alpha: 0.30),
+                                                    width: 1.2,
+                                                  ),
+                                                  left: BorderSide(
+                                                      color: p.border),
+                                                  right: BorderSide(
+                                                      color: p.border),
+                                                  bottom: BorderSide(
+                                                    color: p.primary.withValues(
+                                                        alpha: 0.65),
+                                                    width: 3.5,
+                                                  ),
+                                                ),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                            alpha: 0.16),
+                                                    blurRadius: 4,
+                                                    offset: const Offset(0, 2),
+                                                  ),
+                                                ],
+                                              )
+                                            : BoxDecoration(
+                                                color: p.surfaceAlt,
+                                                borderRadius:
+                                                    BorderRadius.circular(7),
+                                                border:
+                                                    Border.all(color: p.border),
+                                              ),
                                         child: Row(
                                           children: [
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                      horizontal: 5,
-                                                      vertical: 1.5),
-                                              decoration: BoxDecoration(
-                                                color: p.primary
-                                                    .withValues(alpha: 0.15),
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                              ),
+                                                      horizontal: 5.5,
+                                                      vertical: 2),
+                                              decoration: _is3dMarketMode
+                                                  ? BoxDecoration(
+                                                      gradient: LinearGradient(
+                                                        colors: [
+                                                          p.primary,
+                                                          Color.alphaBlend(
+                                                              Colors.black
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.25),
+                                                              p.primary),
+                                                        ],
+                                                        begin:
+                                                            Alignment.topCenter,
+                                                        end: Alignment
+                                                            .bottomCenter,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              5),
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: p.primary
+                                                              .withValues(
+                                                                  alpha: 0.35),
+                                                          blurRadius: 3,
+                                                          offset: const Offset(
+                                                              0, 1.5),
+                                                        ),
+                                                      ],
+                                                    )
+                                                  : BoxDecoration(
+                                                      color: p.primary
+                                                          .withValues(
+                                                              alpha: 0.15),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              4),
+                                                    ),
                                               child: Text(
                                                 sc.$1,
                                                 style: TextStyle(
                                                   fontFamily: 'monospace',
                                                   fontSize: 9.5,
                                                   fontWeight: FontWeight.w900,
-                                                  color: p.primary,
+                                                  color: _is3dMarketMode
+                                                      ? Colors.white
+                                                      : p.primary,
                                                 ),
                                               ),
                                             ),
@@ -7585,36 +7659,105 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ].indexed) ...[
                         if (idx > 0) const SizedBox(width: 5),
                         Expanded(
-                          child: SizedBox(
-                            height: 30,
-                            child: OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                padding: EdgeInsets.zero,
-                                backgroundColor: p.surfaceAlt,
-                                foregroundColor: p.textPrimary,
-                                side: BorderSide(color: p.border),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8)),
-                              ),
-                              onPressed: _cart.isEmpty
-                                  ? null
-                                  : () => setState(() {
-                                        _tenderedCashMru =
-                                            entry.$2 ?? _netTotal;
-                                        if (_mkt.isKeyboardMode) {
-                                          _cashReceivedCtrl.text =
-                                              _tenderedCashMru
-                                                  .toStringAsFixed(0);
-                                        }
-                                      }),
-                              child: Text(
-                                entry.$1,
-                                maxLines: 1,
-                                style: const TextStyle(
-                                    fontSize: 11, fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                          ),
+                          child: _is3dMarketMode
+                              ? Opacity(
+                                  opacity: _cart.isEmpty ? 0.45 : 1.0,
+                                  child: SizedBox(
+                                    height: 32,
+                                    child: Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: _cart.isEmpty
+                                            ? null
+                                            : () => setState(() {
+                                                  _tenderedCashMru =
+                                                      entry.$2 ?? _netTotal;
+                                                  if (_mkt.isKeyboardMode) {
+                                                    _cashReceivedCtrl.text =
+                                                        _tenderedCashMru
+                                                            .toStringAsFixed(0);
+                                                  }
+                                                }),
+                                        child: Container(
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [p.surface, p.surfaceAlt],
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            border: Border(
+                                              top: BorderSide(
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.30),
+                                              ),
+                                              left: BorderSide(color: p.border),
+                                              right:
+                                                  BorderSide(color: p.border),
+                                              bottom: BorderSide(
+                                                color: p.primary
+                                                    .withValues(alpha: 0.70),
+                                                width: 3.5,
+                                              ),
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withValues(alpha: 0.18),
+                                                blurRadius: 4,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Text(
+                                            entry.$1,
+                                            maxLines: 1,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w900,
+                                              color: p.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : SizedBox(
+                                  height: 30,
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: EdgeInsets.zero,
+                                      backgroundColor: p.surfaceAlt,
+                                      foregroundColor: p.textPrimary,
+                                      side: BorderSide(color: p.border),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(8)),
+                                    ),
+                                    onPressed: _cart.isEmpty
+                                        ? null
+                                        : () => setState(() {
+                                              _tenderedCashMru =
+                                                  entry.$2 ?? _netTotal;
+                                              if (_mkt.isKeyboardMode) {
+                                                _cashReceivedCtrl.text =
+                                                    _tenderedCashMru
+                                                        .toStringAsFixed(0);
+                                              }
+                                            }),
+                                    child: Text(
+                                      entry.$1,
+                                      maxLines: 1,
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                                ),
                         ),
                       ],
                     ],
