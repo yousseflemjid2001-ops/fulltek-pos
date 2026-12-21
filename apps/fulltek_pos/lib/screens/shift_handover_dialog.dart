@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
+import '../services/depot_pos_link_service.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/touch_numpad.dart';
@@ -402,6 +403,17 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
   bool formAllowCheckout = true;
   String formNetworkMode = 'HYBRID';
   bool formActive = true;
+  final isMarketTenant = store.tenantModule == 'market' ||
+      Uri.base.host.toLowerCase().contains('market.');
+  final depotLedger = DepotPosLinkService.load(
+    store.tenantCode,
+    isMarket: isMarketTenant,
+  );
+  String formDepotId = DepotPosLinkService.linkedDepotForTerminal(
+    store.tenantCode,
+    mkt.activeTerminal.code,
+    isMarket: isMarketTenant,
+  ).id;
   String roleFilter = 'ALL';
   String? lockErr;
   MarketTerminal? chosenTerminal;
@@ -428,6 +440,7 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
     formAllowCheckout = true;
     formNetworkMode = 'HYBRID';
     formActive = true;
+    formDepotId = depotLedger.depots.first.id;
     codeCtrl.clear();
     nameCtrl.clear();
     locCtrl.clear();
@@ -443,6 +456,11 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
     formAllowCheckout = t.allowSimultaneousCheckout;
     formNetworkMode = t.networkMode;
     formActive = t.active;
+    formDepotId = DepotPosLinkService.linkedDepotForTerminal(
+      store.tenantCode,
+      t.code,
+      isMarket: isMarketTenant,
+    ).id;
     codeCtrl.text = t.code;
     nameCtrl.text = t.name;
     locCtrl.text = t.location;
@@ -888,6 +906,38 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
                               ),
                             ],
                           ),
+                          if (depotLedger.depots.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              value: depotLedger.depots
+                                      .any((d) => d.id == formDepotId)
+                                  ? formDepotId
+                                  : depotLedger.depots.first.id,
+                              isDense: true,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                labelText:
+                                    '🏬 Dépôt lié à cette Caisse (Déduction Stock auto)',
+                                border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8)),
+                              ),
+                              items: depotLedger.depots
+                                  .map((d) => DropdownMenuItem(
+                                        value: d.id,
+                                        child: Text(
+                                          '${d.iconEmoji} ${d.name}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setDlg(() => formDepotId = v);
+                                }
+                              },
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.end,
@@ -956,6 +1006,16 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
                                       active: true,
                                     ));
                                   }
+                                  // Enregistrer la liaison Dépôt <-> Poste Caisse
+                                  final stDep = DepotPosLinkService.load(
+                                    store.tenantCode,
+                                    isMarket: isMarketTenant,
+                                  );
+                                  stDep.posDepotLinks[code] = formDepotId;
+                                  DepotPosLinkService.save(
+                                    store.tenantCode,
+                                    stDep,
+                                  );
                                   setDlg(() {
                                     showForm = false;
                                     editingId = null;
@@ -1105,6 +1165,35 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
                                 ),
                               ),
                             ),
+                            Builder(builder: (_) {
+                              final dep =
+                                  DepotPosLinkService.linkedDepotForTerminal(
+                                store.tenantCode,
+                                t.code,
+                                isMarket: isMarketTenant,
+                              );
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF059669)
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(
+                                    color: const Color(0xFF059669)
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Text(
+                                  '${dep.iconEmoji} ${dep.name}',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF10B981),
+                                  ),
+                                ),
+                              );
+                            }),
                             if (occupiedByOther)
                               Container(
                                 padding: const EdgeInsets.symmetric(
