@@ -17,7 +17,7 @@ html.BroadcastChannel? _ensureChannel() {
 void platformOpenCustomerDisplayWindow() {
   try {
     final origin = html.window.location.origin;
-    final url = '$origin/customer-display.html';
+    final url = '$origin/customer-display';
     html.window.open(
       url,
       'fulltek_customer_display',

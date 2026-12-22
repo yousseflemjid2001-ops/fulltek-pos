@@ -55117,7 +55117,7 @@ s.toString
 s=$.cWu=s}return s}catch(r){return null}},
 aez(){var s,r,q,p
 try{s=B.aHd.gQb(window.location)
-r=A.e(s)+"/customer-display.html"
+r=A.e(s)+"/customer-display"
 q=window
 q.toString
 B.mD.a0I(q,r,"fulltek_customer_display","width=1024,height=640,menubar=no,toolbar=no,location=no,status=no")}catch(p){}},

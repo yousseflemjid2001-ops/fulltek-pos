@@ -5,10 +5,11 @@
 // still opens https://app.full-tek.com/ immediately from local cache, while staying
 // automatically up-to-date whenever Internet is available.
 
-const CACHE_NAME = 'fulltek-pos-offline-v139';
+const CACHE_NAME = 'fulltek-pos-offline-v140';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
+  '/customer-display',
   '/customer-display.html',
   '/flutter_bootstrap.js',
   '/main.dart.js',
@@ -30,9 +31,18 @@ self.addEventListener('install', (event) => {
         try {
           const resp = await fetch(new Request(url, { cache: 'reload', redirect: 'follow' }));
           if (resp && resp.ok) {
-            await cache.put(url, resp.clone());
-            if (url === '/customer-display.html') {
-              await cache.put('/customer-display', resp.clone());
+            let toStore = resp.clone();
+            if (resp.redirected) {
+              const ct = resp.headers.get('Content-Type') || 'text/html; charset=utf-8';
+              toStore = new Response(await resp.arrayBuffer(), {
+                status: 200,
+                headers: { 'Content-Type': ct },
+              });
+            }
+            await cache.put(url, toStore.clone());
+            if (url === '/customer-display.html' || url === '/customer-display') {
+              await cache.put('/customer-display', toStore.clone());
+              await cache.put('/customer-display.html', toStore.clone());
             }
           }
         } catch (_) {
