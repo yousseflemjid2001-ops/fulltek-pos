@@ -6,10 +6,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -44,9 +47,30 @@ class MainActivity : Activity() {
             isChecked = PayBridgeUploader.isSmsEnabled(this@MainActivity)
         }
         val cbVoice = CheckBox(this).apply {
-            text = "🔊 Annonce Vocale SoundBox (AR + FR à voix haute)"
+            text = "🔊 Annonce Vocale SoundBox HD"
             isChecked = PayBridgeUploader.isVoiceEnabled(this@MainActivity)
         }
+        val savedLang = PayBridgeUploader.getVoiceLang(this@MainActivity)
+        val rbAr = RadioButton(this).apply { text = "العربية فقط (Arabe)"; tag = "AR" }
+        val rbFr = RadioButton(this).apply { text = "Français uniquement"; tag = "FR" }
+        val rbBoth = RadioButton(this).apply { text = "العربية + Français (Les deux)"; tag = "BOTH" }
+        val langGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            addView(rbAr)
+            addView(rbFr)
+            addView(rbBoth)
+            when (savedLang) {
+                "AR" -> check(rbAr.id)
+                "FR" -> check(rbFr.id)
+                else -> check(rbBoth.id)
+            }
+        }
+        fun selectedVoiceLang(): String = when (langGroup.checkedRadioButtonId) {
+            rbAr.id -> "AR"
+            rbFr.id -> "FR"
+            else -> "BOTH"
+        }
+
         val logsView = TextView(this).apply {
             text = PayBridgeUploader.getLogs(this@MainActivity).ifBlank { "En attente de paiements..." }
             textSize = 12f
@@ -62,20 +86,39 @@ class MainActivity : Activity() {
                     cbPush.isChecked,
                     cbSms.isChecked,
                     cbVoice.isChecked,
-                    "BOTH"
+                    selectedVoiceLang()
                 )
                 Toast.makeText(this@MainActivity, "Configuration enregistrée !", Toast.LENGTH_SHORT).show()
             }
         }
         val btnTestVoice = Button(this).apply {
-            text = "🔊 Tester la Voix SoundBox (AR + FR)"
+            text = "🔊 Tester la Voix SoundBox HD"
             setOnClickListener {
+                PayBridgeUploader.saveConfig(
+                    this@MainActivity,
+                    urlInput.text.toString(),
+                    keyInput.text.toString(),
+                    cbPush.isChecked,
+                    cbSms.isChecked,
+                    cbVoice.isChecked,
+                    selectedVoiceLang()
+                )
                 PayBridgeVoiceAnnouncer.announcePayment(
                     ctx = this@MainActivity,
                     wallet = "BIMBANK",
                     amountMru = 10.0,
-                    senderName = "Test"
+                    senderName = "Aminetou"
                 )
+            }
+        }
+        val btnInstallTts = Button(this).apply {
+            text = "📥 Installer / Améliorer Voix Arabe & FR (Google TTS)"
+            setOnClickListener {
+                try {
+                    startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Ouvrez Paramètres → Synthèse vocale", Toast.LENGTH_SHORT).show()
+                }
             }
         }
         val btnNotifPerm = Button(this).apply {
@@ -107,8 +150,10 @@ class MainActivity : Activity() {
         root.addView(cbPush)
         root.addView(cbSms)
         root.addView(cbVoice)
+        root.addView(langGroup)
         root.addView(btnSave)
         root.addView(btnTestVoice)
+        root.addView(btnInstallTts)
         root.addView(btnNotifPerm)
         root.addView(btnSmsPerm)
         root.addView(btnRefresh)
