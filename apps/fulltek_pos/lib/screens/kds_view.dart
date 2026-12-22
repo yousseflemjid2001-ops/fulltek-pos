@@ -21,6 +21,8 @@ class _KdsViewState extends State<KdsView> {
   KdsStationFilter _filter = KdsStationFilter.all;
   bool _showCustomerCallScreen = false;
   bool _mode3D = true;
+  final TextEditingController _ruptureSearchCtrl = TextEditingController();
+  String _ruptureQuery = '';
   Timer? _ticker;
 
   @override
@@ -34,6 +36,7 @@ class _KdsViewState extends State<KdsView> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _ruptureSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -803,6 +806,16 @@ class _KdsViewState extends State<KdsView> {
 
   Widget _stockPanel(PosStore store, PosPalette p) {
     final i18n = store.i18n;
+    final q = _ruptureQuery.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? store.menuItems
+        : store.menuItems.where((m) {
+            return m.nameFr.toLowerCase().contains(q) ||
+                m.nameAr.toLowerCase().contains(q) ||
+                m.nameEn.toLowerCase().contains(q) ||
+                m.label(store.lang).toLowerCase().contains(q);
+          }).toList();
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -813,33 +826,96 @@ class _KdsViewState extends State<KdsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(i18n.t('kds_rupture_86'),
-              style: TextStyle(
-                  fontWeight: FontWeight.w900, color: p.textPrimary)),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  i18n.t('kds_rupture_86'),
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900, color: p.textPrimary),
+                ),
+              ),
+              Text(
+                '${filtered.length}/${store.menuItems.length}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: p.textMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _ruptureSearchCtrl,
+            onChanged: (v) => setState(() => _ruptureQuery = v),
+            style: TextStyle(fontSize: 12.5, color: p.textPrimary),
+            decoration: InputDecoration(
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              hintText: store.lang == 'ar'
+                  ? 'بحث عن طبق...'
+                  : 'Rechercher un plat...',
+              prefixIcon:
+                  Icon(Icons.search_rounded, size: 17, color: p.textMuted),
+              prefixIconConstraints:
+                  const BoxConstraints(minWidth: 32, minHeight: 32),
+              suffixIcon: _ruptureQuery.isNotEmpty
+                  ? InkWell(
+                      onTap: () {
+                        _ruptureSearchCtrl.clear();
+                        setState(() => _ruptureQuery = '');
+                      },
+                      child: Icon(Icons.close_rounded,
+                          size: 16, color: p.textMuted),
+                    )
+                  : null,
+              filled: true,
+              fillColor: p.surfaceAlt,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: p.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: p.border),
+              ),
+            ),
+          ),
           const SizedBox(height: 6),
           Expanded(
-            child: ListView(
-              children: store.menuItems.map((m) {
-                return SwitchListTile(
-                  key: Key('kds_86_${m.id}'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(m.label(store.lang),
-                      style: const TextStyle(fontSize: 12.5),
-                      overflow: TextOverflow.ellipsis),
-                  subtitle: Text(
-                    m.available ? i18n.t('kds_available') : 'ÉPUISÉ',
-                    style: TextStyle(
-                        fontSize: 10.5,
-                        color: m.available ? p.success : p.danger,
-                        fontWeight: FontWeight.w800),
+            child: filtered.isEmpty
+                ? Center(
+                    child: Text(
+                      store.lang == 'ar' ? 'لا توجد نتائج' : 'Aucun plat trouvé',
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: filtered.length,
+                    itemBuilder: (_, idx) {
+                      final m = filtered[idx];
+                      return SwitchListTile(
+                        key: Key('kds_86_${m.id}'),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(m.label(store.lang),
+                            style: const TextStyle(fontSize: 12.5),
+                            overflow: TextOverflow.ellipsis),
+                        subtitle: Text(
+                          m.available ? i18n.t('kds_available') : 'ÉPUISÉ',
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              color: m.available ? p.success : p.danger,
+                              fontWeight: FontWeight.w800),
+                        ),
+                        value: m.available,
+                        onChanged: (v) =>
+                            store.toggleItemAvailability(m.id, available: v),
+                      );
+                    },
                   ),
-                  value: m.available,
-                  onChanged: (v) =>
-                      store.toggleItemAvailability(m.id, available: v),
-                );
-              }).toList(),
-            ),
           ),
         ],
       ),
