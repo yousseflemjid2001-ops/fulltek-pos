@@ -43,6 +43,10 @@ class MainActivity : Activity() {
             text = "💬 Activer SMS Instantanés (Code Commerçant)"
             isChecked = PayBridgeUploader.isSmsEnabled(this@MainActivity)
         }
+        val cbVoice = CheckBox(this).apply {
+            text = "🔊 Annonce Vocale SoundBox (AR + FR à voix haute)"
+            isChecked = PayBridgeUploader.isVoiceEnabled(this@MainActivity)
+        }
         val logsView = TextView(this).apply {
             text = PayBridgeUploader.getLogs(this@MainActivity).ifBlank { "En attente de paiements..." }
             textSize = 12f
@@ -56,9 +60,22 @@ class MainActivity : Activity() {
                     urlInput.text.toString(),
                     keyInput.text.toString(),
                     cbPush.isChecked,
-                    cbSms.isChecked
+                    cbSms.isChecked,
+                    cbVoice.isChecked,
+                    "BOTH"
                 )
                 Toast.makeText(this@MainActivity, "Configuration enregistrée !", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val btnTestVoice = Button(this).apply {
+            text = "🔊 Tester la Voix SoundBox (AR + FR)"
+            setOnClickListener {
+                PayBridgeVoiceAnnouncer.announcePayment(
+                    ctx = this@MainActivity,
+                    wallet = "BIMBANK",
+                    amountMru = 10.0,
+                    senderName = "Test"
+                )
             }
         }
         val btnNotifPerm = Button(this).apply {
@@ -89,7 +106,9 @@ class MainActivity : Activity() {
         root.addView(keyInput)
         root.addView(cbPush)
         root.addView(cbSms)
+        root.addView(cbVoice)
         root.addView(btnSave)
+        root.addView(btnTestVoice)
         root.addView(btnNotifPerm)
         root.addView(btnSmsPerm)
         root.addView(btnRefresh)

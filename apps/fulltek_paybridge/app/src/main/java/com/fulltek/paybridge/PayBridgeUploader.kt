@@ -28,18 +28,30 @@ object PayBridgeUploader {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean("sms_enabled", true)
 
+    fun isVoiceEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("voice_enabled", true)
+
+    fun getVoiceLang(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("voice_lang", "BOTH") ?: "BOTH"
+
     fun saveConfig(
         ctx: Context,
         apiUrl: String,
         bridgeKey: String,
         pushEnabled: Boolean,
-        smsEnabled: Boolean
+        smsEnabled: Boolean,
+        voiceEnabled: Boolean = true,
+        voiceLang: String = "BOTH"
     ) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("api_url", apiUrl.trim())
             .putString("bridge_key", bridgeKey.trim())
             .putBoolean("push_enabled", pushEnabled)
             .putBoolean("sms_enabled", smsEnabled)
+            .putBoolean("voice_enabled", voiceEnabled)
+            .putString("voice_lang", voiceLang)
             .apply()
     }
 
@@ -94,6 +106,22 @@ object PayBridgeUploader {
                 }
                 conn.disconnect()
                 appendLog(ctx, "[$source] HTTP $code · $title -> ${resp.take(120)}")
+                if (code == 201 && resp.isNotBlank()) {
+                    try {
+                        val json = JSONObject(resp)
+                        if (json.optBoolean("ok", false)) {
+                            val ev = json.optJSONObject("event")
+                            if (ev != null) {
+                                PayBridgeVoiceAnnouncer.announcePayment(
+                                    ctx = ctx,
+                                    wallet = ev.optString("wallet", ""),
+                                    amountMru = ev.optDouble("amountMru", 0.0),
+                                    senderName = ev.optString("senderName", "")
+                                )
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
             } catch (e: Exception) {
                 appendLog(ctx, "[$source] ERREUR: ${e.message}")
             }
