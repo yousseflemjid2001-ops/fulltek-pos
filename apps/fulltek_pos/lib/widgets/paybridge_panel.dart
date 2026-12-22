@@ -35,7 +35,7 @@ class _PayBridgeLiveBannerState extends State<PayBridgeLiveBanner> {
   void initState() {
     super.initState();
     _poll();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 2200), (_) => _poll());
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 1000), (_) => _poll());
   }
 
   @override
@@ -592,6 +592,177 @@ class _PayBridgeSettingsCardState extends State<PayBridgeSettingsCard> {
             ],
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Notification flottante en direct directement sur l'écran principal de la Caisse :
+/// Dès qu'un client envoie un virement Bankily / Bimbank / Sedad / Masrivi (même avant
+/// d'arriver devant le comptoir), le bandeau vert apparaît tout seul en haut de l'écran.
+/// Cliquer sur le bouton rapide (ou sur « Encaisser ») verrouille le virement et imprime le ticket !
+class PayBridgeFloatingDock extends StatefulWidget {
+  final PosStore store;
+  final double currentCartTotalMru;
+  final void Function(PayBridgeEvent event) onQuickPayEvent;
+
+  const PayBridgeFloatingDock({
+    super.key,
+    required this.store,
+    required this.currentCartTotalMru,
+    required this.onQuickPayEvent,
+  });
+
+  @override
+  State<PayBridgeFloatingDock> createState() => _PayBridgeFloatingDockState();
+}
+
+class _PayBridgeFloatingDockState extends State<PayBridgeFloatingDock> {
+  Timer? _timer;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    PayBridgeLiveBus.addListener(_onBusChanged);
+    _poll();
+    _timer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _poll());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    PayBridgeLiveBus.removeListener(_onBusChanged);
+    super.dispose();
+  }
+
+  void _onBusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _poll() async {
+    if (!mounted || _busy || !PayBridgeService.canCall(widget.store)) return;
+    _busy = true;
+    final res = await PayBridgeService.fetchLive(
+      widget.store,
+      sinceSec: 180,
+    );
+    _busy = false;
+    if (!mounted) return;
+    PayBridgeLiveBus.updateEvents(res.events);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = PayBridgeLiveBus.unclaimed.take(2).toList();
+    if (list.isEmpty) return const SizedBox.shrink();
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 430),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: list.map((ev) {
+          final isExact = widget.currentCartTotalMru > 0 &&
+              (ev.amountMru - widget.currentCartTotalMru).abs() <= 0.51;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: isExact
+                    ? const [Color(0xFF10B981), Color(0xFF047857)]
+                    : const [Color(0xFF0F766E), Color(0xFF115E59)],
+              ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border(
+                top: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.4),
+                  width: 1.2,
+                ),
+                left: const BorderSide(color: Color(0xFF6EE7B7), width: 1.4),
+                right: const BorderSide(color: Color(0xFF6EE7B7), width: 1.4),
+                bottom: const BorderSide(color: Color(0xFF022C22), width: 4.5),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF10B981).withValues(alpha: 0.42),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.notifications_active_rounded,
+                    color: Colors.white, size: 22),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '✅ ${ev.wallet} · ${ev.amountMru.toStringAsFixed(0)} MRU${isExact ? ' (EXACT !)' : ''}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Text(
+                        [
+                          if (ev.senderName.isNotEmpty) ev.senderName,
+                          if (ev.senderPhone.isNotEmpty) ev.senderPhone,
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFD1FAE5),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.currentCartTotalMru > 0) ...[
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: const Color(0xFF047857),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      minimumSize: const Size(0, 30),
+                    ),
+                    onPressed: () => widget.onQuickPayEvent(ev),
+                    child: Text(
+                      '⚡ Encaisser ${ev.wallet}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 4),
+                InkWell(
+                  borderRadius: BorderRadius.circular(99),
+                  onTap: () => PayBridgeLiveBus.dismissLocal(ev.id),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(Icons.close_rounded,
+                        color: Color(0xFFD1FAE5), size: 17),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
       ),
     );
   }

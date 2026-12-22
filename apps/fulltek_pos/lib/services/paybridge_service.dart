@@ -283,3 +283,69 @@ class PayBridgeService {
     return null;
   }
 }
+
+/// Bus léger partagé entre le bandeau flottant PayBridge et les boutons rapides
+/// de la caisse : dès qu'on clique sur Bankily / Bimbank / Masrivi / Sedad,
+/// le paiement correspondant est réclamé et la notification disparaît aussitôt.
+class PayBridgeLiveBus {
+  static final List<PayBridgeEvent> _unclaimed = [];
+  static final Set<String> _dismissedIds = {};
+  static final List<void Function()> _listeners = [];
+
+  static List<PayBridgeEvent> get unclaimed => _unclaimed
+      .where((e) => e.status == 'UNCLAIMED' && !_dismissedIds.contains(e.id))
+      .toList();
+
+  static void addListener(void Function() cb) {
+    if (!_listeners.contains(cb)) _listeners.add(cb);
+  }
+
+  static void removeListener(void Function() cb) {
+    _listeners.remove(cb);
+  }
+
+  static void _notify() {
+    for (final cb in List<void Function()>.from(_listeners)) {
+      try {
+        cb();
+      } catch (_) {}
+    }
+  }
+
+  static void updateEvents(List<PayBridgeEvent> events) {
+    _unclaimed
+      ..clear()
+      ..addAll(events.where((e) => e.status == 'UNCLAIMED'));
+    _notify();
+  }
+
+  static void dismissLocal(String eventId) {
+    _dismissedIds.add(eventId);
+    _unclaimed.removeWhere((e) => e.id == eventId);
+    _notify();
+  }
+
+  static String normalizeWallet(String raw) {
+    final c = raw.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    if (c.contains('BIM')) return 'BIMBANK';
+    if (c.contains('BANKILY') || c.contains('BPAY')) return 'BANKILY';
+    if (c.contains('SEDAD')) return 'SEDAD';
+    if (c.contains('MASRIVI')) return 'MASRIVI';
+    if (c.contains('CLICK')) return 'CLICK';
+    return c;
+  }
+
+  static PayBridgeEvent? findMatching({
+    required String wallet,
+    required double amountMru,
+  }) {
+    final w = normalizeWallet(wallet);
+    for (final e in unclaimed) {
+      if (normalizeWallet(e.wallet) == w &&
+          (e.amountMru - amountMru).abs() <= 0.51) {
+        return e;
+      }
+    }
+    return null;
+  }
+}

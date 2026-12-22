@@ -6,11 +6,13 @@ import '../models/backoffice_models.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../services/local_storage.dart';
+import '../services/paybridge_service.dart';
 import '../services/receipt_formatter.dart';
 import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
+import '../widgets/paybridge_panel.dart';
 import '../widgets/touch_keyboard.dart';
 import '../widgets/touch_numpad.dart';
 import 'checkout_dialog.dart';
@@ -1047,11 +1049,51 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
   }
 
-  void _quickPaySingle(PaymentMethod method) {
+  PaymentMethod _methodFromWalletCode(String walletCode) {
+    final w = PayBridgeLiveBus.normalizeWallet(walletCode);
+    return switch (w) {
+      'BANKILY' => PaymentMethod.bankily,
+      'MASRIVI' => PaymentMethod.masrivi,
+      'SEDAD' => PaymentMethod.sedad,
+      'BIMBANK' => PaymentMethod.bimbank,
+      'CLICK' => PaymentMethod.click,
+      _ => PaymentMethod.bankily,
+    };
+  }
+
+  void _quickPaySingle(PaymentMethod method, {PayBridgeEvent? matchedEvent}) {
     final order = widget.store.activeOrder;
     if (order == null || order.items.isEmpty) return;
+
+    // Si un paiement PayBridge correspondant est en attente, on le verrouille anti-doublon
+    // et on fait disparaître instantanément sa notification flottante !
+    final pbEv = matchedEvent ??
+        (method != PaymentMethod.cash && method != PaymentMethod.karni
+            ? PayBridgeLiveBus.findMatching(
+                wallet: method.name,
+                amountMru: order.netTotal,
+              )
+            : null);
+    if (pbEv != null) {
+      PayBridgeLiveBus.dismissLocal(pbEv.id);
+      PayBridgeService.claimEvent(
+        widget.store,
+        eventId: pbEv.id,
+        ticketNumber: order.ticketNumber,
+        claimedBy: widget.store.currentStaff?.name ?? 'Caisse',
+      );
+    }
+
     final closed = widget.store.completeCheckout([
-      PaymentEntry(method: method, amountMru: order.netTotal),
+      PaymentEntry(
+        method: method,
+        amountMru: order.netTotal,
+        reference: pbEv != null
+            ? (pbEv.txRef.isNotEmpty
+                ? pbEv.txRef
+                : '${pbEv.wallet}-${pbEv.senderPhone}')
+            : null,
+      ),
     ]);
     if (closed != null && mounted) {
       _handlePostCheckoutReceipt(closed);
@@ -4323,23 +4365,25 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 820;
-        final catalogPane = _buildCatalogPane(store, p);
-        final cartPane = _buildCartPane(store, p);
-        if (wide) {
-          final ticketLeft = store.themeSpec.ticketLeft;
-          final ticketW = constraints.maxWidth >= 1200 ? 390.0 : 330.0;
-          final ticket = SizedBox(width: ticketW, child: cartPane);
-          final divider = VerticalDivider(width: 1, color: p.border);
-          final catalog = Expanded(flex: 65, child: catalogPane);
-          return Row(
-            children: ticketLeft
-                ? [ticket, divider, catalog]
-                : [catalog, divider, ticket],
-          );
-        }
+    return Stack(
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 820;
+            final catalogPane = _buildCatalogPane(store, p);
+            final cartPane = _buildCartPane(store, p);
+            if (wide) {
+              final ticketLeft = store.themeSpec.ticketLeft;
+              final ticketW = constraints.maxWidth >= 1200 ? 390.0 : 330.0;
+              final ticket = SizedBox(width: ticketW, child: cartPane);
+              final divider = VerticalDivider(width: 1, color: p.border);
+              final catalog = Expanded(flex: 65, child: catalogPane);
+              return Row(
+                children: ticketLeft
+                    ? [ticket, divider, catalog]
+                    : [catalog, divider, ticket],
+              );
+            }
         // Smartphone (<600px): full-height 2-tab switcher (Menu | Panier) so nothing is squished or clipped
         if (constraints.maxWidth < 600) {
           final order = store.activeOrder;
@@ -4501,6 +4545,22 @@ class _PosRegisterViewState extends State<PosRegisterView> {
           ],
         );
       },
+    ),
+        Positioned(
+          top: 10,
+          right: 14,
+          child: PayBridgeFloatingDock(
+            store: store,
+            currentCartTotalMru: store.activeOrder?.netTotal ?? 0.0,
+            onQuickPayEvent: (ev) {
+              _quickPaySingle(
+                _methodFromWalletCode(ev.wallet),
+                matchedEvent: ev,
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
