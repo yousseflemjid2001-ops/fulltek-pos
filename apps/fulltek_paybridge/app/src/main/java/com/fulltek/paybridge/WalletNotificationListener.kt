@@ -23,6 +23,10 @@ class WalletNotificationListener : NotificationListenerService() {
         if (!PayBridgeUploader.isPushEnabled(applicationContext)) return
 
         val pkg = sbn.packageName ?: ""
+        val appLabel = try {
+            val ai = applicationContext.packageManager.getApplicationInfo(pkg, 0)
+            applicationContext.packageManager.getApplicationLabel(ai)?.toString()?.trim() ?: ""
+        } catch (_: Exception) { "" }
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim()
@@ -30,15 +34,21 @@ class WalletNotificationListener : NotificationListenerService() {
         val body = if (!bigText.isNullOrBlank()) bigText else text
         if (body.isBlank()) return
 
-        val combined = "$pkg $title $body".lowercase()
+        val combined = "$appLabel $pkg $title $body".lowercase()
         if (knownKeywords.none { combined.contains(it) }) return
+
+        val fullTitle = if (appLabel.isNotBlank() && !title.contains(appLabel, ignoreCase = true)) {
+            "$appLabel · $title"
+        } else {
+            title
+        }
 
         PayBridgeUploader.sendEvent(
             ctx = applicationContext,
             source = "PUSH",
             packageName = pkg,
-            senderAddress = "",
-            title = title,
+            senderAddress = appLabel,
+            title = fullTitle,
             body = body
         )
     }

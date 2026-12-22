@@ -102,12 +102,22 @@ function normalizeArabicDigits(str) {
   return String(str || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 }
 
+function normalizeWalletCode(raw) {
+  const clean = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.includes('BIM')) return 'BIMBANK';
+  if (clean.includes('BANKILY') || clean.includes('BPAY')) return 'BANKILY';
+  if (clean.includes('SEDAD')) return 'SEDAD';
+  if (clean.includes('MASRIVI')) return 'MASRIVI';
+  if (clean.includes('CLICK')) return 'CLICK';
+  return clean;
+}
+
 function detectWallet({ packageName = '', senderAddress = '', title = '', body = '', hintWallet = '' }) {
   const blob = `${hintWallet} ${packageName} ${senderAddress} ${title} ${body}`.toLowerCase();
   if (blob.includes('bankily') || blob.includes('بنكيلي') || blob.includes('bpm') || blob.includes('b-pay') || blob.includes('bpay')) {
     return 'BANKILY';
   }
-  if (blob.includes('bimbank') || blob.includes('بيم بنك') || blob.includes('بيمبنك') || blob.includes('bim ')) {
+  if (blob.includes('bimbank') || blob.includes('bim-bank') || blob.includes('بيم بنك') || blob.includes('بيمبنك') || blob.includes('bim ')) {
     return 'BIMBANK';
   }
   if (blob.includes('sedad') || blob.includes('سداد')) {
@@ -409,7 +419,7 @@ async function handlePayBridgeRoute({
   }
 
   if (req.method === 'GET' && pathname === '/api/pos/paybridge/live') {
-    const walletFilter = String(url.searchParams.get('wallet') || '').trim().toUpperCase();
+    const walletFilter = normalizeWalletCode(url.searchParams.get('wallet') || '');
     const expectedAmount = Number(url.searchParams.get('amount') || '0');
     const sinceSec = Math.min(3600, Math.max(15, Number(url.searchParams.get('sinceSec') || '300')));
     const cutoffIso = new Date(Date.now() - sinceSec * 1000).toISOString();
