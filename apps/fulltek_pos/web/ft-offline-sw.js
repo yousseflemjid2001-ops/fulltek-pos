@@ -5,10 +5,11 @@
 // still opens https://app.full-tek.com/ immediately from local cache, while staying
 // automatically up-to-date whenever Internet is available.
 
-const CACHE_NAME = 'fulltek-pos-offline-v138';
+const CACHE_NAME = 'fulltek-pos-offline-v139';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
+  '/customer-display.html',
   '/flutter_bootstrap.js',
   '/main.dart.js',
   '/manifest.json',
@@ -27,9 +28,12 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then(async (cache) => {
       for (const url of PRECACHE_URLS) {
         try {
-          const resp = await fetch(new Request(url, { cache: 'reload' }));
+          const resp = await fetch(new Request(url, { cache: 'reload', redirect: 'follow' }));
           if (resp && resp.ok) {
             await cache.put(url, resp.clone());
+            if (url === '/customer-display.html') {
+              await cache.put('/customer-display', resp.clone());
+            }
           }
         } catch (_) {
           // Ignore individual precache miss; runtime fetch will still cache it
@@ -114,7 +118,11 @@ self.addEventListener('fetch', (event) => {
   }
   if (!shouldCacheUrl(urlObj)) return;
 
-  const isNavigation = req.mode === 'navigate' || urlObj.pathname === '/' || urlObj.pathname === '/index.html';
+  const isCustomerDisplay =
+    urlObj.pathname === '/customer-display.html' ||
+    urlObj.pathname === '/customer-display';
+  const isNavigation =
+    req.mode === 'navigate' || urlObj.pathname === '/' || urlObj.pathname === '/index.html';
 
   event.respondWith(
     (async () => {
@@ -125,15 +133,37 @@ self.addEventListener('fetch', (event) => {
           ? await fetchWithTimeout(req, 3500)
           : await fetch(req);
         if (netResp && (netResp.ok || netResp.type === 'opaque')) {
-          cache.put(req, netResp.clone()).catch(() => {});
-          if (isNavigation) {
-            cache.put('/', netResp.clone()).catch(() => {});
-            cache.put('/index.html', netResp.clone()).catch(() => {});
+          if (isCustomerDisplay) {
+            // Avoid caching redirect responses; store clean 200 HTML under both URLs
+            if (!netResp.redirected) {
+              cache.put('/customer-display.html', netResp.clone()).catch(() => {});
+              cache.put('/customer-display', netResp.clone()).catch(() => {});
+            } else {
+              const cleanResp = new Response(await netResp.clone().arrayBuffer(), {
+                status: 200,
+                headers: { 'Content-Type': 'text/html; charset=utf-8' },
+              });
+              cache.put('/customer-display.html', cleanResp.clone()).catch(() => {});
+              cache.put('/customer-display', cleanResp.clone()).catch(() => {});
+              return cleanResp;
+            }
+          } else {
+            cache.put(req, netResp.clone()).catch(() => {});
+            if (isNavigation) {
+              cache.put('/', netResp.clone()).catch(() => {});
+              cache.put('/index.html', netResp.clone()).catch(() => {});
+            }
           }
         }
         return netResp;
       } catch (_) {
         // OFFLINE FALLBACK: serve from CacheStorage immediately!
+        if (isCustomerDisplay) {
+          const cfdCached =
+            (await cache.match('/customer-display.html')) ||
+            (await cache.match('/customer-display'));
+          if (cfdCached) return cfdCached;
+        }
         const cached = await cache.match(req, { ignoreSearch: true });
         if (cached) return cached;
         if (isNavigation) {
