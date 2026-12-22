@@ -1,0 +1,60 @@
+name: Build FullTek Delivery Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apps/fulltek_delivery_app/**'
+      - '.github/workflows/build-delivery-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK (signed & ready to install)
+        working-directory: apps/fulltek_delivery_app
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK to FullTekDelivery.apk
+        run: |
+          mkdir -p release-apk
+          cp apps/fulltek_delivery_app/app/build/outputs/apk/debug/app-debug.apk release-apk/FullTekDelivery.apk
+          ls -lh release-apk/FullTekDelivery.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FullTekDelivery-APK
+          path: release-apk/FullTekDelivery.apk
+
+      - name: Publish Direct Download Release (delivery-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: delivery-latest
+          name: Full·Tek Livraison & Menu Client Android APK
+          body: |
+            Application Mobile Client **Full·Tek Livraison** (Commande en ligne, Livraison, À emporter & Commande Vocale IA).
+            - Téléchargez et installez `FullTekDelivery.apk` sur Android.
+            - Sur iPhone (ou Android sans APK), ouvrez directement `https://api.full-tek.com/m/<code_restaurant>` puis appuyez sur **Installer l'App**.
+          files: release-apk/FullTekDelivery.apk
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -308,14 +308,22 @@ function buildPublicMenuPayload(database, tenant, DEFAULT_DELIVERY_ZONES) {
 function renderMobileMenuHtml({ tenant, initialTable }) {
   const safeName = escapeHtml(tenant.name);
   const safeTable = escapeHtml(initialTable || '');
+  const slug = encodeURIComponent(String(tenant.username || tenant.tenant_code || '').trim());
 
   return `<!DOCTYPE html>
 <html lang="fr" dir="ltr" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <meta name="theme-color" content="#070b14" />
-  <title>${safeName} · Menu QR & Commande</title>
+  <meta name="theme-color" content="#10b981" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="${safeName}" />
+  <link rel="manifest" href="/m/${slug}/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/m/${slug}/icon.svg" />
+  <link rel="apple-touch-icon" href="/m/${slug}/icon.svg" />
+  <title>${safeName} · Menu &amp; Livraison</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
@@ -2086,6 +2094,67 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
     }
 
     loadMenu();
+
+    // Option 1 PWA Installable (Android + iPhone) + Direct APK Link
+    (function initPwaInstallBanner() {
+      const qs = new URLSearchParams(window.location.search);
+      const isStandalone =
+        qs.get('app') === '1' ||
+        qs.get('pwa') === '1' ||
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/m/${slug}/sw.js', { scope: '/m/${slug}' }).catch(() => {});
+      }
+      if (isStandalone) return;
+      if (sessionStorage.getItem('ft_pwa_banner_hidden') === '1') return;
+
+      let deferredPrompt = null;
+      const bar = document.createElement('div');
+      bar.id = 'ftPwaInstallBar';
+      bar.style.cssText = 'position:sticky;top:0;z-index:9999;background:linear-gradient(90deg,#064e3b,#047857);color:#fff;padding:9px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,0.35);border-bottom:1px solid rgba(110,231,183,0.4);';
+      bar.innerHTML =
+        '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+          '<span style="font-size:18px;">📲</span>' +
+          '<div style="line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
+            '<div>Installer l’App <b>${safeName}</b></div>' +
+            '<div style="font-size:10.5px;color:#a7f3d0;font-weight:600;">Android &amp; iPhone · Commande rapide 1-clic</div>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+          '<button id="ftBtnPwaInstall" style="background:#fff;color:#065f46;border:none;border-radius:999px;padding:6px 11px;font-size:11.5px;font-weight:900;cursor:pointer;">Installer</button>' +
+          '<a href="https://github.com/yousseflemjid2001-ops/fulltek-pos/releases/download/delivery-latest/FullTekDelivery.apk" style="background:rgba(255,255,255,0.16);color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,0.35);border-radius:999px;padding:5px 10px;font-size:11px;font-weight:800;">APK</a>' +
+          '<button id="ftBtnPwaClose" style="background:transparent;color:#d1fae5;border:none;font-size:16px;font-weight:900;cursor:pointer;padding:2px 4px;">✕</button>' +
+        '</div>';
+      document.body.insertBefore(bar, document.body.firstChild);
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+      });
+
+      document.getElementById('ftBtnPwaClose').onclick = () => {
+        sessionStorage.setItem('ft_pwa_banner_hidden', '1');
+        bar.remove();
+      };
+
+      document.getElementById('ftBtnPwaInstall').onclick = async () => {
+        if (deferredPrompt) {
+          deferredPrompt.prompt();
+          try { await deferredPrompt.userChoice; } catch (_) {}
+          deferredPrompt = null;
+          bar.remove();
+          return;
+        }
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        alert(
+          isIos
+            ? 'Sur iPhone / Safari :\\n1. Appuyez sur le bouton Partager (carré avec flèche vers le haut en bas de Safari)\\n2. Choisissez « Sur l’écran d’accueil » (Add to Home Screen)\\n\\nللتثبيت على آيفون: اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية»'
+            : 'Sur Android / Chrome :\\nOuvrez le menu ⋮ en haut à droite puis appuyez sur « Ajouter à l’écran d’accueil / Installer l’application » — ou cliquez sur le bouton APK à côté !'
+        );
+      };
+    })();
   </script>
 </body>
 </html>`;
@@ -2103,6 +2172,114 @@ async function handlePublicQrRoute({
   standardLimit = 512 * 1024,
 }) {
   let m;
+
+  // 0. GET /public/delivery/stores — Public list of active restaurants for Full·Tek Delivery App
+  if (req.method === 'GET' && pathname === '/public/delivery/stores') {
+    ensureQrMenuSchema(database);
+    const rows = database
+      .prepare(
+        `SELECT t.id, t.tenant_code, t.username, t.name, t.city, t.district, t.phone
+         FROM tenants t
+         WHERE COALESCE(t.status, 'ACTIVE') = 'ACTIVE'
+         ORDER BY t.id ASC LIMIT 100`
+      )
+      .all();
+    const stores = rows
+      .filter((r) => {
+        const n = String(r.name || '').toLowerCase();
+        const u = String(r.username || '').toLowerCase();
+        // Keep real/active restaurant & store portals
+        return !u.includes('superadmin');
+      })
+      .map((r) => {
+        const slug = String(r.username || r.tenant_code || '').trim();
+        return {
+          code: r.tenant_code,
+          slug,
+          name: r.name,
+          city: r.city || 'Nouakchott',
+          district: r.district || '',
+          phone: r.phone || '',
+          menuUrl: `/m/${encodeURIComponent(slug)}`,
+        };
+      });
+    sendJson(res, 200, { ok: true, stores });
+    return true;
+  }
+
+  // 0b. PWA Manifest, Icon & Service Worker per Restaurant (/m/:tenantCode/manifest.webmanifest | icon.svg | sw.js)
+  if (req.method === 'GET' && (m = pathname.match(/^\/m\/([^/]+)\/(manifest\.webmanifest|icon\.svg|sw\.js)$/))) {
+    const code = decodeURIComponent(m[1]);
+    const asset = m[2];
+    const tenant = findTenantByCode(database, code);
+    if (!tenant) {
+      res.writeHead(404);
+      res.end('Not found');
+      return true;
+    }
+    const slug = encodeURIComponent(String(tenant.username || tenant.tenant_code || code).trim());
+    if (asset === 'icon.svg') {
+      const initials = String(tenant.name || 'FT')
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => (w[0] || '').toUpperCase())
+        .join('') || 'FT';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#047857"/></linearGradient></defs>
+        <rect width="512" height="512" rx="112" fill="#070b14"/>
+        <rect x="36" y="36" width="440" height="440" rx="92" fill="url(#g)"/>
+        <text x="256" y="305" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="168" font-weight="900" fill="#ffffff">${escapeHtml(initials)}</text>
+      </svg>`;
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+      res.end(svg);
+      return true;
+    }
+    if (asset === 'manifest.webmanifest') {
+      const manifest = {
+        name: `${tenant.name} · Commande & Livraison`,
+        short_name: String(tenant.name || 'Restaurant').slice(0, 20),
+        description: `Commandez en direct chez ${tenant.name} (Livraison, À emporter, Sur place).`,
+        start_url: `/m/${slug}?pwa=1`,
+        scope: `/m/${slug}`,
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#070b14',
+        theme_color: '#10b981',
+        icons: [
+          { src: `/m/${slug}/icon.svg`, sizes: '192x192 512x512', type: 'image/svg+xml', purpose: 'any maskable' },
+        ],
+      };
+      res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8' });
+      res.end(JSON.stringify(manifest, null, 2));
+      return true;
+    }
+    if (asset === 'sw.js') {
+      const swJs = `
+        const CACHE = 'ft-menu-${slug}-v1';
+        self.addEventListener('install', () => self.skipWaiting());
+        self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+        self.addEventListener('fetch', (e) => {
+          if (e.request.method !== 'GET') return;
+          e.respondWith(
+            fetch(e.request).then((res) => {
+              if (res && res.ok && new URL(e.request.url).pathname.startsWith('/m/')) {
+                const copy = res.clone();
+                caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+              }
+              return res;
+            }).catch(() => caches.match(e.request))
+          );
+        });
+      `;
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Service-Worker-Allowed': `/m/${slug}`,
+      });
+      res.end(swJs);
+      return true;
+    }
+  }
 
   // 1. GET /m/:tenantCode — Mobile Web App Menu QR
   if (req.method === 'GET' && (m = pathname.match(/^\/m\/([^/]+)\/?$/))) {
