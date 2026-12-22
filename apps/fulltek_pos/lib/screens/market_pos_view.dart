@@ -6949,6 +6949,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                 ),
                                                 if (!l.article.isWeighed) ...[
                                                   InkWell(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            9),
                                                     onTap: () {
                                                       if (l.qty <= 1 &&
                                                           _resumedParkedTicketId !=
@@ -6968,21 +6971,67 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                         }
                                                       });
                                                     },
-                                                    child: Icon(
-                                                      Icons
-                                                          .remove_circle_outline,
-                                                      size: 18,
-                                                      color: p.textMuted,
+                                                    child: Container(
+                                                      width: 30,
+                                                      height: 30,
+                                                      alignment:
+                                                          Alignment.center,
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                                0xFFF59E0B)
+                                                            .withValues(
+                                                                alpha: 0.20),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(9),
+                                                        border: Border.all(
+                                                          color: const Color(
+                                                                  0xFFF59E0B)
+                                                              .withValues(
+                                                                  alpha: 0.65),
+                                                        ),
+                                                      ),
+                                                      child: const Icon(
+                                                        Icons.remove_rounded,
+                                                        size: 20,
+                                                        color:
+                                                            Color(0xFFF59E0B),
+                                                      ),
                                                     ),
                                                   ),
-                                                  const SizedBox(width: 4),
+                                                  const SizedBox(width: 6),
                                                   InkWell(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            9),
                                                     onTap: () => setState(
                                                         () => l.qty += 1),
-                                                    child: Icon(
-                                                      Icons.add_circle_outline,
-                                                      size: 18,
-                                                      color: p.primary,
+                                                    child: Container(
+                                                      width: 30,
+                                                      height: 30,
+                                                      alignment:
+                                                          Alignment.center,
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                                0xFF10B981)
+                                                            .withValues(
+                                                                alpha: 0.22),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(9),
+                                                        border: Border.all(
+                                                          color: const Color(
+                                                                  0xFF10B981)
+                                                              .withValues(
+                                                                  alpha: 0.7),
+                                                        ),
+                                                      ),
+                                                      child: const Icon(
+                                                        Icons.add_rounded,
+                                                        size: 20,
+                                                        color:
+                                                            Color(0xFF10B981),
+                                                      ),
                                                     ),
                                                   ),
                                                 ],

@@ -1457,20 +1457,52 @@ class _MarketKioskViewState extends State<MarketKioskView> {
                                         ),
                                       ),
                                       InkWell(
+                                        borderRadius: BorderRadius.circular(9),
                                         onTap: () => _changeLineQty(i, -1),
-                                        child: const Icon(
-                                          Icons.remove_circle_outline_rounded,
-                                          size: 20,
-                                          color: Color(0xFFF59E0B),
+                                        child: Container(
+                                          width: 32,
+                                          height: 32,
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF59E0B)
+                                                .withValues(alpha: 0.20),
+                                            borderRadius:
+                                                BorderRadius.circular(9),
+                                            border: Border.all(
+                                              color: const Color(0xFFF59E0B)
+                                                  .withValues(alpha: 0.65),
+                                            ),
+                                          ),
+                                          child: const Icon(
+                                            Icons.remove_rounded,
+                                            size: 21,
+                                            color: Color(0xFFF59E0B),
+                                          ),
                                         ),
                                       ),
-                                      const SizedBox(width: 4),
+                                      const SizedBox(width: 6),
                                       InkWell(
+                                        borderRadius: BorderRadius.circular(9),
                                         onTap: () => _changeLineQty(i, 1),
-                                        child: const Icon(
-                                          Icons.add_circle_outline_rounded,
-                                          size: 20,
-                                          color: Color(0xFF10B981),
+                                        child: Container(
+                                          width: 32,
+                                          height: 32,
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF10B981)
+                                                .withValues(alpha: 0.22),
+                                            borderRadius:
+                                                BorderRadius.circular(9),
+                                            border: Border.all(
+                                              color: const Color(0xFF10B981)
+                                                  .withValues(alpha: 0.7),
+                                            ),
+                                          ),
+                                          child: const Icon(
+                                            Icons.add_rounded,
+                                            size: 21,
+                                            color: Color(0xFF10B981),
+                                          ),
                                         ),
                                       ),
                                     ],
