@@ -3759,6 +3759,26 @@ class PosStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Désélectionne et libère immédiatement une table sélectionnée tant que le panier est vide.
+  void deselectEmptyActiveTable() {
+    final order = activeOrder;
+    if (order == null || order.items.isNotEmpty) return;
+    if (order.tableId != null) {
+      final tIdx = tables.indexWhere((t) => t.id == order.tableId);
+      if (tIdx != -1) {
+        tables[tIdx] = tables[tIdx].copyWith(
+          status: TableStatus.free,
+          guests: 0,
+          clearOrder: true,
+          clearOccupied: true,
+        );
+      }
+    }
+    _openOrdersById.remove(order.id);
+    _activeOrderId = null;
+    notifyListeners();
+  }
+
   void setDeliveryZone(DeliveryZone? zone) {
     _selectedDeliveryZone = zone;
     final order = activeOrder;

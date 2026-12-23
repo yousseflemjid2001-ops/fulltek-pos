@@ -4784,6 +4784,24 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                               color: sel ? Colors.white : p.textPrimary,
                             ),
                           ),
+                          if (category != null &&
+                              category.nameAr.trim().isNotEmpty &&
+                              category.nameAr.trim().toLowerCase() !=
+                                  label.trim().toLowerCase())
+                            Text(
+                              category.nameAr.trim(),
+                              textAlign: TextAlign.center,
+                              textDirection: TextDirection.rtl,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: sel
+                                    ? Colors.white.withValues(alpha: 0.9)
+                                    : p.textMuted,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -4973,17 +4991,40 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                   thumb,
                   const SizedBox(width: 10),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 132),
-                    child: Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.2,
-                        color: sel ? Colors.white : p.textPrimary,
-                      ),
+                    constraints: const BoxConstraints(maxWidth: 138),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.2,
+                            color: sel ? Colors.white : p.textPrimary,
+                          ),
+                        ),
+                        if (category != null &&
+                            category.nameAr.trim().isNotEmpty &&
+                            category.nameAr.trim().toLowerCase() !=
+                                label.trim().toLowerCase())
+                          Text(
+                            category.nameAr.trim(),
+                            textDirection: TextDirection.rtl,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: sel
+                                  ? Colors.white.withValues(alpha: 0.9)
+                                  : p.textMuted,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ],
@@ -5778,6 +5819,27 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                 ),
                               ),
                             ),
+                            if (order != null &&
+                                order.tableCode != null &&
+                                order.items.isEmpty) ...[
+                              const SizedBox(width: 4),
+                              Tooltip(
+                                message: 'Désélectionner la table (panier vide)',
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(99),
+                                  onTap: store.deselectEmptyActiveTable,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(2),
+                                    decoration: BoxDecoration(
+                                      color: p.danger.withValues(alpha: 0.16),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(Icons.close_rounded,
+                                        size: 14, color: p.danger),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

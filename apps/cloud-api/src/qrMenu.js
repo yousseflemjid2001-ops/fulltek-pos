@@ -835,9 +835,9 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
       </div>
 
       <div id="quickModes" class="quick-modes ${safeTable ? 'hidden' : ''}">
-        <button class="qmode" data-mode="dine_in" onclick="setMode('dine_in')">🍽 Sur place</button>
-        <button class="qmode active" data-mode="takeaway" onclick="setMode('takeaway')">🛍 Emporter</button>
-        <button class="qmode" data-mode="delivery" onclick="setMode('delivery')">🛵 Livraison</button>
+        <button class="qmode ${safeTable ? '' : 'hidden'}" data-mode="dine_in" onclick="setMode('dine_in')">🍽 Sur place</button>
+        <button class="qmode" data-mode="takeaway" onclick="setMode('takeaway')">🛍 Emporter</button>
+        <button class="qmode active" data-mode="delivery" onclick="setMode('delivery')">🛵 Livraison</button>
       </div>
     </section>
 
@@ -931,7 +931,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         <button class="action-chip" onclick="closeCart()">✕</button>
       </div>
       <div id="modeRow" class="mode-row">
-        <button class="mode-btn" data-mode="dine_in" onclick="setMode('dine_in')">🍽 Sur place</button>
+        <button class="mode-btn ${safeTable ? '' : 'hidden'}" data-mode="dine_in" onclick="setMode('dine_in')">🍽 Sur place</button>
         <button class="mode-btn" data-mode="takeaway" onclick="setMode('takeaway')">🛍 Emporter</button>
         <button class="mode-btn" data-mode="delivery" onclick="setMode('delivery')">🛵 Livraison</button>
       </div>
@@ -1008,7 +1008,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
     let menuData = null;
     let activeCatId = 'all';
     let cart = {}; // productId -> { qty, note }
-    let serviceMode = INITIAL_TABLE ? 'dine_in' : 'takeaway';
+    let serviceMode = INITIAL_TABLE ? 'dine_in' : 'delivery';
     let activeOrderCode = localStorage.getItem('ft_qr_order_' + TENANT_CODE) || '';
     let pollTimer = null;
     let deliveryGps = null; // { lat, lng, url }
