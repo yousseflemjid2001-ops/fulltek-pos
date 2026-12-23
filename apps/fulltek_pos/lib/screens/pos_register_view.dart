@@ -3848,139 +3848,251 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     final waiting = store.waitingOrders;
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Commandes en attente & Tables (${waiting.length})'),
-        content: SizedBox(
-          width: 540,
-          height: 380,
-          child: waiting.isEmpty
-              ? const Center(
-                  child: Text('Aucune commande en attente.'),
-                )
-              : ListView.separated(
-                  itemCount: waiting.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, idx) {
-                    final o = waiting[idx];
-                    final label = o.tableCode != null
-                        ? 'Table ${o.tableCode}'
-                        : '${o.serviceMode.emoji} ${o.serviceMode.label(store.lang)}';
-                    final srv = o.serverName ?? o.staffName;
-                    final tbl = o.tableId != null
-                        ? store.tables
-                            .where((t) => t.id == o.tableId)
-                            .firstOrNull
-                        : null;
-                    final since = tbl?.occupiedSince ?? o.createdAt;
-                    final hm =
-                        '${since.hour.toString().padLeft(2, '0')}:${since.minute.toString().padLeft(2, '0')}';
-                    final mins = DateTime.now().difference(since).inMinutes;
-                    final chrono = mins < 60
-                        ? '${mins < 0 ? 0 : mins}m'
-                        : '${mins ~/ 60}h ${(mins % 60).toString().padLeft(2, '0')}m';
-                    final deliverySummary = [
-                      if (o.serviceMode == ServiceMode.delivery &&
-                          o.deliveryZone != null)
-                        '📍 ${o.deliveryZone!.nameFr}',
-                      if ((o.customerName ?? '').trim().isNotEmpty)
-                        '🧑 ${o.customerName!.trim()}',
-                      if ((o.customerPhone ?? '').trim().isNotEmpty)
-                        '📞 ${o.customerPhone!.trim()}',
-                      if (o.serviceMode == ServiceMode.delivery &&
-                          (o.deliveryDriverName ?? '').trim().isNotEmpty)
-                        '🏍️ ${o.deliveryDriverName!.trim()}',
-                    ].join(' · ');
-                    final isReady = o.status == 'ready';
-                    return ListTile(
-                      leading: Icon(
-                        isReady
-                            ? Icons.check_circle_rounded
-                            : (o.serviceMode == ServiceMode.delivery
-                                ? Icons.delivery_dining_rounded
-                                : Icons.hourglass_top_rounded),
-                        color: isReady ? p.success : null,
-                      ),
-                      title: Text(
-                        '${o.ticketNumber} · $label · ${o.netTotal.toStringAsFixed(0)} MRU',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: Text(
-                        '${deliverySummary.isNotEmpty ? '$deliverySummary\n' : ''}👤 $srv · 🕒 Ouverte à $hm · ⏱ $chrono · ${o.items.length} article(s)',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Annuler la commande',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () {
-                              store.resumeWaitingOrder(o.id);
-                              Navigator.of(ctx).pop();
-                              _openAbandonOrderDialog();
-                            },
-                            icon: Icon(Icons.delete_outline_rounded,
-                                size: 19, color: p.danger),
-                          ),
-                          if (!isReady) ...[
-                            OutlinedButton(
-                              onPressed: () async {
-                                if (ctx.mounted) Navigator.of(ctx).pop();
-                                await _handleMarkOrderReady(o);
-                              },
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: p.success,
-                                side: BorderSide(color: p.success),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 6),
-                              ),
-                              child: const Text('✓ Prête',
-                                  style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800)),
-                            ),
-                            const SizedBox(width: 5),
-                          ],
-                          OutlinedButton(
-                            onPressed: () {
-                              store.resumeWaitingOrder(o.id);
-                              Navigator.of(ctx).pop();
-                            },
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 9, vertical: 6),
-                            ),
-                            child: const Text('Ouvrir',
-                                style: TextStyle(fontSize: 12)),
-                          ),
-                          const SizedBox(width: 6),
-                          FilledButton(
-                            key: Key('waiting_pay_${o.id}'),
-                            onPressed: () {
-                              store.resumeWaitingOrder(o.id);
-                              Navigator.of(ctx).pop();
-                              _openCheckout();
-                            },
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                            ),
-                            child: const Text('Encaisser',
-                                style: TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.w800)),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Fermer'),
+      builder: (ctx) {
+        final screenSize = MediaQuery.sizeOf(ctx);
+        final isNarrow = screenSize.width < 600;
+        return AlertDialog(
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: isNarrow ? 10 : 32,
+            vertical: isNarrow ? 16 : 24,
           ),
-        ],
-      ),
+          titlePadding: EdgeInsets.fromLTRB(
+            isNarrow ? 14 : 24,
+            isNarrow ? 16 : 20,
+            isNarrow ? 14 : 24,
+            8,
+          ),
+          contentPadding: EdgeInsets.fromLTRB(
+            isNarrow ? 12 : 24,
+            8,
+            isNarrow ? 12 : 24,
+            8,
+          ),
+          title: Text(
+            'Commandes en attente & Tables (${waiting.length})',
+            style: TextStyle(
+              fontSize: isNarrow ? 16 : 19,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          content: SizedBox(
+            width: isNarrow ? screenSize.width - 44 : 560,
+            height: isNarrow
+                ? (screenSize.height * 0.62).clamp(280.0, 480.0)
+                : 400,
+            child: waiting.isEmpty
+                ? const Center(
+                    child: Text('Aucune commande en attente.'),
+                  )
+                : ListView.separated(
+                    itemCount: waiting.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (_, idx) {
+                      final o = waiting[idx];
+                      final label = o.tableCode != null
+                          ? 'Table ${o.tableCode}'
+                          : '${o.serviceMode.emoji} ${o.serviceMode.label(store.lang)}';
+                      final srv = o.serverName ?? o.staffName;
+                      final tbl = o.tableId != null
+                          ? store.tables
+                              .where((t) => t.id == o.tableId)
+                              .firstOrNull
+                          : null;
+                      final since = tbl?.occupiedSince ?? o.createdAt;
+                      final hm =
+                          '${since.hour.toString().padLeft(2, '0')}:${since.minute.toString().padLeft(2, '0')}';
+                      final mins = DateTime.now().difference(since).inMinutes;
+                      final chrono = mins < 60
+                          ? '${mins < 0 ? 0 : mins}m'
+                          : '${mins ~/ 60}h ${(mins % 60).toString().padLeft(2, '0')}m';
+                      final deliverySummary = [
+                        if (o.serviceMode == ServiceMode.delivery &&
+                            o.deliveryZone != null)
+                          '📍 ${o.deliveryZone!.nameFr}',
+                        if ((o.customerName ?? '').trim().isNotEmpty)
+                          '🧑 ${o.customerName!.trim()}',
+                        if ((o.customerPhone ?? '').trim().isNotEmpty)
+                          '📞 ${o.customerPhone!.trim()}',
+                        if (o.serviceMode == ServiceMode.delivery &&
+                            (o.deliveryDriverName ?? '').trim().isNotEmpty)
+                          '🏍️ ${o.deliveryDriverName!.trim()}',
+                      ].join(' · ');
+                      final isReady = o.status == 'ready';
+                      return Container(
+                        padding: EdgeInsets.all(isNarrow ? 10 : 12),
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isReady
+                                ? p.success.withValues(alpha: 0.55)
+                                : p.border,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  isReady
+                                      ? Icons.check_circle_rounded
+                                      : (o.serviceMode == ServiceMode.delivery
+                                          ? Icons.delivery_dining_rounded
+                                          : Icons.hourglass_top_rounded),
+                                  size: 20,
+                                  color: isReady ? p.success : p.primary,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${o.ticketNumber} · $label',
+                                    style: TextStyle(
+                                      fontSize: isNarrow ? 13.5 : 14.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: p.primary.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    '${o.netTotal.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            if (deliverySummary.isNotEmpty) ...[
+                              Text(
+                                deliverySummary,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                            ],
+                            Text(
+                              '👤 $srv · 🕒 $hm · ⏱ $chrono · ${o.items.length} article(s)',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                FilledButton(
+                                  key: Key('waiting_pay_${o.id}'),
+                                  onPressed: () {
+                                    store.resumeWaitingOrder(o.id);
+                                    Navigator.of(ctx).pop();
+                                    _openCheckout();
+                                  },
+                                  style: FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 7,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  child: const Text(
+                                    'Encaisser',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () {
+                                    store.resumeWaitingOrder(o.id);
+                                    Navigator.of(ctx).pop();
+                                  },
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 7,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  child: const Text(
+                                    'Ouvrir',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                if (!isReady)
+                                  OutlinedButton(
+                                    onPressed: () async {
+                                      if (ctx.mounted) Navigator.of(ctx).pop();
+                                      await _handleMarkOrderReady(o);
+                                    },
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: p.success,
+                                      side: BorderSide(color: p.success),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 7,
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    child: const Text(
+                                      '✓ Prête',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                IconButton(
+                                  tooltip: 'Annuler la commande',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () {
+                                    store.resumeWaitingOrder(o.id);
+                                    Navigator.of(ctx).pop();
+                                    _openAbandonOrderDialog();
+                                  },
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 19,
+                                    color: p.danger,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Fermer'),
+            ),
+          ],
+        );
+      },
     );
   }
 

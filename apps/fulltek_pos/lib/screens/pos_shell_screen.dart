@@ -1505,6 +1505,514 @@ class _PosShellScreenState extends State<PosShellScreen> {
     final body = activeTab.view;
     final occupiedCount =
         store.tables.where((t) => t.status == TableStatus.occupied).length;
+    final isCompactTopBar = MediaQuery.sizeOf(context).width < 960;
+
+    final navPills = <Widget>[
+      if (!isKitchenOnly) ...[
+        if (isHotelDomain && tabs.any((t) => t.id == 'hotel_pms')) ...[
+          _topTouchNavButton(
+            key: const Key('nav_tab_hotel_pms'),
+            p: p,
+            icon: Icons.hotel_rounded,
+            label: store.lang == 'ar' ? 'إدارة الفندق PMS' : 'Hôtel PMS',
+            active: activeTab.id == 'hotel_pms',
+            onTap: () => setState(() => _activeViewId = 'hotel_pms'),
+          ),
+          if (tabs.any((t) => t.id == 'pos')) ...[
+            const SizedBox(width: 6),
+            _topTouchNavButton(
+              key: const Key('nav_tab_pos'),
+              p: p,
+              icon: Icons.room_service_rounded,
+              label: store.lang == 'ar'
+                  ? 'المطعم وخدمة الغرف'
+                  : 'Resto / Room Service',
+              active: activeTab.id == 'pos',
+              onTap: () => setState(() => _activeViewId = 'pos'),
+            ),
+          ],
+          if (tabs.any((t) => t.id == 'parking_kids')) ...[
+            const SizedBox(width: 6),
+            _topTouchNavButton(
+              key: const Key('nav_tab_parking_kids'),
+              p: p,
+              icon: Icons.local_parking_rounded,
+              label:
+                  store.lang == 'ar' ? 'الموقف والترفيه' : 'Parking & Loisirs',
+              active: activeTab.id == 'parking_kids',
+              onTap: () => setState(() => _activeViewId = 'parking_kids'),
+            ),
+          ],
+          if (tabs.any((t) => t.id == 'closing')) ...[
+            const SizedBox(width: 6),
+            _topTouchNavButton(
+              key: const Key('nav_tab_closing'),
+              p: p,
+              icon: Icons.receipt_long_rounded,
+              label: store.lang == 'ar' ? 'إغلاق Z' : 'Clôture Z',
+              active: activeTab.id == 'closing',
+              onTap: () => setState(() => _activeViewId = 'closing'),
+            ),
+          ],
+        ] else ...[
+          if (tabs.any((t) => t.id == 'pos'))
+            _topTouchNavButton(
+              key: const Key('nav_tab_pos'),
+              p: p,
+              icon: Icons.point_of_sale_rounded,
+              label: store.lang == 'ar' ? 'الكاشير' : 'Caisse',
+              active: activeTab.id == 'pos',
+              onTap: () => setState(() => _activeViewId = 'pos'),
+            ),
+          if (tabs.any((t) => t.id == 'floor')) ...[
+            const SizedBox(width: 6),
+            _topTouchNavButton(
+              key: const Key('nav_tab_floor'),
+              p: p,
+              icon: Icons.table_restaurant_rounded,
+              label: occupiedCount > 0
+                  ? '${store.lang == 'ar' ? 'الصالة' : 'Plan de salle'} ($occupiedCount)'
+                  : (store.lang == 'ar' ? 'الصالة' : 'Plan de salle'),
+              active: activeTab.id == 'floor',
+              badgeColor: occupiedCount > 0 ? p.warning : null,
+              onTap: () => setState(() => _activeViewId = 'floor'),
+            ),
+          ],
+          if (tabs.any((t) => t.id == 'kds')) ...[
+            const SizedBox(width: 6),
+            Builder(
+              builder: (_) {
+                final kdsCnt = store.visibleKdsOrCallBadgeCount;
+                final baseLabel = store.kdsScreensEnabled
+                    ? (store.lang == 'ar' ? 'المطبخ' : 'Cuisine')
+                    : (store.lang == 'ar' ? 'نداء الزبون' : 'Appel Client');
+                return _topTouchNavButton(
+                  key: const Key('nav_tab_kds'),
+                  p: p,
+                  icon: store.kdsScreensEnabled
+                      ? Icons.soup_kitchen_rounded
+                      : Icons.tv_rounded,
+                  label: kdsCnt > 0 ? '$baseLabel ($kdsCnt)' : baseLabel,
+                  active: activeTab.id == 'kds',
+                  badgeColor: kdsCnt > 0 ? p.danger : null,
+                  onTap: () => setState(() => _activeViewId = 'kds'),
+                );
+              },
+            ),
+          ],
+          if (tabs.any((t) => t.id == 'closing')) ...[
+            const SizedBox(width: 6),
+            _topTouchNavButton(
+              key: const Key('nav_tab_closing'),
+              p: p,
+              icon: Icons.receipt_long_rounded,
+              label: store.lang == 'ar' ? 'إغلاق Z' : 'Clôture Z',
+              active: activeTab.id == 'closing',
+              onTap: () => setState(() => _activeViewId = 'closing'),
+            ),
+          ],
+        ],
+      ] else
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: p.warning.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.warning),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.soup_kitchen_rounded, size: 20, color: p.warning),
+              const SizedBox(width: 8),
+              Text(
+                'ÉCRAN CUISINE (KDS) · ${store.activeKdsTickets().length} bon(s) actif(s)',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: p.warning,
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+
+    final utilityControls = <Widget>[
+      // Big Touch "Fonctions" button for Cashier / Manager / Owner
+      if (!isKitchenOnly) ...[
+        FilledButton.icon(
+          key: const Key('open_functions_hub_btn'),
+          style: FilledButton.styleFrom(
+            backgroundColor: p.surfaceAlt,
+            foregroundColor: p.textPrimary,
+            side: BorderSide(color: p.primary.withValues(alpha: 0.45)),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onPressed: () => _openFunctionsHub(tabs),
+          icon: Icon(Icons.apps_rounded, size: 19, color: p.primary),
+          label: Text(
+            store.lang == 'ar' ? 'الوظائف' : 'Fonctions',
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900),
+          ),
+        ),
+        const SizedBox(width: 5),
+        // Sélecteur Terminal Actif Resto (C1 / C2 / C3 / Tablette / Compta / Borne...)
+        Tooltip(
+          message:
+              '${store.market.activeTerminal.roleEmoji} ${store.market.activeTerminal.code} · ${store.market.activeTerminal.name} (${store.market.activeTerminal.liveStatusLabel}) — cliquer pour changer de poste',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () async {
+              final chosen =
+                  await showPosTerminalSelectorDialog(context, store);
+              if (!mounted) return;
+              if (chosen != null && chosen.autoStartEnabled) {
+                _applyRestoTerminalAutoStart(chosen);
+              } else {
+                setState(() {});
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0EA5E9).withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.6),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: store.market.activeTerminal.isOnlineNow
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFF59E0B),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    '${store.market.activeTerminal.roleEmoji} ${store.market.activeTerminal.code}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF0EA5E9),
+                    ),
+                  ),
+                  const Icon(Icons.arrow_drop_down_rounded,
+                      size: 16, color: Color(0xFF0EA5E9)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (store.canCurrent(PosPermission.accessBackOffice) ||
+            staff?.role == PosRole.owner) ...[
+          const SizedBox(width: 4),
+          IconButton.filledTonal(
+            key: const Key('shell_back_office_btn'),
+            tooltip: 'Back-Office ERP',
+            style: IconButton.styleFrom(
+              backgroundColor: const Color(0xFF7C3AED).withValues(alpha: 0.16),
+              foregroundColor: const Color(0xFF7C3AED),
+            ),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => BackOfficeScreen(
+                    store: store,
+                    operatorStaff: staff,
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.dashboard_customize_rounded, size: 19),
+          ),
+        ],
+      ],
+      const SizedBox(width: 4),
+      // Live incoming QR Orders & Waiter Calls alert pill (appears immediately when > 0)
+      if (store.incomingQrTotalCount > 0) ...[
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            IconButton(
+              key: const Key('open_qr_menu_btn'),
+              tooltip:
+                  'Menu QR · ${store.incomingQrTotalCount} nouvelle(s) demande(s)',
+              style: IconButton.styleFrom(
+                backgroundColor: p.danger.withValues(alpha: 0.18),
+                foregroundColor: p.danger,
+              ),
+              onPressed: _openQrMenuModal,
+              icon: const Icon(Icons.qr_code_2_rounded, size: 19),
+            ),
+            Positioned(
+              right: 2,
+              top: 2,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: p.danger,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${store.incomingQrTotalCount}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(width: 4),
+      ],
+      // Compact In-app Zoom menu (like browser zoom: 80% .. 130%)
+      PopupMenuButton<double>(
+        key: const Key('zoom_menu_btn'),
+        tooltip: 'Zoom interface (${(store.uiZoom * 100).round()}%)',
+        onSelected: store.setUiZoom,
+        itemBuilder: (_) => [0.80, 0.90, 1.00, 1.10, 1.20, 1.30]
+            .map(
+              (z) => PopupMenuItem<double>(
+                value: z,
+                child: Row(
+                  children: [
+                    Icon(
+                      z < 1.0
+                          ? Icons.zoom_out_rounded
+                          : (z > 1.0
+                              ? Icons.zoom_in_rounded
+                              : Icons.center_focus_strong_rounded),
+                      size: 18,
+                      color: (store.uiZoom - z).abs() < 0.01
+                          ? p.primary
+                          : p.textMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${(z * 100).round()}%${z == 1.0 ? ' (Normal)' : ''}',
+                      style: TextStyle(
+                        fontWeight: (store.uiZoom - z).abs() < 0.01
+                            ? FontWeight.w900
+                            : FontWeight.w600,
+                        color: (store.uiZoom - z).abs() < 0.01
+                            ? p.primary
+                            : p.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+            .toList(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.zoom_in_rounded,
+                  color: (store.uiZoom - 1.0).abs() > 0.01
+                      ? p.primary
+                      : p.textPrimary,
+                  size: 19),
+              Text(
+                '${(store.uiZoom * 100).round()}%',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                  color: (store.uiZoom - 1.0).abs() > 0.01
+                      ? p.primary
+                      : p.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(width: 4),
+      // Theme quick button
+      PopupMenuButton<FullTekThemeId>(
+        key: const Key('shell_theme_menu'),
+        tooltip: i18n.t('theme_label'),
+        onSelected: store.setTheme,
+        itemBuilder: (_) => store.availableThemes
+            .map(
+              (spec) => PopupMenuItem(
+                value: spec.id,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: spec.palette.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(spec.label(store.lang)),
+                  ],
+                ),
+              ),
+            )
+            .toList(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Icon(Icons.palette_rounded, color: p.primary, size: 22),
+        ),
+      ),
+      // 1-Click Écran Client (Double Affichage Arrière + QR Paiement)
+      Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: Tooltip(
+          message: store.lang == 'ar'
+              ? 'فتح شاشة الزبون الخلفية (السلة + رمز QR للدفع)'
+              : 'Ouvrir l’Écran Client arrière (2e Écran Panier + QR Paiement)',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: store.openCustomerDisplay,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.55),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.tv_rounded,
+                    color: Color(0xFF0EA5E9),
+                    size: 16,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    store.lang == 'ar' ? 'شاشة الزبون' : 'Écran Client',
+                    style: const TextStyle(
+                      color: Color(0xFF0EA5E9),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      // Optional "Réduire Full·Tek" button in top bar on desktop/POS monitors (>= 1360px)
+      if (store.showReduceFullscreenButton &&
+          MediaQuery.sizeOf(context).width >= 1360)
+        Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: OutlinedButton.icon(
+            key: const Key('reduce_fulltek_btn'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              visualDensity: VisualDensity.compact,
+              side: BorderSide(color: p.border),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () async {
+              if (isFullscreenActive()) {
+                final next = await toggleFullscreen();
+                if (mounted) setState(() => _isFullscreen = next);
+              }
+              final minimized = await store.minimizeWindowViaBridge();
+              if (!minimized && mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    duration: Duration(seconds: 3),
+                    content: Text(
+                      'Plein écran réduit. Pour descendre dans la barre des tâches en 1 clic, lancez Print Bridge ou utilisez F11 / Alt+Tab.',
+                    ),
+                  ),
+                );
+              }
+            },
+            icon: Icon(Icons.minimize_rounded, color: p.primary, size: 17),
+            label: Text(
+              store.lang == 'ar' ? 'تصغير Full·Tek' : 'Réduire Full·Tek',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: p.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      // Fullscreen quick button in top bar
+      IconButton(
+        key: const Key('fullscreen_btn'),
+        tooltip: _isFullscreen ? 'Quitter plein écran' : 'Mode plein écran',
+        visualDensity: VisualDensity.compact,
+        onPressed: () {
+          final wasFs = isFullscreenActive();
+          final fut = toggleFullscreen();
+          fut.then((next) {
+            if (!mounted) return;
+            setState(() => _isFullscreen = next);
+            if (!wasFs && !next) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    isFullscreenSupported()
+                        ? 'Touchez l’écran ou appuyez sur F11 pour activer le plein écran.'
+                        : 'Sur iPhone Safari, utilisez Partager → « Sur l’écran d’accueil » pour le plein écran.',
+                  ),
+                ),
+              );
+            }
+          });
+        },
+        icon: Icon(
+          _isFullscreen
+              ? Icons.fullscreen_exit_rounded
+              : Icons.fullscreen_rounded,
+          color: p.primary,
+          size: 24,
+        ),
+      ),
+      // 🔔 Owner / Manager Push Notifications Bell
+      OwnerNotificationBellButton(store: store, hideWhenEmpty: true),
+      // Large Touch Lock / Switch Staff button (desktop inline)
+      if (staff != null && !isCompactTopBar) ...[
+        const SizedBox(width: 4),
+        OutlinedButton.icon(
+          key: const Key('lock_pos_btn'),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onPressed: store.lockPos,
+          icon: const Icon(Icons.lock_outline_rounded, size: 17),
+          label: Text(
+            i18n.t('lock_pos'),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -1514,558 +2022,63 @@ class _PosShellScreenState extends State<PosShellScreen> {
         elevation: 0,
         toolbarHeight: 64,
         shape: Border(bottom: BorderSide(color: p.border)),
-        titleSpacing: 12,
-        title: Row(
-          children: [
-            const FullTekLogo(size: 28, variant: 'Resto', animate: false),
-            const SizedBox(width: 10),
-            // Primary touch navigation pills: spacious, finger-friendly, always visible
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    if (!isKitchenOnly) ...[
-                      if (isHotelDomain &&
-                          tabs.any((t) => t.id == 'hotel_pms')) ...[
-                        _topTouchNavButton(
-                          key: const Key('nav_tab_hotel_pms'),
-                          p: p,
-                          icon: Icons.hotel_rounded,
-                          label: store.lang == 'ar'
-                              ? 'إدارة الفندق PMS'
-                              : 'Hôtel PMS',
-                          active: activeTab.id == 'hotel_pms',
-                          onTap: () =>
-                              setState(() => _activeViewId = 'hotel_pms'),
-                        ),
-                        if (tabs.any((t) => t.id == 'pos')) ...[
-                          const SizedBox(width: 6),
-                          _topTouchNavButton(
-                            key: const Key('nav_tab_pos'),
-                            p: p,
-                            icon: Icons.room_service_rounded,
-                            label: store.lang == 'ar'
-                                ? 'المطعم وخدمة الغرف'
-                                : 'Resto / Room Service',
-                            active: activeTab.id == 'pos',
-                            onTap: () => setState(() => _activeViewId = 'pos'),
-                          ),
-                        ],
-                        if (tabs.any((t) => t.id == 'parking_kids')) ...[
-                          const SizedBox(width: 6),
-                          _topTouchNavButton(
-                            key: const Key('nav_tab_parking_kids'),
-                            p: p,
-                            icon: Icons.local_parking_rounded,
-                            label: store.lang == 'ar'
-                                ? 'الموقف والترفيه'
-                                : 'Parking & Loisirs',
-                            active: activeTab.id == 'parking_kids',
-                            onTap: () =>
-                                setState(() => _activeViewId = 'parking_kids'),
-                          ),
-                        ],
-                        if (tabs.any((t) => t.id == 'closing')) ...[
-                          const SizedBox(width: 6),
-                          _topTouchNavButton(
-                            key: const Key('nav_tab_closing'),
-                            p: p,
-                            icon: Icons.receipt_long_rounded,
-                            label: store.lang == 'ar'
-                                ? 'إغلاق Z'
-                                : 'Clôture Z',
-                            active: activeTab.id == 'closing',
-                            onTap: () =>
-                                setState(() => _activeViewId = 'closing'),
-                          ),
-                        ],
-                      ] else ...[
-                        if (tabs.any((t) => t.id == 'pos'))
-                          _topTouchNavButton(
-                            key: const Key('nav_tab_pos'),
-                            p: p,
-                            icon: Icons.point_of_sale_rounded,
-                            label: store.lang == 'ar' ? 'الكاشير' : 'Caisse',
-                            active: activeTab.id == 'pos',
-                            onTap: () => setState(() => _activeViewId = 'pos'),
-                          ),
-                        if (tabs.any((t) => t.id == 'floor')) ...[
-                          const SizedBox(width: 6),
-                          _topTouchNavButton(
-                            key: const Key('nav_tab_floor'),
-                            p: p,
-                            icon: Icons.table_restaurant_rounded,
-                            label: occupiedCount > 0
-                                ? '${store.lang == 'ar' ? 'الصالة' : 'Plan de salle'} ($occupiedCount)'
-                                : (store.lang == 'ar'
-                                    ? 'الصالة'
-                                    : 'Plan de salle'),
-                            active: activeTab.id == 'floor',
-                            badgeColor: occupiedCount > 0 ? p.warning : null,
-                            onTap: () =>
-                                setState(() => _activeViewId = 'floor'),
-                          ),
-                        ],
-                        if (tabs.any((t) => t.id == 'kds')) ...[
-                          const SizedBox(width: 6),
-                          Builder(
-                            builder: (_) {
-                              final kdsCnt = store.visibleKdsOrCallBadgeCount;
-                              final baseLabel = store.kdsScreensEnabled
-                                  ? (store.lang == 'ar' ? 'المطبخ' : 'Cuisine')
-                                  : (store.lang == 'ar'
-                                      ? 'نداء الزبون'
-                                      : 'Appel Client');
-                              return _topTouchNavButton(
-                                key: const Key('nav_tab_kds'),
-                                p: p,
-                                icon: store.kdsScreensEnabled
-                                    ? Icons.soup_kitchen_rounded
-                                    : Icons.tv_rounded,
-                                label: kdsCnt > 0
-                                    ? '$baseLabel ($kdsCnt)'
-                                    : baseLabel,
-                                active: activeTab.id == 'kds',
-                                badgeColor: kdsCnt > 0 ? p.danger : null,
-                                onTap: () =>
-                                    setState(() => _activeViewId = 'kds'),
-                              );
-                            },
-                          ),
-                        ],
-                        if (tabs.any((t) => t.id == 'closing')) ...[
-                          const SizedBox(width: 6),
-                          _topTouchNavButton(
-                            key: const Key('nav_tab_closing'),
-                            p: p,
-                            icon: Icons.receipt_long_rounded,
-                            label: store.lang == 'ar'
-                                ? 'إغلاق Z'
-                                : 'Clôture Z',
-                            active: activeTab.id == 'closing',
-                            onTap: () =>
-                                setState(() => _activeViewId = 'closing'),
-                          ),
-                        ],
-                      ],
-                    ] else
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: p.warning.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: p.warning),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.soup_kitchen_rounded,
-                                size: 20, color: p.warning),
-                            const SizedBox(width: 8),
-                            Text(
-                              'ÉCRAN CUISINE (KDS) · ${store.activeKdsTickets().length} bon(s) actif(s)',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w900,
-                                color: p.warning,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            // Big Touch "Fonctions" button for Cashier / Manager / Owner
-            if (!isKitchenOnly) ...[
-              FilledButton.icon(
-                key: const Key('open_functions_hub_btn'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.surfaceAlt,
-                  foregroundColor: p.textPrimary,
-                  side: BorderSide(color: p.primary.withValues(alpha: 0.45)),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: () => _openFunctionsHub(tabs),
-                icon: Icon(Icons.apps_rounded, size: 19, color: p.primary),
-                label: Text(
-                  store.lang == 'ar' ? 'الوظائف' : 'Fonctions',
-                  style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w900),
-                ),
-              ),
-              const SizedBox(width: 5),
-              // Sélecteur Terminal Actif Resto (C1 / C2 / C3 / Tablette / Compta / Borne...)
-              Tooltip(
-                message:
-                    '${store.market.activeTerminal.roleEmoji} ${store.market.activeTerminal.code} · ${store.market.activeTerminal.name} (${store.market.activeTerminal.liveStatusLabel}) — cliquer pour changer de poste',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () async {
-                    final chosen =
-                        await showPosTerminalSelectorDialog(context, store);
-                    if (!mounted) return;
-                    if (chosen != null && chosen.autoStartEnabled) {
-                      _applyRestoTerminalAutoStart(chosen);
-                    } else {
-                      setState(() {});
-                    }
-                  },
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.6),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: store.market.activeTerminal.isOnlineNow
-                                ? const Color(0xFF10B981)
-                                : const Color(0xFFF59E0B),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          '${store.market.activeTerminal.roleEmoji} ${store.market.activeTerminal.code}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF0EA5E9),
-                          ),
-                        ),
-                        const Icon(Icons.arrow_drop_down_rounded,
-                            size: 16, color: Color(0xFF0EA5E9)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (store.canCurrent(PosPermission.accessBackOffice) ||
-                  staff?.role == PosRole.owner) ...[
-                const SizedBox(width: 4),
-                IconButton.filledTonal(
-                  key: const Key('shell_back_office_btn'),
-                  tooltip: 'Back-Office ERP',
-                  style: IconButton.styleFrom(
-                    backgroundColor:
-                        const Color(0xFF7C3AED).withValues(alpha: 0.16),
-                    foregroundColor: const Color(0xFF7C3AED),
-                  ),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => BackOfficeScreen(
-                          store: store,
-                          operatorStaff: staff,
-                        ),
-                      ),
-                    );
-                  },
-                  icon:
-                      const Icon(Icons.dashboard_customize_rounded, size: 19),
-                ),
-              ],
-            ],
-            const SizedBox(width: 4),
-            // Live incoming QR Orders & Waiter Calls alert pill (appears immediately when > 0)
-            if (store.incomingQrTotalCount > 0) ...[
-              Stack(
-                clipBehavior: Clip.none,
+        titleSpacing: isCompactTopBar ? 8 : 12,
+        title: isCompactTopBar
+            ? Row(
                 children: [
-                  IconButton(
-                    key: const Key('open_qr_menu_btn'),
-                    tooltip:
-                        'Menu QR · ${store.incomingQrTotalCount} nouvelle(s) demande(s)',
-                    style: IconButton.styleFrom(
-                      backgroundColor: p.danger.withValues(alpha: 0.18),
-                      foregroundColor: p.danger,
-                    ),
-                    onPressed: _openQrMenuModal,
-                    icon: const Icon(Icons.qr_code_2_rounded, size: 19),
-                  ),
-                  Positioned(
-                    right: 2,
-                    top: 2,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: p.danger,
-                        borderRadius: BorderRadius.circular(10),
+                  const FullTekLogo(
+                      size: 24, variant: 'Resto', animate: false),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          ...utilityControls,
+                          const SizedBox(width: 6),
+                          ...navPills,
+                        ],
                       ),
-                      child: Text(
-                        '${store.incomingQrTotalCount}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  if (staff != null) ...[
+                    const SizedBox(width: 4),
+                    IconButton.outlined(
+                      key: const Key('lock_pos_btn'),
+                      tooltip: i18n.t('lock_pos'),
+                      visualDensity: VisualDensity.compact,
+                      style: IconButton.styleFrom(
+                        side: BorderSide(color: p.border),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
                         ),
                       ),
+                      onPressed: store.lockPos,
+                      icon: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 18,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ],
+                ],
+              )
+            : Row(
+                children: [
+                  const FullTekLogo(
+                      size: 28, variant: 'Resto', animate: false),
+                  const SizedBox(width: 10),
+                  // Primary touch navigation pills: spacious, finger-friendly, always visible
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: navPills),
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  ...utilityControls,
                 ],
               ),
-              const SizedBox(width: 4),
-            ],
-            // Compact In-app Zoom menu (like browser zoom: 80% .. 130%)
-            PopupMenuButton<double>(
-              key: const Key('zoom_menu_btn'),
-              tooltip: 'Zoom interface (${(store.uiZoom * 100).round()}%)',
-              onSelected: store.setUiZoom,
-              itemBuilder: (_) => [0.80, 0.90, 1.00, 1.10, 1.20, 1.30]
-                  .map(
-                    (z) => PopupMenuItem<double>(
-                      value: z,
-                      child: Row(
-                        children: [
-                          Icon(
-                            z < 1.0
-                                ? Icons.zoom_out_rounded
-                                : (z > 1.0
-                                    ? Icons.zoom_in_rounded
-                                    : Icons.center_focus_strong_rounded),
-                            size: 18,
-                            color: (store.uiZoom - z).abs() < 0.01
-                                ? p.primary
-                                : p.textMuted,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${(z * 100).round()}%${z == 1.0 ? ' (Normal)' : ''}',
-                            style: TextStyle(
-                              fontWeight: (store.uiZoom - z).abs() < 0.01
-                                  ? FontWeight.w900
-                                  : FontWeight.w600,
-                              color: (store.uiZoom - z).abs() < 0.01
-                                  ? p.primary
-                                  : p.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                  .toList(),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.zoom_in_rounded,
-                        color: (store.uiZoom - 1.0).abs() > 0.01
-                            ? p.primary
-                            : p.textPrimary,
-                        size: 19),
-                    Text(
-                      '${(store.uiZoom * 100).round()}%',
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w900,
-                        color: (store.uiZoom - 1.0).abs() > 0.01
-                            ? p.primary
-                            : p.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            // Theme quick button
-            PopupMenuButton<FullTekThemeId>(
-              key: const Key('shell_theme_menu'),
-              tooltip: i18n.t('theme_label'),
-              onSelected: store.setTheme,
-              itemBuilder: (_) => store.availableThemes
-                  .map(
-                    (spec) => PopupMenuItem(
-                      value: spec.id,
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: spec.palette.primary,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(spec.label(store.lang)),
-                        ],
-                      ),
-                    ),
-                  )
-                  .toList(),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Icon(Icons.palette_rounded, color: p.primary, size: 22),
-              ),
-            ),
-            // 1-Click Écran Client (Double Affichage Arrière + QR Paiement)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Tooltip(
-                message: store.lang == 'ar'
-                    ? 'فتح شاشة الزبون الخلفية (السلة + رمز QR للدفع)'
-                    : 'Ouvrir l’Écran Client arrière (2e Écran Panier + QR Paiement)',
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: store.openCustomerDisplay,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: const Color(0xFF0EA5E9).withValues(alpha: 0.55),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.tv_rounded,
-                          color: Color(0xFF0EA5E9),
-                          size: 16,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          store.lang == 'ar' ? 'شاشة الزبون' : 'Écran Client',
-                          style: const TextStyle(
-                            color: Color(0xFF0EA5E9),
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // Optional "Réduire Full·Tek" button in top bar on desktop/POS monitors (>= 1360px)
-            if (store.showReduceFullscreenButton &&
-                MediaQuery.sizeOf(context).width >= 1360)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: OutlinedButton.icon(
-                  key: const Key('reduce_fulltek_btn'),
-                  style: OutlinedButton.styleFrom(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    visualDensity: VisualDensity.compact,
-                    side: BorderSide(color: p.border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () async {
-                    if (isFullscreenActive()) {
-                      final next = await toggleFullscreen();
-                      if (mounted) setState(() => _isFullscreen = next);
-                    }
-                    final minimized = await store.minimizeWindowViaBridge();
-                    if (!minimized && mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          duration: Duration(seconds: 3),
-                          content: Text(
-                            'Plein écran réduit. Pour descendre dans la barre des tâches en 1 clic, lancez Print Bridge ou utilisez F11 / Alt+Tab.',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  icon: Icon(Icons.minimize_rounded, color: p.primary, size: 17),
-                  label: Text(
-                    store.lang == 'ar'
-                        ? 'تصغير Full·Tek'
-                        : 'Réduire Full·Tek',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                ),
-              ),
-            // Fullscreen quick button in top bar
-            IconButton(
-              key: const Key('fullscreen_btn'),
-              tooltip: _isFullscreen ? 'Quitter plein écran' : 'Mode plein écran',
-              visualDensity: VisualDensity.compact,
-              onPressed: () {
-                final wasFs = isFullscreenActive();
-                final fut = toggleFullscreen();
-                fut.then((next) {
-                  if (!mounted) return;
-                  setState(() => _isFullscreen = next);
-                  if (!wasFs && !next) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          isFullscreenSupported()
-                              ? 'Touchez l’écran ou appuyez sur F11 pour activer le plein écran.'
-                              : 'Sur iPhone Safari, utilisez Partager → « Sur l’écran d’accueil » pour le plein écran.',
-                        ),
-                      ),
-                    );
-                  }
-                });
-              },
-              icon: Icon(
-                _isFullscreen
-                    ? Icons.fullscreen_exit_rounded
-                    : Icons.fullscreen_rounded,
-                color: p.primary,
-                size: 24,
-              ),
-            ),
-            // 🔔 Owner / Manager Push Notifications Bell
-            OwnerNotificationBellButton(store: store, hideWhenEmpty: true),
-            // Large Touch Lock / Switch Staff button
-            if (staff != null) ...[
-              const SizedBox(width: 4),
-              OutlinedButton.icon(
-                key: const Key('lock_pos_btn'),
-                style: OutlinedButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: store.lockPos,
-                icon: const Icon(Icons.lock_outline_rounded, size: 17),
-                label: Text(
-                  i18n.t('lock_pos'),
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w800),
-                ),
-              ),
-            ],
-          ],
-        ),
       ),
       body: Column(
         children: [
