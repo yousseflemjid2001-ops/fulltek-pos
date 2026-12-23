@@ -521,72 +521,107 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
           );
         }
 
+        final isNarrow = MediaQuery.of(ctx).size.width < 600;
         return AlertDialog(
           backgroundColor: p.surface,
-          titlePadding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
-          contentPadding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
-          title: Row(
+          insetPadding: EdgeInsets.symmetric(
+            horizontal: isNarrow ? 10 : 32,
+            vertical: isNarrow ? 12 : 24,
+          ),
+          titlePadding: EdgeInsets.fromLTRB(
+            isNarrow ? 12 : 18,
+            isNarrow ? 12 : 16,
+            isNarrow ? 12 : 18,
+            8,
+          ),
+          contentPadding: EdgeInsets.fromLTRB(
+            isNarrow ? 12 : 18,
+            6,
+            isNarrow ? 12 : 18,
+            8,
+          ),
+          title: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.hub_rounded,
-                    color: Color(0xFF0EA5E9), size: 22),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Parc Postes, Bornes, Tablettes & Réseau',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    Text(
-                      'Caisses, Tablettes Encaissement, Bornes, Afficheurs Prix, Back-Office & Compta',
-                      style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    child: const Icon(Icons.hub_rounded,
+                        color: Color(0xFF0EA5E9), size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: isNarrow ? 235 : 420,
                     ),
-                  ],
-                ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Parc Postes, Bornes & Tablettes',
+                          style: TextStyle(
+                            fontSize: isNarrow ? 14.5 : 16,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          'Caisses, Tablettes, Bornes & Réseau',
+                          style: TextStyle(fontSize: 11, color: p.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              if (isAdminOrManager && !hasAllRecommendedRoles)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      mkt.ensureRecommendedPostTypes();
-                      setDlg(() {});
-                    },
-                    icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
-                    label: const Text('+ Postes Types',
-                        style: TextStyle(fontSize: 11.5)),
-                  ),
-                ),
-              if (isAdminOrManager)
-                FilledButton.tonalIcon(
-                  onPressed: () => setDlg(() {
-                    if (showForm) {
-                      showForm = false;
-                      editingId = null;
-                    } else {
-                      startNewForm();
-                    }
-                  }),
-                  icon: Icon(
-                    showForm ? Icons.close_rounded : Icons.add_rounded,
-                    size: 16,
-                  ),
-                  label: Text(showForm ? 'Fermer' : '+ Poste'),
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isAdminOrManager && !hasAllRecommendedRoles)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          mkt.ensureRecommendedPostTypes();
+                          setDlg(() {});
+                        },
+                        icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
+                        label: const Text('+ Postes Types',
+                            style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ),
+                  if (isAdminOrManager)
+                    FilledButton.tonalIcon(
+                      onPressed: () => setDlg(() {
+                        if (showForm) {
+                          showForm = false;
+                          editingId = null;
+                        } else {
+                          startNewForm();
+                        }
+                      }),
+                      icon: Icon(
+                        showForm ? Icons.close_rounded : Icons.add_rounded,
+                        size: 16,
+                      ),
+                      label: Text(showForm ? 'Fermer' : '+ Poste'),
+                    ),
+                ],
+              ),
             ],
           ),
           content: SizedBox(
-            width: 720,
+            width: isNarrow ? MediaQuery.of(ctx).size.width - 36 : 720,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1062,9 +1097,8 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
                           width: isSelected ? 2 : 1,
                         ),
                       ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 4),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
                         onTap: !t.active
                             ? null
                             : () {
@@ -1085,203 +1119,258 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
                                 chosenTerminal = mkt.activeTerminal;
                                 Navigator.of(ctx).pop();
                               },
-                        leading: Container(
-                          width: 56,
-                          height: 44,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: !t.active
-                                ? p.textMuted.withValues(alpha: 0.25)
-                                : (occupiedByOther
-                                    ? const Color(0xFFDC2626)
-                                    : (isSelected
-                                        ? rColor
-                                        : rColor.withValues(alpha: 0.16))),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
                           child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                t.roleEmoji,
-                                style: const TextStyle(fontSize: 13),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    width: 54,
+                                    height: 44,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: !t.active
+                                          ? p.textMuted.withValues(alpha: 0.25)
+                                          : (occupiedByOther
+                                              ? const Color(0xFFDC2626)
+                                              : (isSelected
+                                                  ? rColor
+                                                  : rColor.withValues(
+                                                      alpha: 0.16))),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          t.roleEmoji,
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                        Text(
+                                          t.code,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 12.5,
+                                            color: (isSelected ||
+                                                    occupiedByOther)
+                                                ? Colors.white
+                                                : rColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          t.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 13.5,
+                                            color: !t.active
+                                                ? p.textMuted
+                                                : p.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: rColor.withValues(
+                                                    alpha: 0.14),
+                                                borderRadius:
+                                                    BorderRadius.circular(99),
+                                              ),
+                                              child: Text(
+                                                t.roleShortLabel,
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: rColor,
+                                                ),
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 7,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: p.surface
+                                                    .withValues(alpha: 0.8),
+                                                borderRadius:
+                                                    BorderRadius.circular(99),
+                                                border:
+                                                    Border.all(color: p.border),
+                                              ),
+                                              child: Text(
+                                                t.liveStatusLabel,
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: p.textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            Builder(builder: (_) {
+                                              final dep = DepotPosLinkService
+                                                  .linkedDepotForTerminal(
+                                                store.tenantCode,
+                                                t.code,
+                                                isMarket: isMarketTenant,
+                                              );
+                                              return Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF059669)
+                                                      .withValues(alpha: 0.14),
+                                                  borderRadius:
+                                                      BorderRadius.circular(99),
+                                                  border: Border.all(
+                                                    color:
+                                                        const Color(0xFF059669)
+                                                            .withValues(
+                                                                alpha: 0.45),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  '${dep.iconEmoji} ${dep.name}',
+                                                  style: const TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xFF10B981),
+                                                  ),
+                                                ),
+                                              );
+                                            }),
+                                            if (occupiedByOther)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFDC2626)
+                                                      .withValues(alpha: 0.16),
+                                                  borderRadius:
+                                                      BorderRadius.circular(99),
+                                                ),
+                                                child: Text(
+                                                  '🔒 ${t.activeStaffName}',
+                                                  style: const TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Color(0xFFDC2626),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (isSelected && !occupiedByOther)
+                                    const Padding(
+                                      padding: EdgeInsets.only(left: 6),
+                                      child: Icon(Icons.check_circle_rounded,
+                                          color: Color(0xFF10B981), size: 22),
+                                    ),
+                                ],
                               ),
-                              Text(
-                                t.code,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 12.5,
-                                  color: (isSelected || occupiedByOther)
-                                      ? Colors.white
-                                      : rColor,
-                                ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${t.location} · ${t.networkModeLabel} (${t.ipOrHost})'
+                                      '${t.autoStartEnabled ? ' · ⚡ Auto: ${t.autoStartLabel}' : ''}'
+                                      '${t.role == 'TABLET_POS' && t.allowSimultaneousCheckout ? ' · 💳 Encaissement simultané' : ''}'
+                                      '${t.activeStaffName.isNotEmpty && !occupiedByOther ? ' · Opérateur: ${t.activeStaffName}' : ''}',
+                                      style: TextStyle(
+                                          fontSize: 11, color: p.textMuted),
+                                    ),
+                                  ),
+                                  if (occupiedByOther && isAdminOrManager)
+                                    TextButton(
+                                      onPressed: () {
+                                        mkt.releaseTerminal(t.id);
+                                        setDlg(() => lockErr = null);
+                                      },
+                                      child: const Text('Libérer',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: Color(0xFFDC2626),
+                                              fontWeight: FontWeight.w800)),
+                                    ),
+                                  if (isAdminOrManager)
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: 'Configurer ce poste',
+                                      icon: Icon(Icons.edit_outlined,
+                                          size: 17, color: p.textMuted),
+                                      onPressed: () =>
+                                          setDlg(() => startEditForm(t)),
+                                    ),
+                                  if (isAdminOrManager && !isSelected)
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: t.active
+                                          ? 'Désactiver ce poste'
+                                          : 'Réactiver ce poste',
+                                      icon: Icon(
+                                        t.active
+                                            ? Icons.power_settings_new_rounded
+                                            : Icons.play_circle_outline_rounded,
+                                        size: 18,
+                                        color: t.active
+                                            ? const Color(0xFFF59E0B)
+                                            : const Color(0xFF10B981),
+                                      ),
+                                      onPressed: () {
+                                        mkt.toggleTerminalActive(
+                                            t.id, !t.active);
+                                        setDlg(() {});
+                                      },
+                                    ),
+                                  if (isAdminOrManager &&
+                                      allTerms.length > 1 &&
+                                      !isSelected &&
+                                      !occupiedByOther)
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: 'Supprimer ce poste',
+                                      icon: Icon(Icons.delete_outline_rounded,
+                                          size: 17, color: p.textMuted),
+                                      onPressed: () {
+                                        mkt.deleteTerminal(t.id);
+                                        setDlg(() {});
+                                      },
+                                    ),
+                                ],
                               ),
                             ],
                           ),
-                        ),
-                        title: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              t.name,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 13.5,
-                                color: !t.active ? p.textMuted : p.textPrimary,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: rColor.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(99),
-                              ),
-                              child: Text(
-                                t.roleShortLabel,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: rColor,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: p.surface.withValues(alpha: 0.8),
-                                borderRadius: BorderRadius.circular(99),
-                                border: Border.all(color: p.border),
-                              ),
-                              child: Text(
-                                t.liveStatusLabel,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                            ),
-                            Builder(builder: (_) {
-                              final dep =
-                                  DepotPosLinkService.linkedDepotForTerminal(
-                                store.tenantCode,
-                                t.code,
-                                isMarket: isMarketTenant,
-                              );
-                              return Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF059669)
-                                      .withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(99),
-                                  border: Border.all(
-                                    color: const Color(0xFF059669)
-                                        .withValues(alpha: 0.45),
-                                  ),
-                                ),
-                                child: Text(
-                                  '${dep.iconEmoji} ${dep.name}',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF10B981),
-                                  ),
-                                ),
-                              );
-                            }),
-                            if (occupiedByOther)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFDC2626)
-                                      .withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                                child: Text(
-                                  '🔒 ${t.activeStaffName}',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFFDC2626),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: Text(
-                            '${t.location} · ${t.networkModeLabel} (${t.ipOrHost})'
-                            '${t.autoStartEnabled ? ' · ⚡ Auto: ${t.autoStartLabel}' : ''}'
-                            '${t.role == 'TABLET_POS' && t.allowSimultaneousCheckout ? ' · 💳 Encaissement simultané' : ''}'
-                            '${t.activeStaffName.isNotEmpty && !occupiedByOther ? ' · Opérateur: ${t.activeStaffName}' : ''}',
-                            style: TextStyle(fontSize: 11, color: p.textMuted),
-                          ),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (occupiedByOther && isAdminOrManager)
-                              TextButton(
-                                onPressed: () {
-                                  mkt.releaseTerminal(t.id);
-                                  setDlg(() => lockErr = null);
-                                },
-                                child: const Text('Libérer',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFFDC2626),
-                                        fontWeight: FontWeight.w800)),
-                              ),
-                            if (isAdminOrManager)
-                              IconButton(
-                                tooltip: 'Configurer ce poste',
-                                icon: Icon(Icons.edit_outlined,
-                                    size: 17, color: p.textMuted),
-                                onPressed: () => setDlg(() => startEditForm(t)),
-                              ),
-                            if (isAdminOrManager && !isSelected)
-                              IconButton(
-                                tooltip: t.active
-                                    ? 'Désactiver ce poste'
-                                    : 'Réactiver ce poste',
-                                icon: Icon(
-                                  t.active
-                                      ? Icons.power_settings_new_rounded
-                                      : Icons.play_circle_outline_rounded,
-                                  size: 18,
-                                  color: t.active
-                                      ? const Color(0xFFF59E0B)
-                                      : const Color(0xFF10B981),
-                                ),
-                                onPressed: () {
-                                  mkt.toggleTerminalActive(t.id, !t.active);
-                                  setDlg(() {});
-                                },
-                              ),
-                            if (isSelected && !occupiedByOther)
-                              const Icon(Icons.check_circle_rounded,
-                                  color: Color(0xFF10B981), size: 22),
-                            if (isAdminOrManager &&
-                                allTerms.length > 1 &&
-                                !isSelected &&
-                                !occupiedByOther)
-                              IconButton(
-                                tooltip: 'Supprimer ce poste',
-                                icon: Icon(Icons.delete_outline_rounded,
-                                    size: 17, color: p.textMuted),
-                                onPressed: () {
-                                  mkt.deleteTerminal(t.id);
-                                  setDlg(() {});
-                                },
-                              ),
-                          ],
                         ),
                       ),
                     );
