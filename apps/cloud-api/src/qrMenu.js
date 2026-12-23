@@ -881,7 +881,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
     <div class="footer-brand">Propulsé par <b>Full·Tek Resto</b> · Menu QR & Commande Directe</div>
   </div>
 
-  <button id="aiFabBtn" onclick="openAiModal()" style="position:fixed;right:16px;bottom:84px;z-index:55;display:flex;align-items:center;gap:8px;padding:11px 16px;border-radius:999px;border:1.5px solid rgba(212,175,55,.65);background:linear-gradient(135deg,#091326,#102a4c);color:#f8fafc;font-weight:800;font-size:13px;box-shadow:0 12px 28px rgba(0,0,0,.38);cursor:pointer;">
+  <button id="aiFabBtn" class="hidden" onclick="openAiModal()" style="display:none;position:fixed;right:16px;bottom:84px;z-index:55;align-items:center;gap:8px;padding:11px 16px;border-radius:999px;border:1.5px solid rgba(212,175,55,.65);background:linear-gradient(135deg,#091326,#102a4c);color:#f8fafc;font-weight:800;font-size:13px;box-shadow:0 12px 28px rgba(0,0,0,.38);cursor:pointer;">
     <span style="width:24px;height:24px;border-radius:50%;background:rgba(212,175,55,.22);color:#d4af37;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:12px;">AI</span>
     <span id="aiFabLabel">Commander par IA</span>
   </button>
