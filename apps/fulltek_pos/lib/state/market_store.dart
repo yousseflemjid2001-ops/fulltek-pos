@@ -325,78 +325,82 @@ class MarketStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get _isDemoTenant {
+    final k = _tenantKey.trim().toUpperCase();
+    return k.isEmpty || k == 'DEFAULT' || k == 'DEMO' || k == 'FT-2088';
+  }
+
   void _seedDefaults() {
     terminals
       ..clear()
       ..addAll(defaultMarketTerminals());
-    taxonomy
-      ..clear()
-      ..addAll(defaultMarketTaxonomy());
-    brands
-      ..clear()
-      ..addAll(defaultMarketBrands());
-    articles
-      ..clear()
-      ..addAll(defaultMarketArticles());
-    final now = DateTime.now();
-    lots
-      ..clear()
-      ..addAll([
-        MarketStockLot(
-          id: 'lot-init-lait-1',
-          articleId: 'mkt-002',
-          lotNumber: 'LOT-TL-26A',
-          expiryDate: now.add(const Duration(days: 6)),
-          initialQtyBase: 24,
-          remainingQtyBase: 24,
-          unitCostHtMru: 45,
-          receivedAt: now.subtract(const Duration(days: 10)),
-          supplierName: 'Top Lait Distribution',
-          receiptRef: 'BR-INIT',
-        ),
-        MarketStockLot(
-          id: 'lot-init-lait-2',
-          articleId: 'mkt-002',
-          lotNumber: 'LOT-TL-26B',
-          expiryDate: now.add(const Duration(days: 45)),
-          initialQtyBase: 24,
-          remainingQtyBase: 24,
-          unitCostHtMru: 45,
-          receivedAt: now.subtract(const Duration(days: 2)),
-          supplierName: 'Top Lait Distribution',
-          receiptRef: 'BR-INIT',
-        ),
-        MarketStockLot(
-          id: 'lot-init-pommes-1',
-          articleId: 'mkt-004',
-          lotNumber: 'LOT-FR-04',
-          expiryDate: now.add(const Duration(days: 3)),
-          initialQtyBase: 28,
-          remainingQtyBase: 28,
-          unitCostHtMru: 110,
-          receivedAt: now.subtract(const Duration(days: 1)),
-          supplierName: 'Marché Central Nouakchott',
-          receiptRef: 'BR-INIT',
-        ),
-      ]);
+    taxonomy.clear();
+    brands.clear();
+    articles.clear();
+    lots.clear();
     movements.clear();
     receipts.clear();
     saleRecords.clear();
-    promotions
-      ..clear()
-      ..addAll([
-        const MarketPromotion(
-          id: 'promo-init-2plus1',
-          name: 'Offre 2+1 Eau Minérale Tijirit 1.5L',
-          type: 'BUY_X_GET_Y',
-          targetScope: 'ARTICLE',
-          targetId: 'mkt-001',
-          buyQty: 2,
-          freeQty: 1,
-          active: true,
-        ),
-      ]);
+    promotions.clear();
     inventorySessions.clear();
+
+    // Only populate demo catalog/families in Demo/Test mode; all new client bases start 100% empty!
+    if (!_isDemoTenant) return;
+
+    taxonomy.addAll(defaultMarketTaxonomy());
+    brands.addAll(defaultMarketBrands());
+    articles.addAll(defaultMarketArticles());
+    final now = DateTime.now();
+    lots.addAll([
+      MarketStockLot(
+        id: 'lot-init-lait-1',
+        articleId: 'mkt-002',
+        lotNumber: 'LOT-TL-26A',
+        expiryDate: now.add(const Duration(days: 6)),
+        initialQtyBase: 24,
+        remainingQtyBase: 24,
+        unitCostHtMru: 45,
+        receivedAt: now.subtract(const Duration(days: 10)),
+        supplierName: 'Top Lait Distribution',
+        receiptRef: 'BR-INIT',
+      ),
+      MarketStockLot(
+        id: 'lot-init-lait-2',
+        articleId: 'mkt-002',
+        lotNumber: 'LOT-TL-26B',
+        expiryDate: now.add(const Duration(days: 45)),
+        initialQtyBase: 24,
+        remainingQtyBase: 24,
+        unitCostHtMru: 45,
+        receivedAt: now.subtract(const Duration(days: 2)),
+        supplierName: 'Top Lait Distribution',
+        receiptRef: 'BR-INIT',
+      ),
+      MarketStockLot(
+        id: 'lot-init-pommes-1',
+        articleId: 'mkt-004',
+        lotNumber: 'LOT-FR-04',
+        expiryDate: now.add(const Duration(days: 3)),
+        initialQtyBase: 28,
+        remainingQtyBase: 28,
+        unitCostHtMru: 110,
+        receivedAt: now.subtract(const Duration(days: 1)),
+        supplierName: 'Marché Central Nouakchott',
+        receiptRef: 'BR-INIT',
+      ),
+    ]);
+    promotions.addAll([
+      const MarketPromotion(
+        id: 'promo-init-2plus1',
+        name: 'Offre 2+1 Eau Minérale Tijirit 1.5L',
+        type: 'BUY_X_GET_Y',
+        targetScope: 'ARTICLE',
+        targetId: 'mkt-001',
+        buyQty: 2,
+        freeQty: 1,
+        active: true,
+      ),
+    ]);
   }
 
   void _applyJsonMap(Map m) {

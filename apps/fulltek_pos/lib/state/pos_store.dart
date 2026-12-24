@@ -2350,8 +2350,25 @@ class PosStore extends ChangeNotifier {
     _activeOrderId = null;
     _currentStaff = null;
     _trainingMode = false;
+    categories = [];
+    menuItems = [];
+    ingredients = [];
+    recipesBom = [];
     reservations = [];
     karniCustomers = [];
+    restoSuppliers = [];
+    restoPurchases = [];
+    restoExpenses = [];
+    restoInvoices = [];
+    thirdPartySettlements.clear();
+    treasuryMovements.clear();
+    payrollEmployees.clear();
+    payrollTransactions.clear();
+    deliveryDrivers.clear();
+    capitalSocialMru = 0;
+    capitalSocialUpdatedAt = null;
+    fixedAssets.clear();
+    customAssetCategories.clear();
     tables = tables
         .map((t) => DiningTable(
               id: t.id,
@@ -3046,6 +3063,8 @@ class PosStore extends ChangeNotifier {
       }
       if (parsed.categories.isNotEmpty) {
         categories = List<MenuCategory>.from(parsed.categories);
+      } else if (tenantCode != 'FT-1041') {
+        categories = [];
       }
       if (parsed.menuItems.isNotEmpty) {
         menuItems = List<MenuItem>.from(parsed.menuItems);
@@ -9589,7 +9608,9 @@ class PosStore extends ChangeNotifier {
       ..clear()
       ..addAll(customCategories.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet());
     _persistErpFinancialLocalOnly();
+    _erpFinancialDirty = true;
     _scheduleErpFinancialCloudSync();
+    Future.microtask(_syncErpFinancialStateToCloud);
     notifyListeners();
   }
 
@@ -9597,7 +9618,9 @@ class PosStore extends ChangeNotifier {
     waiterOrdersRequireCashierApproval = enabled;
     waiterApprovalUpdatedAt = DateTime.now().toIso8601String();
     _persistErpFinancialLocalOnly();
+    _erpFinancialDirty = true;
     _scheduleErpFinancialCloudSync();
+    Future.microtask(_syncErpFinancialStateToCloud);
     notifyListeners();
   }
 
