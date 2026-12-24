@@ -2338,7 +2338,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                   Padding(
                                     padding: const EdgeInsets.only(top: 3),
                                     child: Text(
-                                      'Matières reçues : ${pur.items.map((l) => '${l.name} (${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(0)})').join(', ')}',
+                                      'Matières reçues : ${pur.items.map((l) => '${l.name} (${l.qty} ${l.unit} × ${_fmtPrice(l.unitCostMru)})').join(', ')}',
                                       style: TextStyle(
                                           fontSize: 11.5,
                                           color: p.accent,
@@ -2564,6 +2564,12 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     );
   }
 
+  String _fmtPrice(double v) {
+    if ((v - v.roundToDouble()).abs() < 0.0001) return v.toStringAsFixed(0);
+    final s = v.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '');
+    return s.endsWith('.') ? s.substring(0, s.length - 1) : s;
+  }
+
   void _showA4PurchasePreview(PosStore store, RestoPurchase pur) {
     final words = restoAmountToFrenchWords(pur.totalTtcMru);
     String supPhone = '';
@@ -2593,7 +2599,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;">${esc.convert(l.name)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(l.qty == l.qty.roundToDouble() ? 0 : 2)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${esc.convert(l.unit)}</td>'
-                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${l.unitCostMru.toStringAsFixed(0)}</td>'
+                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${_fmtPrice(l.unitCostMru)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${lineTotal.toStringAsFixed(0)} MRU</td>'
                   '</tr>';
             }).join('');
@@ -2696,7 +2702,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
         sb.writeln('Articles reçus :');
         for (final l in pur.items) {
           sb.writeln(
-              '  · ${l.name} : ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(0)} = ${(l.qty * l.unitCostMru).toStringAsFixed(0)} MRU');
+              '  · ${l.name} : ${l.qty} ${l.unit} × ${_fmtPrice(l.unitCostMru)} = ${(l.qty * l.unitCostMru).toStringAsFixed(0)} MRU');
         }
       }
       return sb.toString();
@@ -2812,7 +2818,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                   l.qty == l.qty.roundToDouble() ? 0 : 2))),
                               DataCell(Text(l.unit)),
                               DataCell(Text(
-                                  '${l.unitCostMru.toStringAsFixed(0)} MRU')),
+                                  '${_fmtPrice(l.unitCostMru)} MRU')),
                               DataCell(Text(
                                 '${(l.qty * l.unitCostMru).toStringAsFixed(0)} MRU',
                                 style: const TextStyle(
@@ -9095,7 +9101,7 @@ Client     : ${inv.clientName} ${inv.clientPhone.isNotEmpty ? '(${inv.clientPhon
 ${inv.clientNif.isNotEmpty ? 'NIF Client : ${inv.clientNif}\n' : ''}----------------------------------------------------------
 DÉSIGNATION                          QTÉ    P.U      TOTAL
 ----------------------------------------------------------
-${inv.items.isNotEmpty ? inv.items.map((l) => '${l.label.padRight(34)} ${l.qty.toStringAsFixed(0).padLeft(4)}  ${l.unitPriceMru.toStringAsFixed(0).padLeft(6)}  ${l.lineTotalMru.toStringAsFixed(0).padLeft(8)} MRU').join('\n') : '${(inv.notes.isNotEmpty ? inv.notes : 'Prestation Restauration / Traiteur').padRight(34)}    1  ${inv.totalTtcMru.toStringAsFixed(0).padLeft(6)}  ${inv.totalTtcMru.toStringAsFixed(0).padLeft(8)} MRU'}
+${inv.items.isNotEmpty ? inv.items.map((l) => '${l.label.padRight(34)} ${l.qty.toStringAsFixed(0).padLeft(4)}  ${_fmtPrice(l.unitPriceMru).padLeft(6)}  ${l.lineTotalMru.toStringAsFixed(0).padLeft(8)} MRU').join('\n') : '${(inv.notes.isNotEmpty ? inv.notes : 'Prestation Restauration / Traiteur').padRight(34)}    1  ${inv.totalTtcMru.toStringAsFixed(0).padLeft(6)}  ${inv.totalTtcMru.toStringAsFixed(0).padLeft(8)} MRU'}
 ----------------------------------------------------------
 Total Hors Taxes (HT) : ${inv.subtotalHtMru.toStringAsFixed(0)} MRU
 TVA Mauritanie (16 %) : ${inv.tvaMru.toStringAsFixed(0)} MRU
@@ -9132,7 +9138,7 @@ $words.
           .map((l) => '<tr>'
               '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">${l.label}</td>'
               '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(0)}</td>'
-              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${l.unitPriceMru.toStringAsFixed(0)} MRU</td>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${_fmtPrice(l.unitPriceMru)} MRU</td>'
               '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${l.lineTotalMru.toStringAsFixed(0)} MRU</td>'
               '</tr>')
           .join('');
@@ -9264,7 +9270,7 @@ $words.
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w700, fontSize: 12.5)),
                           ),
-                          Text('${l.unitPriceMru.toStringAsFixed(0)} MRU  →  ',
+                          Text('${_fmtPrice(l.unitPriceMru)} MRU  →  ',
                               style: const TextStyle(fontSize: 11.5)),
                           Text('${l.lineTotalMru.toStringAsFixed(0)} MRU',
                               style: const TextStyle(
@@ -13053,7 +13059,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                   text: l.qty.toStringAsFixed(
                                       l.qty == l.qty.roundToDouble() ? 0 : 2));
                               final pCtrl = TextEditingController(
-                                  text: l.unitPriceMru.toStringAsFixed(0));
+                                  text: _fmtPrice(l.unitPriceMru));
                               final updated =
                                   await showDialog<RestoInvoiceLine>(
                                 context: ctx,
