@@ -1817,7 +1817,11 @@ class PosStore extends ChangeNotifier {
 
   // --- Restaurant account session (SaaS tenant login from landing page) ---
   bool accountLoggedIn = false;
-  String tenantName = 'Restaurant Oasis · Tevragh-Zeina';
+  String tenantName = Uri.base.host.toLowerCase().contains('market.')
+      ? 'Full·Tek Market'
+      : (Uri.base.host.toLowerCase().contains('hotel.')
+          ? 'Full·Tek Hotel'
+          : 'Full·Tek Resto');
   String tenantCode = 'DEMO';
   String tenantModule = 'resto';
   String storeNameAr = '';
@@ -3612,7 +3616,15 @@ class PosStore extends ChangeNotifier {
     String footer = '',
   }) async {
     final cleanName = name.trim();
-    if (cleanName.isEmpty) return 'Nom du restaurant requis.';
+    if (cleanName.isEmpty) {
+      final isMkt = tenantModule == 'market' ||
+          Uri.base.host.toLowerCase().contains('market.');
+      final isHtl = tenantModule == 'hotel' ||
+          Uri.base.host.toLowerCase().contains('hotel.');
+      return isMkt
+          ? 'Nom du magasin requis.'
+          : (isHtl ? 'Nom de l\'hôtel requis.' : 'Nom du restaurant requis.');
+    }
     tenantName = cleanName;
     storeNameAr = nameAr.trim();
     storeAddress = address.trim();

@@ -3161,8 +3161,15 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
           ? customSupNameCtrl.text.trim()
           : 'Fournisseur';
       final sb = StringBuffer();
+      final bizLabel = (store.tenantModule == 'market' ||
+              Uri.base.host.toLowerCase().contains('market.'))
+          ? 'Magasin'
+          : ((store.tenantModule == 'hotel' ||
+                  Uri.base.host.toLowerCase().contains('hotel.'))
+              ? 'Hôtel'
+              : 'Restaurant');
       sb.writeln('📋 *BON DE COMMANDE $poNumber*');
-      sb.writeln('Restaurant : ${store.tenantName}');
+      sb.writeln('$bizLabel : ${store.tenantName}');
       if (store.storePhone.isNotEmpty) sb.writeln('Tél : ${store.storePhone}');
       sb.writeln('Fournisseur : $supName');
       sb.writeln('Date : ${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}');
@@ -3227,7 +3234,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
 </table>
 ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert(noteCtrl.text.trim())}</p>' : ''}
 <div style="margin-top:28px;display:flex;justify-content:space-between;">
-  <div>Signature Restaurant<br/><br/>___________________</div>
+  <div>Signature ${(store.tenantModule == 'market' || Uri.base.host.toLowerCase().contains('market.')) ? 'Magasin' : ((store.tenantModule == 'hotel' || Uri.base.host.toLowerCase().contains('hotel.')) ? 'Hôtel' : 'Restaurant')}<br/><br/>___________________</div>
   <div>Cachet & Accord Fournisseur<br/><br/>___________________</div>
 </div>
 ''';
@@ -8631,138 +8638,10 @@ ${store.tenantName}
   }
 
   Widget _buildFiscalIdentityForm(PosStore store, PosPalette p) {
-    final nameCtrl = TextEditingController(text: store.tenantName);
-    final arCtrl = TextEditingController(text: store.storeNameAr);
-    final addrCtrl = TextEditingController(text: store.storeAddress);
-    final phoneCtrl = TextEditingController(text: store.storePhone);
-    final nifCtrl = TextEditingController(text: store.storeNif);
-    final rcCtrl = TextEditingController(text: store.storeRc);
-    final footerCtrl = TextEditingController(text: store.receiptFooter);
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: p.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Coordonnées Légales & En-tête Factures A4 / Tickets 80mm',
-                style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    color: p.textPrimary),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: nameCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Nom du Restaurant (FR)'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: arCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Nom du Restaurant (AR)'),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: nifCtrl,
-                      decoration: const InputDecoration(
-                          labelText: 'Numéro NIF (DGI Mauritanie)'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: rcCtrl,
-                      decoration: const InputDecoration(
-                          labelText: 'Registre de Commerce (RC)'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: phoneCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'Téléphone'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: addrCtrl,
-                      decoration: const InputDecoration(
-                          labelText: 'Adresse / Quartier'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: footerCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Message pied de ticket 80mm & Facture A4'),
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: store.allowModifyValidatedInvoices,
-                onChanged: (v) {
-                  store.setAllowModifyValidatedInvoices(v);
-                  setState(() {});
-                },
-                title: const Text(
-                  '🔓 Autoriser la suppression de factures validées (Mode Souple)',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-                ),
-                subtitle: Text(
-                  store.allowModifyValidatedInvoices
-                      ? 'Activé : suppression directe autorisée sur factures validées.'
-                      : 'Désactivé (Recommandé · Conformité Fiscale) : les factures validées ne se suppriment pas, utilisez Facture d\'Avoir (AVO-xxx).',
-                  style: TextStyle(fontSize: 11.5, color: p.textMuted),
-                ),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton.icon(
-                onPressed: () async {
-                  final err = await store.updateRestaurantInfo(
-                    name: nameCtrl.text,
-                    nameAr: arCtrl.text,
-                    address: addrCtrl.text,
-                    phone: phoneCtrl.text,
-                    nif: nifCtrl.text,
-                    rc: rcCtrl.text,
-                    footer: footerCtrl.text,
-                  );
-                  if (err != null) {
-                    _toast(err, isError: true);
-                  } else {
-                    _toast(
-                        'Identité fiscale enregistrée sur le serveur !');
-                  }
-                },
-                icon: const Icon(Icons.save_rounded),
-                label: const Text('Enregistrer l\'Identité Fiscale'),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return _FiscalIdentityFormCard(
+      store: store,
+      palette: p,
+      onToast: _toast,
     );
   }
 
@@ -13800,6 +13679,204 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
               style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w900, color: accent)),
         ],
+      ),
+    );
+  }
+}
+
+class _FiscalIdentityFormCard extends StatefulWidget {
+  final PosStore store;
+  final PosPalette palette;
+  final void Function(String msg, {bool isError}) onToast;
+
+  const _FiscalIdentityFormCard({
+    required this.store,
+    required this.palette,
+    required this.onToast,
+  });
+
+  @override
+  State<_FiscalIdentityFormCard> createState() =>
+      _FiscalIdentityFormCardState();
+}
+
+class _FiscalIdentityFormCardState extends State<_FiscalIdentityFormCard> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _arCtrl;
+  late final TextEditingController _addrCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _nifCtrl;
+  late final TextEditingController _rcCtrl;
+  late final TextEditingController _footerCtrl;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.store;
+    _nameCtrl = TextEditingController(text: s.tenantName);
+    _arCtrl = TextEditingController(text: s.storeNameAr);
+    _addrCtrl = TextEditingController(text: s.storeAddress);
+    _phoneCtrl = TextEditingController(text: s.storePhone);
+    _nifCtrl = TextEditingController(text: s.storeNif);
+    _rcCtrl = TextEditingController(text: s.storeRc);
+    _footerCtrl = TextEditingController(text: s.receiptFooter);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _arCtrl.dispose();
+    _addrCtrl.dispose();
+    _phoneCtrl.dispose();
+    _nifCtrl.dispose();
+    _rcCtrl.dispose();
+    _footerCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final p = widget.palette;
+    final isMarket = store.tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    final isHotel = store.tenantModule == 'hotel' ||
+        Uri.base.host.toLowerCase().contains('hotel.');
+    final frLabel = isMarket
+        ? 'Nom du Magasin / Supermarché (FR)'
+        : (isHotel ? 'Nom de l\'Hôtel (FR)' : 'Nom du Restaurant (FR)');
+    final arLabel = isMarket
+        ? 'Nom du Magasin / Supermarché (AR)'
+        : (isHotel ? 'Nom de l\'Hôtel (AR)' : 'Nom du Restaurant (AR)');
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Coordonnées Légales & En-tête Factures A4 / Tickets 80mm',
+                style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: p.textPrimary),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: _nameCtrl,
+                decoration: InputDecoration(labelText: frLabel),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _arCtrl,
+                decoration: InputDecoration(labelText: arLabel),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _nifCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Numéro NIF (DGI Mauritanie)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _rcCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Registre de Commerce (RC)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _phoneCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Téléphone'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _addrCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Adresse / Quartier'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _footerCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Message pied de ticket 80mm & Facture A4'),
+              ),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: store.allowModifyValidatedInvoices,
+                onChanged: (v) {
+                  store.setAllowModifyValidatedInvoices(v);
+                  setState(() {});
+                },
+                title: const Text(
+                  '🔓 Autoriser la suppression de factures validées (Mode Souple)',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+                subtitle: Text(
+                  store.allowModifyValidatedInvoices
+                      ? 'Activé : suppression directe autorisée sur factures validées.'
+                      : 'Désactivé (Recommandé · Conformité Fiscale) : les factures validées ne se suppriment pas, utilisez Facture d\'Avoir (AVO-xxx).',
+                  style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: _saving
+                    ? null
+                    : () async {
+                        setState(() => _saving = true);
+                        final err = await store.updateRestaurantInfo(
+                          name: _nameCtrl.text,
+                          nameAr: _arCtrl.text,
+                          address: _addrCtrl.text,
+                          phone: _phoneCtrl.text,
+                          nif: _nifCtrl.text,
+                          rc: _rcCtrl.text,
+                          footer: _footerCtrl.text,
+                        );
+                        if (mounted) setState(() => _saving = false);
+                        if (err != null) {
+                          widget.onToast(err, isError: true);
+                        } else {
+                          widget.onToast(
+                              'Identité fiscale enregistrée sur le serveur !');
+                        }
+                      },
+                icon: const Icon(Icons.save_rounded),
+                label: Text(_saving
+                    ? 'Enregistrement...'
+                    : 'Enregistrer l\'Identité Fiscale'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
