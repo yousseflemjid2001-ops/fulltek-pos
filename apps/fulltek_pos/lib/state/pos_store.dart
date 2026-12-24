@@ -7511,8 +7511,25 @@ class PosStore extends ChangeNotifier {
     String reason = 'Retour marchandise fournisseur',
   }) async {
     final idx = restoPurchases.indexWhere((p) => p.id == purchaseId);
-    if (idx >= 0 && restoPurchases[idx].status.toUpperCase() == 'RETURNED') {
+    final srcPurchase = idx >= 0 ? restoPurchases[idx] : null;
+    if (srcPurchase != null && srcPurchase.status.toUpperCase() == 'RETURNED') {
       return 'Un retour/annulation a déjà été émis pour cette réception.';
+    }
+    void reverseMarketStockForReturn() {
+      if (srcPurchase == null || srcPurchase.items.isEmpty) return;
+      market.reversePurchaseStock(
+        lines: srcPurchase.items
+            .map((l) => (
+                  articleId: l.ingredientId,
+                  articleName: l.name,
+                  qtyBase: l.qty,
+                  unitCostHtMru: l.unitCostMru,
+                ))
+            .toList(),
+        ref: 'RET-${srcPurchase.docNumber}',
+        reason: 'Retour / Annulation ${srcPurchase.docNumber} · $reason',
+        staffName: currentStaff?.name ?? 'Gérant',
+      );
     }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
@@ -7534,11 +7551,11 @@ class PosStore extends ChangeNotifier {
         if (res.statusCode >= 400) {
           return 'Erreur serveur (HTTP ${res.statusCode})';
         }
+        reverseMarketStockForReturn();
         await fetchBackOfficeData();
         logAuditEvent(
           action: 'RETOUR_FOURNISSEUR',
-          ticketNumber:
-              idx >= 0 ? restoPurchases[idx].docNumber : 'ACH-$purchaseId',
+          ticketNumber: srcPurchase?.docNumber ?? 'ACH-$purchaseId',
           comment: 'Retour / Annulation fournisseur · $reason',
         );
         return null;
@@ -7560,6 +7577,7 @@ class PosStore extends ChangeNotifier {
           );
         }
       }
+      reverseMarketStockForReturn();
       final retNum = 'RET-${DateTime.now().millisecondsSinceEpoch % 1000000}';
       final today = DateTime.now().toIso8601String().substring(0, 10);
       restoPurchases[idx] = RestoPurchase(

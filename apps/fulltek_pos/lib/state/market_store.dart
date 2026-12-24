@@ -1468,6 +1468,84 @@ class MarketStore extends ChangeNotifier {
   /// - Updates base-unit stock & recalculates Weighted Average Cost (PMP) automatically
   /// - Creates a tracked Lot with DLC (expiry date) for FEFO rotation
   /// - Logs a RECEPTION entry on each article's Stock Card (Carte de Stock)
+  /// Annule / décrémente le stock Market lors d'un Retour ou Annulation d'un Bon d'Entrée / Achat.
+  void reversePurchaseStock({
+    required List<({String articleId, String articleName, double qtyBase, double unitCostHtMru})>
+        lines,
+    required String ref,
+    String reason = 'Retour / Annulation Bon d\'Entrée',
+    String staffName = 'Gérant',
+  }) {
+    if (lines.isEmpty) return;
+    final now = DateTime.now();
+    bool changed = false;
+    final recDepot = DepotPosLinkService.receiptDepot(_tenantKey, isMarket: true);
+
+    for (final line in lines) {
+      if (line.qtyBase <= 0) continue;
+      int idx = articles.indexWhere((a) => a.id == line.articleId);
+      if (idx == -1 && line.articleName.trim().isNotEmpty) {
+        final norm = line.articleName.trim().toLowerCase();
+        idx = articles.indexWhere((a) =>
+            a.nameFr.trim().toLowerCase() == norm ||
+            a.sku.trim().toLowerCase() == norm);
+      }
+      if (idx == -1) continue;
+
+      final art = articles[idx];
+      final oldStock = art.currentStockBaseUnit;
+      final newStock = (oldStock - line.qtyBase).clamp(0.0, double.infinity);
+      final actualRemoved = oldStock - newStock;
+      articles[idx] = art.copyWith(currentStockBaseUnit: newStock);
+
+      DepotPosLinkService.recordAutoDepotDelta(
+        _tenantKey,
+        isMarket: true,
+        depotId: recDepot.id,
+        itemId: art.id,
+        qtyDelta: -actualRemoved,
+        currentTotalBeforeDelta: oldStock,
+      );
+
+      // Decrement matching stock lots (newest first)
+      double toRemoveFromLots = actualRemoved;
+      for (int i = 0; i < lots.length && toRemoveFromLots > 0; i++) {
+        final lot = lots[i];
+        if (lot.articleId != art.id || lot.remainingQtyBase <= 0) continue;
+        final take = lot.remainingQtyBase >= toRemoveFromLots
+            ? toRemoveFromLots
+            : lot.remainingQtyBase;
+        lots[i] = lot.copyWith(remainingQtyBase: lot.remainingQtyBase - take);
+        toRemoveFromLots -= take;
+      }
+
+      movements.insert(
+        0,
+        MarketStockMovement(
+          id: 'mv-ret-${now.microsecondsSinceEpoch}-$idx',
+          articleId: art.id,
+          articleName: art.nameFr,
+          type: 'RETURN_SUPPLIER',
+          qtyDeltaBase: -actualRemoved,
+          stockAfterBase: newStock,
+          unitCostMru: line.unitCostHtMru > 0
+              ? line.unitCostHtMru
+              : art.effectiveCostMru,
+          refDoc: ref,
+          note: reason,
+          staffName: staffName,
+          createdAt: now,
+        ),
+      );
+      changed = true;
+    }
+
+    if (changed) {
+      _save(immediateCloud: true);
+      notifyListeners();
+    }
+  }
+
   MarketGoodsReceipt recordGoodsReceipt({
     String supplierId = '',
     required String supplierName,

@@ -54,6 +54,19 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
   String _period = 'ALL'; // TODAY | 7D | MONTH | YEAR | ALL
   String _search = '';
 
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      await widget.store.fetchBackOfficeData();
+      if (widget.store.tenantModule == 'market' ||
+          Uri.base.host.toLowerCase().contains('market.')) {
+        await widget.store.fetchMarketCloudState();
+      }
+      if (mounted) setState(() {});
+    });
+  }
+
   static const _reports = <_ReportDef>[
     // 1. VENTES & MARGES
     _ReportDef('sales_by_family', 'Ventes & Marges', 'Ventes par Famille',
@@ -169,6 +182,9 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
         .toList();
     final purchases = store.restoPurchases
         .where((pur) => _inPeriod(_parseIsoDate(pur.docDate)))
+        .toList();
+    final mktReceipts = mkt.receipts
+        .where((br) => _inPeriod(br.receivedAt))
         .toList();
     final expenses = store.restoExpenses
         .where((e) => _inPeriod(_parseIsoDate(e.expenseDate)))
@@ -595,16 +611,37 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
       case 'purchases_by_supplier':
         final agg =
             <String, ({int count, double ttc, double paid, double rem})>{};
+        final seenSupReceipts = <String>{};
         for (final pur in purchases) {
+          if (pur.status.toUpperCase() == 'RETURNED') continue;
           final k = pur.supplierName.trim().isEmpty
               ? 'Fournisseur'
               : pur.supplierName.trim();
+          seenSupReceipts.add(
+              '${k.toLowerCase()}|${pur.totalTtcMru.round()}');
           final prev = agg[k] ?? (count: 0, ttc: 0.0, paid: 0.0, rem: 0.0);
           agg[k] = (
             count: prev.count + 1,
             ttc: prev.ttc + pur.totalTtcMru,
             paid: prev.paid + pur.paidMru,
             rem: prev.rem + pur.remainingMru,
+          );
+        }
+        for (final br in mktReceipts) {
+          final k = br.supplierName.trim().isEmpty
+              ? 'Fournisseur'
+              : br.supplierName.trim();
+          final sig = '${k.toLowerCase()}|${br.totalHtMru.round()}';
+          if (seenSupReceipts.contains(sig)) continue;
+          final isCredit = br.paymentMode == 'CREDIT_401';
+          final paid = isCredit ? 0.0 : br.totalHtMru;
+          final rem = isCredit ? br.totalHtMru : 0.0;
+          final prev = agg[k] ?? (count: 0, ttc: 0.0, paid: 0.0, rem: 0.0);
+          agg[k] = (
+            count: prev.count + 1,
+            ttc: prev.ttc + br.totalHtMru,
+            paid: prev.paid + paid,
+            rem: prev.rem + rem,
           );
         }
         final list = agg.entries.toList()
@@ -633,13 +670,32 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
 
       case 'purchases_by_article':
         final agg = <String, ({double qty, double total, String unit})>{};
+        final seenArtReceipts = <String>{};
         for (final pur in purchases) {
+          if (pur.status.toUpperCase() == 'RETURNED') continue;
           for (final l in pur.items) {
+            seenArtReceipts.add(
+                '${l.name.trim().toLowerCase()}|${l.qty.round()}|${l.lineTotalMru.round()}');
             final prev = agg[l.name] ?? (qty: 0.0, total: 0.0, unit: l.unit);
             agg[l.name] = (
               qty: prev.qty + l.qty,
               total: prev.total + l.lineTotalMru,
               unit: l.unit,
+            );
+          }
+        }
+        for (final br in mktReceipts) {
+          for (final l in br.lines) {
+            final lineTot = l.lineTotalHtMru;
+            final sig =
+                '${l.articleName.trim().toLowerCase()}|${l.qtyUom.round()}|${lineTot.round()}';
+            if (seenArtReceipts.contains(sig)) continue;
+            final prev =
+                agg[l.articleName] ?? (qty: 0.0, total: 0.0, unit: l.uomLabel);
+            agg[l.articleName] = (
+              qty: prev.qty + l.qtyUom,
+              total: prev.total + lineTot,
+              unit: l.uomLabel,
             );
           }
         }

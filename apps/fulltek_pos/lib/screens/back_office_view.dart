@@ -10766,7 +10766,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
           ),
         ),
     ];
-    bool includeTva = initialPurchase != null ? initialPurchase.tvaMru > 0 : true;
+    bool includeTva = initialPurchase != null ? initialPurchase.tvaMru > 0 : false;
     const creditTermLabel = 'À terme (Crédit Fournisseur)';
     final purchasePayMethods = <String>{
       creditTermLabel,
@@ -12402,7 +12402,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
           ),
         ),
     ];
-    bool includeTva = initialInvoice != null ? initialInvoice.tvaMru > 0 : true;
+    bool includeTva = initialInvoice != null ? initialInvoice.tvaMru > 0 : false;
     const clientCreditTerm = 'À terme (Crédit Client)';
     final invoicePayChoices = <String>{
       clientCreditTerm,
