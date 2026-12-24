@@ -90,10 +90,16 @@ class _MarketCartLine {
   /// Automatic designation printed on 80mm Thermal Receipt.
   String get ticketLabel => displayBreakdown(forTicket: true).designation;
 
+  /// True si la ligne est vendue en Gros, 1/2 Gros ou Multi-Conditionnement (Carton / Pack)
+  /// → Remise automatiquement interdite (identique à un article non remisable).
+  bool get isWholesaleOrPackTier => packaging != null || tierTag.isNotEmpty;
+
+  bool get isDiscountAllowed => article.allowDiscount && !isWholesaleOrPackTier;
+
   double get lineGrossTtc => effectiveUnitPriceMru * qty;
 
   double get lineDiscountMru {
-    if (!article.allowDiscount) return 0.0;
+    if (!isDiscountAllowed) return 0.0;
     if (lineDiscountFixedMru > 0.001) {
       return lineDiscountFixedMru.clamp(0.0, lineGrossTtc);
     }
@@ -487,11 +493,28 @@ class _MarketPosViewState extends State<MarketPosView> {
 
   double get _afterPromoTtc => (_grossTtc - _autoPromoMru).clamp(0.0, 1e12);
 
+  /// Base éligible à la remise globale : exclut automatiquement les articles non remisables
+  /// ainsi que toutes les lignes vendues en Gros, 1/2 Gros ou Multi-Conditionnement (Carton / Pack).
+  double get _discountableAfterPromoTtc => _cart.fold<double>(0.0, (s, l) {
+        if (!l.isDiscountAllowed) return s;
+        final hit = _mkt.bestPromoForLine(
+          article: l.article,
+          qty: l.qty,
+          unitPriceMru: l.effectiveUnitPriceMru,
+          isPackaging: l.packaging != null,
+          packMultiplier: l.packaging?.conversionFactor ?? 1.0,
+        );
+        final net = (l.lineTotalTtc - (hit?.discountMru ?? 0.0)).clamp(0.0, 1e12);
+        return s + net;
+      });
+
   double get _discountMru {
+    final base = _discountableAfterPromoTtc;
+    if (base <= 0.001) return 0.0;
     if (_discountFixedMru > 0.001) {
-      return _discountFixedMru.clamp(0.0, _afterPromoTtc);
+      return _discountFixedMru.clamp(0.0, base);
     }
-    return _afterPromoTtc * (_discountPercent / 100.0);
+    return base * (_discountPercent / 100.0);
   }
 
   double get _netTotal =>
@@ -2750,9 +2773,13 @@ class _MarketPosViewState extends State<MarketPosView> {
             final v = raw < 0 ? 0.0 : raw;
             setState(() {
               if (isLineScope && selLine != null) {
-                if (!selLine.article.allowDiscount) {
-                  _toast('Remise non autorisée sur ${selLine.article.nameFr}.',
-                      isError: true);
+                if (!selLine.isDiscountAllowed) {
+                  _toast(
+                    selLine.isWholesaleOrPackTier
+                        ? '⛔ Remise interdite en tarif Gros / 1/2 Gros / Carton-Pack (${selLine.article.nameFr}).'
+                        : '⛔ Remise non autorisée sur ${selLine.article.nameFr}.',
+                    isError: true,
+                  );
                   return;
                 }
                 if (isFixedMru) {

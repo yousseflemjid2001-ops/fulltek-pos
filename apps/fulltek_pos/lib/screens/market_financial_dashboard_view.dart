@@ -439,8 +439,9 @@ class _MarketFinancialDashboardViewState
           for (final inv in b2bInvoices) {
             termTicketCount['BACK-OFFICE'] =
                 (termTicketCount['BACK-OFFICE'] ?? 0) + 1;
-            final paid = inv.paidMru.clamp(0.0, inv.totalTtcMru);
-            final rem = (inv.totalTtcMru - paid).clamp(0.0, inv.totalTtcMru);
+            final maxInv = inv.totalTtcMru > 0 ? inv.totalTtcMru : 0.0;
+            final paid = maxInv > 0 ? inv.paidMru.clamp(0.0, maxInv) : 0.0;
+            final rem = maxInv > 0 ? (maxInv - paid).clamp(0.0, maxInv) : 0.0;
             if (paid > 0) {
               _addToRow(boRow, _channelKeyFromString(inv.payMethod), paid);
             }
@@ -665,8 +666,14 @@ class _MarketFinancialDashboardViewState
 
         for (final pur in store.restoPurchases) {
           if (_inPeriod(_parseIso(pur.docDate))) {
-            final rem =
-                (pur.totalTtcMru - pur.paidMru).clamp(0.0, pur.totalTtcMru);
+            if (pur.status.toUpperCase() == 'RETURNED' ||
+                pur.totalTtcMru < 0) {
+              continue;
+            }
+            final maxPur = pur.totalTtcMru > 0 ? pur.totalTtcMru : 0.0;
+            final rem = maxPur > 0
+                ? (maxPur - pur.paidMru).clamp(0.0, maxPur)
+                : 0.0;
             supBoughtTotal += pur.totalTtcMru;
             supplierSupplies.add(_SupplierSupplyRow(
               supplierName: pur.supplierName.trim().isEmpty
