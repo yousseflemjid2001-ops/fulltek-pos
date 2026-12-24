@@ -153,6 +153,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   Timer? _kioskSyncTimer;
   bool _is3dMarketMode = false;
   bool _cartGridCardsMode = false;
+  bool _showLeftCatalogBrowser = false;
 
   MarketStore get _mkt => widget.store.market;
 
@@ -7435,9 +7436,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFF0EA5E9),
                           onTap: _openQuantityDialog,
                           compact: true,
+                          height: 40,
                         ),
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.qr_code_scanner_rounded,
@@ -7445,84 +7447,10 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: p.primary,
                           onTap: _openArticleSearchDialog,
                           compact: true,
+                          height: 40,
                         ),
                       ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.percent_rounded,
-                          label: _t('Remise [F8]', 'تخفيض [F8]'),
-                          color: const Color(0xFF0284C7),
-                          onTap: _cart.isEmpty ? null : _openDiscountDialog,
-                          compact: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.pause_circle_filled_rounded,
-                          label: _t('Attente [F6]', 'تعليق [F6]'),
-                          color: const Color(0xFFF59E0B),
-                          onTap: _cart.isEmpty ? null : _parkCurrentTicket,
-                          compact: true,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.history_rounded,
-                          label: _t(
-                            'Rappel (${_mkt.parkedTickets.length + _mkt.kioskTickets.length}) [F7]',
-                            'استرجاع (${_mkt.parkedTickets.length + _mkt.kioskTickets.length}) [F7]',
-                          ),
-                          color: const Color(0xFF8B5CF6),
-                          onTap: _openParkedTicketsDialog,
-                          compact: true,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.swap_horiz_rounded,
-                          label: _t('Transf. [F10]', 'كريدي/تحويل [F10]'),
-                          color: const Color(0xFF7C3AED),
-                          onTap: _cart.isEmpty
-                              ? null
-                              : _openMarketAccountTransferDialog,
-                          compact: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.price_check_rounded,
-                          label: _t('Prix [F3]', 'السعر [F3]'),
-                          color: const Color(0xFF059669),
-                          onTap: _openQuickPriceCheckerDialog,
-                          compact: true,
-                          height: 34,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.assignment_return_rounded,
-                          label: _t('Annul. [F9]', 'إلغاء/إرجاع [F9]'),
-                          color: const Color(0xFFD97706),
-                          onTap: _openCancellationsDialog,
-                          compact: true,
-                          height: 34,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: _funcBtn(
                           icon: Icons.remove_shopping_cart_rounded,
@@ -7530,25 +7458,12 @@ class _MarketPosViewState extends State<MarketPosView> {
                           color: const Color(0xFFEA580C),
                           onTap: _cart.isEmpty ? null : _deleteSelectedLine,
                           compact: true,
-                          height: 34,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.delete_sweep_rounded,
-                          label: 'Vider [F12]',
-                          color: const Color(0xFFDC2626),
-                          onTap: _cart.isEmpty
-                              ? null
-                              : _voidCurrentTicketWithReason,
-                          compact: true,
-                          height: 34,
+                          height: 40,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   if (_mkt.isKeyboardMode)
                     Expanded(
                       child: Container(
@@ -7901,7 +7816,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     Widget cell((String, String, String) sc) {
                                       return Container(
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 5),
+                                            horizontal: 8, vertical: 8),
                                         decoration: _is3dMarketMode
                                             ? BoxDecoration(
                                                 gradient: LinearGradient(
@@ -7997,7 +7912,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                 sc.$1,
                                                 style: TextStyle(
                                                   fontFamily: 'monospace',
-                                                  fontSize: 9.5,
+                                                  fontSize: 11.5,
                                                   fontWeight: FontWeight.w900,
                                                   color: _is3dMarketMode
                                                       ? Colors.white
@@ -8005,14 +7920,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                 ),
                                               ),
                                             ),
-                                            const SizedBox(width: 5),
+                                            const SizedBox(width: 6),
                                             Expanded(
                                               child: Text(
                                                 '${sc.$2} · ${sc.$3}',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
-                                                  fontSize: 10,
+                                                  fontSize: 12,
                                                   fontWeight: FontWeight.w700,
                                                   color: p.textPrimary,
                                                 ),
@@ -8377,7 +8292,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                   ),
                                 )
                               : SizedBox(
-                                  height: 30,
+                                  height: 40,
                                   child: OutlinedButton(
                                     style: OutlinedButton.styleFrom(
                                       padding: EdgeInsets.zero,
@@ -8386,7 +8301,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       side: BorderSide(color: p.border),
                                       shape: RoundedRectangleBorder(
                                           borderRadius:
-                                              BorderRadius.circular(8)),
+                                              BorderRadius.circular(9)),
                                     ),
                                     onPressed: _cart.isEmpty
                                         ? null
@@ -8403,8 +8318,8 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       entry.$1,
                                       maxLines: 1,
                                       style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800),
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w900),
                                     ),
                                   ),
                                 ),
@@ -8633,6 +8548,62 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ),
                     ),
                   const SizedBox(height: 6),
+                  // Accès rapide 2 boutons : Pesés/Sans EAN + Familles/Articles (libère tout l'espace pour les fonctions!)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _funcBtn(
+                          icon: Icons.scale_rounded,
+                          label: _t('Pesés / Sans EAN', 'الموزون / بدون باركود'),
+                          color: (_showLeftCatalogBrowser &&
+                                  _selectedRayonId == 'WEIGHED')
+                              ? const Color(0xFF047857)
+                              : const Color(0xFF059669),
+                          onTap: () => setState(() {
+                            if (_showLeftCatalogBrowser &&
+                                _selectedRayonId == 'WEIGHED' &&
+                                _manualSearchCtrl.text.trim().isEmpty) {
+                              _showLeftCatalogBrowser = false;
+                            } else {
+                              _selectedRayonId = 'WEIGHED';
+                              _showLeftCatalogBrowser = true;
+                            }
+                          }),
+                          compact: true,
+                          height: 38,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _funcBtn(
+                          icon: _showLeftCatalogBrowser
+                              ? Icons.apps_rounded
+                              : Icons.folder_open_rounded,
+                          label: _showLeftCatalogBrowser
+                              ? _t('← Fonctions Caisse', '← وظائف الصندوق')
+                              : _t('Familles / Articles (${_mkt.articles.length})',
+                                  'العائلات والمنتجات (${_mkt.articles.length})'),
+                          color: _showLeftCatalogBrowser
+                              ? const Color(0xFF475569)
+                              : p.primary,
+                          onTap: () => setState(() {
+                            if (_showLeftCatalogBrowser) {
+                              _showLeftCatalogBrowser = false;
+                              _manualSearchCtrl.clear();
+                            } else {
+                              _selectedRayonId = 'ALL';
+                              _showLeftCatalogBrowser = true;
+                            }
+                          }),
+                          compact: true,
+                          height: 38,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_showLeftCatalogBrowser ||
+                      _manualSearchCtrl.text.trim().isNotEmpty) ...[
                   Builder(builder: (_) {
                     final filters = <({String id, String label})>[
                       (
@@ -8999,78 +8970,184 @@ class _MarketPosViewState extends State<MarketPosView> {
                           },
                         )),
                   ),
-                  const SizedBox(height: 8),
-                  // Boutons Règlements + Passage en Perte + Tiroir + Ticket ON/OFF + Réimpression
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.account_balance_wallet_rounded,
-                          label: _t('Règlements', 'التسديدات والمصاريف'),
-                          color: const Color(0xFF059669),
-                          onTap: () => _openMarketTreasuryDialog(0),
-                          compact: true,
-                          height: 34,
+                  ] else ...[
+                    // Espace libéré : Gros boutons de Fonctions Caisse super lisibles
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.percent_rounded,
+                                    label: _t('Remise [F8]', 'تخفيض [F8]'),
+                                    color: const Color(0xFF0284C7),
+                                    onTap: _cart.isEmpty
+                                        ? null
+                                        : _openDiscountDialog,
+                                    height: 46,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.pause_circle_filled_rounded,
+                                    label: _t('Attente [F6]', 'تعليق [F6]'),
+                                    color: const Color(0xFFF59E0B),
+                                    onTap: _cart.isEmpty
+                                        ? null
+                                        : _parkCurrentTicket,
+                                    height: 46,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.history_rounded,
+                                    label: _t(
+                                      'Rappel (${_mkt.parkedTickets.length + _mkt.kioskTickets.length}) [F7]',
+                                      'استرجاع (${_mkt.parkedTickets.length + _mkt.kioskTickets.length}) [F7]',
+                                    ),
+                                    color: const Color(0xFF8B5CF6),
+                                    onTap: _openParkedTicketsDialog,
+                                    height: 46,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.swap_horiz_rounded,
+                                    label: _t(
+                                        'Transf. [F10]', 'كريدي/تحويل [F10]'),
+                                    color: const Color(0xFF7C3AED),
+                                    onTap: _cart.isEmpty
+                                        ? null
+                                        : _openMarketAccountTransferDialog,
+                                    height: 46,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.price_check_rounded,
+                                    label: _t('Prix [F3]', 'السعر [F3]'),
+                                    color: const Color(0xFF059669),
+                                    onTap: _openQuickPriceCheckerDialog,
+                                    height: 46,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.assignment_return_rounded,
+                                    label: _t(
+                                        'Annul. [F9]', 'إلغاء/إرجاع [F9]'),
+                                    color: const Color(0xFFD97706),
+                                    onTap: _openCancellationsDialog,
+                                    height: 46,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.delete_sweep_rounded,
+                                    label: _t('Vider [F12]', 'مسح [F12]'),
+                                    color: const Color(0xFFDC2626),
+                                    onTap: _cart.isEmpty
+                                        ? null
+                                        : _voidCurrentTicketWithReason,
+                                    height: 46,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.account_balance_wallet_rounded,
+                                    label: _t(
+                                        'Règlements', 'التسديدات والمصاريف'),
+                                    color: const Color(0xFF059669),
+                                    onTap: () => _openMarketTreasuryDialog(0),
+                                    height: 46,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.report_problem_rounded,
+                                    label: _t(
+                                        'Perte [Ctrl+L]', 'خسارة [Ctrl+L]'),
+                                    color: const Color(0xFFBE123C),
+                                    onTap: _openMarketStockLossDialog,
+                                    height: 46,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.point_of_sale_rounded,
+                                    label: _t('Tiroir', 'الدرج'),
+                                    color: const Color(0xFFD97706),
+                                    onTap: _openMarketCashDrawer,
+                                    height: 46,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: widget.store.receiptTicketOff
+                                        ? Icons.print_disabled_rounded
+                                        : Icons.receipt_rounded,
+                                    label: widget.store.receiptTicketOff
+                                        ? _t('Ticket OFF', 'تذكرة OFF')
+                                        : _t('Ticket ON', 'تذكرة ON'),
+                                    color: widget.store.receiptTicketOff
+                                        ? const Color(0xFFDC2626)
+                                        : const Color(0xFF10B981),
+                                    onTap: _toggleMarketReceiptTicketOff,
+                                    height: 46,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _funcBtn(
+                                    icon: Icons.print_rounded,
+                                    label: _t('Réimpr.', 'إعادة طباعة'),
+                                    color: const Color(0xFF0284C7),
+                                    onTap: _lastReceiptText == null
+                                        ? null
+                                        : _reprintLastTicket,
+                                    height: 46,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.report_problem_rounded,
-                          label: _t('Perte [Ctrl+L]', 'خسارة [Ctrl+L]'),
-                          color: const Color(0xFFBE123C),
-                          onTap: _openMarketStockLossDialog,
-                          compact: true,
-                          height: 34,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.point_of_sale_rounded,
-                          label: _t('Tiroir', 'الدرج'),
-                          color: const Color(0xFFD97706),
-                          onTap: _openMarketCashDrawer,
-                          compact: true,
-                          height: 34,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: widget.store.receiptTicketOff
-                              ? Icons.print_disabled_rounded
-                              : Icons.receipt_rounded,
-                          label: widget.store.receiptTicketOff
-                              ? _t('Ticket OFF', 'تذكرة OFF')
-                              : _t('Ticket ON', 'تذكرة ON'),
-                          color: widget.store.receiptTicketOff
-                              ? const Color(0xFFDC2626)
-                              : const Color(0xFF10B981),
-                          onTap: _toggleMarketReceiptTicketOff,
-                          compact: true,
-                          height: 34,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: _funcBtn(
-                          icon: Icons.print_rounded,
-                          label: _t('Réimpr.', 'إعادة طباعة'),
-                          color: const Color(0xFF0284C7),
-                          onTap: _lastReceiptText == null
-                              ? null
-                              : _reprintLastTicket,
-                          compact: true,
-                          height: 34,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -9798,7 +9875,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       return Opacity(
         opacity: enabled ? 1.0 : 0.45,
         child: SizedBox(
-          height: 38,
+          height: 52,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -9843,7 +9920,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w900,
-                      fontSize: 12,
+                      fontSize: 13.5,
                     ),
                   ),
                 ),
@@ -9854,7 +9931,7 @@ class _MarketPosViewState extends State<MarketPosView> {
       );
     }
     return SizedBox(
-      height: 38,
+      height: 52,
       child: FilledButton(
         style: FilledButton.styleFrom(
           backgroundColor: color,
