@@ -3226,6 +3226,16 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                       const SizedBox(width: 8),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF7C3AED),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _openForcedStockAdjustmentDialog,
+                        icon: const Icon(Icons.tune_rounded, size: 17),
+                        label: const Text('+ Bon de Réajustement (Forçage)'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF0EA5E9),
                           foregroundColor: Colors.white,
                         ),
@@ -4069,11 +4079,49 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                         onPressed: () =>
                                             addArticle(art, delta: -step),
                                       ),
-                                      Text(
-                                        '${entry.qtyBase.toStringAsFixed(art.isWeighed ? 2 : 0)} ${art.baseUnit}',
-                                        style: const TextStyle(
+                                      SizedBox(
+                                        width: 84,
+                                        child: TextFormField(
+                                          key: ValueKey(
+                                              'bo_loss_qty_${art.id}_${entry.qtyBase}'),
+                                          initialValue: entry.qtyBase
+                                              .toStringAsFixed(
+                                                  art.isWeighed ? 2 : 0),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
                                             fontWeight: FontWeight.w900,
-                                            color: Color(0xFFBE123C)),
+                                            fontSize: 13,
+                                            color: Color(0xFFBE123C),
+                                          ),
+                                          decoration: InputDecoration(
+                                            isDense: true,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                    horizontal: 6, vertical: 6),
+                                            suffixText: art.baseUnit,
+                                            suffixStyle:
+                                                const TextStyle(fontSize: 10),
+                                            border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                          ),
+                                          onChanged: (s) {
+                                            final v = double.tryParse(s
+                                                .trim()
+                                                .replaceAll(',', '.'));
+                                            if (v != null && v > 0) {
+                                              lossItems[art.id] = (
+                                                article: art,
+                                                qtyBase: v,
+                                              );
+                                            }
+                                          },
+                                          onEditingComplete: () =>
+                                              setDlg(() {}),
+                                        ),
                                       ),
                                       IconButton(
                                         icon: const Icon(
@@ -4212,6 +4260,402 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     }
     searchCtrl.dispose();
     noteCtrl.dispose();
+  }
+
+  /// Saisie d'un Bon de Réajustement Stock par Forçage (Stock Système → Stock Réel Forcé)
+  /// avec impression A4 officielle pour classement et traçabilité complète dans l'audit.
+  Future<void> _openForcedStockAdjustmentDialog() async {
+    final p = FullTekThemes.paletteOf(context);
+    final Map<String, ({MarketArticle article, double forcedQtyBase})> adjItems =
+        {};
+    final Map<String, TextEditingController> qtyCtrls = {};
+    final searchCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController();
+    bool printBonA4 = true;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          void addArticle(MarketArticle art) {
+            setDlg(() {
+              if (!adjItems.containsKey(art.id)) {
+                adjItems[art.id] = (
+                  article: art,
+                  forcedQtyBase: art.currentStockBaseUnit,
+                );
+                qtyCtrls[art.id] = TextEditingController(
+                  text: art.currentStockBaseUnit
+                      .toStringAsFixed(art.isWeighed ? 2 : 0),
+                );
+              }
+              searchCtrl.clear();
+            });
+          }
+
+          final q = searchCtrl.text.trim().toLowerCase();
+          final matches = q.isEmpty
+              ? const <MarketArticle>[]
+              : _mkt.articles
+                  .where((a) =>
+                      a.nameFr.toLowerCase().contains(q) ||
+                      a.sku.toLowerCase().contains(q) ||
+                      a.primaryBarcode.contains(q))
+                  .take(6)
+                  .toList();
+
+          final totalDeltaValue = adjItems.values.fold<double>(0.0, (s, e) {
+            final diff = e.forcedQtyBase - e.article.currentStockBaseUnit;
+            return s + (diff * e.article.effectiveCostMru);
+          });
+
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.tune_rounded, color: Color(0xFF7C3AED)),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Bon de Réajustement Stock par Forçage',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 600,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: searchCtrl,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.qr_code_scanner_rounded),
+                        hintText:
+                            'Scanner EAN-13 ou rechercher un article à réajuster...',
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onChanged: (_) => setDlg(() {}),
+                      onSubmitted: (val) {
+                        final clean = val.trim();
+                        if (clean.isEmpty) return;
+                        final exact = _mkt.articles
+                            .where((a) =>
+                                a.primaryBarcode == clean ||
+                                a.sku.toLowerCase() == clean.toLowerCase())
+                            .firstOrNull;
+                        if (exact != null) {
+                          addArticle(exact);
+                        } else if (matches.isNotEmpty) {
+                          addArticle(matches.first);
+                        }
+                      },
+                    ),
+                    if (matches.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        decoration: BoxDecoration(
+                          color: p.surfaceAlt,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          children: matches
+                              .map((a) => ListTile(
+                                    dense: true,
+                                    title: Text(a.nameFr,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12.5)),
+                                    subtitle: Text(
+                                      'SKU: ${a.sku} · Stock actuel : ${a.currentStockBaseUnit.toStringAsFixed(a.isWeighed ? 2 : 0)} ${a.baseUnit}',
+                                      style: TextStyle(
+                                          fontSize: 11, color: p.textMuted),
+                                    ),
+                                    trailing: const Icon(
+                                        Icons.add_circle_rounded,
+                                        color: Color(0xFF7C3AED)),
+                                    onTap: () => addArticle(a),
+                                  ))
+                              .toList(),
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 240),
+                      decoration: BoxDecoration(
+                        color: p.surfaceAlt,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: adjItems.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Text(
+                                'Recherchez ou scannez un article, puis saisissez son Stock Réel exact.',
+                                textAlign: TextAlign.center,
+                                style:
+                                    TextStyle(color: p.textMuted, fontSize: 12),
+                              ),
+                            )
+                          : ListView(
+                              shrinkWrap: true,
+                              children: adjItems.values.map((entry) {
+                                final art = entry.article;
+                                final sys = art.currentStockBaseUnit;
+                                final diff = entry.forcedQtyBase - sys;
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(art.nameFr,
+                                      style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800)),
+                                  subtitle: Text(
+                                    'Stock système : ${sys.toStringAsFixed(art.isWeighed ? 2 : 0)} ${art.baseUnit} · Écart : ${diff >= 0 ? '+' : ''}${diff.toStringAsFixed(art.isWeighed ? 2 : 0)}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: diff == 0
+                                          ? p.textMuted
+                                          : (diff > 0
+                                              ? const Color(0xFF059669)
+                                              : const Color(0xFFDC2626)),
+                                    ),
+                                  ),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      SizedBox(
+                                        width: 110,
+                                        child: TextField(
+                                          controller: qtyCtrls[art.id],
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 13,
+                                            color: Color(0xFF7C3AED),
+                                          ),
+                                          decoration: InputDecoration(
+                                            isDense: true,
+                                            labelText: 'Stock Réel',
+                                            suffixText: art.baseUnit,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                    horizontal: 6, vertical: 8),
+                                            border: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(8)),
+                                          ),
+                                          onChanged: (s) {
+                                            final v = double.tryParse(s
+                                                .trim()
+                                                .replaceAll(',', '.'));
+                                            if (v != null && v >= 0) {
+                                              setDlg(() {
+                                                adjItems[art.id] = (
+                                                  article: art,
+                                                  forcedQtyBase: v,
+                                                );
+                                              });
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: Color(0xFFDC2626)),
+                                        onPressed: () {
+                                          setDlg(() {
+                                            adjItems.remove(art.id);
+                                            qtyCtrls.remove(art.id)?.dispose();
+                                          });
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: reasonCtrl,
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Motif du réajustement (obligatoire) *',
+                              hintText:
+                                  'Ex: Correction double entrée, inventaire physique...',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Checkbox(
+                          value: printBonA4,
+                          onChanged: (v) =>
+                              setDlg(() => printBonA4 = v ?? true),
+                        ),
+                        const Text('Imprimer Bon A4',
+                            style: TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF7C3AED).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Valeur Écart PMP (${adjItems.length} article(s)) :',
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            '${totalDeltaValue >= 0 ? '+' : ''}${totalDeltaValue.toStringAsFixed(0)} MRU',
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF7C3AED),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Annuler'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF7C3AED),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: adjItems.isEmpty
+                    ? null
+                    : () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.check_circle_rounded, size: 17),
+                label: const Text('Valider Réajustement par Forçage'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed == true && adjItems.isNotEmpty) {
+      final staff = widget.store.currentStaff?.name ?? 'Back-Office';
+      final reason = reasonCtrl.text.trim().isEmpty
+          ? 'Réajustement stock par forçage'
+          : reasonCtrl.text.trim();
+      final lines = adjItems.values.map((e) {
+        final art = e.article;
+        return MarketInventoryCountLine(
+          articleId: art.id,
+          sku: art.sku,
+          articleName: art.nameFr,
+          expectedQtyBase: art.currentStockBaseUnit,
+          countedQtyBase: e.forcedQtyBase,
+          unitCostMru: art.effectiveCostMru,
+          reason: 'FORÇAGE',
+        );
+      }).toList();
+      final inv = _mkt.recordInventorySession(
+        lines: lines,
+        note: 'FORÇAGE STOCK : $reason',
+        staffName: staff,
+        isLossVoucher: false,
+        sourceDepot: 'CENTRAL',
+        destDepot: 'RÉAJUSTEMENT FORÇAGE',
+      );
+      widget.store.logAuditEvent(
+        action: 'RÉAJUSTEMENT STOCK PAR FORÇAGE',
+        ticketNumber: inv.id,
+        comment: '$reason · ${lines.length} article(s) · par $staff',
+      );
+      if (printBonA4) {
+        final dt = DateTime.now();
+        final dtStr =
+            '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+        final rowsHtml = lines.map((l) {
+          final diff = l.countedQtyBase - l.expectedQtyBase;
+          final val = diff * l.unitCostMru;
+          return '<tr>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;"><b>${l.articleName}</b><br/><span style="font-size:10px;color:#64748b;">${l.sku}</span></td>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${l.expectedQtyBase.toStringAsFixed(2)}</td>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:900;color:#6d28d9;">${l.countedQtyBase.toStringAsFixed(2)}</td>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;color:${diff >= 0 ? '#059669' : '#dc2626'};">${diff >= 0 ? '+' : ''}${diff.toStringAsFixed(2)}</td>'
+              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${val >= 0 ? '+' : ''}${val.toStringAsFixed(0)} MRU</td>'
+              '</tr>';
+        }).join('');
+        final html = '''
+<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a;padding:12px;">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2.5px solid #6d28d9;padding-bottom:10px;margin-bottom:14px;">
+    <div>
+      <div style="font-size:18px;font-weight:900;color:#6d28d9;">BON DE RÉAJUSTEMENT STOCK PAR FORÇAGE</div>
+      <div style="font-size:12px;color:#475569;margin-top:2px;">${widget.store.tenantName}</div>
+    </div>
+    <div style="text-align:right;font-size:12px;">
+      <div><b>N° Bon :</b> ${inv.id}</div>
+      <div><b>Date :</b> $dtStr</div>
+      <div><b>Opérateur :</b> $staff</div>
+    </div>
+  </div>
+  <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:8px;padding:9px 12px;margin-bottom:14px;font-size:12px;">
+    <b>Motif / Justification :</b> $reason
+  </div>
+  <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:24px;">
+    <thead>
+      <tr style="background:#1e1b4b;color:#ffffff;">
+        <th style="padding:8px;text-align:left;">Article / SKU</th>
+        <th style="padding:8px;text-align:right;">Stock Avant</th>
+        <th style="padding:8px;text-align:right;">Stock Réel Forcé</th>
+        <th style="padding:8px;text-align:right;">Écart</th>
+        <th style="padding:8px;text-align:right;">Valeur Écart (PMP)</th>
+      </tr>
+    </thead>
+    <tbody>$rowsHtml</tbody>
+  </table>
+  <div style="display:flex;justify-content:space-between;margin-top:32px;font-size:12px;">
+    <div><b>Signature Responsable Stock</b><br/><br/><br/>_________________________</div>
+    <div><b>Visa Direction / Gérant</b><br/><br/><br/>_________________________</div>
+  </div>
+</div>''';
+        printReportA4Html('Bon Réajustement Forçage ${inv.id}', html);
+      }
+      if (mounted) {
+        setState(() {});
+        _toast(
+            '✅ Bon de Réajustement par Forçage ${inv.id} enregistré (${lines.length} article(s)).');
+      }
+    }
+    searchCtrl.dispose();
+    reasonCtrl.dispose();
+    for (final c in qtyCtrls.values) {
+      c.dispose();
+    }
   }
 
   Future<void> _openNewInventoryDialog() async {

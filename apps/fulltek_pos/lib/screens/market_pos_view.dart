@@ -4357,12 +4357,48 @@ class _MarketPosViewState extends State<MarketPosView> {
                                         onPressed: () => addArticleToLoss(art,
                                             delta: -step),
                                       ),
-                                      Text(
-                                        '${entry.qtyBase.toStringAsFixed(art.isWeighed ? 2 : 0)} ${art.baseUnit}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 12.5,
-                                          color: Color(0xFFBE123C),
+                                      SizedBox(
+                                        width: 84,
+                                        child: TextFormField(
+                                          key: ValueKey(
+                                              'pos_loss_qty_${art.id}_${entry.qtyBase}'),
+                                          initialValue: entry.qtyBase
+                                              .toStringAsFixed(
+                                                  art.isWeighed ? 2 : 0),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 13,
+                                            color: Color(0xFFBE123C),
+                                          ),
+                                          decoration: InputDecoration(
+                                            isDense: true,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                    horizontal: 6, vertical: 6),
+                                            suffixText: art.baseUnit,
+                                            suffixStyle:
+                                                const TextStyle(fontSize: 10),
+                                            border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                          ),
+                                          onChanged: (s) {
+                                            final v = double.tryParse(s
+                                                .trim()
+                                                .replaceAll(',', '.'));
+                                            if (v != null && v > 0) {
+                                              lossItems[art.id] = (
+                                                article: art,
+                                                qtyBase: v,
+                                              );
+                                            }
+                                          },
+                                          onEditingComplete: () =>
+                                              setDlg(() {}),
                                         ),
                                       ),
                                       IconButton(
