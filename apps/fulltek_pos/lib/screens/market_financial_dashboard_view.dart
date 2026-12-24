@@ -113,6 +113,40 @@ class _PayrollDetailRow {
   });
 }
 
+class _OverdueClientRow {
+  final String clientName;
+  final String phone;
+  final String docRef;
+  final String dueDateLabel;
+  final int overdueDays;
+  final double remainingMru;
+  const _OverdueClientRow({
+    required this.clientName,
+    required this.phone,
+    required this.docRef,
+    required this.dueDateLabel,
+    required this.overdueDays,
+    required this.remainingMru,
+  });
+}
+
+class _DiscountDetailRow {
+  final String ticketNumber;
+  final String cashierName;
+  final String clientName;
+  final double grossMru;
+  final double discountMru;
+  final double netMru;
+  const _DiscountDetailRow({
+    required this.ticketNumber,
+    required this.cashierName,
+    required this.clientName,
+    required this.grossMru,
+    required this.discountMru,
+    required this.netMru,
+  });
+}
+
 class _MarketFinancialDashboardViewState
     extends State<MarketFinancialDashboardView> {
   _MktFinPeriod _period = _MktFinPeriod.today;
@@ -464,6 +498,91 @@ class _MarketFinancialDashboardViewState
             totSedadSales +
             totMasriviSales +
             totBimbankSales;
+
+        // ── 2C. CLIENTS ÉCHUS (ALERTE QUOTIDIENNE : FACTURES & COMPTES 411 À ÉCHÉANCE DÉPASSÉE) ──
+        final nowDay = DateTime.now();
+        final todayStart = DateTime(nowDay.year, nowDay.month, nowDay.day);
+        final overdueClients = <_OverdueClientRow>[];
+        final overdueClientNames = <String>{};
+        for (final inv in store.restoInvoices) {
+          final dtUpper = inv.docType.toUpperCase();
+          if (dtUpper == 'DEVIS' || dtUpper == 'AVOIR') continue;
+          final rem = inv.remainingMru;
+          if (rem <= 0.01) continue;
+          final docDt = _parseIso(inv.docDate);
+          final matchedCust = store.karniCustomers
+              .where((c) =>
+                  c.name.trim().toLowerCase() ==
+                  inv.clientName.trim().toLowerCase())
+              .firstOrNull;
+          final termDays = matchedCust?.paymentTermDays ?? 30;
+          final dueDt = DateTime(docDt.year, docDt.month, docDt.day)
+              .add(Duration(days: termDays));
+          final overdueDays = todayStart.difference(dueDt).inDays;
+          if (overdueDays >= 0) {
+            overdueClientNames.add(inv.clientName.trim().toLowerCase());
+            overdueClients.add(_OverdueClientRow(
+              clientName: inv.clientName.trim().isNotEmpty
+                  ? inv.clientName.trim()
+                  : 'Client 411',
+              phone: inv.clientPhone.trim().isNotEmpty
+                  ? inv.clientPhone.trim()
+                  : (matchedCust?.phone ?? ''),
+              docRef: inv.docNumber,
+              dueDateLabel: _fmtDate(dueDt),
+              overdueDays: overdueDays,
+              remainingMru: rem,
+            ));
+          }
+        }
+        for (final cust in store.karniCustomers) {
+          if (cust.balanceDueMru <= 0.01) continue;
+          if (overdueClientNames.contains(cust.name.trim().toLowerCase())) {
+            continue;
+          }
+          final lastDay = DateTime(
+            cust.lastActivity.year,
+            cust.lastActivity.month,
+            cust.lastActivity.day,
+          );
+          final termDays = cust.paymentTermDays > 0 ? cust.paymentTermDays : 30;
+          final dueDt = lastDay.add(Duration(days: termDays));
+          final overdueDays = todayStart.difference(dueDt).inDays;
+          if (overdueDays >= 0) {
+            overdueClients.add(_OverdueClientRow(
+              clientName: cust.name,
+              phone: cust.phone,
+              docRef: cust.accountRef.isNotEmpty ? cust.accountRef : 'Compte 411',
+              dueDateLabel: _fmtDate(dueDt),
+              overdueDays: overdueDays,
+              remainingMru: cust.balanceDueMru,
+            ));
+          }
+        }
+        overdueClients.sort((a, b) => b.overdueDays.compareTo(a.overdueDays));
+        final totOverdueClientsMru =
+            overdueClients.fold<double>(0.0, (s, e) => s + e.remainingMru);
+
+        // ── 2D. ÉTAT DES REMISES (CONTRÔLE QUOTIDIEN / PÉRIODE) ──
+        final discountRows = <_DiscountDetailRow>[];
+        double totDiscountsMru = 0;
+        for (final o in orders) {
+          final disc = o.discountAmount + o.lineDiscountsTotalMru;
+          if (disc <= 0.01) continue;
+          final gross = o.netTotal + disc;
+          totDiscountsMru += disc;
+          discountRows.add(_DiscountDetailRow(
+            ticketNumber: o.ticketNumber,
+            cashierName: o.staffName.trim().isNotEmpty ? o.staffName : 'Caisse',
+            clientName: (o.customerName ?? '').trim().isNotEmpty
+                ? o.customerName!.trim()
+                : 'Client Comptoir',
+            grossMru: gross,
+            discountMru: disc,
+            netMru: o.netTotal,
+          ));
+        }
+        discountRows.sort((a, b) => b.discountMru.compareTo(a.discountMru));
         final totCaGlobal = totCollectedSales + totCreditSales;
 
         // ── 2. RECOUVREMENTS CLIENTS (411 / KARNI) — MÊME SOURCE QUE GRAND LIVRE & COMPTA ──
@@ -1242,6 +1361,128 @@ $termLinesWa
                   }
                   return Column(
                     children: [creditsBox, const SizedBox(height: 14), recovBox],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+
+              // ── 2C. CLIENTS ÉCHUS (ÉCHÉANCES DÉPASSÉES — ALERTE QUOTIDIENNE) & 2D. ÉTAT DES REMISES ──
+              LayoutBuilder(
+                builder: (context, c) {
+                  final wide = c.maxWidth >= 960;
+                  final overdueBox = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionTitle(
+                        p,
+                        '2C. ⏰ Clients Échus — Factures & Comptes 411 en Retard (${overdueClients.length})',
+                      ),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Client (411)', 4, TextAlign.left),
+                          ('Pièce / Échéance', 3, TextAlign.left),
+                          ('Retard', 2, TextAlign.center),
+                          ('Reste dû', 3, TextAlign.right),
+                        ],
+                        rows: overdueClients.isEmpty
+                            ? [
+                                [
+                                  '✅ Aucun client échu à ce jour',
+                                  '—',
+                                  '0 j',
+                                  '0 MRU',
+                                ]
+                              ]
+                            : overdueClients
+                                .map((oc) => [
+                                      '${oc.clientName}${oc.phone.isNotEmpty ? ' · ${oc.phone}' : ''}',
+                                      '${oc.docRef} (${oc.dueDateLabel})',
+                                      oc.overdueDays == 0
+                                          ? 'Échu auj.'
+                                          : '+${oc.overdueDays} j',
+                                      '${_fmt(oc.remainingMru)} MRU',
+                                    ])
+                                .toList(),
+                        footer: [
+                          'TOTAL CLIENTS ÉCHUS',
+                          '${overdueClients.length} dossier(s)',
+                          '',
+                          '${_fmt(totOverdueClientsMru)} MRU',
+                        ],
+                        footerColor: const Color(0xFF991B1B),
+                        footerBg: const Color(0xFFFEF2F2),
+                      ),
+                    ],
+                  );
+                  final discPct = totCaGlobal > 0
+                      ? (totDiscountsMru * 100 / (totCaGlobal + totDiscountsMru))
+                      : 0.0;
+                  final discountsBox = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionTitle(
+                        p,
+                        '2D. 🏷️ État des Remises Accordées (${discountRows.length} ticket(s))',
+                      ),
+                      _buildTableCard(
+                        p,
+                        headers: const [
+                          ('Ticket / Client', 4, TextAlign.left),
+                          ('Caissier', 2, TextAlign.left),
+                          ('Remise', 3, TextAlign.right),
+                          ('Net Payé', 3, TextAlign.right),
+                        ],
+                        rows: discountRows.isEmpty
+                            ? [
+                                [
+                                  'Aucune remise accordée sur la période',
+                                  '—',
+                                  '0 MRU',
+                                  '—',
+                                ]
+                              ]
+                            : discountRows
+                                .map((dr) {
+                                  final pct = dr.grossMru > 0
+                                      ? (dr.discountMru * 100 / dr.grossMru)
+                                          .toStringAsFixed(1)
+                                      : '0';
+                                  return [
+                                    '${dr.ticketNumber} · ${dr.clientName}',
+                                    dr.cashierName,
+                                    '-${_fmt(dr.discountMru)} ($pct%)',
+                                    '${_fmt(dr.netMru)} MRU',
+                                  ];
+                                })
+                                .toList(),
+                        footer: [
+                          'TOTAL REMISES (${discPct.toStringAsFixed(1)}% CA)',
+                          '',
+                          '-${_fmt(totDiscountsMru)} MRU',
+                          '',
+                        ],
+                        footerColor: const Color(0xFF92400E),
+                        footerBg: const Color(0xFFFFFBEB),
+                      ),
+                    ],
+                  );
+                  if (wide) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: overdueBox),
+                        const SizedBox(width: 14),
+                        Expanded(child: discountsBox),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      overdueBox,
+                      const SizedBox(height: 14),
+                      discountsBox,
+                    ],
                   );
                 },
               ),

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/pos_models.dart';
+import '../services/export_helper.dart' show downloadBinaryFile;
 import '../services/qr_print_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
@@ -32,6 +33,38 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
   late final TextEditingController _welcomeArCtrl;
   late final TextEditingController _pauseReasonCtrl;
   bool _savingSettings = false;
+  bool _loadingArchive = false;
+  List<Map<String, dynamic>> _receiptArchive = [];
+
+  Future<void> _loadReceiptArchive() async {
+    if (_loadingArchive) return;
+    setState(() => _loadingArchive = true);
+    final rows = await widget.store.fetchQrPaymentReceiptsArchive(days: 45);
+    if (!mounted) return;
+    setState(() {
+      _receiptArchive = rows;
+      _loadingArchive = false;
+    });
+  }
+
+  void _downloadProofImage(String code, String dataUrl) {
+    if (!dataUrl.startsWith('data:image/') || !dataUrl.contains(',')) {
+      _toast('Aucune image téléchargeable pour ce reçu.');
+      return;
+    }
+    try {
+      final header = dataUrl.split(',').first.toLowerCase();
+      final isPng = header.contains('png');
+      final mime = isPng ? 'image/png' : 'image/jpeg';
+      final ext = isPng ? 'png' : 'jpg';
+      final bytes = base64Decode(dataUrl.split(',').last);
+      final safeCode = code.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      downloadBinaryFile('Recu_${safeCode}.$ext', bytes, mimeType: mime);
+      _toast('💾 Capture téléchargée : Recu_$safeCode.$ext');
+    } catch (_) {
+      _toast('Impossible de télécharger cette capture.');
+    }
+  }
 
   @override
   void initState() {
@@ -186,6 +219,15 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                         ),
                       ),
                       ChoiceChip(
+                        key: const Key('qr_tab_receipts_archive'),
+                        selected: _tabIndex == 4,
+                        onSelected: (_) {
+                          setState(() => _tabIndex = 4);
+                          _loadReceiptArchive();
+                        },
+                        label: const Text('🧾 Reçus Paiement (45j)'),
+                      ),
+                      ChoiceChip(
                         key: const Key('qr_tab_ai_studio'),
                         selected: _tabIndex == 3,
                         onSelected: (_) => setState(() => _tabIndex = 3),
@@ -226,9 +268,11 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                     ? _buildQrCodesTab(store, p)
                     : (_tabIndex == 1
                         ? _buildIncomingTab(store, p)
-                        : (_tabIndex == 3
-                            ? MenuAiDesignStudioView(store: store)
-                            : _buildSettingsTab(store, p))),
+                        : (_tabIndex == 4
+                            ? _buildReceiptsArchiveTab(store, p)
+                            : (_tabIndex == 3
+                                ? MenuAiDesignStudioView(store: store)
+                                : _buildSettingsTab(store, p)))),
               ),
             ],
           ),
@@ -548,12 +592,156 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
           ),
         ),
         actions: [
+          if (imgBytes != null)
+            OutlinedButton.icon(
+              onPressed: () => _downloadProofImage(code, receiptDataUrl),
+              icon: const Icon(Icons.download_rounded, size: 17),
+              label: const Text('Télécharger'),
+            ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Fermer'),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildReceiptsArchiveTab(PosStore store, PosPalette p) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: p.surfaceAlt,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.border),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.receipt_long_rounded, color: p.primary, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Archive des captures de paiement (Livraison / QR) — conservées 45 jours sur la caisse & le Cloud (${_receiptArchive.length} reçu(s))',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: _loadingArchive ? null : _loadReceiptArchive,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Actualiser'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: _loadingArchive
+              ? const Center(child: CircularProgressIndicator())
+              : _receiptArchive.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Aucune capture de paiement archivée sur les 45 derniers jours.',
+                        style: TextStyle(color: p.textMuted),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: _receiptArchive.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final r = _receiptArchive[idx];
+                        final code = '${r['orderCode'] ?? ''}';
+                        final method = '${r['payMethod'] ?? 'Wallet'}';
+                        final ref = '${r['paymentRef'] ?? ''}';
+                        final total = ((r['totalMru'] ?? 0) as num).toDouble();
+                        final cust = '${r['customerName'] ?? ''}'.trim();
+                        final phone = '${r['customerPhone'] ?? ''}'.trim();
+                        final dtRaw = '${r['createdAt'] ?? ''}';
+                        final dt = DateTime.tryParse(dtRaw)?.toLocal();
+                        final dtStr = dt != null
+                            ? '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
+                            : dtRaw;
+                        final imgUrl = '${r['receiptImageData'] ?? ''}';
+                        final hasImg = imgUrl.startsWith('data:image/');
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '🧾 $code · $method · ${total.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 13.5,
+                                      color: p.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    [
+                                      dtStr,
+                                      if (cust.isNotEmpty) '👤 $cust',
+                                      if (phone.isNotEmpty) '📞 $phone',
+                                      if (ref.isNotEmpty) 'Réf: $ref',
+                                    ].join(' · '),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: p.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: () => _showPaymentProofDialog(
+                                      code: code,
+                                      method: method,
+                                      ref: ref,
+                                      receiptDataUrl: imgUrl,
+                                      totalMru: total,
+                                    ),
+                                    icon: const Icon(Icons.visibility_rounded,
+                                        size: 16),
+                                    label: const Text('Voir'),
+                                  ),
+                                  if (hasImg) ...[
+                                    const SizedBox(width: 6),
+                                    FilledButton.icon(
+                                      onPressed: () =>
+                                          _downloadProofImage(code, imgUrl),
+                                      icon: const Icon(Icons.download_rounded,
+                                          size: 16),
+                                      label: const Text('Télécharger'),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
     );
   }
 

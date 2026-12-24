@@ -195,9 +195,43 @@ class _AccountingCapitalPanelState extends State<AccountingCapitalPanel> {
   void initState() {
     super.initState();
     _load();
+    widget.store.addListener(_onStoreChanged);
+    Future.microtask(() async {
+      await widget.store.refreshErpFinancialState();
+      if (mounted) {
+        _load();
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_onStoreChanged);
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (!mounted) return;
+    _load();
+    setState(() {});
   }
 
   void _load() {
+    final store = widget.store;
+    // Prioritize Cloud-synced PosStore state, falling back to localStorage for legacy migration
+    if (store.capitalSocialMru > 0 || store.fixedAssets.isNotEmpty) {
+      _capitalSocialMru = store.capitalSocialMru;
+      _assets.clear();
+      int seq = 1;
+      for (final item in store.fixedAssets) {
+        _assets.add(_FixedAsset.fromJson(item, fallbackIndex: seq++));
+      }
+      _customCategories
+        ..clear()
+        ..addAll(store.customAssetCategories);
+      return;
+    }
     try {
       final raw = localStorageRead(_storageKey);
       if (raw != null && raw.trim().isNotEmpty) {
@@ -230,19 +264,23 @@ class _AccountingCapitalPanelState extends State<AccountingCapitalPanel> {
         }
       }
     } catch (_) {}
+    // Auto-migrate legacy local data to Cloud-synced PosStore
+    if (_capitalSocialMru > 0 || _assets.isNotEmpty) {
+      store.saveAccountingCapitalState(
+        capitalMru: _capitalSocialMru,
+        assets: _assets.map((a) => a.toJson()).toList(),
+        customCategories: _customCategories,
+      );
+    }
   }
 
-  void _save() {
-    try {
-      localStorageWrite(
-        _storageKey,
-        jsonEncode({
-          'capitalSocialMru': _capitalSocialMru,
-          'assets': _assets.map((a) => a.toJson()).toList(),
-        }),
-      );
-      localStorageWrite(_catsStorageKey, jsonEncode(_customCategories));
-    } catch (_) {}
+  void _save({String? deletedAssetId}) {
+    widget.store.saveAccountingCapitalState(
+      capitalMru: _capitalSocialMru,
+      assets: _assets.map((a) => a.toJson()).toList(),
+      customCategories: _customCategories,
+      deletedAssetId: deletedAssetId,
+    );
   }
 
   Future<void> _editCapitalDialog() async {

@@ -1045,6 +1045,28 @@ ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: invNo, docType: '
                                 ),
                               ),
                               actions: [
+                                if (bytes != null)
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      final isPng = selectedProof.receiptDataUrl
+                                          .split(',')
+                                          .first
+                                          .toLowerCase()
+                                          .contains('png');
+                                      final safe = selectedOrder.ticketNumber
+                                          .replaceAll(
+                                              RegExp(r'[^A-Za-z0-9_-]'), '_');
+                                      downloadBinaryFile(
+                                        'Recu_$safe.${isPng ? 'png' : 'jpg'}',
+                                        bytes!,
+                                        mimeType:
+                                            isPng ? 'image/png' : 'image/jpeg',
+                                      );
+                                    },
+                                    icon: const Icon(Icons.download_rounded,
+                                        size: 16),
+                                    label: const Text('Télécharger'),
+                                  ),
                                 FilledButton(
                                   onPressed: () => Navigator.of(ctx).pop(),
                                   child: const Text('Fermer'),

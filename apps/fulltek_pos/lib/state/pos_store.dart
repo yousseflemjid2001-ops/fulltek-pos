@@ -673,6 +673,7 @@ class PosStore extends ChangeNotifier {
       _restorePayrollEmployees();
       _restorePayrollTransactions();
       _restoreDeliveryDrivers();
+      _restoreAccountingCapitalAndSettings();
       _startCloudAutoSyncTimer();
       if (cloudJwtToken != null &&
           cloudJwtToken!.isNotEmpty &&
@@ -1095,7 +1096,7 @@ class PosStore extends ChangeNotifier {
       'deliveryDrivers': deliveryDrivers.map((d) => d.toJson()).toList(),
       'stationPrinters': stationPrinters,
       'onlinePaymentProofsByKey': {
-        for (final e in onlinePaymentProofsByKey.entries.take(60))
+        for (final e in onlinePaymentProofsByKey.entries.take(250))
           e.key: {
             'method': e.value.method,
             'ref': e.value.ref,
@@ -2543,6 +2544,7 @@ class PosStore extends ChangeNotifier {
       _restorePayrollEmployees();
       _restorePayrollTransactions();
       _restoreDeliveryDrivers();
+      _restoreAccountingCapitalAndSettings();
       await fetchCloudCatalog();
       if (mod == 'market' || isMarketHost) {
         await fetchMarketCloudState();
@@ -5097,6 +5099,130 @@ class PosStore extends ChangeNotifier {
     );
     startCounterOrder();
     return kdsText;
+  }
+
+  /// Commandes prises par un Serveur (tablette) en attente de validation Caissier
+  /// avant envoi effectif en Cuisine / imprimantes de préparation.
+  List<PosOrder> get pendingCashierOrders {
+    final list = _openOrdersById.values
+        .where((o) => o.status == 'pending_cashier' && o.items.isNotEmpty)
+        .toList();
+    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return list;
+  }
+
+  /// True si la commande en cours doit passer par la validation Caisse avant Cuisine.
+  bool get shouldGateActiveOrderAtCashier =>
+      waiterOrdersRequireCashierApproval &&
+      currentStaff?.role == PosRole.waiter;
+
+  /// Envoie la commande serveur vers la Caisse (sans déclencher KDS ni imprimantes cuisine).
+  PosOrder? submitActiveOrderForCashierApproval() {
+    final order = activeOrder;
+    if (order == null || order.items.isEmpty) return null;
+    final updated = order.copyWith(
+      status: 'pending_cashier',
+      serverName: order.serverName ?? currentStaff?.name ?? order.staffName,
+    );
+    _openOrdersById[order.id] = updated;
+    if (updated.tableId != null) {
+      final tIdx = tables.indexWhere((t) => t.id == updated.tableId);
+      if (tIdx != -1) {
+        tables[tIdx] = tables[tIdx].copyWith(
+          status: TableStatus.occupied,
+          activeOrderId: updated.id,
+          occupiedSince: tables[tIdx].occupiedSince ?? DateTime.now(),
+        );
+      }
+    }
+    logAuditEvent(
+      action: 'ATTENTE VALIDATION CAISSE',
+      ticketNumber: updated.ticketNumber,
+      comment:
+          'Serveur ${updated.serverName ?? updated.staffName} · ${updated.tableCode != null ? 'Table ${updated.tableCode}' : updated.serviceMode.name} · ${updated.items.length} art.',
+    );
+    startCounterOrder();
+    _saveToStorage();
+    syncLanRelayNow();
+    notifyListeners();
+    return updated;
+  }
+
+  /// Récupère l'archive des captures de paiement QR / Livraison des 45 derniers jours.
+  Future<List<Map<String, dynamic>>> fetchQrPaymentReceiptsArchive({
+    int days = 45,
+  }) async {
+    final out = <Map<String, dynamic>>[];
+    final seenCodes = <String>{};
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'GET',
+          '$apiBaseUrl/api/pos/qr/payment-receipts?days=$days',
+          headers: {
+            'Authorization': 'Bearer $cloudJwtToken',
+            'Accept': 'application/json',
+          },
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final body = jsonDecode(res.body);
+          if (body is Map && body['receipts'] is List) {
+            for (final raw in (body['receipts'] as List).whereType<Map>()) {
+              final m = Map<String, dynamic>.from(raw);
+              final code = '${m['orderCode'] ?? ''}'.trim();
+              if (code.isNotEmpty) seenCodes.add(code);
+              out.add(m);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    // Also merge local cached proofs (offline / direct POS uploads)
+    for (final entry in onlinePaymentProofsByKey.entries) {
+      final k = entry.key.trim();
+      if (k.isEmpty || seenCodes.contains(k)) continue;
+      final p = entry.value;
+      if (p.receiptDataUrl.isEmpty && p.ref.isEmpty) continue;
+      seenCodes.add(k);
+      out.add({
+        'orderCode': k,
+        'status': 'PAID',
+        'serviceMode': 'pos',
+        'totalMru': p.paidMru,
+        'payMethod': p.method,
+        'paymentRef': p.ref,
+        'hasImage': p.receiptDataUrl.isNotEmpty,
+        'receiptImageData': p.receiptDataUrl,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+    }
+    return out;
+  }
+
+  /// Le Caissier rejette / annule une commande serveur en attente de validation.
+  void rejectPendingCashierOrder(String orderId) {
+    final order = _openOrdersById.remove(orderId);
+    if (order == null) return;
+    if (order.tableId != null) {
+      final tIdx = tables.indexWhere((t) => t.id == order.tableId);
+      if (tIdx != -1 && tables[tIdx].activeOrderId == orderId) {
+        tables[tIdx] = tables[tIdx].copyWith(
+          status: TableStatus.free,
+          clearOrder: true,
+          clearOccupied: true,
+          guests: 0,
+        );
+      }
+    }
+    logAuditEvent(
+      action: 'REFUS CAISSE (SERVEUR)',
+      ticketNumber: order.ticketNumber,
+      comment:
+          'Refusée par ${currentStaff?.name ?? 'Caisse'} · ${order.tableCode != null ? 'Table ${order.tableCode}' : order.serviceMode.name}',
+    );
+    _saveToStorage();
+    syncLanRelayNow();
+    notifyListeners();
   }
 
   /// Option « Impression après Note » (ON by default; when OFF, skips auto-printing
@@ -9366,6 +9492,115 @@ class PosStore extends ChangeNotifier {
   final List<DeliveryDriver> deliveryDrivers = [];
   final Set<String> _deletedDriverIds = {};
 
+  // ── Comptabilité (Capital Social & Immobilisations) + Validation Caisse Serveur (Cloud-synced) ──
+  double capitalSocialMru = 0;
+  String? capitalSocialUpdatedAt;
+  final List<Map<String, dynamic>> fixedAssets = [];
+  final List<String> customAssetCategories = [];
+  final Set<String> _deletedFixedAssetIds = {};
+  bool waiterOrdersRequireCashierApproval = false;
+  String? waiterApprovalUpdatedAt;
+
+  String get _scopedAccountingCapitalKey => tenantCode.trim().isNotEmpty
+      ? 'fulltek_accounting_capital_v1_${tenantCode.trim()}'
+      : 'fulltek_accounting_capital_v1';
+
+  String get _scopedAssetCatsKey => tenantCode.trim().isNotEmpty
+      ? 'fulltek_custom_asset_cats_v1_${tenantCode.trim()}'
+      : 'fulltek_custom_asset_cats_v1';
+
+  String get _scopedWaiterApprovalKey => tenantCode.trim().isNotEmpty
+      ? 'fulltek_waiter_cashier_approval_v1_${tenantCode.trim()}'
+      : 'fulltek_waiter_cashier_approval_v1';
+
+  void _restoreAccountingCapitalAndSettings() {
+    try {
+      final raw = localStorageRead(_scopedAccountingCapitalKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        final m = jsonDecode(raw);
+        if (m is Map) {
+          final cap = ((m['capitalSocialMru'] ?? 0) as num).toDouble();
+          if (cap >= 0) capitalSocialMru = cap;
+          if (m['capitalSocialUpdatedAt'] is String &&
+              (m['capitalSocialUpdatedAt'] as String).trim().isNotEmpty) {
+            capitalSocialUpdatedAt = '${m['capitalSocialUpdatedAt']}';
+          } else if (cap > 0 && capitalSocialUpdatedAt == null) {
+            capitalSocialUpdatedAt = DateTime.now().toIso8601String();
+          }
+          final rawAssets = m['assets'];
+          if (rawAssets is List) {
+            final existingIds = fixedAssets.map((a) => '${a['id'] ?? ''}').toSet();
+            for (final item in rawAssets.whereType<Map>()) {
+              final map = Map<String, dynamic>.from(item);
+              final id = '${map['id'] ?? ''}'.trim();
+              if (id.isNotEmpty &&
+                  !_deletedFixedAssetIds.contains(id) &&
+                  existingIds.add(id)) {
+                fixedAssets.add(map);
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    try {
+      final rawC = localStorageRead(_scopedAssetCatsKey);
+      if (rawC != null && rawC.trim().isNotEmpty) {
+        final list = jsonDecode(rawC);
+        if (list is List) {
+          for (final c in list) {
+            final s = '$c'.trim();
+            if (s.isNotEmpty && !customAssetCategories.contains(s)) {
+              customAssetCategories.add(s);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    try {
+      final rawW = localStorageRead(_scopedWaiterApprovalKey);
+      if (rawW != null && rawW.trim().isNotEmpty) {
+        final m = jsonDecode(rawW);
+        if (m is Map) {
+          waiterOrdersRequireCashierApproval = m['enabled'] == true;
+          if (m['updatedAt'] is String) {
+            waiterApprovalUpdatedAt = '${m['updatedAt']}';
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void saveAccountingCapitalState({
+    required double capitalMru,
+    required List<Map<String, dynamic>> assets,
+    required List<String> customCategories,
+    String? deletedAssetId,
+  }) {
+    capitalSocialMru = capitalMru < 0 ? 0 : capitalMru;
+    capitalSocialUpdatedAt = DateTime.now().toIso8601String();
+    fixedAssets
+      ..clear()
+      ..addAll(assets.map((e) => Map<String, dynamic>.from(e)));
+    if (deletedAssetId != null && deletedAssetId.trim().isNotEmpty) {
+      _deletedFixedAssetIds.add(deletedAssetId.trim());
+    }
+    customAssetCategories
+      ..clear()
+      ..addAll(customCategories.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet());
+    _persistErpFinancialLocalOnly();
+    _scheduleErpFinancialCloudSync();
+    notifyListeners();
+  }
+
+  void setWaiterOrdersRequireCashierApproval(bool enabled) {
+    waiterOrdersRequireCashierApproval = enabled;
+    waiterApprovalUpdatedAt = DateTime.now().toIso8601String();
+    _persistErpFinancialLocalOnly();
+    _scheduleErpFinancialCloudSync();
+    notifyListeners();
+  }
+
   String get _scopedTreasuryKey => tenantCode.trim().isNotEmpty
       ? '${_treasuryStorageKey}_${tenantCode.trim()}'
       : _treasuryStorageKey;
@@ -9570,6 +9805,27 @@ class PosStore extends ChangeNotifier {
         _scopedDriversKey,
         jsonEncode(deliveryDrivers.map((d) => d.toJson()).toList()),
       );
+      localStorageWrite(
+        _scopedAccountingCapitalKey,
+        jsonEncode({
+          'capitalSocialMru': capitalSocialMru,
+          if (capitalSocialUpdatedAt != null)
+            'capitalSocialUpdatedAt': capitalSocialUpdatedAt,
+          'assets': fixedAssets,
+        }),
+      );
+      localStorageWrite(
+        _scopedAssetCatsKey,
+        jsonEncode(customAssetCategories),
+      );
+      localStorageWrite(
+        _scopedWaiterApprovalKey,
+        jsonEncode({
+          'enabled': waiterOrdersRequireCashierApproval,
+          if (waiterApprovalUpdatedAt != null)
+            'updatedAt': waiterApprovalUpdatedAt,
+        }),
+      );
     } catch (_) {}
   }
 
@@ -9673,6 +9929,79 @@ class PosStore extends ChangeNotifier {
       }
     }
 
+    // Merge Capital Social (timestamped, never overwritten by older 0)
+    if (data['capitalSocialMru'] != null) {
+      final cloudCap = ((data['capitalSocialMru'] ?? 0) as num).toDouble();
+      final cloudCapTs =
+          DateTime.tryParse('${data['capitalSocialUpdatedAt'] ?? ''}')
+                  ?.millisecondsSinceEpoch ??
+              0;
+      final localCapTs =
+          DateTime.tryParse(capitalSocialUpdatedAt ?? '')
+                  ?.millisecondsSinceEpoch ??
+              0;
+      if (cloudCapTs > localCapTs ||
+          (localCapTs == 0 && cloudCap > 0 && capitalSocialMru == 0)) {
+        if ((cloudCap - capitalSocialMru).abs() > 0.01 ||
+            capitalSocialUpdatedAt != data['capitalSocialUpdatedAt']) {
+          capitalSocialMru = cloudCap < 0 ? 0 : cloudCap;
+          capitalSocialUpdatedAt = '${data['capitalSocialUpdatedAt'] ?? ''}'
+                  .trim()
+                  .isNotEmpty
+              ? '${data['capitalSocialUpdatedAt']}'
+              : DateTime.now().toIso8601String();
+          updated = true;
+        }
+      }
+    }
+
+    // Merge Fixed Assets by id
+    final rawAssets = (data['fixedAssets'] as List?) ?? const [];
+    for (final raw in rawAssets) {
+      if (raw is! Map) continue;
+      final map = Map<String, dynamic>.from(raw);
+      final id = '${map['id'] ?? ''}'.trim();
+      if (id.isEmpty || _deletedFixedAssetIds.contains(id)) continue;
+      final idx = fixedAssets.indexWhere((a) => '${a['id'] ?? ''}' == id);
+      if (idx == -1) {
+        fixedAssets.add(map);
+        updated = true;
+      } else if (jsonEncode(fixedAssets[idx]) != jsonEncode(map)) {
+        fixedAssets[idx] = map;
+        updated = true;
+      }
+    }
+
+    // Merge Custom Asset Categories
+    final rawCats = (data['customAssetCategories'] as List?) ?? const [];
+    for (final raw in rawCats) {
+      final c = '$raw'.trim();
+      if (c.isNotEmpty && !customAssetCategories.contains(c)) {
+        customAssetCategories.add(c);
+        updated = true;
+      }
+    }
+
+    // Merge waiterOrdersRequireCashierApproval
+    if (data['waiterOrdersRequireCashierApproval'] is bool) {
+      final cloudVal = data['waiterOrdersRequireCashierApproval'] == true;
+      final cloudTs =
+          DateTime.tryParse('${data['waiterApprovalUpdatedAt'] ?? ''}')
+                  ?.millisecondsSinceEpoch ??
+              0;
+      final localTs =
+          DateTime.tryParse(waiterApprovalUpdatedAt ?? '')
+                  ?.millisecondsSinceEpoch ??
+              0;
+      if (cloudTs > localTs) {
+        if (waiterOrdersRequireCashierApproval != cloudVal) {
+          waiterOrdersRequireCashierApproval = cloudVal;
+          updated = true;
+        }
+        waiterApprovalUpdatedAt = '${data['waiterApprovalUpdatedAt']}';
+      }
+    }
+
     if (updated) {
       if (persistLocal) _persistErpFinancialLocalOnly();
       if (notify) notifyListeners();
@@ -9680,7 +10009,7 @@ class PosStore extends ChangeNotifier {
     return updated;
   }
 
-  /// Synchronisation manuelle ou à l'ouverture de Paie / Trésorerie :
+  /// Synchronisation manuelle ou à l'ouverture de Paie / Trésorerie / Comptabilité :
   /// pousse les modifications locales si besoin puis récupère & fusionne l'état Cloud.
   Future<bool> refreshErpFinancialState() async {
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
@@ -9688,7 +10017,9 @@ class PosStore extends ChangeNotifier {
     }
     if (_erpFinancialDirty ||
         payrollEmployees.isNotEmpty ||
-        payrollTransactions.isNotEmpty) {
+        payrollTransactions.isNotEmpty ||
+        capitalSocialMru > 0 ||
+        fixedAssets.isNotEmpty) {
       final ok = await _syncErpFinancialStateToCloud();
       if (ok) return true;
     }
@@ -9721,6 +10052,17 @@ class PosStore extends ChangeNotifier {
               deliveryDrivers.map((d) => d.toJson()).toList(),
           if (_deletedDriverIds.isNotEmpty)
             'deletedDeliveryDriverIds': _deletedDriverIds.toList(),
+          'capitalSocialMru': capitalSocialMru,
+          if (capitalSocialUpdatedAt != null)
+            'capitalSocialUpdatedAt': capitalSocialUpdatedAt,
+          'fixedAssets': fixedAssets,
+          if (_deletedFixedAssetIds.isNotEmpty)
+            'deletedFixedAssetIds': _deletedFixedAssetIds.toList(),
+          'customAssetCategories': customAssetCategories,
+          'waiterOrdersRequireCashierApproval':
+              waiterOrdersRequireCashierApproval,
+          if (waiterApprovalUpdatedAt != null)
+            'waiterApprovalUpdatedAt': waiterApprovalUpdatedAt,
         }),
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {

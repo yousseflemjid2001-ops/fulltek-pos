@@ -1490,7 +1490,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         serviceMode = canDeliv ? 'delivery' : 'dine_in';
       }
       const overlay = document.getElementById('servicePausedOverlay');
-      const fullServiceSuspended = (!canDeliv && !canTake) || s.enabled === false;
+      const fullServiceSuspended = (!INITIAL_TABLE && !canDeliv && !canTake) || s.enabled === false;
       if (overlay) {
         if (fullServiceSuspended) {
           const rn = document.getElementById('pausedRestoName');
@@ -2290,7 +2290,12 @@ async function handlePublicQrRoute({
       res.end('<h1>Restaurant introuvable</h1>');
       return true;
     }
-    const tableParam = (url.searchParams.get('table') || '').trim();
+    const tableParam = (
+      url.searchParams.get('table') ||
+      url.searchParams.get('t') ||
+      url.searchParams.get('tableCode') ||
+      ''
+    ).trim();
     const html = renderMobileMenuHtml({ tenant, initialTable: tableParam });
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
@@ -2867,6 +2872,52 @@ async function handlePosQrRoute({
       }));
 
     sendJson(res, 200, { ok: true, orders: formattedOrders, alerts });
+    return true;
+  }
+
+  // GET /api/pos/qr/payment-receipts?days=45 — Archive des preuves de paiement (rétention 45 jours)
+  if (req.method === 'GET' && pathname === '/api/pos/qr/payment-receipts') {
+    const reqDays = Math.min(90, Math.max(1, Number(url.searchParams.get('days') || 45) || 45));
+    const cutoffIso = new Date(Date.now() - reqDays * 86400 * 1000).toISOString();
+    // Auto-purge screenshots older than 45 days (retention window)
+    try {
+      const purgeCutoff = new Date(Date.now() - 45 * 86400 * 1000).toISOString();
+      database
+        .prepare('DELETE FROM qr_payment_receipts WHERE tenant_id = ? AND created_at < ?')
+        .run(currentTenant.id, purgeCutoff);
+    } catch (_) {}
+
+    const rows = database
+      .prepare(`
+        SELECT r.order_id, r.pay_method, r.payment_ref, r.receipt_image_data, r.verified, r.created_at,
+               o.order_code, o.status, o.service_mode, o.table_name, o.total_mru,
+               o.customer_name, o.customer_phone, o.delivery_zone
+        FROM qr_payment_receipts r
+        LEFT JOIN orders o ON o.id = r.order_id
+        WHERE r.tenant_id = ? AND r.created_at >= ?
+        ORDER BY r.created_at DESC
+        LIMIT 250
+      `)
+      .all(currentTenant.id, cutoffIso);
+
+    const receipts = rows.map((r) => ({
+      orderId: r.order_id,
+      orderCode: r.order_code || `ORD-${r.order_id}`,
+      status: r.status || 'PAID',
+      serviceMode: r.service_mode || 'delivery',
+      tableName: r.table_name || '',
+      totalMru: Number(r.total_mru || 0),
+      customerName: r.customer_name || '',
+      customerPhone: r.customer_phone || '',
+      deliveryZone: r.delivery_zone || '',
+      payMethod: r.pay_method || 'PENDING',
+      paymentRef: r.payment_ref || '',
+      hasImage: Boolean(r.receipt_image_data),
+      receiptImageData: r.receipt_image_data || '',
+      verified: Boolean(r.verified),
+      createdAt: r.created_at,
+    }));
+    sendJson(res, 200, { ok: true, retentionDays: 45, receipts });
     return true;
   }
 

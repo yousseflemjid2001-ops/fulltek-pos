@@ -3947,6 +3947,12 @@ function createApp(options = {}) {
           payrollEmployees: Array.isArray(parsed.payrollEmployees) ? parsed.payrollEmployees : [],
           payrollTransactions: Array.isArray(parsed.payrollTransactions) ? parsed.payrollTransactions : [],
           deliveryDrivers: Array.isArray(parsed.deliveryDrivers) ? parsed.deliveryDrivers : [],
+          capitalSocialMru: Number(parsed.capitalSocialMru || 0),
+          capitalSocialUpdatedAt: parsed.capitalSocialUpdatedAt || null,
+          fixedAssets: Array.isArray(parsed.fixedAssets) ? parsed.fixedAssets : [],
+          customAssetCategories: Array.isArray(parsed.customAssetCategories) ? parsed.customAssetCategories : [],
+          waiterOrdersRequireCashierApproval: parsed.waiterOrdersRequireCashierApproval === true,
+          waiterApprovalUpdatedAt: parsed.waiterApprovalUpdatedAt || null,
           updatedAt: parsed.updatedAt || null,
         });
       }
@@ -4014,6 +4020,50 @@ function createApp(options = {}) {
           sortByDate: false,
         }).filter((d) => !deletedDriverIds.has(String(d.id)));
 
+        const deletedAssetIds = new Set(
+          Array.isArray(b.deletedFixedAssetIds)
+            ? b.deletedFixedAssetIds.map((x) => String(x))
+            : [],
+        );
+        const mergedFixedAssets = mergeById(cur.fixedAssets, b.fixedAssets, {
+          maxItems: 500,
+          sortByDate: false,
+        }).filter((a) => !deletedAssetIds.has(String(a.id)));
+
+        // Safe timestamped merge for Capital Social (never overwritten by an older 0 from another device)
+        const curCap = Number(cur.capitalSocialMru || 0);
+        const curCapTs = Date.parse(cur.capitalSocialUpdatedAt || '') || 0;
+        const incCapHasValue = b.capitalSocialMru != null;
+        const incCap = incCapHasValue ? Math.max(0, Number(b.capitalSocialMru || 0)) : curCap;
+        const incCapTs = Date.parse(b.capitalSocialUpdatedAt || '') || 0;
+        let nextCapitalSocialMru = curCap;
+        let nextCapitalSocialUpdatedAt = cur.capitalSocialUpdatedAt || null;
+        if (incCapHasValue) {
+          if (incCapTs > curCapTs || (curCapTs === 0 && incCap > 0 && curCap === 0)) {
+            nextCapitalSocialMru = incCap;
+            nextCapitalSocialUpdatedAt = b.capitalSocialUpdatedAt || new Date().toISOString();
+          }
+        }
+
+        // Union of custom asset categories
+        const mergedAssetCats = Array.from(
+          new Set([
+            ...(Array.isArray(cur.customAssetCategories) ? cur.customAssetCategories : []),
+            ...(Array.isArray(b.customAssetCategories) ? b.customAssetCategories : []),
+          ].map((x) => String(x || '').trim()).filter(Boolean)),
+        );
+
+        // Safe timestamped merge for waiterOrdersRequireCashierApproval
+        const curWaiterApproval = cur.waiterOrdersRequireCashierApproval === true;
+        const curWaiterTs = Date.parse(cur.waiterApprovalUpdatedAt || '') || 0;
+        const incWaiterTs = Date.parse(b.waiterApprovalUpdatedAt || '') || 0;
+        let nextWaiterApproval = curWaiterApproval;
+        let nextWaiterApprovalUpdatedAt = cur.waiterApprovalUpdatedAt || null;
+        if (typeof b.waiterOrdersRequireCashierApproval === 'boolean' && incWaiterTs >= curWaiterTs && incWaiterTs > 0) {
+          nextWaiterApproval = b.waiterOrdersRequireCashierApproval;
+          nextWaiterApprovalUpdatedAt = b.waiterApprovalUpdatedAt;
+        }
+
         const nextState = {
           thirdPartySettlements: mergeById(cur.thirdPartySettlements, b.thirdPartySettlements, {
             maxItems: 500,
@@ -4030,6 +4080,12 @@ function createApp(options = {}) {
             sortByDate: true,
           }),
           deliveryDrivers: mergedDrivers,
+          capitalSocialMru: nextCapitalSocialMru,
+          capitalSocialUpdatedAt: nextCapitalSocialUpdatedAt,
+          fixedAssets: mergedFixedAssets,
+          customAssetCategories: mergedAssetCats,
+          waiterOrdersRequireCashierApproval: nextWaiterApproval,
+          waiterApprovalUpdatedAt: nextWaiterApprovalUpdatedAt,
           updatedAt: new Date().toISOString(),
         };
         database

@@ -421,6 +421,22 @@ class _GeneralSettingsHubViewState extends State<GeneralSettingsHubView> {
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
                     ),
                   ),
+                  SwitchListTile(
+                    key: const Key('switch_waiter_cashier_approval'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: widget.store.waiterOrdersRequireCashierApproval,
+                    onChanged: (v) =>
+                        widget.store.setWaiterOrdersRequireCashierApproval(v),
+                    title: const Text(
+                      '🛡️ Commandes Serveur passent par la Caisse avant Cuisine (Resto)',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Si activé : les commandes saisies sur tablette Serveur arrivent d’abord à la Caisse. Le Caissier valide (ou refuse) avant l’envoi vers la Cuisine et les imprimantes de préparation.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
                   const Divider(height: 18),
                   Wrap(
                     spacing: 10,

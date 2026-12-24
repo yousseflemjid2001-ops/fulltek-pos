@@ -2932,6 +2932,21 @@ class _PosRegisterViewState extends State<PosRegisterView> {
     }
 
     final freshOrder = store.activeOrder ?? order;
+    if (store.shouldGateActiveOrderAtCashier) {
+      final parked = store.submitActiveOrderForCashierApproval();
+      if (parked != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            backgroundColor: Colors.orange.shade800,
+            content: Text(
+              '📤 Commande ${parked.ticketNumber} envoyée à la Caisse pour validation avant Cuisine.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
     final sentMode = freshOrder.serviceMode;
     final unsentBeforeSend =
         freshOrder.items.where((i) => !i.sentToKitchen && i.quantity > 0).toList();
@@ -4091,6 +4106,191 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               child: const Text('Fermer'),
             ),
           ],
+        );
+      },
+    );
+  }
+
+  Future<void> _openPendingCashierOrdersDialog() async {
+    final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return ListenableBuilder(
+          listenable: store,
+          builder: (ctx, _) {
+            final pending = store.pendingCashierOrders;
+            final screenSize = MediaQuery.sizeOf(ctx);
+            final isNarrow = screenSize.width < 600;
+            return AlertDialog(
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isNarrow ? 10 : 32,
+                vertical: isNarrow ? 16 : 24,
+              ),
+              title: Text(
+                '🛡️ Commandes Serveur à Valider (${pending.length})',
+                style: TextStyle(
+                  fontSize: isNarrow ? 16 : 19,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              content: SizedBox(
+                width: isNarrow ? screenSize.width - 44 : 560,
+                height: isNarrow
+                    ? (screenSize.height * 0.62).clamp(280.0, 480.0)
+                    : 420,
+                child: pending.isEmpty
+                    ? const Center(
+                        child: Text('Aucune commande serveur en attente.'),
+                      )
+                    : ListView.separated(
+                        itemCount: pending.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final o = pending[idx];
+                          final label = o.tableCode != null
+                              ? 'Table ${o.tableCode}'
+                              : '${o.serviceMode.emoji} ${o.serviceMode.label(store.lang)}';
+                          final srv = o.serverName ?? o.staffName;
+                          final itemsText = o.items
+                              .map((it) => '${it.quantity}× ${it.item.nameFr}')
+                              .join(', ');
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: p.warning.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: p.warning.withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(Icons.restaurant_menu_rounded,
+                                        size: 19, color: p.warning),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '${o.ticketNumber} · $label',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 14,
+                                          color: p.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      '${o.netTotal.toStringAsFixed(0)} MRU',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 13.5,
+                                        color: p.primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '👤 Serveur : $srv · ${o.items.length} article(s)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textMuted,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  itemsText,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    FilledButton.icon(
+                                      onPressed: () async {
+                                        final unsent = o.items
+                                            .where((i) =>
+                                                !i.sentToKitchen &&
+                                                i.quantity > 0)
+                                            .toList();
+                                        store.resumeWaitingOrder(o.id);
+                                        final kds = store
+                                            .sendActiveOrderToKitchenAndPark();
+                                        if (kds != null) {
+                                          await store
+                                              .dispatchKitchenTicketsSilently(
+                                            o,
+                                            onlyItems: unsent.isNotEmpty
+                                                ? unsent
+                                                : o.items,
+                                          );
+                                        }
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              backgroundColor: p.success,
+                                              content: Text(
+                                                '✅ Commande ${o.ticketNumber} validée et envoyée en Cuisine !',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      icon: const Icon(
+                                          Icons.check_circle_rounded,
+                                          size: 16),
+                                      label: const Text(
+                                        'Valider → Cuisine',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: p.danger,
+                                        side: BorderSide(color: p.danger),
+                                      ),
+                                      onPressed: () {
+                                        store.rejectPendingCashierOrder(o.id);
+                                      },
+                                      icon: const Icon(Icons.close_rounded,
+                                          size: 16),
+                                      label: const Text(
+                                        'Refuser',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Fermer'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -6782,6 +6982,57 @@ class _PosRegisterViewState extends State<PosRegisterView> {
               ),
             ),
           ],
+          if (store.pendingCashierOrders.isNotEmpty &&
+              store.currentStaff?.role != PosRole.waiter) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              key: const Key('pending_cashier_orders_banner'),
+              borderRadius: BorderRadius.circular(11),
+              onTap: _openPendingCashierOrdersDialog,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: p.danger.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: p.danger, width: 1.5),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.notifications_active_rounded,
+                        size: 18, color: p.danger),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '🛡️ ${store.pendingCashierOrders.length} commande(s) serveur à valider avant Cuisine',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: p.danger,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: p.danger,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        'Valider →',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (order != null && store.paymentProofForOrder(order) != null) ...[
             const SizedBox(height: 6),
             Builder(builder: (_) {
@@ -6870,6 +7121,30 @@ class _PosRegisterViewState extends State<PosRegisterView> {
                                     ),
                                   ),
                                   actions: [
+                                    if (bytes != null)
+                                      OutlinedButton.icon(
+                                        onPressed: () {
+                                          final isPng = proof.receiptDataUrl
+                                              .split(',')
+                                              .first
+                                              .toLowerCase()
+                                              .contains('png');
+                                          final safe = order.ticketNumber
+                                              .replaceAll(
+                                                  RegExp(r'[^A-Za-z0-9_-]'),
+                                                  '_');
+                                          downloadBinaryFile(
+                                            'Recu_$safe.${isPng ? 'png' : 'jpg'}',
+                                            bytes!,
+                                            mimeType: isPng
+                                                ? 'image/png'
+                                                : 'image/jpeg',
+                                          );
+                                        },
+                                        icon: const Icon(Icons.download_rounded,
+                                            size: 16),
+                                        label: const Text('Télécharger'),
+                                      ),
                                     TextButton(
                                       onPressed: () {
                                         Navigator.of(ctx).pop();
