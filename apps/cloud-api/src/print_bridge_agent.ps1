@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.2-offline-lan-erp'
+$Version = '2.7.3-offline-lan-erp-hwid'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -699,7 +699,55 @@ public static class FtLanTcpForwarder {
   }
 }
 
-Write-Host "[Full-Tek Print Bridge & LAN Relay v$Version] Actif sur port $Port (LAN: $lanBindOk)"
+function Get-MachineHardwareIdentity {
+  $mac = ''
+  try {
+    $nics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
+      $_.NetworkInterfaceType -ne 'Loopback' -and
+      $_.NetworkInterfaceType -ne 'Tunnel' -and
+      $_.OperationalStatus -eq 'Up'
+    }
+    foreach ($n in $nics) {
+      $phys = $n.GetPhysicalAddress().ToString()
+      if ($phys -and $phys.Length -ge 12) {
+        $mac = ($phys -replace '(.{2})(?=.)', '$1:').ToUpper()
+        break
+      }
+    }
+    if (-not $mac) {
+      $anyNic = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
+        $_.NetworkInterfaceType -ne 'Loopback' -and $_.GetPhysicalAddress().ToString().Length -ge 12
+      } | Select-Object -First 1
+      if ($anyNic) {
+        $phys = $anyNic.GetPhysicalAddress().ToString()
+        $mac = ($phys -replace '(.{2})(?=.)', '$1:').ToUpper()
+      }
+    }
+  } catch {}
+
+  $machineGuid = ''
+  try {
+    $machineGuid = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name 'MachineGuid' -ErrorAction SilentlyContinue).MachineGuid
+  } catch {}
+  $machineName = $env:COMPUTERNAME
+  $seed = "$machineGuid|$mac|$machineName"
+  $hwid = 'HWID-UNKNOWN'
+  try {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($seed))
+    $hex = -join ($bytes[0..5] | ForEach-Object { $_.ToString('X2') })
+    $hwid = "HWID-$hex"
+  } catch {}
+  return @{
+    hwid = $hwid
+    macAddress = $mac
+    machineName = $machineName
+  }
+}
+
+$script:FtHwIdentity = Get-MachineHardwareIdentity
+
+Write-Host "[Full-Tek Print Bridge & LAN Relay v$Version] Actif sur port $Port (LAN: $lanBindOk, HWID: $($script:FtHwIdentity.hwid), MAC: $($script:FtHwIdentity.macAddress))"
 
 while ($listener.IsListening) {
   try {
@@ -721,7 +769,7 @@ while ($listener.IsListening) {
     $path = $req.Url.AbsolutePath
 
     try {
-      if ($req.HttpMethod -eq 'GET' -and ($path -eq '/' -or $path -eq '/health')) {
+      if ($req.HttpMethod -eq 'GET' -and ($path -eq '/' -or $path -eq '/health' -or $path -eq '/device-info')) {
         Write-JsonResponse $res 200 @{
           ok = $true
           service = 'Full-Tek Print Bridge & LAN Relay'
@@ -731,6 +779,9 @@ while ($listener.IsListening) {
           lanRelay = $true
           lanBind = $lanBindOk
           lanIps = @(Get-LanIps)
+          hwid = $script:FtHwIdentity.hwid
+          macAddress = $script:FtHwIdentity.macAddress
+          machineName = $script:FtHwIdentity.machineName
         }
         continue
       }

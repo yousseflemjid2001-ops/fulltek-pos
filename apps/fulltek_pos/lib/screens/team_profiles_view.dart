@@ -350,9 +350,23 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                               : 'Infos Restaurant & Ticket'),
                     ),
                   ),
+                  ChoiceChip(
+                    key: const Key('subtab_device_security'),
+                    selected: _subTab == 3,
+                    onSelected: (_) {
+                      setState(() => _subTab = 3);
+                      store.checkPrintBridgeStatus();
+                      store.fetchAuthorizedDevices();
+                    },
+                    label: Text(
+                      store.deviceLockEnabled
+                          ? '🔒 Parc Verrouillé (${store.authorizedDevices.where((d) => d['status'] == 'APPROVED').length})'
+                          : '🛡️ Sécurité & Appareils',
+                    ),
+                  ),
                 ],
               ),
-              if (_subTab != 2)
+              if (_subTab == 0 || _subTab == 1)
                 ElevatedButton.icon(
                   key: Key(_subTab == 0 ? 'add_profile_btn' : 'add_user_btn'),
                   onPressed: _subTab == 0
@@ -362,6 +376,12 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                   label: Text(
                       _subTab == 0 ? 'Nouveau profil' : 'Nouvel utilisateur'),
                 ),
+              if (_subTab == 3)
+                ElevatedButton.icon(
+                  onPressed: () => _openAddManualDeviceDialog(store),
+                  icon: const Icon(Icons.add_moderator_rounded, size: 18),
+                  label: const Text('Ajouter un Appareil / MAC'),
+                ),
             ],
           ),
           const SizedBox(height: 14),
@@ -370,7 +390,9 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                 ? _buildProfilesMatrix(profiles, activeProfile, store, p)
                 : (_subTab == 1
                     ? _buildUsersList(store, p)
-                    : _buildRestaurantInfoForm(store, p)),
+                    : (_subTab == 2
+                        ? _buildRestaurantInfoForm(store, p)
+                        : _buildDeviceSecurityPanel(store, p))),
           ),
         ],
       ),
@@ -1315,6 +1337,461 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
           form,
           const SizedBox(height: 12),
           preview,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openAddManualDeviceDialog(PosStore store) async {
+    final labelCtrl = TextEditingController();
+    final macCtrl = TextEditingController();
+    final hwidCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pré-autoriser un Appareil / Adresse MAC'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: labelCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nom de l\'appareil *',
+                  hintText: 'Ex: PC Caisse 2, PC Bureau, iPhone Patron',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: macCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Adresse MAC (optionnel · PC Windows)',
+                  hintText: 'Ex: A4:B1:C2:D3:E4:F5',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: hwidCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Code Matériel HWID (optionnel)',
+                  hintText: 'Ex: HWID-9F2A1B3C4D5E',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.verified_user_rounded, size: 17),
+            label: const Text('Autoriser'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && labelCtrl.text.trim().isNotEmpty) {
+      final err = await store.addManualAuthorizedDevice(
+        label: labelCtrl.text,
+        macAddress: macCtrl.text,
+        hwid: hwidCtrl.text,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              err ?? '✅ Appareil "${labelCtrl.text.trim()}" ajouté à la liste blanche !',
+            ),
+          ),
+        );
+      }
+    }
+    labelCtrl.dispose();
+    macCtrl.dispose();
+    hwidCtrl.dispose();
+  }
+
+  Widget _buildDeviceSecurityPanel(PosStore store, PosPalette p) {
+    final devices = store.authorizedDevices;
+    final pending =
+        devices.where((d) => '${d['status']}' == 'PENDING').toList();
+    final approved =
+        devices.where((d) => '${d['status']}' == 'APPROVED').toList();
+    final revoked =
+        devices.where((d) => '${d['status']}' == 'REVOKED').toList();
+
+    Widget deviceTile(Map<String, dynamic> d) {
+      final id = (d['id'] as num?)?.toInt() ?? 0;
+      final devId = '${d['deviceId'] ?? ''}';
+      final hwid = '${d['hwid'] ?? ''}';
+      final mac = '${d['macAddress'] ?? ''}';
+      final label = '${d['label'] ?? 'Poste POS'}';
+      final status = '${d['status'] ?? 'APPROVED'}';
+      final lastIp = '${d['lastIp'] ?? ''}';
+      final lastSeen = '${d['lastSeenAt'] ?? ''}'.replaceAll('T', ' ');
+      final shortSeen =
+          lastSeen.length >= 16 ? lastSeen.substring(0, 16) : lastSeen;
+      final isCurrent = devId == store.sessionDeviceId ||
+          (hwid.isNotEmpty && hwid == store.localBridgeHwid);
+
+      final Color badgeColor = status == 'APPROVED'
+          ? p.success
+          : (status == 'PENDING' ? p.warning : p.danger);
+      final String badgeText = status == 'APPROVED'
+          ? 'Autorisé'
+          : (status == 'PENDING' ? 'Tentative bloquée' : 'Révoqué');
+
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: p.surfaceAlt,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: status == 'PENDING'
+                ? p.warning
+                : (isCurrent ? p.primary : p.border),
+            width: (status == 'PENDING' || isCurrent) ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                mac.isNotEmpty || hwid.isNotEmpty
+                    ? Icons.desktop_windows_rounded
+                    : Icons.smartphone_rounded,
+                color: badgeColor,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          badgeText,
+                          style: TextStyle(
+                            color: badgeColor,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (isCurrent)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: p.primary.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'Cet appareil',
+                            style: TextStyle(
+                              color: p.primary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      if (mac.isNotEmpty) 'MAC: $mac',
+                      if (hwid.isNotEmpty) 'HWID: $hwid',
+                      if (mac.isEmpty && hwid.isEmpty) 'ID: $devId',
+                      if (lastIp.isNotEmpty) 'IP: $lastIp',
+                      if (shortSeen.isNotEmpty) 'Vu: $shortSeen',
+                    ].join(' · '),
+                    style: TextStyle(
+                      color: p.textMuted,
+                      fontSize: 11.5,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Wrap(
+              spacing: 6,
+              children: [
+                if (status != 'APPROVED')
+                  ElevatedButton.icon(
+                    onPressed: () async {
+                      final err = await store.approveAuthorizedDevice(id);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                                err ?? '✅ Appareil "$label" autorisé !'),
+                          ),
+                        );
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: p.success,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    icon: const Icon(Icons.check_rounded, size: 16),
+                    label: const Text('Autoriser'),
+                  ),
+                if (status == 'APPROVED' && !isCurrent)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final err = await store.revokeAuthorizedDevice(id);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              err ??
+                                  '⛔ Appareil "$label" révoqué et bloqué immédiatement !',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.danger,
+                      side: BorderSide(color: p.danger),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                    ),
+                    icon: const Icon(Icons.block_rounded, size: 16),
+                    label: const Text('Révoquer'),
+                  ),
+                if (!isCurrent)
+                  IconButton(
+                    tooltip: 'Supprimer',
+                    onPressed: () async {
+                      final err = await store.deleteAuthorizedDevice(id);
+                      if (mounted && err != null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(err)),
+                        );
+                      }
+                    },
+                    icon: Icon(Icons.delete_outline_rounded,
+                        color: p.textMuted, size: 19),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Master Switch Card
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: store.deviceLockEnabled
+                  ? p.success.withValues(alpha: 0.08)
+                  : p.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: store.deviceLockEnabled ? p.success : p.border,
+                width: store.deviceLockEnabled ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: (store.deviceLockEnabled ? p.success : p.primary)
+                        .withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    store.deviceLockEnabled
+                        ? Icons.verified_user_rounded
+                        : Icons.shield_outlined,
+                    color: store.deviceLockEnabled ? p.success : p.primary,
+                    size: 26,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Mode Parc Verrouillé (Appareils Autorisés Uniquement)',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        store.deviceLockEnabled
+                            ? '🔒 ACTIF : Seuls les PC (MAC/HWID) et téléphones approuvés ci-dessous peuvent se connecter à votre base. Toute autre tentative est bloquée même avec le mot de passe.'
+                            : 'Activez cette protection une fois vos PC caisses et téléphones connectés : aucun ex-employé ni appareil inconnu ne pourra accéder à votre compte Cloud.',
+                        style: TextStyle(color: p.textMuted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Switch(
+                  value: store.deviceLockEnabled,
+                  onChanged: (v) async {
+                    final err = await store.setDeviceLockEnabled(v);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            err ??
+                                (v
+                                    ? '🔒 Parc Verrouillé activé ! Votre poste actuel est automatiquement autorisé.'
+                                    : '🔓 Verrouillage du parc désactivé.'),
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Current Device Identity Card
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.fingerprint_rounded, color: p.primary, size: 24),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Identité de ce poste (${store.localBridgeMachineName.isNotEmpty ? store.localBridgeMachineName : store.posTerminalName})',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Device ID: ${store.sessionDeviceId}  ·  '
+                        'MAC: ${store.localBridgeMac.isNotEmpty ? store.localBridgeMac : "Non détectée (Web/Mobile)"}  ·  '
+                        'HWID: ${store.localBridgeHwid.isNotEmpty ? store.localBridgeHwid : "Bridge v2.7.3+ requis"}',
+                        style: TextStyle(
+                          color: p.textMuted,
+                          fontSize: 11.5,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: store.isLoadingAuthorizedDevices
+                      ? null
+                      : () async {
+                          await store.checkPrintBridgeStatus();
+                          await store.fetchAuthorizedDevices();
+                        },
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('Actualiser'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (pending.isNotEmpty) ...[
+            Text(
+              '⚠️ Demandes / Tentatives bloquées (${pending.length})',
+              style: TextStyle(
+                color: p.warning,
+                fontWeight: FontWeight.w900,
+                fontSize: 13.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...pending.map(deviceTile),
+            const SizedBox(height: 12),
+          ],
+          Text(
+            '✅ Appareils Autorisés (${approved.length})',
+            style: TextStyle(
+              color: p.textPrimary,
+              fontWeight: FontWeight.w900,
+              fontSize: 13.5,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (approved.isEmpty && !store.isLoadingAuthorizedDevices)
+            Text(
+              'Aucun appareil enregistré pour le moment. Cliquez sur Actualiser ou activez le Parc Verrouillé.',
+              style: TextStyle(color: p.textMuted, fontSize: 12.5),
+            )
+          else
+            ...approved.map(deviceTile),
+          if (revoked.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              '⛔ Appareils Révoqués (${revoked.length})',
+              style: TextStyle(
+                color: p.danger,
+                fontWeight: FontWeight.w900,
+                fontSize: 13.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...revoked.map(deviceTile),
+          ],
         ],
       ),
     );

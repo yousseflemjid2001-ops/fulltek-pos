@@ -31,6 +31,12 @@ const {
 const { importCatalog } = require('./catalogImport');
 const { handleCommercialRoute, ensureCommercialDefaults } = require('./commercial');
 const { ensureQrMenuSchema, touchPosHeartbeat, handlePublicQrRoute, handlePosQrRoute } = require('./qrMenu');
+const {
+  ensureDeviceSecuritySchema,
+  evaluateLoginDevice,
+  enforceRequestDeviceAuth,
+  handlePosSecurityRoute,
+} = require('./deviceSecurity');
 const { ensurePayBridgeSchema, handlePayBridgeRoute } = require('./paybridge');
 
 const DEFAULT_ENABLED_THEMES = ['01', '04', '06', '07', '11'];
@@ -149,7 +155,7 @@ function mergeLiveTenantPush(tenantId, body) {
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-FullTek-Device-Id,X-FullTek-Hwid,X-FullTek-Mac,X-FullTek-Device-Name',
 };
 
 // ── Single-Session Anti-Concurrent Login Lock (TTL 150s, Heartbeat ~40s) ──
@@ -2152,6 +2158,24 @@ function createApp(options = {}) {
           return sendJson(res, 403, { error: 'Tenant account is locked' });
         }
 
+        // Zero-Trust Device Allowlist (Parc d'Appareils Autorisés : MAC/HWID + Device ID)
+        const devEval = evaluateLoginDevice(database, {
+          tenant: row,
+          deviceId: String(b.deviceId || req.headers['x-fulltek-device-id'] || '').trim(),
+          hwid: String(b.hwid || req.headers['x-fulltek-hwid'] || '').trim(),
+          macAddress: String(b.macAddress || req.headers['x-fulltek-mac'] || '').trim(),
+          label: String(b.deviceName || b.terminalName || req.headers['x-fulltek-device-name'] || 'Poste POS').trim(),
+          platform: String(b.platform || '').trim(),
+          req,
+        });
+        if (!devEval.allowed) {
+          return sendJson(res, 403, {
+            error: devEval.error,
+            code: devEval.code,
+            device: devEval.device,
+          });
+        }
+
         // Anti-concurrent login lock for individual user accounts (or explicit account lock)
         const deviceId = String(b.deviceId || '').trim();
         const terminalName = String(b.terminalName || 'Poste POS').trim().slice(0, 120);
@@ -2264,6 +2288,28 @@ function createApp(options = {}) {
           sendJson,
         });
         if (!currentTenant) return;
+
+        // 2b-sec. Zero-Trust Device Allowlist enforcement & management routes
+        const deviceOk = enforceRequestDeviceAuth(database, {
+          tenant: currentTenant,
+          req,
+          res,
+          sendJson,
+        });
+        if (!deviceOk) return;
+
+        if (p.startsWith('/api/pos/security/')) {
+          const handledSec = await handlePosSecurityRoute({
+            req,
+            res,
+            pathname: p,
+            database,
+            currentTenant,
+            sendJson,
+            readJsonBody,
+          });
+          if (handledSec) return;
+        }
 
         // 2b-qr. POS QR Menu Settings, Incoming QR Orders, Kiosk Orders & Waiter Alerts
         if (p.startsWith('/api/pos/qr/') || p.startsWith('/api/pos/kiosk/')) {
@@ -4978,6 +5024,28 @@ function createApp(options = {}) {
         });
         if (!currentTenant) return;
 
+        // 2b-sec. Zero-Trust Device Allowlist enforcement & management routes
+        const deviceOk = enforceRequestDeviceAuth(database, {
+          tenant: currentTenant,
+          req,
+          res,
+          sendJson,
+        });
+        if (!deviceOk) return;
+
+        if (p.startsWith('/api/pos/security/')) {
+          const handledSec = await handlePosSecurityRoute({
+            req,
+            res,
+            pathname: p,
+            database,
+            currentTenant,
+            sendJson,
+            readJsonBody,
+          });
+          if (handledSec) return;
+        }
+
         if (currentTenant.module !== 'commercial') {
           return sendJson(res, 403, { error: 'Commercial module is not enabled for this tenant' });
         }
@@ -5012,6 +5080,28 @@ function createApp(options = {}) {
           sendJson,
         });
         if (!currentTenant) return;
+
+        // 2b-sec. Zero-Trust Device Allowlist enforcement & management routes
+        const deviceOk = enforceRequestDeviceAuth(database, {
+          tenant: currentTenant,
+          req,
+          res,
+          sendJson,
+        });
+        if (!deviceOk) return;
+
+        if (p.startsWith('/api/pos/security/')) {
+          const handledSec = await handlePosSecurityRoute({
+            req,
+            res,
+            pathname: p,
+            database,
+            currentTenant,
+            sendJson,
+            readJsonBody,
+          });
+          if (handledSec) return;
+        }
 
         database.exec(`
           CREATE TABLE IF NOT EXISTS hotel_pms_state (

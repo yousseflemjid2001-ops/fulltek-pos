@@ -2623,11 +2623,29 @@ class PosStore extends ChangeNotifier {
       final res = await _httpRequest(
         'POST',
         '$apiBaseUrl/api/auth/login',
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': u, 'password': password}),
+        headers: _securityHeaders(withAuth: false),
+        body: jsonEncode({
+          'username': u,
+          'password': password,
+          'deviceId': sessionDeviceId,
+          'hwid': localBridgeHwid,
+          'macAddress': localBridgeMac,
+          'deviceName': localBridgeMachineName.isNotEmpty
+              ? localBridgeMachineName
+              : posTerminalName,
+          'platform': localBridgeHwid.isNotEmpty ? 'Windows PC (Bridge)' : 'Web / Mobile',
+        }),
       );
       if (res.statusCode == 401) {
         return 'Identifiant ou mot de passe incorrect.';
+      }
+      if (res.statusCode == 403) {
+        try {
+          final d = jsonDecode(res.body) as Map<String, dynamic>;
+          final msg = '${d['error'] ?? ''}'.trim();
+          if (msg.isNotEmpty) return '🔒 $msg';
+        } catch (_) {}
+        return '🔒 Accès refusé : appareil non autorisé par le propriétaire.';
       }
       if (res.statusCode < 200 || res.statusCode >= 300) {
         return 'Erreur serveur (HTTP ${res.statusCode}).';
@@ -2664,17 +2682,31 @@ class PosStore extends ChangeNotifier {
       final res = await _httpRequest(
         'POST',
         '$apiBaseUrl/api/auth/login',
-        headers: {'Content-Type': 'application/json'},
+        headers: _securityHeaders(withAuth: false),
         body: jsonEncode({
           'username': u,
           'password': password,
           'deviceId': sessionDeviceId,
+          'hwid': localBridgeHwid,
+          'macAddress': localBridgeMac,
+          'deviceName': localBridgeMachineName.isNotEmpty
+              ? localBridgeMachineName
+              : posTerminalName,
           'terminalName': posTerminalName,
+          'platform': localBridgeHwid.isNotEmpty ? 'Windows PC (Bridge)' : 'Web / Mobile',
           'force': force,
         }),
       );
       if (res.statusCode == 401) {
         return 'Identifiant ou mot de passe incorrect';
+      }
+      if (res.statusCode == 403) {
+        try {
+          final d = jsonDecode(res.body) as Map<String, dynamic>;
+          final msg = '${d['error'] ?? ''}'.trim();
+          if (msg.isNotEmpty) return '🔒 $msg';
+        } catch (_) {}
+        return '🔒 Accès refusé : appareil non autorisé par le propriétaire.';
       }
       if (res.statusCode == 409) {
         lastLoginWasSessionConflict = true;
@@ -11541,6 +11573,23 @@ class PosStore extends ChangeNotifier {
                   .where((s) => s.isNotEmpty)
                   .toList();
             }
+            if (data is Map) {
+              final hwid = '${data['hwid'] ?? ''}'.trim();
+              final mac = '${data['macAddress'] ?? ''}'.trim();
+              final mName = '${data['machineName'] ?? ''}'.trim();
+              if (hwid.isNotEmpty && hwid != 'HWID-UNKNOWN') {
+                localBridgeHwid = hwid;
+                localStorageWrite('fulltek_hw_hwid_v1', hwid);
+              }
+              if (mac.isNotEmpty) {
+                localBridgeMac = mac;
+                localStorageWrite('fulltek_hw_mac_v1', mac);
+              }
+              if (mName.isNotEmpty) {
+                localBridgeMachineName = mName;
+                localStorageWrite('fulltek_hw_name_v1', mName);
+              }
+            }
             if (printBridgeConnected) {
               notifyListeners();
               try {
@@ -17717,6 +17766,191 @@ TOTAL TEST :                     250 MRU
     return role == PosRole.owner ||
         role == PosRole.adminSite ||
         role == PosRole.manager;
+  }
+
+  // =========================================================================
+  // 🔒 SÉCURITÉ ZERO-TRUST — PARC D'APPAREILS AUTORISÉS (MAC / HWID / DEVICE ID)
+  // =========================================================================
+
+  String localBridgeHwid = localStorageRead('fulltek_hw_hwid_v1') ?? '';
+  String localBridgeMac = localStorageRead('fulltek_hw_mac_v1') ?? '';
+  String localBridgeMachineName = localStorageRead('fulltek_hw_name_v1') ?? '';
+  bool deviceLockEnabled = false;
+  int maxAuthorizedDevices = 15;
+  List<Map<String, dynamic>> authorizedDevices = [];
+  bool isLoadingAuthorizedDevices = false;
+
+  Map<String, String> _securityHeaders({bool withAuth = true}) => {
+        'Content-Type': 'application/json',
+        if (withAuth && cloudJwtToken != null && cloudJwtToken!.isNotEmpty)
+          'Authorization': 'Bearer $cloudJwtToken',
+        'X-FullTek-Device-Id': sessionDeviceId,
+        if (localBridgeHwid.isNotEmpty) 'X-FullTek-Hwid': localBridgeHwid,
+        if (localBridgeMac.isNotEmpty) 'X-FullTek-Mac': localBridgeMac,
+        'X-FullTek-Device-Name': localBridgeMachineName.isNotEmpty
+            ? localBridgeMachineName
+            : posTerminalName,
+      };
+
+  String _extractJsonError(String body) {
+    try {
+      final d = jsonDecode(body);
+      if (d is Map) {
+        final msg = '${d['error'] ?? d['message'] ?? ''}'.trim();
+        if (msg.isNotEmpty) return msg;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  Future<void> fetchAuthorizedDevices() async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return;
+    }
+    isLoadingAuthorizedDevices = true;
+    notifyListeners();
+    try {
+      final res = await _httpRequest(
+        'GET',
+        '$apiBaseUrl/api/pos/security/devices',
+        headers: _securityHeaders(),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        deviceLockEnabled = data['deviceLockEnabled'] == true;
+        maxAuthorizedDevices =
+            ((data['maxAuthorizedDevices'] ?? 15) as num).toInt();
+        authorizedDevices = ((data['devices'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+      }
+    } catch (_) {
+    } finally {
+      isLoadingAuthorizedDevices = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> setDeviceLockEnabled(bool enabled) async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return 'Connexion Cloud requise pour modifier le verrouillage du parc.';
+    }
+    try {
+      final res = await _httpRequest(
+        'PUT',
+        '$apiBaseUrl/api/pos/security/settings',
+        headers: _securityHeaders(),
+        body: jsonEncode({
+          'deviceLockEnabled': enabled,
+          'currentDeviceLabel': localBridgeMachineName.isNotEmpty
+              ? '$localBridgeMachineName ($posTerminalName)'
+              : posTerminalName,
+        }),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        deviceLockEnabled = enabled;
+        await fetchAuthorizedDevices();
+        return null;
+      }
+      final err = _extractJsonError(res.body);
+      return err.isNotEmpty ? err : 'Erreur HTTP ${res.statusCode}';
+    } catch (_) {
+      return 'Serveur Cloud injoignable.';
+    }
+  }
+
+  Future<String?> addManualAuthorizedDevice({
+    required String label,
+    String macAddress = '',
+    String hwid = '',
+  }) async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return 'Connexion Cloud requise.';
+    }
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/security/devices',
+        headers: _securityHeaders(),
+        body: jsonEncode({
+          'label': label.trim(),
+          'macAddress': macAddress.trim(),
+          'hwid': hwid.trim(),
+        }),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await fetchAuthorizedDevices();
+        return null;
+      }
+      final err = _extractJsonError(res.body);
+      return err.isNotEmpty ? err : 'Erreur HTTP ${res.statusCode}';
+    } catch (_) {
+      return 'Serveur Cloud injoignable.';
+    }
+  }
+
+  Future<String?> approveAuthorizedDevice(int id) async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return 'Connexion Cloud requise.';
+    }
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/security/devices/$id/approve',
+        headers: _securityHeaders(),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await fetchAuthorizedDevices();
+        return null;
+      }
+      final err = _extractJsonError(res.body);
+      return err.isNotEmpty ? err : 'Erreur HTTP ${res.statusCode}';
+    } catch (_) {
+      return 'Serveur Cloud injoignable.';
+    }
+  }
+
+  Future<String?> revokeAuthorizedDevice(int id) async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return 'Connexion Cloud requise.';
+    }
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/security/devices/$id/revoke',
+        headers: _securityHeaders(),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await fetchAuthorizedDevices();
+        return null;
+      }
+      final err = _extractJsonError(res.body);
+      return err.isNotEmpty ? err : 'Erreur HTTP ${res.statusCode}';
+    } catch (_) {
+      return 'Serveur Cloud injoignable.';
+    }
+  }
+
+  Future<String?> deleteAuthorizedDevice(int id) async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return 'Connexion Cloud requise.';
+    }
+    try {
+      final res = await _httpRequest(
+        'DELETE',
+        '$apiBaseUrl/api/pos/security/devices/$id',
+        headers: _securityHeaders(),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await fetchAuthorizedDevices();
+        return null;
+      }
+      final err = _extractJsonError(res.body);
+      return err.isNotEmpty ? err : 'Erreur HTTP ${res.statusCode}';
+    } catch (_) {
+      return 'Serveur Cloud injoignable.';
+    }
   }
 
   List<Map<String, dynamic>> get visibleOwnerNotifications {
