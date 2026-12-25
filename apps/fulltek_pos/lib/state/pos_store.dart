@@ -16479,9 +16479,16 @@ TOTAL TEST :                     250 MRU
         }
         return lanRelayConnected;
       }
+      String apiErr = '';
+      try {
+        final errBody = jsonDecode(resp.body);
+        if (errBody is Map && errBody['error'] != null) {
+          apiErr = ' · ${errBody['error']}';
+        }
+      } catch (_) {}
       lanRelayConnected = false;
       lanRelayLastError =
-          'HTTP ${resp.statusCode} sur $base (vérifiez Print Bridge v2.7.0+ sur le PC Maître)';
+          'HTTP ${resp.statusCode} sur $base$apiErr';
       notifyListeners();
       return false;
     } catch (e) {

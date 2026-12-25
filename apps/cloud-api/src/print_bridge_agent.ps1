@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.1-offline-lan-erp'
+$Version = '2.7.2-offline-lan-erp'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -598,12 +598,14 @@ try {
   $listener.Start()
   $lanBindOk = $true
 } catch {
-  $listener = New-Object System.Net.HttpListener
-  $listener.Prefixes.Add("http://127.0.0.1:$Port/")
-  $listener.Start()
-  # Zero-Admin LAN TCP Forwarder: binds every local IPv4 (192.168.x.x:19100) via TcpListener (no urlacl needed!)
+  # Zero-Admin LAN Architecture:
+  # Windows HTTP.SYS reserves *:Port when HttpListener binds 127.0.0.1:Port, blocking TcpListener on LAN IPs.
+  # Solution: bind HttpListener on internal loopback port (Port+1) and bind TcpListener on 0.0.0.0:Port (IPAddress.Any),
+  # forwarding ALL local + LAN traffic to 127.0.0.1:(Port+1) with Host header rewritten & Connection: close!
+  $internalPort = $Port + 1
+  $fwdReady = $false
   try {
-    $fwdCode = @"
+    $fwdCode = @'
 using System;
 using System.IO;
 using System.Net;
@@ -613,15 +615,15 @@ using System.Text.RegularExpressions;
 using System.Threading;
 
 public static class FtLanTcpForwarder {
-  public static bool StartForIp(string lanIp, int port) {
+  public static bool StartAny(int listenPort, int targetPort) {
     try {
-      TcpListener tl = new TcpListener(IPAddress.Parse(lanIp), port);
+      TcpListener tl = new TcpListener(IPAddress.Any, listenPort);
       tl.Start();
       ThreadPool.QueueUserWorkItem(_ => {
         while (true) {
           try {
             TcpClient incoming = tl.AcceptTcpClient();
-            ThreadPool.QueueUserWorkItem(__ => HandleClient(incoming, port));
+            ThreadPool.QueueUserWorkItem(__ => HandleClient(incoming, targetPort));
           } catch { break; }
         }
       });
@@ -629,13 +631,14 @@ public static class FtLanTcpForwarder {
     } catch { return false; }
   }
 
-  private static void HandleClient(TcpClient incoming, int port) {
+  private static void HandleClient(TcpClient incoming, int targetPort) {
     try {
       using (incoming)
-      using (TcpClient local = new TcpClient("127.0.0.1", port)) {
+      using (TcpClient local = new TcpClient("127.0.0.1", targetPort)) {
+        incoming.NoDelay = true;
+        local.NoDelay = true;
         NetworkStream sIn = incoming.GetStream();
         NetworkStream sLoc = local.GetStream();
-        // Rewrite Host header to 127.0.0.1:<port> so Windows HttpListener never rejects with 400 Invalid Hostname
         byte[] firstBuf = new byte[16384];
         int firstRead = sIn.Read(firstBuf, 0, firstBuf.Length);
         if (firstRead > 0) {
@@ -646,8 +649,14 @@ public static class FtLanTcpForwarder {
             string fixedHeaders = Regex.Replace(
               headersPart,
               @"(?im)^Host:\s*[^\r\n]+",
-              "Host: 127.0.0.1:" + port
+              "Host: 127.0.0.1:" + targetPort
             );
+            fixedHeaders = Regex.Replace(
+              fixedHeaders,
+              @"(?im)^Connection:\s*[^\r\n]+\r?\n?",
+              ""
+            );
+            fixedHeaders = fixedHeaders.TrimEnd('\r', '\n') + "\r\nConnection: close";
             byte[] fixedHeaderBytes = Encoding.GetEncoding(28591).GetBytes(fixedHeaders + "\r\n\r\n");
             sLoc.Write(fixedHeaderBytes, 0, fixedHeaderBytes.Length);
             int bodyOffset = headerEnd + 4;
@@ -668,18 +677,26 @@ public static class FtLanTcpForwarder {
     } catch {}
   }
 }
-"@
+'@
     if (-not ('FtLanTcpForwarder' -as [type])) {
       Add-Type -TypeDefinition $fwdCode -Language CSharp
     }
-    foreach ($lip in @(Get-LanIps)) {
-      if ($lip -and $lip -ne '127.0.0.1') {
-        if ([FtLanTcpForwarder]::StartForIp($lip, $Port)) {
-          $lanBindOk = $true
-        }
-      }
+    $listener = New-Object System.Net.HttpListener
+    $listener.Prefixes.Add("http://127.0.0.1:$internalPort/")
+    $listener.Start()
+    if ([FtLanTcpForwarder]::StartAny($Port, $internalPort)) {
+      $fwdReady = $true
+      $lanBindOk = $true
     }
-  } catch {}
+  } catch {
+    $fwdReady = $false
+  }
+  if (-not $fwdReady) {
+    try { $listener.Stop() } catch {}
+    $listener = New-Object System.Net.HttpListener
+    $listener.Prefixes.Add("http://127.0.0.1:$Port/")
+    $listener.Start()
+  }
 }
 
 Write-Host "[Full-Tek Print Bridge & LAN Relay v$Version] Actif sur port $Port (LAN: $lanBindOk)"
@@ -849,6 +866,7 @@ while ($listener.IsListening) {
         try {
           $wreq = [System.Net.HttpWebRequest]::Create($targetUrl)
           $wreq.Method = $targetMethod
+          $wreq.KeepAlive = $false
           $wreq.Timeout = 5000
           $wreq.ReadWriteTimeout = 5000
           if ($targetMethod -eq 'POST' -and $null -ne $b.body) {

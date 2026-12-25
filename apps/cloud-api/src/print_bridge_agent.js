@@ -20,7 +20,7 @@ const { execFile } = require('child_process');
 
 const PORT = Number(process.env.FULLTEK_PRINT_PORT || 19100);
 const HOST = process.env.FULLTEK_PRINT_HOST || '0.0.0.0';
-const VERSION = '2.7.1-offline-lan-erp';
+const VERSION = '2.7.2-offline-lan-erp';
 
 function getLanIps() {
   const ips = [];
@@ -805,8 +805,9 @@ const server = http.createServer(async (req, res) => {
               ? {
                   'Content-Type': 'application/json; charset=utf-8',
                   'Content-Length': Buffer.byteLength(outBody, 'utf8'),
+                  Connection: 'close',
                 }
-              : {},
+              : { Connection: 'close' },
           },
           (r) => {
             let chunks = '';

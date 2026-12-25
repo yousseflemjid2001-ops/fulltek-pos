@@ -19,8 +19,10 @@ Future<HttpBridgeResponse> httpBridgeRequest(
   final req = html.HttpRequest();
   req.open(method, url);
   // Timeout court obligatoire pour éviter de saturer le navigateur sur connexion mobile faible
-  final isLocal = url.contains('127.0.0.1') || url.contains('localhost');
-  req.timeout = timeoutMs ?? (isLocal ? 2000 : 8000);
+  final isFastLocal = (url.contains('127.0.0.1') || url.contains('localhost')) &&
+      !url.contains('/lan/proxy') &&
+      !url.contains('/scale/');
+  req.timeout = timeoutMs ?? (isFastLocal ? 2000 : 8000);
   headers?.forEach((k, v) => req.setRequestHeader(k, v));
   req.onLoadEnd.listen((_) {
     if (!completer.isCompleted) {

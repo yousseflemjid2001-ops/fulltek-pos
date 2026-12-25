@@ -49975,7 +49975,7 @@ apf:function apf(a){this.a=a},
 ig(a,b,c,d,e){var s,r,q=new A.bO($.bS,t.NO),p=new A.di(q,t.tD),o=new XMLHttpRequest()
 o.toString
 B.ae9.Ah(o,a,b)
-s=B.a.l(b,"127.0.0.1")||B.a.l(b,"localhost")
+s=(B.a.l(b,"127.0.0.1")||B.a.l(b,"localhost"))&&!B.a.l(b,"/lan/proxy")&&!B.a.l(b,"/scale/")
 if(e==null)r=s?2000:8000
 else r=e
 o.timeout=r
@@ -201440,40 +201440,42 @@ s=1
 break
 case 1:return A.z(q,r)}})
 return A.A($async$EM,r)},
-Hm(){var s=0,r=A.B(t.y),q,p=2,o=[],n=this,m,l,k,j,i,h,g,f
+Hm(){var s=0,r=A.B(t.y),q,p=2,o=[],n=this,m,l,k,j,i,h,g,f,e,d
 var $async$Hm=A.C(function(a,b){if(a===1){o.push(b)
-s=p}for(;;)switch(s){case 0:i=B.a.k(n.Z)
-h=A.aG("/+$",!0,!1,!1)
-g=A.Z(i,h,"")
-if(J.bi(g)===0){n.a6=!1
+s=p}for(;;)switch(s){case 0:g=B.a.k(n.Z)
+f=A.aG("/+$",!0,!1,!1)
+e=A.Z(g,f,"")
+if(J.bi(e)===0){n.a6=!1
 n.aE="URL Relais LAN vide."
 n.I()
 q=!1
 s=1
 break}p=4
 s=7
-return A.x(n.aaN("GET",A.e(g)+"/health"),$async$Hm)
+return A.x(n.aaN("GET",A.e(e)+"/health"),$async$Hm)
 case 7:m=b
 s=m.a===200?8:9
 break
 case 8:l=t.P.a(B.N.b9(0,m.b,null))
 n.a6=J.t(J.V(l,"ok"),!0)
 k=J.V(l,"lanIps")
-if(t.j.b(k)){i=J.dH(k,new A.aJl(),t.N).f6(0,new A.aJm())
-i=A.p(i,i.$ti.h("v.E"))
-n.av=i}n.aK=J.t(J.V(l,"posWebAvailable"),!0)
+if(t.j.b(k)){g=J.dH(k,new A.aJl(),t.N).f6(0,new A.aJm())
+g=A.p(g,g.$ti.h("v.E"))
+n.av=g}n.aK=J.t(J.V(l,"posWebAvailable"),!0)
 n.aE=null
 n.I()
 s=n.a6&&n.t?10:11
 break
 case 10:s=12
 return A.x(n.r1(),$async$Hm)
-case 12:case 11:i=n.a6
-q=i
+case 12:case 11:g=n.a6
+q=g
 s=1
 break
-case 9:n.a6=!1
-n.aE="HTTP "+m.a+" sur "+A.e(g)+" (v\xe9rifiez Print Bridge v2.7.0+ sur le PC Ma\xeetre)"
+case 9:j=""
+try{i=B.N.b9(0,m.b,null)
+if(t.f.b(i)&&J.V(i,"error")!=null)j=" \xb7 "+A.e(J.V(i,"error"))}catch(c){}n.a6=!1
+n.aE="HTTP "+m.a+" sur "+A.e(e)+A.e(j)
 n.I()
 q=!1
 s=1
@@ -201482,9 +201484,9 @@ p=2
 s=6
 break
 case 4:p=3
-f=o.pop()
+d=o.pop()
 n.a6=!1
-n.aE="Relais LAN injoignable sur "+A.e(g)+" \u2014 mettez \xe0 jour Print Bridge (v2.7.0+) sur les 2 PC"
+n.aE="Relais LAN injoignable sur "+A.e(e)+" \u2014 mettez \xe0 jour Print Bridge (v2.7.0+) sur les 2 PC"
 n.I()
 q=!1
 s=1
