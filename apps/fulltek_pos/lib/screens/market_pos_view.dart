@@ -7976,12 +7976,13 @@ class _MarketPosViewState extends State<MarketPosView> {
                                             Expanded(
                                               child: Row(
                                                 children: [
-                                                  Expanded(
+                                                  Flexible(
                                                     child: Text(
                                                       sc.$2,
                                                       maxLines: 1,
                                                       overflow:
                                                           TextOverflow.ellipsis,
+                                                      textAlign: TextAlign.left,
                                                       style: TextStyle(
                                                         fontSize: 12,
                                                         fontWeight:
@@ -7990,14 +7991,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                       ),
                                                     ),
                                                   ),
-                                                  const SizedBox(width: 4),
-                                                  Flexible(
+                                                  const SizedBox(width: 6),
+                                                  Expanded(
                                                     child: Text(
                                                       sc.$3,
                                                       maxLines: 1,
                                                       overflow:
                                                           TextOverflow.ellipsis,
-                                                      textAlign: TextAlign.end,
+                                                      textAlign: TextAlign.right,
                                                       textDirection:
                                                           TextDirection.rtl,
                                                       style: TextStyle(
