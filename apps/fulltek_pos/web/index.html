@@ -183,13 +183,25 @@
       }
     });
     setTimeout(function () {
+      var splash = document.getElementById('ft-splash');
+      if (!splash) return;
+      var msg = document.getElementById('ft-splash-msg');
+      if (msg) msg.textContent = 'Ouverture en Mode Local Hors-Ligne sécurisé...';
+    }, 4500);
+    setTimeout(function () {
       var btn = document.getElementById('ft-reload');
-      if (btn) btn.style.display = 'inline-block';
-    }, 20000);
+      if (btn && navigator.onLine !== false) btn.style.display = 'inline-block';
+    }, 35000);
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', function () {
-        navigator.serviceWorker.register('/ft-offline-sw.js').catch(function () {});
-      });
+      // Register Offline-First SW immediately & remove any legacy flutter_service_worker.js
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (r) {
+          if (r.active && r.active.scriptURL && r.active.scriptURL.indexOf('flutter_service_worker.js') !== -1) {
+            try { r.unregister(); } catch (_) {}
+          }
+        });
+      }).catch(function () {});
+      navigator.serviceWorker.register('/ft-offline-sw.js').catch(function () {});
     }
     window.addEventListener('error', function (ev) {
       var sub = document.querySelector('.ft-sub');

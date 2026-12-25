@@ -56149,7 +56149,7 @@ $S:17}
 A.cET.prototype={
 $1(a){var s=A.hv().b
 s=s==null?null:s.canvasKitBaseUrl
-return(s==null?"https://www.gstatic.com/flutter-canvaskit/78fc3012e45889657f72359b005af7beac47ba3d/":s)+a},
+return(s==null?"canvaskit/":s)+a},
 $S:23}
 A.YR.prototype={
 gW(a){var s=this.a
