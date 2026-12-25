@@ -1207,16 +1207,76 @@ enum PaymentMethod {
 
   static PaymentMethod fromString(String? raw) {
     final norm = (raw ?? '').trim().toUpperCase();
-    return switch (norm) {
-      'CASH' || 'ESPECES' || 'ESPÈCES' || '' => PaymentMethod.cash,
-      'BANKILY' => PaymentMethod.bankily,
-      'MASRIVI' || 'MASRVI' => PaymentMethod.masrivi,
-      'SEDAD' => PaymentMethod.sedad,
-      'BIMBANK' || 'BIM-BANK' => PaymentMethod.bimbank,
-      'CLICK' => PaymentMethod.click,
-      'KARNI' || 'CREDIT' || 'CRÉDIT' => PaymentMethod.karni,
-      _ => PaymentMethod.otherWallet,
-    };
+    if (norm.isEmpty ||
+        norm == 'CASH' ||
+        norm == 'ESPECES' ||
+        norm == 'ESPÈCES' ||
+        norm.startsWith('ESPÈCES') ||
+        norm.startsWith('ESPECES') ||
+        norm.startsWith('CASH')) {
+      return PaymentMethod.cash;
+    }
+    if (norm.contains('KARNI') ||
+        norm.contains('CRÉDIT') ||
+        norm.contains('CREDIT') ||
+        norm.startsWith('COMPTE ') ||
+        norm.startsWith('CLIENT ') ||
+        norm.startsWith('EMPLOY') ||
+        norm.contains('411') ||
+        norm.contains('421')) {
+      return PaymentMethod.karni;
+    }
+    if (norm.contains('BANKILY')) return PaymentMethod.bankily;
+    if (norm.contains('MASRIVI') || norm.contains('MASRVI')) {
+      return PaymentMethod.masrivi;
+    }
+    if (norm.contains('SEDAD')) return PaymentMethod.sedad;
+    if (norm.contains('BIMBANK') ||
+        norm.contains('BIM-BANK') ||
+        norm.contains('BIM BANK')) {
+      return PaymentMethod.bimbank;
+    }
+    if (norm.contains('CLICK')) return PaymentMethod.click;
+    return PaymentMethod.otherWallet;
+  }
+
+  /// Parse a Market payment label (single method, custom wallet, or split "Espèces (200) + Bankily (184)")
+  /// into exact PaymentEntry records so Treasury, Dashboard, X/Z & Accounting stay 100% consistent.
+  static List<PaymentEntry> parseEntries(String? raw, double totalMru) {
+    final clean = (raw ?? '').trim();
+    if (clean.isEmpty) {
+      return [PaymentEntry(method: PaymentMethod.cash, amountMru: totalMru)];
+    }
+    if (clean.contains(' + ') && clean.contains('(')) {
+      final parts = clean.split(' + ');
+      final parsed = <PaymentEntry>[];
+      final rx = RegExp(r'^(.+?)\s*\(([\d.,]+)\)\s*$');
+      for (final p in parts) {
+        final m = rx.firstMatch(p.trim());
+        if (m != null) {
+          final lbl = m.group(1)!.trim();
+          final amt =
+              double.tryParse(m.group(2)!.replaceAll(',', '.')) ?? 0.0;
+          if (amt > 0) {
+            final pm = PaymentMethod.fromString(lbl);
+            parsed.add(PaymentEntry(
+              method: pm,
+              amountMru: amt,
+              walletLabel: pm == PaymentMethod.otherWallet ? lbl : null,
+            ));
+          }
+        }
+      }
+      if (parsed.isNotEmpty) return parsed;
+    }
+    final pm = PaymentMethod.fromString(clean);
+    return [
+      PaymentEntry(
+        method: pm,
+        amountMru: totalMru,
+        walletLabel: pm == PaymentMethod.otherWallet ? clean : null,
+      ),
+    ];
   }
 }
 

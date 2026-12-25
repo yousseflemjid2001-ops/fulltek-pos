@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import '../l10n/pos_i18n.dart';
 import '../models/backoffice_models.dart';
+import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/catalog_mapper.dart';
 import '../services/customer_display_bridge.dart';
@@ -1806,7 +1807,151 @@ class PosStore extends ChangeNotifier {
   DeliveryZone? get selectedDeliveryZone => _selectedDeliveryZone;
   bool get trainingMode => _trainingMode;
 
-  List<PosOrder> get completedOrders => List.unmodifiable(_completedOrders);
+  String terminalCodeOfOrder(PosOrder o) {
+    final tk = o.ticketNumber.trim().toUpperCase();
+    if (tk.contains('-')) {
+      final prefix = tk.split('-').first.trim();
+      if (prefix == 'FAC' || prefix == 'BL' || prefix == 'BO') {
+        return 'BACK-OFFICE';
+      }
+      if (prefix.isNotEmpty) return prefix;
+    }
+    final staff = (o.cashierName ?? o.staffName).trim().toUpperCase();
+    final m = RegExp(r'\b(C\d+)\b').firstMatch(staff);
+    if (m != null) return m.group(1)!;
+    return 'C1';
+  }
+
+  /// Source de vérité unifiée multi-caisses (C1 + C2 + C3 + Back-Office) :
+  /// En mode Market, fusionne par identifiant de transaction (`msl-<microseconds>`)
+  /// les tickets de toutes les caisses (`market.saleRecords`) avec `_completedOrders`
+  /// (pour conserver le détail Mixte / Client / Vendeur), sans jamais masquer deux ventes
+  /// ayant accidentellement partagé un numéro de ticket, ni perdre les portefeuilles (Bankily, Sedad, Masrivi, Bimbank).
+  List<PosOrder> _buildUnifiedCompletedOrders() {
+    final isMarket = tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    if (!isMarket || market.saleRecords.isEmpty) {
+      return List.unmodifiable(_completedOrders);
+    }
+
+    final realLocal =
+        _completedOrders.where((o) => !o.isTraining).toList(growable: false);
+
+    String srBatchKey(MarketSaleLineRecord r) {
+      final parts = r.id.trim().split('-');
+      if (parts.length >= 3 && parts[0] == 'msl') {
+        return 'msl-${parts[1]}';
+      }
+      final soldSec = r.soldAt.millisecondsSinceEpoch ~/ 2000;
+      return '${r.ticketNumber.trim().toUpperCase()}|$soldSec|${r.paymentMethod}|${r.terminalCode}';
+    }
+
+    final batches = <String, List<MarketSaleLineRecord>>{};
+    for (final r in market.saleRecords) {
+      if (r.ticketNumber.trim().isEmpty) continue;
+      batches.putIfAbsent(srBatchKey(r), () => <MarketSaleLineRecord>[]).add(r);
+    }
+
+    final matchedOrderIds = <String>{};
+    final allSrTickets = <String>{};
+    final result = <PosOrder>[];
+
+    for (final entry in batches.entries) {
+      final lines = entry.value;
+      if (lines.isEmpty) continue;
+      final first = lines.first;
+      final tkUpper = first.ticketNumber.trim().toUpperCase();
+      allSrTickets.add(tkUpper);
+      final ticketTotal =
+          lines.fold<double>(0.0, (s, r) => s + r.lineTotalTtcMru);
+
+      PosOrder? matched;
+      for (final o in realLocal) {
+        if (matchedOrderIds.contains(o.id)) continue;
+        if (o.ticketNumber.trim().split('#').first.toUpperCase() != tkUpper &&
+            o.ticketNumber.trim().toUpperCase() != tkUpper) {
+          continue;
+        }
+        final oTime = o.paidAt ?? o.createdAt;
+        if ((o.netTotal - ticketTotal).abs() <= 1.5 &&
+            oTime.difference(first.soldAt).inSeconds.abs() <= 180) {
+          matched = o;
+          matchedOrderIds.add(o.id);
+          break;
+        }
+      }
+
+      if (matched != null) {
+        result.add(matched);
+        continue;
+      }
+
+      final orderItems = <OrderItem>[];
+      for (int i = 0; i < lines.length; i++) {
+        final r = lines[i];
+        final qtyLabel = r.qtySold % 1 == 0
+            ? r.qtySold.toInt().toString()
+            : r.qtySold.toStringAsFixed(2);
+        orderItems.add(
+          OrderItem(
+            lineId: 'mkt-sr-${r.id}-$i',
+            item: MenuItem(
+              id: r.articleId,
+              categoryId: r.rayonId ?? 'cat-market',
+              sku: r.sku,
+              nameFr: '$qtyLabel × ${r.articleName}',
+              nameAr: r.articleName,
+              nameEn: r.articleName,
+              priceMru: r.lineTotalTtcMru,
+              kitchenStation: 'MARKET',
+              available: true,
+              icon: '🛒',
+            ),
+            quantity: 1,
+          ),
+        );
+      }
+
+      final termLabel = first.terminalCode.trim().isNotEmpty
+          ? 'Caisse ${first.terminalCode.trim().toUpperCase()}'
+          : 'Caisse Market';
+      final parsedPayments =
+          PaymentMethod.parseEntries(first.paymentMethod, ticketTotal);
+
+      result.add(
+        PosOrder(
+          id: 'mkt-syn-${entry.key}',
+          ticketNumber: first.ticketNumber,
+          staffName: termLabel,
+          cashierName: termLabel,
+          items: orderItems,
+          payments: parsedPayments,
+          status: 'paid',
+          createdAt: first.soldAt,
+          paidAt: first.soldAt,
+          serviceMode: ServiceMode.takeaway,
+        ),
+      );
+    }
+
+    for (final o in _completedOrders) {
+      if (o.isTraining) continue;
+      if (matchedOrderIds.contains(o.id)) continue;
+      final tk = o.ticketNumber.trim().split('#').first.toUpperCase();
+      final prefix = tk.contains('-') ? tk.split('-').first : '';
+      final isBo = prefix == 'FAC' || prefix == 'BL' || prefix == 'BO';
+      if (!isBo && allSrTickets.contains(tk)) {
+        continue;
+      }
+      result.add(o);
+    }
+
+    result.sort((a, b) =>
+        (b.paidAt ?? b.createdAt).compareTo(a.paidAt ?? a.createdAt));
+    return List.unmodifiable(result);
+  }
+
+  List<PosOrder> get completedOrders => _buildUnifiedCompletedOrders();
   List<PosOrder> get trainingOrders => List.unmodifiable(_trainingOrders);
   List<ReturnRemakeCompRecord> get remakeRecords =>
       List.unmodifiable(_remakeRecords);
@@ -9812,7 +9957,7 @@ class PosStore extends ChangeNotifier {
   /// pour contrôle dans Rapport X et avant Clôture Z.
   Map<String, ({int count, double totalMru})> get unclosedSalesByStaff {
     final map = <String, ({int count, double totalMru})>{};
-    for (final o in _completedOrders) {
+    for (final o in completedOrders) {
       if (o.isTraining) continue;
       if (_lastZClosedAt != null &&
           o.paidAt != null &&
@@ -9875,7 +10020,8 @@ class PosStore extends ChangeNotifier {
       }
     });
     // Real-time Cloud Multi-Device Sync (Tables, Open Orders & KDS) every 3s when online
-    // + Full·Tek Market Multi-Terminal Live Sync (C1 ↔ C2) every 6s (with offline auto-retry)
+    // + Full·Tek Market Multi-Terminal Live Sync (C1 ↔ C2 ↔ C3) every 6s (with offline auto-retry)
+    // + ERP Treasury/Wallets/411/401/421/Back-Office Live Sync every 15s across all PCs
     _cloudLivePollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
         return;
@@ -9890,6 +10036,14 @@ class PosStore extends ChangeNotifier {
         } else {
           fetchMarketCloudState();
         }
+      }
+      if (_marketPollTick % 5 == 0) {
+        if (_erpFinancialDirty) {
+          _syncErpFinancialStateToCloud();
+        } else {
+          _fetchErpFinancialStateFromCloud();
+        }
+        fetchBackOfficeData();
       }
     });
   }
@@ -10358,16 +10512,57 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  /// Répartition exacte des espèces (Cash net de rendu monnaie) par Tiroir de Caisse (C1, C2, C3, Back-Office).
+  Map<String, double> computeCashByTerminal() {
+    final byTerm = <String, double>{};
+    final isMarket = tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    if (isMarket) {
+      for (final t in market.activeTerminals) {
+        byTerm[t.code.trim().toUpperCase()] = 0.0;
+      }
+    }
+    for (final o in completedOrders) {
+      if (o.isTraining) continue;
+      final code = terminalCodeOfOrder(o);
+      double cashDelta = 0.0;
+      for (final pe in o.payments) {
+        final k = pe.method == PaymentMethod.otherWallet
+            ? normalizeTreasuryAccount(pe.displayLabel)
+            : normalizeTreasuryAccount(pe.method.name);
+        if (k == 'Cash (Tiroir POS)') {
+          cashDelta += pe.amountMru;
+        }
+      }
+      if (o.changeDue > 0) {
+        cashDelta -= o.changeDue;
+      }
+      if (cashDelta.abs() > 0.001 || byTerm.containsKey(code)) {
+        byTerm[code] = (byTerm[code] ?? 0.0) + cashDelta;
+      }
+    }
+    return byTerm;
+  }
+
   /// Calcul complet & exact en temps réel de chaque compte de trésorerie :
   /// 530 Cash (Tiroir POS), 531 Caisse Centrale, 517 Wallets (Bankily, Masrivi, Sedad, Bimbank, Click, Amanty, BCI-Pay...), 512 Banque.
-  Map<String, double> computeTreasuryBalances() {
+  /// [terminalFilter] = 'ALL' (Consolidé tous postes + Back-Office) ou un code caisse précis ('C1', 'C2', 'C3', 'BACK-OFFICE').
+  Map<String, double> computeTreasuryBalances({String terminalFilter = 'ALL'}) {
+    final normFilter = terminalFilter.trim().toUpperCase();
+    final filterPosOnly =
+        normFilter != 'ALL' && normFilter.isNotEmpty && normFilter != 'BACK-OFFICE';
+    final filterBoOnly = normFilter == 'BACK-OFFICE';
+
     final balances = <String, double>{
       for (final acct in dynamicTreasuryAccounts) acct: 0.0,
     };
 
-    // 1. Ventes POS (inclut le rendu de monnaie Cash en sortie physique du tiroir)
-    for (final o in _completedOrders) {
+    // 1. Ventes POS multi-caisses (inclut le rendu de monnaie Cash en sortie physique du tiroir)
+    for (final o in completedOrders) {
       if (o.isTraining) continue;
+      if (normFilter != 'ALL' && normFilter.isNotEmpty) {
+        if (terminalCodeOfOrder(o) != normFilter) continue;
+      }
       for (final pe in o.payments) {
         if (pe.method == PaymentMethod.karni) continue;
         final k = pe.method == PaymentMethod.otherWallet
@@ -10381,10 +10576,15 @@ class PosStore extends ChangeNotifier {
       }
     }
 
+    if (filterPosOnly) {
+      return balances;
+    }
+
     // 2. Règlements Clients (411) & Paiements Fournisseurs (401) [hors réajustements & compensations purement comptables]
     for (final s in thirdPartySettlements) {
       final src = s.source.toUpperCase();
       if (src == 'ADJUSTMENT' || src == 'COMPENSATION') continue;
+      if (filterBoOnly && src == 'POS') continue;
       final k = normalizeTreasuryAccount(s.paymentMethod);
       if (s.tierType == 'CLIENT_411') {
         balances[k] = (balances[k] ?? 0) + s.amountMru;
@@ -10567,13 +10767,20 @@ class PosStore extends ChangeNotifier {
   /// rassemble toutes les Ventes POS, Règlements Clients 411, Paiements Fournisseurs 401,
   /// Factures B2B, Achats, Dépenses, Paie/Avances/Prêts 421, Virements 580 et Réajustements.
   List<({DateTime date, String piece, String category, String label, double deltaMru})>
-      accountLedgerEntries(String accountName) {
+      accountLedgerEntries(String accountName, {String terminalFilter = 'ALL'}) {
     final target = normalizeTreasuryAccount(accountName);
+    final normFilter = terminalFilter.trim().toUpperCase();
+    final filterPosOnly =
+        normFilter != 'ALL' && normFilter.isNotEmpty && normFilter != 'BACK-OFFICE';
     final entries = <({DateTime date, String piece, String category, String label, double deltaMru})>[];
 
-    // 1. Ventes POS & Rendu monnaie
-    for (final o in _completedOrders) {
+    // 1. Ventes POS multi-caisses & Rendu monnaie
+    for (final o in completedOrders) {
       if (o.isTraining) continue;
+      final termCode = terminalCodeOfOrder(o);
+      if (normFilter != 'ALL' && normFilter.isNotEmpty && termCode != normFilter) {
+        continue;
+      }
       final dt = (o.paidAt ?? o.createdAt).toLocal();
       for (final pe in o.payments) {
         if (pe.method == PaymentMethod.karni) continue;
@@ -10584,9 +10791,9 @@ class PosStore extends ChangeNotifier {
           entries.add((
             date: dt,
             piece: o.ticketNumber,
-            category: 'VENTE POS',
+            category: 'VENTE $termCode',
             label:
-                'Ticket ${o.ticketNumber}${o.tableCode != null ? ' (Table ${o.tableCode})' : ''}${o.customerName?.isNotEmpty == true ? ' · ${o.customerName}' : ''}',
+                'Ticket ${o.ticketNumber} ($termCode)${o.tableCode != null ? ' · Table ${o.tableCode}' : ''}${o.customerName?.isNotEmpty == true ? ' · ${o.customerName}' : ''}',
             deltaMru: pe.amountMru,
           ));
         }
@@ -10596,10 +10803,15 @@ class PosStore extends ChangeNotifier {
           date: dt,
           piece: o.ticketNumber,
           category: 'RENDU MONNAIE',
-          label: 'Monnaie rendue en espèces s/ticket ${o.ticketNumber}',
+          label: 'Monnaie rendue en espèces s/ticket ${o.ticketNumber} ($termCode)',
           deltaMru: -o.changeDue,
         ));
       }
+    }
+
+    if (filterPosOnly) {
+      entries.sort((a, b) => b.date.compareTo(a.date));
+      return entries;
     }
 
     // 2. Règlements Clients (411) & Paiements Fournisseurs (401)
@@ -12494,7 +12706,7 @@ TOTAL TEST :                     250 MRU
 
   List<PosOrder> get _todayRealOrders {
     final now = DateTime.now();
-    return _completedOrders
+    return completedOrders
         .where((o) => !o.isTraining && _isSameDay(o.paidAt ?? o.createdAt, now))
         .toList(growable: false);
   }
@@ -12697,9 +12909,15 @@ TOTAL TEST :                     250 MRU
 
   List<PosOrder> get _unclosedRealOrders {
     final cutoff = _effectiveXzCutoff;
-    return _completedOrders.where((o) {
+    final isMarket = tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    final activeTerm = market.activeTerminal.code.trim().toUpperCase();
+    return completedOrders.where((o) {
       if (o.isTraining) return false;
       if (_closedOrderIdsInZ.contains(o.id)) return false;
+      if (isMarket && activeTerm.isNotEmpty) {
+        if (terminalCodeOfOrder(o) != activeTerm) return false;
+      }
       final dt = (o.paidAt ?? o.createdAt).toLocal();
       return !dt.isBefore(cutoff);
     }).toList(growable: false);
@@ -16106,10 +16324,10 @@ TOTAL TEST :                     250 MRU
     final existingKeys = <String>{
       for (final e in out) '${e.action}|${e.ticketNumber}',
     };
-    for (final o in _completedOrders) {
+    for (final o in completedOrders) {
       if (o.isTraining) continue;
       final dt = (o.paidAt ?? o.createdAt).toLocal();
-      final k = 'VENTE|${o.ticketNumber}';
+      final k = 'VENTE|${o.id}|${o.ticketNumber}';
       if (existingKeys.add(k)) {
         out.add((
           timestamp: dt,

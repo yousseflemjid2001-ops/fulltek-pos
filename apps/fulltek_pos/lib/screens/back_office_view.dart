@@ -91,6 +91,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   final List<Map<String, dynamic>> _inventoryVarianceLogs = [];
   int _accountingSubTab = 0; // 0 = Résultat & TVA, 1 = Charges, 2 = Grand Livre
   int _treasurySubTab = 0; // 0 = Comptes & Flux, 1 = Clôtures Z
+  String _treasuryTerminalFilter = 'ALL'; // ALL | C1 | C2 | C3 | BACK-OFFICE
   int _teamSubTab = 0; // 0 = Équipe & Droits, 1 = Identité Fiscale (NIF/RC)
   String? _selectedBomProductId;
 
@@ -7817,9 +7818,11 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     PosStore store,
     PosPalette p,
     String account,
-    double currentBalance,
-  ) {
-    final entries = store.accountLedgerEntries(account);
+    double currentBalance, {
+    String terminalFilter = 'ALL',
+  }) {
+    final entries =
+        store.accountLedgerEntries(account, terminalFilter: terminalFilter);
     final totalIn = entries
         .where((e) => e.deltaMru > 0)
         .fold<double>(0.0, (s, e) => s + e.deltaMru);
@@ -8345,7 +8348,18 @@ ${store.tenantName}
   }
 
   Widget _buildTreasuryAndClosings(PosStore store, PosPalette p) {
-    final balances = store.computeTreasuryBalances();
+    final cashByTerminal = store.computeCashByTerminal();
+    final terminalCodes = <String>[
+      ...cashByTerminal.keys.where((k) => k != 'BACK-OFFICE'),
+      if (cashByTerminal.containsKey('BACK-OFFICE')) 'BACK-OFFICE',
+    ];
+    if (_treasuryTerminalFilter != 'ALL' &&
+        !terminalCodes.contains(_treasuryTerminalFilter)) {
+      _treasuryTerminalFilter = 'ALL';
+    }
+    final balances = store.computeTreasuryBalances(
+      terminalFilter: _treasuryTerminalFilter,
+    );
     final totalLiquid =
         balances.values.fold<double>(0, (s, v) => s + v);
     final openInvestigations = store.treasuryMovements
@@ -8379,6 +8393,20 @@ ${store.tenantName}
                   ),
                   if (_treasurySubTab == 0) ...[
                     FilledButton.tonalIcon(
+                      onPressed: () async {
+                        _toast('🔄 Synchronisation Trésorerie & Caisses…');
+                        await store.syncPendingToCloud();
+                        await store.pushMarketCloudState();
+                        await store.fetchMarketCloudState(force: true);
+                        await store.fetchBackOfficeData();
+                        await store.syncAllForNewPcFromCloud();
+                        if (mounted) setState(() {});
+                        _toast('✅ Trésorerie & Wallets synchronisés sur tous les postes !');
+                      },
+                      icon: const Icon(Icons.sync_rounded, size: 16),
+                      label: const Text('Sync Multi-Postes'),
+                    ),
+                    FilledButton.tonalIcon(
                       onPressed: () =>
                           _showTreasuryTransferDialog(store, p, balances),
                       icon: const Icon(Icons.swap_horiz_rounded, size: 17),
@@ -8405,11 +8433,78 @@ ${store.tenantName}
                   ],
                 ],
               ),
-              _kpiChip('Trésorerie Nette Cumulée',
-                  '${totalLiquid.toStringAsFixed(0)} MRU', p.success, p),
+              _kpiChip(
+                  _treasuryTerminalFilter == 'ALL'
+                      ? 'Trésorerie Nette Cumulée'
+                      : 'Encaissements $_treasuryTerminalFilter',
+                  '${totalLiquid.toStringAsFixed(0)} MRU',
+                  p.success,
+                  p),
             ],
           ),
-          const SizedBox(height: 14),
+          if (_treasurySubTab == 0 && terminalCodes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.border),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.point_of_sale_rounded,
+                          size: 16, color: p.primary),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Filtrer par Caisse & Tiroir Espèces (530) :',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    selected: _treasuryTerminalFilter == 'ALL',
+                    onSelected: (_) =>
+                        setState(() => _treasuryTerminalFilter = 'ALL'),
+                    label: const Text(
+                      '🖥️ Toutes Caisses (Consolidé)',
+                      style:
+                          TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  ...terminalCodes.map((code) {
+                    final drawerCash = cashByTerminal[code] ?? 0.0;
+                    final label = code == 'BACK-OFFICE'
+                        ? '🏢 Back-Office · Cash ${drawerCash.toStringAsFixed(0)} MRU'
+                        : '🗄️ Caisse $code · Cash ${drawerCash.toStringAsFixed(0)} MRU';
+                    return ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      selected: _treasuryTerminalFilter == code,
+                      onSelected: (_) =>
+                          setState(() => _treasuryTerminalFilter = code),
+                      label: Text(
+                        label,
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
           Expanded(
             child: _treasurySubTab == 0
                 ? ListView(
@@ -8420,13 +8515,31 @@ ${store.tenantName}
                         maxCrossAxisExtent: 280,
                         mainAxisSpacing: 12,
                         crossAxisSpacing: 12,
-                        childAspectRatio: 1.75,
+                        childAspectRatio: 1.72,
                         children: balances.entries.map((e) {
                           final posVal = e.value >= 0;
+                          final isCashDrawer = e.key == 'Cash (Tiroir POS)';
+                          final cardTitle = isCashDrawer &&
+                                  _treasuryTerminalFilter != 'ALL'
+                              ? 'Cash (Tiroir $_treasuryTerminalFilter)'
+                              : e.key;
+                          final perDrawerHint = isCashDrawer &&
+                                  _treasuryTerminalFilter == 'ALL' &&
+                                  cashByTerminal.isNotEmpty
+                              ? cashByTerminal.entries
+                                  .map((d) =>
+                                      '${d.key}: ${d.value.toStringAsFixed(0)}')
+                                  .join(' · ')
+                              : null;
                           return InkWell(
                             borderRadius: BorderRadius.circular(14),
                             onTap: () => _showTreasuryAccountLedgerDialog(
-                                store, p, e.key, e.value),
+                              store,
+                              p,
+                              e.key,
+                              e.value,
+                              terminalFilter: _treasuryTerminalFilter,
+                            ),
                             child: Container(
                               padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
@@ -8449,7 +8562,7 @@ ${store.tenantName}
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
-                                          e.key,
+                                          cardTitle,
                                           style: TextStyle(
                                               fontWeight: FontWeight.w800,
                                               color: p.textPrimary),
@@ -8465,13 +8578,31 @@ ${store.tenantName}
                                       ),
                                     ],
                                   ),
-                                  Text(
-                                    '${e.value.toStringAsFixed(0)} MRU',
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w900,
-                                      color: posVal ? p.success : p.danger,
-                                    ),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${e.value.toStringAsFixed(0)} MRU',
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w900,
+                                          color: posVal ? p.success : p.danger,
+                                        ),
+                                      ),
+                                      if (perDrawerHint != null &&
+                                          perDrawerHint.isNotEmpty)
+                                        Text(
+                                          perDrawerHint,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.textMuted,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                   Row(
                                     mainAxisAlignment:

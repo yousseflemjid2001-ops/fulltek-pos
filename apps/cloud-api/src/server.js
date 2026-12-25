@@ -927,9 +927,36 @@ function handlePosSyncItem(database, tenantId, item, nowIso, insertAudit) {
       }
     };
 
-    const existing = database
+    let existing = database
       .prepare('SELECT * FROM orders WHERE tenant_id = ? AND order_code = ? LIMIT 1')
       .get(tenantId, orderCode);
+
+    if (existing) {
+      const existingUpper = String(existing.status || '').toUpperCase();
+      if (existingUpper === 'PAID' || existingUpper === status) {
+        // Check if incoming order has a DIFFERENT client-generated unique ID (e.g. two offline terminals collided on C2-1001)
+        const incomingClientId = String(pick(p, 'id', 'client_id', 'clientId') ?? '').trim();
+        let existingClientId = '';
+        try {
+          const prevAudit = database
+            .prepare("SELECT after_json FROM audit_logs WHERE tenant_id = ? AND entity_type = 'order' AND entity_id = ? ORDER BY id DESC LIMIT 1")
+            .get(tenantId, orderCode);
+          if (prevAudit && prevAudit.after_json) {
+            const parsedPrev = JSON.parse(prevAudit.after_json);
+            existingClientId = String((parsedPrev && parsedPrev.id) || '').trim();
+          }
+        } catch (_) {}
+
+        if (incomingClientId && existingClientId && incomingClientId !== existingClientId) {
+          // Distinct paid checkout that shared the same human ticket number: disambiguate order_code so zero revenue is ever lost!
+          const suffix = incomingClientId.replace(/[^a-zA-Z0-9]/g, '').slice(-5) || String(Date.now()).slice(-4);
+          orderCode = `${orderCode}#${suffix}`;
+          existing = database
+            .prepare('SELECT * FROM orders WHERE tenant_id = ? AND order_code = ? LIMIT 1')
+            .get(tenantId, orderCode);
+        }
+      }
+    }
 
     if (existing) {
       const existingUpper = String(existing.status || '').toUpperCase();
@@ -1473,30 +1500,73 @@ function loadHistoricalOrdersForTenant(database, tenantId, limit = 1500) {
     const discountMru = Number(o.discount_mru ?? 0);
 
     let itemsSubtotal = 0;
-    const mappedItems = dbItems.map((it, idx) => {
-      const aLine = auditItems[idx] && typeof auditItems[idx] === 'object' ? auditItems[idx] : {};
-      const qty = Math.max(1, Number(it.qty ?? aLine.qty ?? 1));
-      const unitPrice = Number(it.unit_price ?? aLine.unit_price ?? it.price_retail ?? 0);
-      itemsSubtotal += qty * unitPrice;
-      const mods = parseJson(it.modifiers_json, []);
-      return {
-        product_id: String(it.product_id ?? aLine.product_id ?? ''),
-        sku: String(it.sku || aLine.sku || ''),
-        category_id: it.category_id != null ? String(it.category_id) : String(aLine.category_id || ''),
-        name: String(it.name_fr || aLine.name || 'Article'),
-        name_fr: String(it.name_fr || aLine.name || 'Article'),
-        name_ar: String(it.name_ar || it.name_fr || aLine.name || 'Article'),
-        name_en: String(it.name_en || it.name_fr || aLine.name || 'Article'),
-        qty,
-        base_price: Number(it.price_retail ?? aLine.base_price ?? unitPrice),
-        unit_price: unitPrice,
-        is_comp: aLine.is_comp === true || aLine.isComp === true,
-        is_takeaway: aLine.is_takeaway === true || aLine.isTakeaway === true,
-        kitchen_station: String(it.kitchen_station || it.prod_station || aLine.kitchen_station || 'KITCHEN'),
-        kitchen_note: String(it.kitchen_note || aLine.kitchen_note || ''),
-        modifiers: Array.isArray(mods) ? mods : [],
-      };
-    });
+    const mappedItems = dbItems.length > 0
+      ? dbItems.map((it, idx) => {
+          const aLine = auditItems[idx] && typeof auditItems[idx] === 'object' ? auditItems[idx] : {};
+          const qty = Math.max(1, Number(it.qty ?? aLine.qty ?? 1));
+          const unitPrice = Number(it.unit_price ?? aLine.unit_price ?? it.price_retail ?? 0);
+          itemsSubtotal += qty * unitPrice;
+          const mods = parseJson(it.modifiers_json, []);
+          return {
+            product_id: String(it.product_id ?? aLine.product_id ?? ''),
+            sku: String(it.sku || aLine.sku || ''),
+            category_id: it.category_id != null ? String(it.category_id) : String(aLine.category_id || ''),
+            name: String(it.name_fr || aLine.name || 'Article'),
+            name_fr: String(it.name_fr || aLine.name || 'Article'),
+            name_ar: String(it.name_ar || it.name_fr || aLine.name || 'Article'),
+            name_en: String(it.name_en || it.name_fr || aLine.name || 'Article'),
+            qty,
+            base_price: Number(it.price_retail ?? aLine.base_price ?? unitPrice),
+            unit_price: unitPrice,
+            is_comp: aLine.is_comp === true || aLine.isComp === true,
+            is_takeaway: aLine.is_takeaway === true || aLine.isTakeaway === true,
+            kitchen_station: String(it.kitchen_station || it.prod_station || aLine.kitchen_station || 'KITCHEN'),
+            kitchen_note: String(it.kitchen_note || aLine.kitchen_note || ''),
+            modifiers: Array.isArray(mods) ? mods : [],
+          };
+        })
+      : (auditItems.length > 0
+          ? auditItems.map((aLine, idx) => {
+              const obj = aLine && typeof aLine === 'object' ? aLine : {};
+              const qty = Math.max(1, Number(obj.qty ?? obj.quantity ?? 1));
+              const unitPrice = Number(obj.unit_price ?? obj.unitPrice ?? obj.price_mru ?? obj.priceMru ?? (idx === 0 ? totalMru + discountMru : 0));
+              itemsSubtotal += qty * unitPrice;
+              const nm = String(obj.name_fr || obj.nameFr || obj.name || o.notes || `Ticket ${code}`).trim() || `Ticket ${code}`;
+              return {
+                product_id: String(obj.product_id ?? obj.productId ?? `srv-cloud-${o.id}-${idx}`),
+                sku: String(obj.sku || code),
+                category_id: String(obj.category_id || obj.categoryId || 'cat-market'),
+                name: nm,
+                name_fr: nm,
+                name_ar: String(obj.name_ar || obj.nameAr || nm),
+                name_en: String(obj.name_en || obj.nameEn || nm),
+                qty,
+                base_price: Number(obj.base_price ?? unitPrice),
+                unit_price: unitPrice,
+                is_comp: obj.is_comp === true || obj.isComp === true,
+                is_takeaway: obj.is_takeaway === true || obj.isTakeaway === true,
+                kitchen_station: String(obj.kitchen_station || obj.kitchenStation || 'CAISSE'),
+                kitchen_note: String(obj.kitchen_note || obj.kitchenNote || ''),
+                modifiers: Array.isArray(obj.modifiers) ? obj.modifiers : [],
+              };
+            })
+          : [{
+              product_id: `srv-cloud-${o.id}`,
+              sku: code.split('#')[0],
+              category_id: 'cat-market',
+              name: String(o.notes || `Ticket ${code.split('#')[0]}`).trim(),
+              name_fr: String(o.notes || `Ticket ${code.split('#')[0]}`).trim(),
+              name_ar: String(o.notes || `Ticket ${code.split('#')[0]}`).trim(),
+              name_en: String(o.notes || `Ticket ${code.split('#')[0]}`).trim(),
+              qty: 1,
+              base_price: totalMru + discountMru,
+              unit_price: totalMru + discountMru,
+              is_comp: false,
+              is_takeaway: true,
+              kitchen_station: 'CAISSE',
+              kitchen_note: '',
+              modifiers: [],
+            }]);
 
     if (totalMru === 0 && discountMru === 0 && itemsSubtotal > 0 && mappedItems.every((l) => !l.is_comp)) {
       for (const l of mappedItems) l.is_comp = true;

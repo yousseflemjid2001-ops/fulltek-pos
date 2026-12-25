@@ -423,15 +423,19 @@ class _MarketFinancialDashboardViewState
               }
             }
           } else {
-            final ch = _channelKeyFromString('${first.paymentMethod}');
-            _addToRow(row, ch, ticketSum);
-            if (ch == 'credit' && ticketSum > 0) {
-              clientCredits.add(_ClientCreditRow(
-                clientName: '${first.paymentMethod}',
-                docRef: '${first.ticketNumber}',
-                source: isBoCode ? 'Back-Office' : 'Caisse $normCode',
-                amountMru: ticketSum,
-              ));
+            final parsedPays = PaymentMethod.parseEntries(
+                '${first.paymentMethod}', ticketSum);
+            for (final pay in parsedPays) {
+              final ch = _channelKeyFromPaymentMethod(pay.method);
+              _addToRow(row, ch, pay.amountMru);
+              if (ch == 'credit' && pay.amountMru > 0) {
+                clientCredits.add(_ClientCreditRow(
+                  clientName: '${first.paymentMethod}',
+                  docRef: '${first.ticketNumber}',
+                  source: isBoCode ? 'Back-Office' : 'Caisse $normCode',
+                  amountMru: pay.amountMru,
+                ));
+              }
             }
           }
         }
