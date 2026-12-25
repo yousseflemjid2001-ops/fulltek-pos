@@ -2254,6 +2254,7 @@ Future<void> showPurgeDatabaseDialog(
   bool purgePurchasesExpenses = false;
   bool purgeTreasury = true;
   bool purgePayroll = false;
+  bool purgeEmployees = false;
   bool purgeAccounting = false;
   bool purgeParkingKids = false;
   bool purgeClients = false;
@@ -2317,6 +2318,7 @@ Future<void> showPurgeDatabaseDialog(
                         purgePurchasesExpenses = false;
                         purgeTreasury = true;
                         purgePayroll = false;
+                        purgeEmployees = false;
                         purgeAccounting = false;
                         purgeParkingKids = true;
                         purgeClients = false;
@@ -2343,6 +2345,7 @@ Future<void> showPurgeDatabaseDialog(
                         purgePurchasesExpenses = true;
                         purgeTreasury = true;
                         purgePayroll = true;
+                        purgeEmployees = true;
                         purgeAccounting = true;
                         purgeParkingKids = true;
                         purgeClients = true;
@@ -2410,6 +2413,22 @@ Future<void> showPurgeDatabaseDialog(
                         : 'Paie, Avances & Prêts Employés (421) — conserve les fiches employés',
                     style: const TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('purge_opt_employees'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: purgeEmployees,
+                  onChanged: (v) => setD(() => purgeEmployees = v ?? false),
+                  title: Text(
+                    store.lang == 'ar'
+                        ? 'بطاقات وحسابات الموظفين 421 (إلغاء التحديد = الاحتفاظ بالموظفين)'
+                        : 'Fiches Employés & Comptes Salariés 421 (décoché = garder les employés)',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: purgeEmployees ? p.danger : p.textPrimary),
                   ),
                 ),
                 CheckboxListTile(
@@ -2522,6 +2541,7 @@ Future<void> showPurgeDatabaseDialog(
                       purgePurchasesExpenses: purgePurchasesExpenses,
                       purgeTreasury: purgeTreasury,
                       purgePayroll: purgePayroll,
+                      purgeEmployees: purgeEmployees,
                       purgeAccounting: purgeAccounting,
                       purgeParkingKids: purgeParkingKids,
                       purgeClients: purgeClients,

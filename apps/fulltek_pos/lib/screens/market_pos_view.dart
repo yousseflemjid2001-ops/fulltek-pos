@@ -2099,24 +2099,37 @@ class _MarketPosViewState extends State<MarketPosView> {
 
           final clientVip =
               selClient != null ? store.privilegeCardForCustomer(selClient) : null;
-          final clientVipPct = (clientVip != null &&
+          final rawClientVipPct = (clientVip != null &&
                   clientVip.discountPercent > 0 &&
                   _discountPercent <= 0.01)
               ? clientVip.discountPercent
               : 0.0;
+          final clientVipDiscountMru = (_discountableAfterPromoTtc > 0.005 &&
+                  rawClientVipPct > 0)
+              ? (_discountableAfterPromoTtc * rawClientVipPct / 100.0)
+                  .clamp(0.0, _discountableAfterPromoTtc)
+              : 0.0;
+          final clientVipPct =
+              clientVipDiscountMru > 0.005 ? rawClientVipPct : 0.0;
           final clientNetPreview =
-              (_netTotal * (1 - clientVipPct / 100.0)).clamp(0.0, 1e12);
+              (_netTotal - clientVipDiscountMru).clamp(0.0, 1e12);
 
           final empVip =
               selEmp != null ? store.privilegeCardForEmployee(selEmp) : null;
-          final empVipPct = (empVip != null &&
+          final rawEmpVipPct = (empVip != null &&
                   empVip.discountPercent > 0 &&
                   (_discountPercent <= 0.01 ||
                       empVip.discountPercent > _discountPercent))
               ? empVip.discountPercent
               : 0.0;
+          final empVipDiscountMru =
+              (_discountableAfterPromoTtc > 0.005 && rawEmpVipPct > 0)
+                  ? (_discountableAfterPromoTtc * rawEmpVipPct / 100.0)
+                      .clamp(0.0, _discountableAfterPromoTtc)
+                  : 0.0;
+          final empVipPct = empVipDiscountMru > 0.005 ? rawEmpVipPct : 0.0;
           final empNetPreview =
-              (_netTotal * (1 - empVipPct / 100.0)).clamp(0.0, 1e12);
+              (_netTotal - empVipDiscountMru).clamp(0.0, 1e12);
           final empExceedsMonth = selEmp != null &&
               !installmentMode &&
               empNetPreview > selEmp.remainingMonthlyAvailableMru + 0.01;
@@ -2138,11 +2151,9 @@ class _MarketPosViewState extends State<MarketPosView> {
               store.prepareSyntheticActiveOrder(
                 ticketNumber: ticketNo,
                 itemLabel: summary,
-                amountMru: _netTotal,
+                amountMru: clientNetPreview,
               );
-              store.autoApplyPrivilegeForCustomer(selClient);
-              final finalNet =
-                  store.activeOrder?.netTotal ?? clientNetPreview;
+              final finalNet = clientNetPreview;
               final closed = store.completeCheckout([
                 PaymentEntry(
                   method: PaymentMethod.karni,
@@ -2173,13 +2184,14 @@ class _MarketPosViewState extends State<MarketPosView> {
               store.prepareSyntheticActiveOrder(
                 ticketNumber: ticketNo,
                 itemLabel: summary,
-                amountMru: _netTotal,
+                amountMru: empNetPreview,
               );
               final r = store.checkoutOrderOnEmployeeAccount(
                 employeeId: selEmp.id,
                 installmentMode: installmentMode,
                 installmentMonths: installmentMonths,
                 managerPin: pinCtrl.text.trim(),
+                applyPrivilegeDiscount: false,
               );
               if (r.error != null || r.order == null) {
                 setDlg(() => err = r.error ?? 'Erreur transfert employé.');
@@ -2652,13 +2664,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     store.prepareSyntheticActiveOrder(
                                       ticketNumber: ticketNo,
                                       itemLabel: summary,
-                                      amountMru: _netTotal,
+                                      amountMru: clientNetPreview,
                                     );
-                                    store.autoApplyPrivilegeForCustomer(
-                                        selClient);
-                                    final finalNet =
-                                        store.activeOrder?.netTotal ??
-                                            clientNetPreview;
+                                    final finalNet = clientNetPreview;
                                     final closed = store.completeCheckout([
                                       PaymentEntry(
                                         method: PaymentMethod.karni,
@@ -2707,7 +2715,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     store.prepareSyntheticActiveOrder(
                                       ticketNumber: ticketNo,
                                       itemLabel: summary,
-                                      amountMru: _netTotal,
+                                      amountMru: empNetPreview,
                                     );
                                     final r =
                                         store.checkoutOrderOnEmployeeAccount(
@@ -2715,6 +2723,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       installmentMode: installmentMode,
                                       installmentMonths: installmentMonths,
                                       managerPin: pinCtrl.text.trim(),
+                                      applyPrivilegeDiscount: false,
                                     );
                                     if (r.error != null || r.order == null) {
                                       setDlg(() => err = r.error ??

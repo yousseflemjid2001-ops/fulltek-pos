@@ -9103,6 +9103,7 @@ class PosStore extends ChangeNotifier {
     bool installmentMode = false,
     int installmentMonths = 1,
     String? managerPin,
+    bool applyPrivilegeDiscount = true,
   }) {
     final order = activeOrder;
     if (order == null || order.items.isEmpty) {
@@ -9114,7 +9115,9 @@ class PosStore extends ChangeNotifier {
     }
     final emp = payrollEmployees[eIdx];
     // Appliquer automatiquement la Remise Privilège (VIP) liée à l'employé avant contrôle plafond & encaissement
-    autoApplyPrivilegeForEmployee(emp);
+    if (applyPrivilegeDiscount) {
+      autoApplyPrivilegeForEmployee(emp);
+    }
     final effectiveOrder = activeOrder ?? order;
     final amount = effectiveOrder.netTotal;
     final isManager = _currentStaff?.role == PosRole.owner ||
@@ -15724,6 +15727,7 @@ TOTAL TEST :                     250 MRU
     bool purgePurchasesExpenses = false,
     bool purgeTreasury = false,
     bool purgePayroll = false,
+    bool purgeEmployees = false,
     bool purgeAccounting = false,
     bool purgeParkingKids = false,
     bool purgeClients = false,
@@ -15735,6 +15739,7 @@ TOTAL TEST :                     250 MRU
         !purgePurchasesExpenses &&
         !purgeTreasury &&
         !purgePayroll &&
+        !purgeEmployees &&
         !purgeAccounting &&
         !purgeParkingKids &&
         !purgeClients &&
@@ -15758,6 +15763,8 @@ TOTAL TEST :                     250 MRU
             'purgePurchasesExpenses': purgePurchasesExpenses,
             'purgeTreasury': purgeTreasury,
             'purgePayroll': purgePayroll,
+            'purgeEmployees': purgeEmployees,
+            'purgeAccounting': purgeAccounting,
             'purgeClients': purgeClients,
             'purgeSuppliers': purgeSuppliers,
             'purgeCatalog': purgeCatalog,
@@ -15854,7 +15861,12 @@ TOTAL TEST :                     250 MRU
       thirdPartySettlements.clear();
       _saveThirdPartySettlements();
     }
-    if (purgePayroll) {
+    if (purgeEmployees) {
+      payrollEmployees.clear();
+      payrollTransactions.clear();
+      _savePayrollEmployees();
+      _savePayrollTransactions();
+    } else if (purgePayroll) {
       payrollTransactions.clear();
       _savePayrollTransactions();
       for (int i = 0; i < payrollEmployees.length; i++) {
@@ -15871,6 +15883,9 @@ TOTAL TEST :                     250 MRU
       _savePayrollEmployees();
     }
     if (purgeAccounting) {
+      capitalSocialMru = 0;
+      fixedAssets.clear();
+      customAssetCategories.clear();
       final tc = tenantCode.trim();
       localStorageWrite(
           tc.isNotEmpty
@@ -15908,6 +15923,7 @@ TOTAL TEST :                     250 MRU
         if (purgePurchasesExpenses) 'Achats/Charges/B2B',
         if (purgeTreasury) 'Trésorerie/Portefeuilles/Règlements',
         if (purgePayroll) 'Paie/Avances/Prêts (421)',
+        if (purgeEmployees) 'Fiches Employés (421)',
         if (purgeAccounting) 'Comptabilité (Capital/Amort.)',
         if (purgeParkingKids) 'Parking & Attractions',
         if (purgeClients) 'Clients/Karni',

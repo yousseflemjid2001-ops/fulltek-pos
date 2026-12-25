@@ -4147,6 +4147,8 @@ function createApp(options = {}) {
         const purgePurchasesExpenses = b.purgePurchasesExpenses === true;
         const purgeTreasury = b.purgeTreasury === true;
         const purgePayroll = b.purgePayroll === true;
+        const purgeEmployees = b.purgeEmployees === true;
+        const purgeAccounting = b.purgeAccounting === true;
         const purgeClients = b.purgeClients === true;
         const purgeSuppliers = b.purgeSuppliers === true;
         const purgeCatalog = b.purgeCatalog === true;
@@ -4189,7 +4191,7 @@ function createApp(options = {}) {
             database.prepare('DELETE FROM products WHERE tenant_id = ?').run(tenantId);
             database.prepare('DELETE FROM categories WHERE tenant_id = ?').run(tenantId);
           }
-          if (purgeTreasury || purgePayroll) {
+          if (purgeTreasury || purgePayroll || purgeEmployees || purgeAccounting) {
             const tRow = database
               .prepare('SELECT erp_financial_state_json FROM tenants WHERE id = ?')
               .get(tenantId);
@@ -4203,7 +4205,10 @@ function createApp(options = {}) {
               erp.treasuryMovements = [];
               erp.thirdPartySettlements = [];
             }
-            if (purgePayroll) {
+            if (purgeEmployees) {
+              erp.payrollEmployees = [];
+              erp.payrollTransactions = [];
+            } else if (purgePayroll) {
               erp.payrollTransactions = [];
               if (Array.isArray(erp.payrollEmployees)) {
                 erp.payrollEmployees = erp.payrollEmployees.map((emp) => ({
@@ -4218,10 +4223,76 @@ function createApp(options = {}) {
                 }));
               }
             }
+            if (purgeAccounting) {
+              erp.capitalSocialMru = 0;
+              erp.capitalSocialUpdatedAt = new Date().toISOString();
+              erp.fixedAssets = [];
+              erp.customAssetCategories = [];
+            }
             erp.updatedAt = new Date().toISOString();
             database
               .prepare('UPDATE tenants SET erp_financial_state_json = ? WHERE id = ?')
               .run(JSON.stringify(erp), tenantId);
+          }
+          if (purgeSales || zeroStock || purgePurchasesExpenses || purgeCatalog) {
+            ensureMarketMdmStateTable(database);
+            const mRow = database
+              .prepare('SELECT payload_json, rev FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
+              .get(tenantId);
+            if (mRow && mRow.payload_json) {
+              let mPayload = null;
+              try {
+                mPayload = JSON.parse(mRow.payload_json);
+              } catch (_) {
+                mPayload = null;
+              }
+              if (mPayload && typeof mPayload === 'object') {
+                if (purgeSales) {
+                  mPayload.saleRecords = [];
+                  mPayload.kioskTickets = [];
+                  mPayload.parkedTickets = [];
+                  mPayload.voidLogs = [];
+                }
+                if (zeroStock) {
+                  mPayload.lots = [];
+                  mPayload.movements = [];
+                  mPayload.inventorySessions = [];
+                  if (Array.isArray(mPayload.articles)) {
+                    mPayload.articles = mPayload.articles.map((a) => ({
+                      ...a,
+                      currentStockBaseUnit: 0,
+                    }));
+                  }
+                }
+                if (purgePurchasesExpenses) {
+                  mPayload.receipts = [];
+                  mPayload.inventorySessions = [];
+                  if (Array.isArray(mPayload.movements)) {
+                    mPayload.movements = mPayload.movements.filter(
+                      (mv) => mv && mv.type !== 'RECEIPT' && mv.type !== 'INVENTORY',
+                    );
+                  }
+                }
+                if (purgeCatalog) {
+                  mPayload.articles = [];
+                  mPayload.taxonomy = [];
+                  mPayload.brands = [];
+                  mPayload.promotions = [];
+                  mPayload.lots = [];
+                  mPayload.movements = [];
+                  mPayload.receipts = [];
+                  mPayload.inventorySessions = [];
+                }
+                const nowIso = new Date().toISOString();
+                mPayload.updatedAt = nowIso;
+                const nextRev = Number(mRow.rev || 0) + 1;
+                database
+                  .prepare(
+                    'UPDATE market_mdm_state SET payload_json = ?, rev = ?, updated_by = ?, updated_at = ? WHERE tenant_id = ?',
+                  )
+                  .run(JSON.stringify(mPayload), nextRev, 'PURGE', nowIso, tenantId);
+              }
+            }
           }
           database.exec('COMMIT');
         } catch (err) {
