@@ -93,6 +93,7 @@ function ensureQrMenuSchema(database) {
   };
   addCol('allow_delivery', 'INTEGER NOT NULL DEFAULT 1');
   addCol('allow_takeaway', 'INTEGER NOT NULL DEFAULT 1');
+  addCol('logo_data_url', "TEXT NOT NULL DEFAULT ''");
   addCol('pause_reason', "TEXT NOT NULL DEFAULT ''");
   addCol('auto_pause_offline_min', 'INTEGER NOT NULL DEFAULT 0');
   addCol('last_pos_heartbeat_at', "TEXT NOT NULL DEFAULT ''");
@@ -148,6 +149,7 @@ function getOrCreateQrSettings(database, tenant) {
       posOfflineAutoPaused,
       effectiveAllowDelivery: allowDelivery && !posOfflineAutoPaused,
       effectiveAllowTakeaway: allowTakeaway && !posOfflineAutoPaused,
+      logoDataUrl: String(row.logo_data_url || ''),
       aiDesign: row.ai_design_json ? parseJsonSafe(row.ai_design_json, null) : null,
     };
   }
@@ -173,6 +175,7 @@ function getOrCreateQrSettings(database, tenant) {
     posOfflineAutoPaused: false,
     effectiveAllowDelivery: true,
     effectiveAllowTakeaway: true,
+    logoDataUrl: '',
     aiDesign: null,
   };
 }
@@ -809,7 +812,7 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
     <section class="hero">
       <div class="hero-top">
         <div class="brand">
-          <div class="brand-mark">🍽</div>
+          <div id="brandLogoMark" class="brand-mark">🍽</div>
           <div>
             <div id="restName" class="brand-title">${safeName}</div>
             <div class="brand-meta">
@@ -1197,6 +1200,14 @@ function renderMobileMenuHtml({ tenant, initialTable }) {
         document.getElementById('restName').textContent = menuData.tenant.name;
         document.getElementById('restSub').textContent =
           (menuData.tenant.city || 'Nouakchott') + (menuData.tenant.phone ? ' · ' + menuData.tenant.phone : '');
+        const brandLogoEl = document.getElementById('brandLogoMark');
+        const rawLogo = String(menuData.settings?.logoDataUrl || '').trim();
+        if (brandLogoEl && (rawLogo.startsWith('data:image/') || rawLogo.startsWith('https://') || rawLogo.startsWith('http://'))) {
+          brandLogoEl.style.padding = '0';
+          brandLogoEl.style.overflow = 'hidden';
+          brandLogoEl.style.background = '#ffffff';
+          brandLogoEl.innerHTML = '<img src="' + escapeAttr(rawLogo) + '" alt="Logo" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" />';
+        }
         if (menuData.settings?.welcomeFr) {
           document.getElementById('welcomeMsg').textContent = menuData.settings.welcomeFr;
         }
@@ -2666,7 +2677,7 @@ async function handlePosQrRoute({
   if (req.method === 'PUT' && pathname === '/api/pos/qr/settings') {
     touchPosHeartbeat(database, currentTenant.id);
     const cur = getOrCreateQrSettings(database, currentTenant);
-    const b = (await readJsonBody(req, standardLimit)) || {};
+    const b = (await readJsonBody(req, Math.max(standardLimit, 2 * 1024 * 1024))) || {};
     const enabled = typeof b.enabled === 'boolean' ? b.enabled : cur.enabled;
     const allowOrdering =
       typeof b.allowOrdering === 'boolean' ? b.allowOrdering : cur.allowOrdering;
@@ -2688,6 +2699,18 @@ async function handlePosQrRoute({
       b.autoPauseOfflineMin != null && Number.isFinite(Number(b.autoPauseOfflineMin))
         ? Math.max(0, Math.min(120, Math.round(Number(b.autoPauseOfflineMin))))
         : cur.autoPauseOfflineMin;
+    let logoDataUrl = cur.logoDataUrl || '';
+    if (typeof b.logoDataUrl === 'string') {
+      const candidate = b.logoDataUrl.trim();
+      if (
+        candidate === '' ||
+        candidate.startsWith('data:image/') ||
+        candidate.startsWith('https://') ||
+        candidate.startsWith('http://')
+      ) {
+        logoDataUrl = candidate.slice(0, 1400000);
+      }
+    }
     const aiDesignJson =
       b.aiDesign !== undefined
         ? (b.aiDesign ? JSON.stringify(b.aiDesign) : '')
@@ -2700,8 +2723,8 @@ async function handlePosQrRoute({
           tenant_id, enabled, allow_ordering, require_pos_validation,
           whatsapp_number, welcome_fr, welcome_ar,
           allow_delivery, allow_takeaway, pause_reason, auto_pause_offline_min,
-          last_pos_heartbeat_at, ai_design_json, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          last_pos_heartbeat_at, logo_data_url, ai_design_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(tenant_id) DO UPDATE SET
           enabled = excluded.enabled,
           allow_ordering = excluded.allow_ordering,
@@ -2714,6 +2737,7 @@ async function handlePosQrRoute({
           pause_reason = excluded.pause_reason,
           auto_pause_offline_min = excluded.auto_pause_offline_min,
           last_pos_heartbeat_at = excluded.last_pos_heartbeat_at,
+          logo_data_url = excluded.logo_data_url,
           ai_design_json = excluded.ai_design_json,
           updated_at = excluded.updated_at
       `)
@@ -2730,6 +2754,7 @@ async function handlePosQrRoute({
         pauseReason,
         autoPauseOfflineMin,
         nowIso,
+        logoDataUrl,
         aiDesignJson,
         nowIso
       );

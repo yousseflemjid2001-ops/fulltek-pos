@@ -2057,6 +2057,8 @@ class PosStore extends ChangeNotifier {
   void setReceiptLogo(String? dataUrl, {String? position}) {
     if (dataUrl != null) {
       receiptLogoDataUrl = dataUrl.trim();
+      qrLogoDataUrl = receiptLogoDataUrl;
+      unawaited(saveQrMenuSettings(logoDataUrl: receiptLogoDataUrl));
     }
     if (position != null &&
         (position == 'left' || position == 'center' || position == 'right')) {
@@ -2067,6 +2069,8 @@ class PosStore extends ChangeNotifier {
 
   void clearReceiptLogo() {
     receiptLogoDataUrl = '';
+    qrLogoDataUrl = '';
+    unawaited(saveQrMenuSettings(logoDataUrl: ''));
     notifyListeners();
   }
 
@@ -15391,6 +15395,7 @@ TOTAL TEST :                     250 MRU
   String qrWelcomeFr =
       'Bienvenue ! Scannez, choisissez et commandez en un clic.';
   String qrWelcomeAr = 'مرحباً بكم! تصفحوا القائمة واطلبوا بضغطة زر.';
+  String qrLogoDataUrl = '';
   bool isLoadingQr = false;
 
   List<Map<String, dynamic>> incomingQrOrders = [];
@@ -15441,6 +15446,13 @@ TOTAL TEST :                     250 MRU
           qrWhatsappNumber = '${s['whatsappNumber'] ?? ''}';
           qrWelcomeFr = '${s['welcomeFr'] ?? qrWelcomeFr}';
           qrWelcomeAr = '${s['welcomeAr'] ?? qrWelcomeAr}';
+          final cloudQrLogo = '${s['logoDataUrl'] ?? ''}'.trim();
+          if (cloudQrLogo.isNotEmpty) {
+            qrLogoDataUrl = cloudQrLogo;
+            if (receiptLogoDataUrl.isEmpty) {
+              receiptLogoDataUrl = cloudQrLogo;
+            }
+          }
           if (s['aiDesign'] is Map) {
             qrMenuAiDesign = MenuAiDesignConfig.fromJson(
               Map<String, dynamic>.from(s['aiDesign'] as Map),
@@ -15522,6 +15534,7 @@ TOTAL TEST :                     250 MRU
     String? whatsappNumber,
     String? welcomeFr,
     String? welcomeAr,
+    String? logoDataUrl,
     MenuAiDesignConfig? aiDesign,
   }) async {
     if (enabled != null) qrMenuEnabled = enabled;
@@ -15538,6 +15551,10 @@ TOTAL TEST :                     250 MRU
     if (whatsappNumber != null) qrWhatsappNumber = whatsappNumber.trim();
     if (welcomeFr != null) qrWelcomeFr = welcomeFr.trim();
     if (welcomeAr != null) qrWelcomeAr = welcomeAr.trim();
+    if (logoDataUrl != null) {
+      qrLogoDataUrl = logoDataUrl.trim();
+      receiptLogoDataUrl = qrLogoDataUrl;
+    }
     if (aiDesign != null) {
       qrMenuAiDesign = aiDesign;
       try {
@@ -15569,6 +15586,8 @@ TOTAL TEST :                     250 MRU
           'whatsappNumber': qrWhatsappNumber,
           'welcomeFr': qrWelcomeFr,
           'welcomeAr': qrWelcomeAr,
+          'logoDataUrl':
+              qrLogoDataUrl.isNotEmpty ? qrLogoDataUrl : receiptLogoDataUrl,
           'aiDesign': qrMenuAiDesign.toJson(),
         }),
       );

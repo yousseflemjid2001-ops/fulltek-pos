@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/pos_models.dart';
 import '../services/export_helper.dart' show downloadBinaryFile;
 import '../services/qr_print_helper.dart';
+import '../services/web_file_picker.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/qr_code_widget.dart';
@@ -1509,6 +1510,122 @@ class _QrMenuManagerViewState extends State<QrMenuManagerView> {
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
+              Builder(builder: (context) {
+                final activeLogo = store.qrLogoDataUrl.isNotEmpty
+                    ? store.qrLogoDataUrl
+                    : store.receiptLogoDataUrl;
+                Uint8List? logoBytes;
+                if (activeLogo.startsWith('data:image/')) {
+                  final comma = activeLogo.indexOf(',');
+                  if (comma > 0) {
+                    try {
+                      logoBytes = base64Decode(activeLogo.substring(comma + 1));
+                    } catch (_) {}
+                  }
+                }
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: p.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 58,
+                        height: 58,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: p.border),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        alignment: Alignment.center,
+                        child: logoBytes != null
+                            ? Image.memory(logoBytes,
+                                fit: BoxFit.cover, width: 58, height: 58)
+                            : const Text('🍽️',
+                                style: TextStyle(fontSize: 26)),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Logo de l\'Application Mobile & Menu QR',
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Affiché en haut à gauche sur votre app Livraison / Menu QR (PNG/JPG max 500 Ko).',
+                              style:
+                                  TextStyle(color: p.textMuted, fontSize: 11.5),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                ElevatedButton.icon(
+                                  onPressed: () async {
+                                    final dataUrl = await pickLogoImageDataUrl(
+                                        maxBytes: 600000);
+                                    if (!mounted || dataUrl == null) return;
+                                    if (dataUrl == '__TOO_LARGE__') {
+                                      _toast(
+                                          'Image trop lourde (max 500 Ko). Utilisez un PNG/JPG léger.');
+                                      return;
+                                    }
+                                    final ok = await store.saveQrMenuSettings(
+                                        logoDataUrl: dataUrl);
+                                    if (mounted) {
+                                      setState(() {});
+                                      _toast(ok
+                                          ? '✅ Logo publié sur votre application mobile !'
+                                          : 'Logo enregistré localement.');
+                                    }
+                                  },
+                                  icon: const Icon(Icons.upload_rounded,
+                                      size: 16),
+                                  label: Text(logoBytes == null
+                                      ? 'Choisir un logo'
+                                      : 'Changer le logo'),
+                                ),
+                                if (logoBytes != null)
+                                  OutlinedButton.icon(
+                                    onPressed: () async {
+                                      await store.saveQrMenuSettings(
+                                          logoDataUrl: '');
+                                      if (mounted) {
+                                        setState(() {});
+                                        _toast('Logo supprimé.');
+                                      }
+                                    },
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: p.danger,
+                                      side: BorderSide(color: p.danger),
+                                    ),
+                                    icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 16),
+                                    label: const Text('Supprimer'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
               const SizedBox(height: 10),
               TextField(
                 controller: _waCtrl,
