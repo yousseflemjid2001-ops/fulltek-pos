@@ -835,6 +835,154 @@ class MarketStore extends ChangeNotifier {
     return changed;
   }
 
+  /// Fusionne en temps réel sur le Réseau Local (Wi-Fi / LAN sans Internet)
+  /// les ventes, mouvements de stock (avec delta sur le stock live), réceptions BR,
+  /// annulations, compteurs tickets monotones et ajouts/modifications catalogue d'un autre poste Caisse.
+  bool mergeLanPeerSnapshot(Map<String, dynamic> peer, {bool notify = true}) {
+    final prevMoveIds = movements.map((m) => m.id).toSet();
+    final curLocalTs = localUpdatedAtMs;
+    bool changed = mergeTransactionalLedgers(peer, notify: false);
+
+    _suppressCloudNotify = true;
+    try {
+      // 1. Appliquer les nouveaux articles / familles / marques / promos créés hors-ligne sur un autre poste
+      final peerCatTs = (peer['catalogUpdatedAtMs'] as num?)?.toInt() ?? 0;
+      final rawTax = peer['taxonomy'];
+      if (rawTax is List && rawTax.isNotEmpty) {
+        final byId = {for (final t in taxonomy) t.id: t};
+        for (final r in rawTax.whereType<Map>()) {
+          final node =
+              MarketTaxonomyNode.fromJson(Map<String, dynamic>.from(r));
+          if (!byId.containsKey(node.id) || peerCatTs > curLocalTs) {
+            final idx = taxonomy.indexWhere((x) => x.id == node.id);
+            if (idx == -1) {
+              taxonomy.add(node);
+              changed = true;
+            } else if (peerCatTs > curLocalTs &&
+                taxonomy[idx].nameFr != node.nameFr) {
+              taxonomy[idx] = node;
+              changed = true;
+            }
+          }
+        }
+      }
+
+      final rawBrands = peer['brands'];
+      if (rawBrands is List && rawBrands.isNotEmpty) {
+        final byId = {for (final b in brands) b.id: b};
+        for (final r in rawBrands.whereType<Map>()) {
+          final b = MarketBrand.fromJson(Map<String, dynamic>.from(r));
+          if (!byId.containsKey(b.id)) {
+            brands.add(b);
+            changed = true;
+          }
+        }
+      }
+
+      final rawPromos = peer['promotions'];
+      if (rawPromos is List && rawPromos.isNotEmpty) {
+        final byId = {for (final pr in promotions) pr.id: pr};
+        for (final r in rawPromos.whereType<Map>()) {
+          final pr = MarketPromotion.fromJson(Map<String, dynamic>.from(r));
+          if (!byId.containsKey(pr.id)) {
+            promotions.add(pr);
+            changed = true;
+          }
+        }
+      }
+
+      final newlyImportedArticleIds = <String>{};
+      final rawArts = peer['articles'];
+      if (rawArts is List && rawArts.isNotEmpty) {
+        for (final r in rawArts.whereType<Map>()) {
+          final art = MarketArticle.fromJson(Map<String, dynamic>.from(r));
+          final idx = articles.indexWhere((a) => a.id == art.id);
+          if (idx == -1) {
+            articles.add(art);
+            newlyImportedArticleIds.add(art.id);
+            changed = true;
+          } else if (peerCatTs > curLocalTs) {
+            // Mettre à jour fiche/prix tout en conservant le stock local avant d'appliquer les deltas de mouvements
+            final curStock = articles[idx].currentStockBaseUnit;
+            final updated = art.copyWith(currentStockBaseUnit: curStock);
+            if (articles[idx].nameFr != updated.nameFr ||
+                articles[idx].retailPriceMru != updated.retailPriceMru ||
+                articles[idx].familleId != updated.familleId) {
+              articles[idx] = updated;
+              changed = true;
+            }
+          }
+        }
+      }
+
+      // 2. Appliquer les deltas de stock des NOUVEAUX mouvements reçus d'une autre caisse LAN
+      for (final mv in movements) {
+        if (prevMoveIds.contains(mv.id)) continue;
+        if (newlyImportedArticleIds.contains(mv.articleId)) continue;
+        final aIdx = articles.indexWhere((a) => a.id == mv.articleId);
+        if (aIdx != -1 && articles[aIdx].trackStock) {
+          articles[aIdx] = articles[aIdx].copyWith(
+            currentStockBaseUnit:
+                articles[aIdx].currentStockBaseUnit + mv.qtyDeltaBase,
+          );
+          changed = true;
+        }
+      }
+
+      // 3. Synchroniser les caisses (C1/C2/C3) et verrouiller nextTicketSeq de façon monotone
+      final rawTerms = peer['terminals'];
+      if (rawTerms is List && rawTerms.isNotEmpty) {
+        for (final r in rawTerms.whereType<Map>()) {
+          final pt = MarketTerminal.fromJson(Map<String, dynamic>.from(r));
+          final idx = terminals.indexWhere((t) => t.id == pt.id);
+          if (idx == -1) {
+            terminals.add(pt);
+            changed = true;
+          } else if (pt.nextTicketSeq > terminals[idx].nextTicketSeq) {
+            terminals[idx] =
+                terminals[idx].copyWith(nextTicketSeq: pt.nextTicketSeq);
+            changed = true;
+          }
+        }
+      }
+
+      final maxUsedByCode = <String, int>{};
+      for (final sr in saleRecords) {
+        final tk = sr.ticketNumber.trim().toUpperCase();
+        final dash = tk.lastIndexOf('-');
+        if (dash > 0) {
+          final code = tk.substring(0, dash);
+          final parsed = int.tryParse(tk.substring(dash + 1));
+          if (parsed != null && parsed > (maxUsedByCode[code] ?? 0)) {
+            maxUsedByCode[code] = parsed;
+          }
+        }
+      }
+      for (int ti = 0; ti < terminals.length; ti++) {
+        final t = terminals[ti];
+        final usedMax = maxUsedByCode[t.code.trim().toUpperCase()] ?? 1000;
+        if (usedMax + 1 > t.nextTicketSeq) {
+          terminals[ti] = t.copyWith(nextTicketSeq: usedMax + 1);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        final snap = exportSnapshot();
+        final nextTs = peerCatTs > curLocalTs
+            ? peerCatTs
+            : DateTime.now().millisecondsSinceEpoch;
+        snap['updatedAtMs'] = nextTs;
+        localStorageWrite(_storageKey, jsonEncode(snap));
+      }
+    } catch (_) {
+    } finally {
+      _suppressCloudNotify = false;
+    }
+    if (changed && notify) notifyListeners();
+    return changed;
+  }
+
   /// Hydrate le catalogue & stock Market depuis le serveur Cloud VPS (sans reboucler un push).
   void importSnapshot(Map<String, dynamic> snapshot, {bool notify = true}) {
     _suppressCloudNotify = true;

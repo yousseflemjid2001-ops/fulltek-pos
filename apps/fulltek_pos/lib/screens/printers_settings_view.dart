@@ -1271,7 +1271,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                 ),
                               ),
                               Text(
-                                'Synchronise automatiquement les tables, commandes ouvertes et bons cuisine (KDS) sur le Wi-Fi local du restaurant même si Internet est coupé.',
+                                'Synchronise automatiquement en 3s sur le réseau local (Wi-Fi / Câble RJ45) SANS Internet : Ventes Multi-Caisses (C1/C2/C3), Stock, Catalogue, Trésorerie & Wallets, Clients 411, Tables & KDS.',
                                 style: TextStyle(
                                     fontSize: 11.5, color: p.textMuted),
                               ),
@@ -1334,8 +1334,8 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                           if (v) {
                             _toast(
                               ok
-                                  ? '✅ Relais LAN connecté ! Tables & KDS synchronisés en Wi-Fi local.'
-                                  : '⚠️ Relais LAN activé mais non détecté (${store.lanRelayLastError ?? 'vérifiez Print Bridge'}).',
+                                  ? '✅ Relais LAN connecté ! Ventes C1/C2/C3, Stock, Trésorerie, Tables & KDS synchronisés en réseau local sans Internet.'
+                                  : '⚠️ Relais LAN activé mais non joint (${store.lanRelayLastError ?? 'vérifiez l\'IP du PC Maître et Print Bridge v2.7.0+'}).',
                               isError: !ok,
                             );
                           }

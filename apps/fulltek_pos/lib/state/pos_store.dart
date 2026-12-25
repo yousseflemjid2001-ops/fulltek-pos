@@ -137,6 +137,7 @@ class PosStore extends ChangeNotifier {
   String? _sessionDeviceIdCache;
   Timer? _sessionHeartbeatTimer;
   Timer? _marketCloudPushDebounce;
+  Timer? _lanLedgerPushDebounce;
   bool _marketCloudSyncInFlight = false;
   String? _activeSessionKey;
   String? sessionLockNotice;
@@ -407,6 +408,18 @@ class PosStore extends ChangeNotifier {
         : const Duration(milliseconds: 1200);
   }
 
+  void _scheduleLanLedgerPush({bool immediate = false}) {
+    if (!_enablePersistence) return;
+    if (!lanRelayEnabled || _cleanLanRelayBase.isEmpty) return;
+    _lanLedgerPushDebounce?.cancel();
+    _lanLedgerPushDebounce = Timer(
+      immediate
+          ? const Duration(milliseconds: 120)
+          : const Duration(milliseconds: 650),
+      () => pushLanRelayState(),
+    );
+  }
+
   void _scheduleMarketCloudPush({bool immediate = false}) {
     if (!_enablePersistence) return;
     if (tenantModule != 'market' &&
@@ -414,6 +427,8 @@ class PosStore extends ChangeNotifier {
       return;
     }
     _marketCloudDirty = true;
+    // Toujours synchroniser en direct sur le Réseau Local (Wi-Fi / LAN 19100) même sans Internet !
+    _scheduleLanLedgerPush(immediate: immediate);
     final jwt = cloudJwtToken;
     if (jwt == null || jwt.isEmpty || accountOffline) return;
     _marketCloudPushDebounce?.cancel();
@@ -10051,6 +10066,7 @@ class PosStore extends ChangeNotifier {
   void _scheduleErpFinancialCloudSync() {
     _erpFinancialDirty = true;
     _saveToStorage();
+    _scheduleLanLedgerPush(immediate: true);
     if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
       return;
     }
@@ -12680,6 +12696,7 @@ TOTAL TEST :                     250 MRU
 
     _completedOrders.insert(0, closed);
     _saveOfflineCatalogCacheFromState();
+    _scheduleLanLedgerPush(immediate: true);
     logAuditEvent(
       action: 'VENTE',
       ticketNumber: closed.ticketNumber,
@@ -16072,6 +16089,18 @@ TOTAL TEST :                     250 MRU
       } catch (_) {}
     }
 
+    if (lanRelayEnabled && _cleanLanRelayBase.isNotEmpty && purgeSales) {
+      try {
+        await _lanHttpRequest(
+          'POST',
+          '$_cleanLanRelayBase/lan/reset',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({'tenantCode': tenantCode}),
+        );
+        _lanRelayRev = -1;
+      } catch (_) {}
+    }
+
     if (purgeSales) {
       _openOrdersById.clear();
       _completedOrders.clear();
@@ -16478,6 +16507,16 @@ TOTAL TEST :                     250 MRU
         'orderComment': o.orderComment,
         'isTraining': o.isTraining,
         'takeawayNumber': o.takeawayNumber,
+        'paidAt': o.paidAt?.toIso8601String(),
+        'payments': o.payments
+            .map((p) => {
+                  'method': p.method.name,
+                  'amountMru': p.amountMru,
+                  'walletLabel': p.walletLabel,
+                  'reference': p.reference,
+                  'karniCustomerId': p.karniCustomerId,
+                })
+            .toList(),
         'items': o.items
             .map((it) => {
                   'lineId': it.lineId,
@@ -16549,6 +16588,21 @@ TOTAL TEST :                     250 MRU
       (sm) => sm.name == modeStr,
       orElse: () => ServiceMode.dineIn,
     );
+    final rawPays = j['payments'] is List ? j['payments'] as List : const [];
+    final payments = <PaymentEntry>[];
+    for (final rp in rawPays) {
+      if (rp is! Map) continue;
+      final pm = PaymentMethod.fromString('${rp['method'] ?? 'cash'}');
+      payments.add(
+        PaymentEntry(
+          method: pm,
+          amountMru: ((rp['amountMru'] ?? 0) as num).toDouble(),
+          walletLabel: rp['walletLabel']?.toString(),
+          reference: rp['reference']?.toString(),
+          karniCustomerId: rp['karniCustomerId']?.toString(),
+        ),
+      );
+    }
     return PosOrder(
       id: id,
       ticketNumber: (j['ticketNumber'] ?? id).toString(),
@@ -16558,6 +16612,7 @@ TOTAL TEST :                     250 MRU
       serverName: j['serverName']?.toString(),
       cashierName: j['cashierName']?.toString(),
       items: items,
+      payments: payments,
       discountPercent: ((j['discountPercent'] ?? 0) as num).toDouble(),
       discountAmountFixedMru:
           ((j['discountAmountFixedMru'] ?? 0) as num).toDouble(),
@@ -16566,6 +16621,9 @@ TOTAL TEST :                     250 MRU
       status: (j['status'] ?? 'open').toString(),
       createdAt:
           DateTime.tryParse((j['createdAt'] ?? '').toString()) ?? DateTime.now(),
+      paidAt: j['paidAt'] != null
+          ? DateTime.tryParse('${j['paidAt']}')
+          : null,
       serviceMode: mode,
       customerName: j['customerName']?.toString(),
       customerPhone: j['customerPhone']?.toString(),
@@ -16778,6 +16836,99 @@ TOTAL TEST :                     250 MRU
       }
     }
 
+    // ── Full·Tek Offline LAN Ledger Merge (Market + Resto + Trésorerie + 411/401/421) ──
+    if (!fromCloud) {
+      final rawTables = data['tables'];
+      if (rawTables is List) {
+        final isMarket = tenantModule == 'market' ||
+            Uri.base.host.toLowerCase().contains('market.');
+        for (final rawT in rawTables) {
+          if (rawT is! Map) continue;
+          final tid = '${rawT['id'] ?? ''}';
+          if (!tid.startsWith('__ft_lan_node_')) continue;
+          final pJson = '${rawT['payloadJson'] ?? ''}'.trim();
+          if (pJson.isEmpty) continue;
+          try {
+            final peer = jsonDecode(pJson);
+            if (peer is! Map) continue;
+            final peerDev = '${peer['deviceId'] ?? ''}';
+            if (peerDev == lanDeviceId) continue;
+
+            // 1. Merge Market transactions, stock deltas, counters & offline catalog
+            if (isMarket && peer['market'] is Map) {
+              final mktChanged = market.mergeLanPeerSnapshot(
+                Map<String, dynamic>.from(peer['market'] as Map),
+                notify: false,
+              );
+              if (mktChanged) {
+                _marketCloudDirty = true;
+                changed = true;
+              }
+            }
+
+            // 2. Merge paid completedOrders (Resto & Market + exact wallet payments)
+            final peerCompleted = peer['completedOrders'];
+            if (peerCompleted is List && peerCompleted.isNotEmpty) {
+              final existingIds = _completedOrders.map((o) => o.id).toSet();
+              bool ordAdded = false;
+              for (final rawOrd in peerCompleted) {
+                if (rawOrd is! Map) continue;
+                final ord = _deserializeOrderFromLan(
+                    Map<String, dynamic>.from(rawOrd));
+                if (ord != null &&
+                    ord.items.isNotEmpty &&
+                    existingIds.add(ord.id)) {
+                  _completedOrders.add(ord);
+                  ordAdded = true;
+                }
+              }
+              if (ordAdded) {
+                _completedOrders.sort((a, b) =>
+                    (b.paidAt ?? b.createdAt)
+                        .compareTo(a.paidAt ?? a.createdAt));
+                _saveOfflineCatalogCacheFromState();
+                changed = true;
+              }
+            }
+
+            // 3. Merge ERP Financial State (Virements 580, Inventaires, Règlements 411/401, Paie 421)
+            if (peer['erp'] is Map) {
+              final erpChanged = _applyErpFinancialStateMap(
+                peer['erp'] as Map,
+                persistLocal: true,
+                notify: false,
+              );
+              if (erpChanged) {
+                _erpFinancialDirty = true;
+                changed = true;
+              }
+            }
+
+            // 4. Merge Karni / Client 411 profiles created offline
+            final peerClients = peer['karniCustomers'];
+            if (peerClients is List && peerClients.isNotEmpty) {
+              final existingClientIds =
+                  karniCustomers.map((c) => c.id).toSet();
+              bool cliAdded = false;
+              for (final rawC in peerClients) {
+                if (rawC is! Map) continue;
+                final kc =
+                    KarniCustomer.fromJson(Map<String, dynamic>.from(rawC));
+                if (kc.id.isNotEmpty && existingClientIds.add(kc.id)) {
+                  karniCustomers.add(kc);
+                  cliAdded = true;
+                }
+              }
+              if (cliAdded) {
+                _saveKarniCustomers();
+                changed = true;
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    }
+
     if (!fromCloud) {
       lanRelayConnected = true;
       lanRelayLastSyncAt = DateTime.now();
@@ -16875,7 +17026,38 @@ TOTAL TEST :                     250 MRU
     }
   }
 
-  /// Pousse les commandes ouvertes, tables et tickets KDS vers le Relais LAN local.
+  /// Appel HTTP vers le Relais LAN avec passerelle automatique via le Print Bridge local (`127.0.0.1:19100/lan/proxy`)
+  /// lorsque le navigateur HTTPS (`https://market.full-tek.com`) bloque l'accès direct HTTP vers l'IP LAN du PC Maître.
+  Future<HttpBridgeResponse> _lanHttpRequest(
+    String method,
+    String url, {
+    Map<String, String>? headers,
+    String? body,
+  }) async {
+    final direct =
+        await _httpRequest(method, url, headers: headers, body: body);
+    if (direct.statusCode != 0) return direct;
+    if (!url.contains('127.0.0.1') && !url.contains('localhost')) {
+      try {
+        final proxied = await _httpRequest(
+          'POST',
+          'http://127.0.0.1:19100/lan/proxy',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'method': method,
+            'url': url,
+            if (body != null) 'body': body,
+          }),
+        );
+        if (proxied.statusCode != 0 && proxied.statusCode != 404) {
+          return proxied;
+        }
+      } catch (_) {}
+    }
+    return direct;
+  }
+
+  /// Pousse les commandes ouvertes, tables, KDS + ventes clôturées, Market (ventes/stock/catalogue) & Trésorerie vers le Relais LAN local.
   Future<bool> pushLanRelayState({
     List<String> newlyClosedOrderIds = const [],
   }) async {
@@ -16884,21 +17066,66 @@ TOTAL TEST :                     250 MRU
       if (cid.isNotEmpty) _lanClosedOrderIds.add(cid);
     }
     try {
+      final isMarket = tenantModule == 'market' ||
+          Uri.base.host.toLowerCase().contains('market.');
       final openPayload = _openOrdersById.values
           .where((o) => o.items.isNotEmpty && !_lanClosedOrderIds.contains(o.id))
           .map(_serializeOrderForLan)
           .toList();
-      final tablesPayload = tables
-          .map((t) => {
-                'id': t.id,
-                'code': t.code,
-                'status': t.status.name,
-                'activeOrderId': t.activeOrderId,
-                'serverName': t.serverName,
-              })
-          .toList();
+      final nodeEnvelope = <String, dynamic>{
+        'deviceId': lanDeviceId,
+        'terminalCode': isMarket ? market.activeTerminal.code : posTerminalName,
+        'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+        if (isMarket)
+          'market': {
+            'catalogUpdatedAtMs': market.localUpdatedAtMs,
+            'saleRecords':
+                market.saleRecords.take(400).map((e) => e.toJson()).toList(),
+            'movements':
+                market.movements.take(250).map((e) => e.toJson()).toList(),
+            'receipts':
+                market.receipts.take(100).map((e) => e.toJson()).toList(),
+            'voidLogs':
+                market.voidLogs.take(100).map((e) => e.toJson()).toList(),
+            'terminals': market.terminals.map((e) => e.toJson()).toList(),
+            'articles': market.articles.map((e) => e.toJson()).toList(),
+            'taxonomy': market.taxonomy.map((e) => e.toJson()).toList(),
+            'brands': market.brands.map((e) => e.toJson()).toList(),
+            'promotions': market.promotions.map((e) => e.toJson()).toList(),
+          },
+        'completedOrders': _completedOrders
+            .where((o) => !o.isTraining)
+            .take(180)
+            .map(_serializeOrderForLan)
+            .toList(),
+        'erp': {
+          'treasuryMovements':
+              treasuryMovements.take(150).map((m) => m.toJson()).toList(),
+          'thirdPartySettlements':
+              thirdPartySettlements.take(150).map((s) => s.toJson()).toList(),
+          'payrollEmployees':
+              payrollEmployees.map((e) => e.toJson()).toList(),
+          'payrollTransactions':
+              payrollTransactions.take(150).map((p) => p.toJson()).toList(),
+        },
+        'karniCustomers': karniCustomers.map((c) => c.toJson()).toList(),
+      };
+      final tablesPayload = [
+        ...tables.map((t) => <String, dynamic>{
+              'id': t.id,
+              'code': t.code,
+              'status': t.status.name,
+              'activeOrderId': t.activeOrderId,
+              'serverName': t.serverName,
+            }),
+        <String, dynamic>{
+          'id': '__ft_lan_node_$lanDeviceId',
+          'kind': 'FT_LAN_LEDGER_V1',
+          'payloadJson': jsonEncode(nodeEnvelope),
+        },
+      ];
       final kdsPayload = _kdsTickets.take(80).map(_serializeKdsForLan).toList();
-      final resp = await _httpRequest(
+      final resp = await _lanHttpRequest(
         'POST',
         '$_cleanLanRelayBase/lan/push',
         headers: const {'Content-Type': 'application/json'},
@@ -16938,7 +17165,7 @@ TOTAL TEST :                     250 MRU
     }
     _lanSyncInFlight = true;
     try {
-      final resp = await _httpRequest(
+      final resp = await _lanHttpRequest(
         'GET',
         '$_cleanLanRelayBase/lan/state?tenant=${Uri.encodeComponent(tenantCode)}&since=$_lanRelayRev',
       );
@@ -17088,6 +17315,7 @@ TOTAL TEST :                     250 MRU
   void dispose() {
     _sessionHeartbeatTimer?.cancel();
     _marketCloudPushDebounce?.cancel();
+    _lanLedgerPushDebounce?.cancel();
     _stopLanRelayPolling();
     _livePushDebounceTimer?.cancel();
     _cloudAutoSyncTimer?.cancel();

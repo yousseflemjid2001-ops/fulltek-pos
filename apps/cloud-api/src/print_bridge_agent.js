@@ -20,7 +20,7 @@ const { execFile } = require('child_process');
 
 const PORT = Number(process.env.FULLTEK_PRINT_PORT || 19100);
 const HOST = process.env.FULLTEK_PRINT_HOST || '0.0.0.0';
-const VERSION = '2.0.0';
+const VERSION = '2.7.0-offline-lan-erp';
 
 function getLanIps() {
   const ips = [];
@@ -773,6 +773,64 @@ const server = http.createServer(async (req, res) => {
         result = await sendWindowsRawUsb(target, buf);
       }
       sendJson(res, 200, { ok: true, bytes: buf.length, ...result });
+      return;
+    }
+
+    // ── Local Loopback -> Master LAN Relay Proxy (bypasses browser HTTPS -> HTTP LAN Mixed Content) ──
+    if (req.method === 'POST' && pathname === '/lan/proxy') {
+      const b = await readJsonBody(req);
+      const targetMethod = String(b.method || 'GET').toUpperCase();
+      const targetUrl = String(b.url || '').trim();
+      if (!/^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|127\.0\.0\.1|localhost)/i.test(targetUrl)) {
+        sendJson(res, 400, { ok: false, error: 'URL LAN privee requise.' });
+        return;
+      }
+      let parsedTarget;
+      try {
+        parsedTarget = new URL(targetUrl);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'URL LAN invalide.' });
+        return;
+      }
+      const outBody = typeof b.body === 'string' ? b.body : (b.body != null ? JSON.stringify(b.body) : null);
+      const proxyRes = await new Promise((resolve) => {
+        const reqOut = http.request(
+          {
+            hostname: parsedTarget.hostname,
+            port: Number(parsedTarget.port || 19100),
+            path: parsedTarget.pathname + parsedTarget.search,
+            method: targetMethod,
+            timeout: 5000,
+            headers: outBody
+              ? {
+                  'Content-Type': 'application/json; charset=utf-8',
+                  'Content-Length': Buffer.byteLength(outBody, 'utf8'),
+                }
+              : {},
+          },
+          (r) => {
+            let chunks = '';
+            r.setEncoding('utf8');
+            r.on('data', (c) => { chunks += c; });
+            r.on('end', () => resolve({ status: r.statusCode || 200, text: chunks }));
+          },
+        );
+        reqOut.on('timeout', () => {
+          reqOut.destroy();
+          resolve({ status: 502, text: JSON.stringify({ ok: false, error: `Timeout vers ${targetUrl}` }) });
+        });
+        reqOut.on('error', (e) => {
+          resolve({ status: 502, text: JSON.stringify({ ok: false, error: `Relais LAN injoignable (${e.code || e.message})` }) });
+        });
+        if (outBody && targetMethod === 'POST') reqOut.write(outBody, 'utf8');
+        reqOut.end();
+      });
+      res.writeHead(proxyRes.status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Private-Network': 'true',
+      });
+      res.end(proxyRes.text);
       return;
     }
 

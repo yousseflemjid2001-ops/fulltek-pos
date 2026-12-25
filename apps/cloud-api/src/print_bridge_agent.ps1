@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.6.6-dibal-template-studio'
+$Version = '2.7.0-offline-lan-erp'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -601,6 +601,61 @@ try {
   $listener = New-Object System.Net.HttpListener
   $listener.Prefixes.Add("http://127.0.0.1:$Port/")
   $listener.Start()
+  # Zero-Admin LAN TCP Forwarder: binds every local IPv4 (192.168.x.x:19100) via TcpListener (no urlacl needed!)
+  try {
+    $fwdCode = @"
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+
+public static class FtLanTcpForwarder {
+  public static bool StartForIp(string lanIp, int port) {
+    try {
+      TcpListener tl = new TcpListener(IPAddress.Parse(lanIp), port);
+      tl.Start();
+      ThreadPool.QueueUserWorkItem(_ => {
+        while (true) {
+          try {
+            TcpClient incoming = tl.AcceptTcpClient();
+            ThreadPool.QueueUserWorkItem(__ => HandleClient(incoming, port));
+          } catch { break; }
+        }
+      });
+      return true;
+    } catch { return false; }
+  }
+
+  private static void HandleClient(TcpClient incoming, int port) {
+    try {
+      using (incoming)
+      using (TcpClient local = new TcpClient("127.0.0.1", port)) {
+        NetworkStream sIn = incoming.GetStream();
+        NetworkStream sLoc = local.GetStream();
+        ManualResetEvent done = new ManualResetEvent(false);
+        ThreadPool.QueueUserWorkItem(_ => {
+          try { sIn.CopyTo(sLoc); } catch {}
+          try { local.Client.Shutdown(SocketShutdown.Send); } catch {}
+        });
+        try { sLoc.CopyTo(sIn); } catch {}
+        done.Set();
+      }
+    } catch {}
+  }
+}
+"@
+    if (-not ('FtLanTcpForwarder' -as [type])) {
+      Add-Type -TypeDefinition $fwdCode -Language CSharp
+    }
+    foreach ($lip in @(Get-LanIps)) {
+      if ($lip -and $lip -ne '127.0.0.1') {
+        if ([FtLanTcpForwarder]::StartForIp($lip, $Port)) {
+          $lanBindOk = $true
+        }
+      }
+    }
+  } catch {}
 }
 
 Write-Host "[Full-Tek Print Bridge & LAN Relay v$Version] Actif sur port $Port (LAN: $lanBindOk)"
@@ -753,6 +808,50 @@ while ($listener.IsListening) {
         $bucket.closedOrderIds = @()
         Save-LanStore
         Write-JsonResponse $res 200 @{ ok = $true; rev = [int]$bucket.rev }
+        continue
+      }
+
+      if ($req.HttpMethod -eq 'POST' -and $path -eq '/lan/proxy') {
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $rawBody = $reader.ReadToEnd()
+        $reader.Close()
+        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
+        $targetMethod = if ($b.method) { "$($b.method)".ToUpper() } else { 'GET' }
+        $targetUrl = if ($b.url) { "$($b.url)".Trim() } else { '' }
+        if ($targetUrl -notmatch '^http://(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|127\.0\.0\.1|localhost)') {
+          Write-JsonResponse $res 400 @{ ok = $false; error = 'URL LAN privee requise.' }
+          continue
+        }
+        try {
+          $wreq = [System.Net.HttpWebRequest]::Create($targetUrl)
+          $wreq.Method = $targetMethod
+          $wreq.Timeout = 5000
+          $wreq.ReadWriteTimeout = 5000
+          if ($targetMethod -eq 'POST' -and $null -ne $b.body) {
+            $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes("$($b.body)")
+            $wreq.ContentType = 'application/json; charset=utf-8'
+            $wreq.ContentLength = $bodyBytes.Length
+            $reqStream = $wreq.GetRequestStream()
+            $reqStream.Write($bodyBytes, 0, $bodyBytes.Length)
+            $reqStream.Close()
+          }
+          $wres = [System.Net.HttpWebResponse]$wreq.GetResponse()
+          $sr = New-Object System.IO.StreamReader($wres.GetResponseStream(), [System.Text.Encoding]::UTF8)
+          $respText = $sr.ReadToEnd()
+          $sr.Close()
+          $code = [int]$wres.StatusCode
+          $wres.Close()
+          $outBytes = [System.Text.Encoding]::UTF8.GetBytes($respText)
+          $res.StatusCode = $code
+          $res.ContentType = 'application/json; charset=utf-8'
+          $res.Headers['Access-Control-Allow-Origin'] = '*'
+          $res.Headers['Access-Control-Allow-Private-Network'] = 'true'
+          $res.ContentLength64 = $outBytes.Length
+          $res.OutputStream.Write($outBytes, 0, $outBytes.Length)
+          $res.Close()
+        } catch {
+          Write-JsonResponse $res 502 @{ ok = $false; error = "Relais LAN injoignable ($targetUrl) : $($_.Exception.Message)" }
+        }
         continue
       }
 
