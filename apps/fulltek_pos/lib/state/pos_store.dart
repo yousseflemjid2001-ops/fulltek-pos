@@ -13991,6 +13991,9 @@ TOTAL TEST :                     250 MRU
               syncedCount++;
             }
           }
+          if (syncedCount > 0) {
+            unawaited(pushLanRelayState());
+          }
         } else if (res.statusCode == 400 ||
             res.statusCode == 404 ||
             res.statusCode == 422) {
@@ -17263,6 +17266,75 @@ TOTAL TEST :                     250 MRU
                 }
               }
             }
+
+            // 7. Passerelle Cloud Maître (PC2/PC3 hors-ligne -> LAN -> PC1 Maître -> Cloud -> ACK vert vers PC2/PC3)
+            final peerSyncedIds = peer['syncedQueueIds'];
+            if (peerSyncedIds is List && peerSyncedIds.isNotEmpty) {
+              final ackSet = peerSyncedIds.map((e) => '$e').toSet();
+              final nowAck = DateTime.now();
+              bool ackApplied = false;
+              for (int qi = 0; qi < _syncQueue.length; qi++) {
+                if (_syncQueue[qi].status == 'pending' &&
+                    ackSet.contains(_syncQueue[qi].id)) {
+                  _syncQueue[qi] = _syncQueue[qi].copyWith(
+                    status: 'synced',
+                    syncedAt: nowAck,
+                  );
+                  ackApplied = true;
+                }
+              }
+              if (ackApplied) {
+                _saveToStorage();
+                changed = true;
+              }
+            }
+
+            final isLanMasterHost = _cleanLanRelayBase.contains('127.0.0.1') ||
+                _cleanLanRelayBase.contains('localhost');
+            final canRelayToCloud = (isLanMasterHost || cloudConnected) &&
+                cloudJwtToken != null &&
+                cloudJwtToken!.isNotEmpty &&
+                !accountOffline;
+            final peerPending = peer['pendingSyncItems'];
+            if (canRelayToCloud &&
+                peerPending is List &&
+                peerPending.isNotEmpty) {
+              final knownIds = _syncQueue.map((q) => q.id).toSet();
+              bool importedPending = false;
+              for (final rawQ in peerPending.whereType<Map>()) {
+                final qid = '${rawQ['id'] ?? ''}'.trim();
+                final qType = '${rawQ['entityType'] ?? ''}'.trim();
+                if (qid.isEmpty || qType.isEmpty || !knownIds.add(qid)) {
+                  continue;
+                }
+                final rawPayload = rawQ['payload'];
+                final payloadMap = rawPayload is Map
+                    ? Map<String, dynamic>.from(rawPayload)
+                    : <String, dynamic>{};
+                final rawSummary = '${rawQ['summary'] ?? qid}';
+                final relaySummary = rawSummary.contains('LAN')
+                    ? rawSummary
+                    : '$rawSummary · via LAN';
+                _syncQueue.insert(
+                  0,
+                  SyncQueueItem(
+                    id: qid,
+                    entityType: qType,
+                    summary: relaySummary,
+                    payload: payloadMap,
+                    status: 'pending',
+                    createdAt: DateTime.tryParse('${rawQ['createdAt'] ?? ''}') ??
+                        DateTime.now(),
+                  ),
+                );
+                importedPending = true;
+              }
+              if (importedPending) {
+                _saveToStorage();
+                changed = true;
+                Future.microtask(() => syncPendingToCloud());
+              }
+            }
           } catch (_) {}
         }
       }
@@ -17508,6 +17580,22 @@ TOTAL TEST :                     250 MRU
                   })
               .toList(),
         'karniCustomers': karniCustomers.map((c) => c.toJson()).toList(),
+        'pendingSyncItems': _syncQueue
+            .where((q) => q.status == 'pending')
+            .take(80)
+            .map((q) => {
+                  'id': q.id,
+                  'entityType': q.entityType,
+                  'summary': q.summary,
+                  'payload': q.payload,
+                  'createdAt': q.createdAt.toIso8601String(),
+                })
+            .toList(),
+        'syncedQueueIds': _syncQueue
+            .where((q) => q.status == 'synced')
+            .take(300)
+            .map((q) => q.id)
+            .toList(),
       };
       final tablesPayload = [
         ...tables.map((t) => <String, dynamic>{
