@@ -326,6 +326,11 @@ class _MarketFinancialDashboardViewState
       listenable: store,
       builder: (context, _) {
         // ── 1. VENTES PAR CAISSE / POSTE + CRÉDITS CLIENTS DÉTAILLÉS ──
+        // Unified multi-terminal source of truth: group Market Cloud saleRecords by
+        // unique checkout batch (msl-<microseconds>) so C1, C2, C3 ALWAYS display
+        // the exact same totals and ticket counts (even if two historical tickets
+        // ever collided on the same ticketNumber), enriched with completedOrders
+        // split-payment details when matching (ticket + amount + timestamp).
         final orders = store.completedOrders
             .where((o) => !o.isTraining && _inPeriod(o.paidAt ?? o.createdAt))
             .toList();
@@ -334,16 +339,120 @@ class _MarketFinancialDashboardViewState
         final termTicketCount = <String, int>{};
         final clientCredits = <_ClientCreditRow>[];
         final seenInvoiceDocs = <String>{};
-        final seenOrderTickets = <String>{};
+        final matchedOrderIds = <String>{};
 
+        String srBatchKey(dynamic sr) {
+          final rawId = '${sr.id}'.trim();
+          final parts = rawId.split('-');
+          if (parts.length >= 3 && parts[0] == 'msl') {
+            return 'msl-${parts[1]}';
+          }
+          final soldMs = (sr.soldAt as DateTime).millisecondsSinceEpoch ~/ 2000;
+          return '${sr.ticketNumber}|$soldMs|${sr.paymentMethod}|${sr.terminalCode}';
+        }
+
+        final srBatches = <String, List<dynamic>>{};
+        for (final sr in store.market.saleRecords) {
+          if (!_inPeriod(sr.soldAt)) continue;
+          srBatches.putIfAbsent(srBatchKey(sr), () => []).add(sr);
+        }
+
+        for (final entry in srBatches.entries) {
+          final lines = entry.value;
+          if (lines.isEmpty) continue;
+          final first = lines.first;
+          final tKey = '${first.ticketNumber}'.trim().toUpperCase();
+          final batchSoldAt = first.soldAt as DateTime;
+          final ticketSum = lines.fold<double>(
+            0.0,
+            (s, x) => s + ((x.lineTotalTtcMru as num).toDouble()),
+          );
+
+          // Try to find the exact matching local/cloud PosOrder (for Mixte split breakdown / customer name)
+          PosOrder? matchedOrd;
+          for (final o in orders) {
+            if (matchedOrderIds.contains(o.id)) continue;
+            if (o.ticketNumber.trim().toUpperCase() != tKey) continue;
+            final oTime = o.paidAt ?? o.createdAt;
+            if ((o.netTotal - ticketSum).abs() <= 1.5 &&
+                oTime.difference(batchSoldAt).inSeconds.abs() <= 180) {
+              matchedOrd = o;
+              matchedOrderIds.add(o.id);
+              break;
+            }
+          }
+
+          final rawTerm = '${first.terminalCode}'.trim().toUpperCase();
+          final fallbackCode = tKey.contains('-')
+              ? tKey.split('-').first.trim().toUpperCase()
+              : 'C1';
+          final code = rawTerm.isNotEmpty
+              ? rawTerm
+              : (fallbackCode.isEmpty ? 'C1' : fallbackCode);
+          final isBoCode = code == 'FAC' ||
+              code == 'BL' ||
+              code == 'BO' ||
+              code == 'BACK-OFFICE';
+          if (isBoCode) seenInvoiceDocs.add(tKey);
+          final normCode = isBoCode ? 'BACK-OFFICE' : code;
+          termTicketCount[normCode] = (termTicketCount[normCode] ?? 0) + 1;
+          final row = termMap.putIfAbsent(
+            normCode,
+            () => _TerminalRow(
+              label: isBoCode
+                  ? '🏢 Back-Office (Gros / B2B)'
+                  : '🖥️ Caisse $normCode',
+              count: 0,
+              isBackOffice: isBoCode,
+            ),
+          );
+
+          if (matchedOrd != null && matchedOrd.payments.isNotEmpty) {
+            for (final pay in matchedOrd.payments) {
+              final ch = _channelKeyFromPaymentMethod(pay.method);
+              _addToRow(row, ch, pay.amountMru);
+              if (ch == 'credit' && pay.amountMru > 0) {
+                clientCredits.add(_ClientCreditRow(
+                  clientName: (matchedOrd.customerName ?? '').trim().isNotEmpty
+                      ? matchedOrd.customerName!.trim()
+                      : 'Client Compte 411',
+                  docRef: matchedOrd.ticketNumber,
+                  source: isBoCode ? 'Back-Office' : 'Caisse $normCode',
+                  amountMru: pay.amountMru,
+                ));
+              }
+            }
+          } else {
+            final ch = _channelKeyFromString('${first.paymentMethod}');
+            _addToRow(row, ch, ticketSum);
+            if (ch == 'credit' && ticketSum > 0) {
+              clientCredits.add(_ClientCreditRow(
+                clientName: '${first.paymentMethod}',
+                docRef: '${first.ticketNumber}',
+                source: isBoCode ? 'Back-Office' : 'Caisse $normCode',
+                amountMru: ticketSum,
+              ));
+            }
+          }
+        }
+
+        // Also include any remaining non-Market / Back-Office completedOrders that had no saleRecords batch
         for (final o in orders) {
-          seenOrderTickets.add(o.ticketNumber.trim().toUpperCase());
+          if (matchedOrderIds.contains(o.id)) continue;
+          final tKey = o.ticketNumber.trim().toUpperCase();
           final rawCode = o.ticketNumber.contains('-')
               ? o.ticketNumber.split('-').first.trim().toUpperCase()
               : 'C1';
           final isBoCode =
               rawCode == 'FAC' || rawCode == 'BL' || rawCode == 'BO';
-          if (isBoCode) seenInvoiceDocs.add(o.ticketNumber.trim().toUpperCase());
+          // Skip stale local PosOrder if saleRecords already contains batches for Market POS terminals
+          // unless there are zero saleRecords for that ticket number at all (e.g. direct service/B2B)
+          final hasAnySrWithSameTicket = srBatches.values.any((lines) =>
+              lines.isNotEmpty &&
+              '${lines.first.ticketNumber}'.trim().toUpperCase() == tKey);
+          if (!isBoCode && hasAnySrWithSameTicket) continue;
+
+          if (isBoCode) seenInvoiceDocs.add(tKey);
           final code = isBoCode ? 'BACK-OFFICE' : (rawCode.isEmpty ? 'C1' : rawCode);
           termTicketCount[code] = (termTicketCount[code] ?? 0) + 1;
           final row = termMap.putIfAbsent(
@@ -371,50 +480,6 @@ class _MarketFinancialDashboardViewState
                 ));
               }
             }
-          }
-        }
-
-        // Merge Market Cloud saleRecords from OTHER terminals (e.g., C1 sales viewed from C2!)
-        final missingByTicket = <String, List<dynamic>>{};
-        for (final sr in store.market.saleRecords) {
-          if (!_inPeriod(sr.soldAt)) continue;
-          final tKey = sr.ticketNumber.trim().toUpperCase();
-          if (seenOrderTickets.contains(tKey)) continue;
-          missingByTicket.putIfAbsent(tKey, () => []).add(sr);
-        }
-        for (final entry in missingByTicket.entries) {
-          final lines = entry.value;
-          if (lines.isEmpty) continue;
-          final first = lines.first;
-          final rawTerm = '${first.terminalCode}'.trim().toUpperCase();
-          final code = rawTerm.isEmpty ? 'C1' : rawTerm;
-          final isBoCode =
-              code == 'FAC' || code == 'BL' || code == 'BO' || code == 'BACK-OFFICE';
-          final normCode = isBoCode ? 'BACK-OFFICE' : code;
-          termTicketCount[normCode] = (termTicketCount[normCode] ?? 0) + 1;
-          final row = termMap.putIfAbsent(
-            normCode,
-            () => _TerminalRow(
-              label: isBoCode
-                  ? '🏢 Back-Office (Gros / B2B)'
-                  : '🖥️ Caisse $normCode',
-              count: 0,
-              isBackOffice: isBoCode,
-            ),
-          );
-          final ticketSum = lines.fold<double>(
-            0.0,
-            (s, x) => s + ((x.lineTotalTtcMru as num).toDouble()),
-          );
-          final ch = _channelKeyFromString('${first.paymentMethod}');
-          _addToRow(row, ch, ticketSum);
-          if (ch == 'credit' && ticketSum > 0) {
-            clientCredits.add(_ClientCreditRow(
-              clientName: '${first.paymentMethod}',
-              docRef: '${first.ticketNumber}',
-              source: isBoCode ? 'Back-Office' : 'Caisse $normCode',
-              amountMru: ticketSum,
-            ));
           }
         }
 
@@ -1048,11 +1113,13 @@ $termLinesWa
                           ),
                           onPressed: () async {
                             _toast('🔄 Synchronisation Multi-Caisses en cours…');
+                            await store.syncPendingToCloud();
+                            await store.pushMarketCloudState();
+                            await store.fetchMarketCloudState(force: true);
                             await store.fetchBackOfficeData();
-                            await store.fetchMarketCloudState();
                             await store.syncAllForNewPcFromCloud();
                             if (mounted) setState(() {});
-                            _toast('✅ Données C1/C2/Back-Office synchronisées !');
+                            _toast('✅ Données C1/C2/C3/Back-Office synchronisées !');
                           },
                           icon: const Icon(Icons.sync_rounded, size: 16),
                           label: Text(

@@ -227,10 +227,21 @@ class MarketStore extends ChangeNotifier {
   String nextTicketNumberForActiveTerminal() {
     final t = activeTerminal;
     final idx = terminals.indexWhere((e) => e.id == t.id);
-    final seq = t.nextTicketSeq;
+    final prefix = '${t.code.trim().toUpperCase()}-';
+    int maxUsed = 1000;
+    for (final sr in saleRecords) {
+      final tk = sr.ticketNumber.trim().toUpperCase();
+      if (tk.startsWith(prefix)) {
+        final parsed = int.tryParse(tk.substring(prefix.length));
+        if (parsed != null && parsed > maxUsed) {
+          maxUsed = parsed;
+        }
+      }
+    }
+    final seq = t.nextTicketSeq > maxUsed ? t.nextTicketSeq : (maxUsed + 1);
     if (idx != -1) {
       terminals[idx] = t.copyWith(nextTicketSeq: seq + 1);
-      _save();
+      _save(immediateCloud: true);
     }
     return '${t.code}-$seq';
   }
@@ -828,7 +839,11 @@ class MarketStore extends ChangeNotifier {
   void importSnapshot(Map<String, dynamic> snapshot, {bool notify = true}) {
     _suppressCloudNotify = true;
     try {
-      // Preserve local multi-terminal transactions before applying catalog snapshot
+      // Preserve local multi-terminal transactions & active terminal identity before applying catalog snapshot
+      final prevActiveTermId = _activeTerminalId;
+      final prevTermSeqById = <String, int>{
+        for (final t in terminals) t.id: t.nextTicketSeq,
+      };
       final prevSales = List<MarketSaleLineRecord>.from(saleRecords);
       final prevMoves = List<MarketStockMovement>.from(movements);
       final prevReceipts = List<MarketGoodsReceipt>.from(receipts);
@@ -837,12 +852,42 @@ class MarketStore extends ChangeNotifier {
 
       _applyJsonMap(snapshot);
 
+      if (prevActiveTermId.isNotEmpty &&
+          terminals.any((t) => t.id == prevActiveTermId)) {
+        _activeTerminalId = prevActiveTermId;
+      }
+
       // Union-restore any local records not yet in Cloud snapshot
       final sIds = saleRecords.map((e) => e.id).toSet();
       for (final s in prevSales) {
         if (sIds.add(s.id)) saleRecords.add(s);
       }
       saleRecords.sort((a, b) => b.soldAt.compareTo(a.soldAt));
+
+      // Never allow nextTicketSeq to regress below local counter or highest existing ticket in saleRecords
+      final maxUsedByCode = <String, int>{};
+      for (final sr in saleRecords) {
+        final tk = sr.ticketNumber.trim().toUpperCase();
+        final dash = tk.lastIndexOf('-');
+        if (dash > 0) {
+          final code = tk.substring(0, dash);
+          final parsed = int.tryParse(tk.substring(dash + 1));
+          if (parsed != null && parsed > (maxUsedByCode[code] ?? 0)) {
+            maxUsedByCode[code] = parsed;
+          }
+        }
+      }
+      for (int ti = 0; ti < terminals.length; ti++) {
+        final t = terminals[ti];
+        final prevSeq = prevTermSeqById[t.id] ?? 1001;
+        final usedMax = maxUsedByCode[t.code.trim().toUpperCase()] ?? 1000;
+        var bestSeq = t.nextTicketSeq;
+        if (prevSeq > bestSeq) bestSeq = prevSeq;
+        if (usedMax + 1 > bestSeq) bestSeq = usedMax + 1;
+        if (bestSeq != t.nextTicketSeq) {
+          terminals[ti] = t.copyWith(nextTicketSeq: bestSeq);
+        }
+      }
 
       final mIds = movements.map((e) => e.id).toSet();
       for (final m in prevMoves) {

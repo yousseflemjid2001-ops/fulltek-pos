@@ -567,21 +567,49 @@ ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: invNo, docType: '
     final isMarket = store.tenantModule == 'market' ||
         Uri.base.host.toLowerCase().contains('market.');
     if (isMarket && store.market.saleRecords.isNotEmpty) {
-      final existingTickets = closedOrders
-          .map((o) => o.ticketNumber.trim().toUpperCase())
-          .toSet();
-      final grouped = <String, List<MarketSaleLineRecord>>{};
-      for (final r in store.market.saleRecords) {
-        final tk = r.ticketNumber.trim().toUpperCase();
-        if (tk.isEmpty || existingTickets.contains(tk)) continue;
-        grouped.putIfAbsent(tk, () => <MarketSaleLineRecord>[]).add(r);
+      String srBatchKey(MarketSaleLineRecord r) {
+        final parts = r.id.trim().split('-');
+        if (parts.length >= 3 && parts[0] == 'msl') {
+          return 'msl-${parts[1]}';
+        }
+        final soldSec = r.soldAt.millisecondsSinceEpoch ~/ 2000;
+        return '${r.ticketNumber.trim().toUpperCase()}|$soldSec|${r.paymentMethod}|${r.terminalCode}';
       }
-      for (final entry in grouped.entries) {
+
+      final batches = <String, List<MarketSaleLineRecord>>{};
+      for (final r in store.market.saleRecords) {
+        if (r.ticketNumber.trim().isEmpty) continue;
+        batches.putIfAbsent(srBatchKey(r), () => <MarketSaleLineRecord>[]).add(r);
+      }
+
+      final matchedOrderIds = <String>{};
+      final allTicketNumbersInSr = <String>{};
+      final syntheticFromSr = <PosOrder>[];
+
+      for (final entry in batches.entries) {
         final lines = entry.value;
         if (lines.isEmpty) continue;
         final first = lines.first;
+        final tkUpper = first.ticketNumber.trim().toUpperCase();
+        allTicketNumbersInSr.add(tkUpper);
         final ticketTotal =
             lines.fold<double>(0.0, (s, r) => s + r.lineTotalTtcMru);
+
+        // Match exact local/cloud PosOrder only if ticketNumber, amount, and timestamp all match
+        PosOrder? matched;
+        for (final o in closedOrders) {
+          if (matchedOrderIds.contains(o.id)) continue;
+          if (o.ticketNumber.trim().toUpperCase() != tkUpper) continue;
+          final oTime = o.paidAt ?? o.createdAt;
+          if ((o.netTotal - ticketTotal).abs() <= 1.5 &&
+              oTime.difference(first.soldAt).inSeconds.abs() <= 180) {
+            matched = o;
+            matchedOrderIds.add(o.id);
+            break;
+          }
+        }
+        if (matched != null) continue;
+
         final orderItems = <OrderItem>[];
         for (int i = 0; i < lines.length; i++) {
           final r = lines[i];
@@ -607,7 +635,7 @@ ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: invNo, docType: '
             ),
           );
         }
-        closedOrders.add(
+        syntheticFromSr.add(
           PosOrder(
             id: 'mkt-syn-${entry.key}',
             ticketNumber: first.ticketNumber,
@@ -631,6 +659,18 @@ ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: invNo, docType: '
           ),
         );
       }
+
+      // Remove any unmatched local Market PosOrder whose ticketNumber already exists in saleRecords
+      // (prevents a stale collided PosOrder on one PC from skewing ticket counts vs another PC)
+      closedOrders.removeWhere((o) {
+        if (matchedOrderIds.contains(o.id)) return false;
+        final tk = o.ticketNumber.trim().toUpperCase();
+        final prefix = tk.contains('-') ? tk.split('-').first : '';
+        final isBo = prefix == 'FAC' || prefix == 'BL' || prefix == 'BO';
+        return !isBo && allTicketNumbersInSr.contains(tk);
+      });
+
+      closedOrders.addAll(syntheticFromSr);
       closedOrders.sort((a, b) =>
           (b.paidAt ?? b.createdAt).compareTo(a.paidAt ?? a.createdAt));
     }

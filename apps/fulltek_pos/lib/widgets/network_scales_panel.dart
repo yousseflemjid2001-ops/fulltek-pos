@@ -31,7 +31,44 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
   final Set<String> _busyScaleIds = {};
   bool _syncingAll = false;
 
-  String get _bridgeBaseUrl => 'http://127.0.0.1:19100';
+  String get _bridgeBaseUrl {
+    final relay = widget.store.lanRelayUrl.trim();
+    if (widget.store.lanRelayEnabled &&
+        relay.isNotEmpty &&
+        !relay.contains('127.0.0.1') &&
+        !relay.contains('localhost')) {
+      return relay.endsWith('/') ? relay.substring(0, relay.length - 1) : relay;
+    }
+    return 'http://127.0.0.1:19100';
+  }
+
+  Future<HttpBridgeResponse> _bridgeCall(
+    String method,
+    String path, {
+    Map<String, String>? headers,
+    String? body,
+    int timeoutMs = 4500,
+  }) async {
+    final localResp = await httpBridgeRequest(
+      method,
+      'http://127.0.0.1:19100$path',
+      headers: headers,
+      body: body,
+      timeoutMs: timeoutMs,
+    );
+    if (localResp.statusCode != 0) return localResp;
+    final alt = _bridgeBaseUrl;
+    if (alt != 'http://127.0.0.1:19100') {
+      return httpBridgeRequest(
+        method,
+        '$alt$path',
+        headers: headers,
+        body: body,
+        timeoutMs: timeoutMs,
+      );
+    }
+    return localResp;
+  }
 
   void _toast(String msg, {bool isError = false}) {
     if (!mounted) return;
@@ -47,9 +84,9 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
   Future<void> _testScale(MarketNetworkScale sc) async {
     setState(() => _busyScaleIds.add(sc.id));
     try {
-      final resp = await httpBridgeRequest(
+      final resp = await _bridgeCall(
         'POST',
-        '$_bridgeBaseUrl/scale/test',
+        '/scale/test',
         headers: const {'Content-Type': 'application/json'},
         body: jsonEncode({
           'ip': sc.ip,
@@ -88,9 +125,13 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
             .where((a) => a.rayonId == sc.rayonId || a.familleId == sc.rayonId)
             .toList();
     if (filtered.isEmpty) {
+      final totalWeighed = widget.weighedArticles.length;
+      final msg = totalWeighed == 0
+          ? 'Aucun article pesé (Balance PLU / Kg) dans votre catalogue — créez au moins 1 article pesé.'
+          : '0 article pesé dans le rayon sélectionné ($totalWeighed article(s) pesé(s) existent — modifiez la balance et choisissez "Tous les Rayons").';
+      mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
       if (!silent) {
-        _toast('Aucun article pesé trouvé pour le rayon de ${sc.name}.',
-            isError: true);
+        _toast('⚠️ ${sc.name} : $msg', isError: true);
       }
       return false;
     }
@@ -124,9 +165,9 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
         };
       }).toList();
 
-      final resp = await httpBridgeRequest(
+      final resp = await _bridgeCall(
         'POST',
-        '$_bridgeBaseUrl/scale/dibal/push',
+        '/scale/dibal/push',
         headers: const {'Content-Type': 'application/json'},
         body: jsonEncode({
           'ip': sc.ip,
@@ -183,16 +224,26 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
     if (active.isEmpty) return;
     setState(() => _syncingAll = true);
     int okCount = 0;
+    String? firstFailureDetail;
     for (final sc in active) {
       final ok = await _pushToScale(sc, silent: true);
-      if (ok) okCount++;
+      if (ok) {
+        okCount++;
+      } else if (firstFailureDetail == null) {
+        final updated = widget.store.market.networkScales
+            .where((x) => x.id == sc.id)
+            .firstOrNull;
+        final reason = (updated?.lastSyncMessage ?? '').trim();
+        firstFailureDetail =
+            '${sc.name} (${sc.ip}:${sc.rxPort})${reason.isNotEmpty ? ' → $reason' : ''}';
+      }
     }
     if (mounted) {
       setState(() => _syncingAll = false);
       _toast(
         okCount == active.length
             ? '✅ $okCount/${active.length} balance(s) synchronisée(s) avec succès !'
-            : '⚠️ $okCount/${active.length} balance(s) synchronisée(s) — vérifiez le statut des balances en erreur.',
+            : '⚠️ $okCount/${active.length} balance(s) synchronisée(s) : ${firstFailureDetail ?? 'vérifiez IP / Port TCP 3000'}',
         isError: okCount < active.length,
       );
     }
@@ -217,6 +268,10 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
     String eanPrefix = existing?.eanPrefix ?? widget.defaultEanPrefix;
     String rayonId = existing?.rayonId ?? 'ALL';
     final rayons = mkt.rayons;
+
+    bool scanningLan = false;
+    String scanInfo = '';
+    List<String> pcSubnets = const [];
 
     await showDialog<void>(
       context: context,
@@ -332,6 +387,172 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: scanningLan
+                              ? null
+                              : () async {
+                                  setDlg(() {
+                                    scanningLan = true;
+                                    scanInfo =
+                                        'Lecture des cartes réseau du PC (Bridge 19100)…';
+                                  });
+                                  try {
+                                    final st = await _bridgeCall(
+                                      'GET',
+                                      '/lan/state?tenant=scan',
+                                      timeoutMs: 2500,
+                                    );
+                                    if (st.statusCode == 0) {
+                                      setDlg(() {
+                                        scanningLan = false;
+                                        scanInfo =
+                                            '⚠️ Bridge Local (127.0.0.1:19100) non détecté sur ce PC.';
+                                      });
+                                      return;
+                                    }
+                                    final stMap = jsonDecode(st.body);
+                                    final ips = <String>[];
+                                    if (stMap is Map &&
+                                        stMap['lanIps'] is List) {
+                                      for (final rawIp
+                                          in (stMap['lanIps'] as List)) {
+                                        final s = '$rawIp'.trim();
+                                        if (s.split('.').length == 4) {
+                                          ips.add(s);
+                                        }
+                                      }
+                                    }
+                                    final prefixes = <String>{};
+                                    for (final ip in ips) {
+                                      final parts = ip.split('.');
+                                      prefixes.add(
+                                          '${parts[0]}.${parts[1]}.${parts[2]}');
+                                    }
+                                    final curParts =
+                                        ipCtrl.text.trim().split('.');
+                                    if (curParts.length == 4) {
+                                      prefixes.add(
+                                          '${curParts[0]}.${curParts[1]}.${curParts[2]}');
+                                    }
+                                    pcSubnets = ips;
+                                    final portToTest =
+                                        int.tryParse(rxCtrl.text.trim()) ??
+                                            3000;
+                                    const candidateHosts = [
+                                      50,
+                                      51,
+                                      100,
+                                      101,
+                                      150,
+                                      200,
+                                      201,
+                                      10,
+                                      20,
+                                      30,
+                                      60,
+                                      250,
+                                    ];
+                                    String? foundIp;
+                                    for (final pref in prefixes) {
+                                      for (final h in candidateHosts) {
+                                        final cand = '$pref.$h';
+                                        if (ips.contains(cand)) continue;
+                                        setDlg(() {
+                                          scanInfo =
+                                              'Test TCP $cand:$portToTest…';
+                                        });
+                                        final r = await _bridgeCall(
+                                          'POST',
+                                          '/scale/test',
+                                          headers: const {
+                                            'Content-Type': 'application/json'
+                                          },
+                                          body: jsonEncode({
+                                            'ip': cand,
+                                            'rxPort': portToTest,
+                                          }),
+                                          timeoutMs: 1200,
+                                        );
+                                        if (r.statusCode == 200) {
+                                          final m = jsonDecode(r.body);
+                                          if (m is Map && m['ok'] == true) {
+                                            foundIp = cand;
+                                            break;
+                                          }
+                                        }
+                                      }
+                                      if (foundIp != null) break;
+                                    }
+                                    setDlg(() {
+                                      scanningLan = false;
+                                      if (foundIp != null) {
+                                        ipCtrl.text = foundIp;
+                                        scanInfo =
+                                            '✅ Balance détectée sur $foundIp:$portToTest !';
+                                      } else {
+                                        scanInfo =
+                                            'ℹ️ Cartes PC : ${ips.join(' · ')}. Saisissez ci-dessus l\'IP exacte de la balance (celle qui répond au ping) et vérifiez que son port TCP RX = $portToTest est ouvert.';
+                                      }
+                                    });
+                                  } catch (_) {
+                                    setDlg(() {
+                                      scanningLan = false;
+                                      scanInfo =
+                                          '⚠️ Erreur lors du scan LAN Bridge.';
+                                    });
+                                  }
+                                },
+                          icon: Icon(
+                            scanningLan
+                                ? Icons.hourglass_top_rounded
+                                : Icons.radar_rounded,
+                            size: 15,
+                          ),
+                          label: Text(
+                            scanningLan
+                                ? 'Scan en cours…'
+                                : '🔍 Détecter IP Balance sur LAN',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                        if (pcSubnets.isNotEmpty)
+                          Text(
+                            'Cartes PC : ${pcSubnets.join(' · ')}',
+                            style:
+                                TextStyle(fontSize: 11, color: p.textMuted),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (scanInfo.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        scanInfo,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: scanInfo.startsWith('✅')
+                              ? const Color(0xFF15803D)
+                              : (scanInfo.startsWith('⚠️')
+                                  ? const Color(0xFFDC2626)
+                                  : p.textPrimary),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Row(
                     children: [

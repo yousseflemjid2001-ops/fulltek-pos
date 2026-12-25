@@ -2345,6 +2345,47 @@ function createApp(options = {}) {
             mergedPayload.receipts = unionById(prevPayload.receipts, payload.receipts, 300, 'receivedAt');
             mergedPayload.inventorySessions = unionById(prevPayload.inventorySessions, payload.inventorySessions, 250, 'countedAt');
             mergedPayload.voidLogs = unionById(prevPayload.voidLogs, payload.voidLogs, 400, 'createdAt');
+
+            // Preserve monotonic nextTicketSeq per terminal across C1 / C2 / C3 so another PC never resets a terminal's counter!
+            const maxSeqByCode = new Map();
+            for (const sr of Array.isArray(mergedPayload.saleRecords) ? mergedPayload.saleRecords : []) {
+              const tk = String((sr && sr.ticketNumber) || '').trim().toUpperCase();
+              const dash = tk.lastIndexOf('-');
+              if (dash > 0) {
+                const code = tk.slice(0, dash);
+                const num = parseInt(tk.slice(dash + 1), 10);
+                if (!Number.isNaN(num) && num > (maxSeqByCode.get(code) || 0)) {
+                  maxSeqByCode.set(code, num);
+                }
+              }
+            }
+            if (Array.isArray(prevPayload.terminals) || Array.isArray(payload.terminals)) {
+              const termById = new Map();
+              for (const t of Array.isArray(prevPayload.terminals) ? prevPayload.terminals : []) {
+                if (t && t.id) termById.set(String(t.id), { ...t });
+              }
+              for (const t of Array.isArray(payload.terminals) ? payload.terminals : []) {
+                if (!t || !t.id) continue;
+                const id = String(t.id);
+                const prevT = termById.get(id);
+                const code = String(t.code || (prevT && prevT.code) || '').trim().toUpperCase();
+                const usedMax = maxSeqByCode.get(code) || 1000;
+                const nextSeq = Math.max(
+                  Number((prevT && prevT.nextTicketSeq) || 1001),
+                  Number(t.nextTicketSeq || 1001),
+                  usedMax + 1,
+                );
+                termById.set(id, { ...(prevT || {}), ...t, nextTicketSeq: nextSeq });
+              }
+              for (const [id, t] of termById.entries()) {
+                const code = String(t.code || '').trim().toUpperCase();
+                const usedMax = maxSeqByCode.get(code) || 1000;
+                if (Number(t.nextTicketSeq || 1001) <= usedMax) {
+                  termById.set(id, { ...t, nextTicketSeq: usedMax + 1 });
+                }
+              }
+              mergedPayload.terminals = Array.from(termById.values());
+            }
           }
           mergedPayload.serverUpdatedAtMs = Date.now();
           const serialized = JSON.stringify(mergedPayload);
