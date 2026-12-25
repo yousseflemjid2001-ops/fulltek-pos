@@ -280,11 +280,20 @@ class MarketStore extends ChangeNotifier {
 
   bool get isKeyboardMode => posInputMode == 'KEYBOARD';
 
+  String get _localInputModeKey => 'fulltek_pos_input_mode_$_tenantKey';
+
   void setPosInputMode(String mode) {
     final normalized = mode == 'KEYBOARD' ? 'KEYBOARD' : 'TOUCH';
     if (posInputMode == normalized) return;
     posInputMode = normalized;
-    _save();
+    localStorageWrite(_localInputModeKey, normalized);
+    // Paramètre strictement local au poste (ne pas écraser les autres caisses via Cloud)
+    _suppressCloudNotify = true;
+    try {
+      _save();
+    } finally {
+      _suppressCloudNotify = false;
+    }
     notifyListeners();
   }
 
@@ -500,9 +509,13 @@ class MarketStore extends ChangeNotifier {
             .whereType<Map>()
             .map((e) => MarketVoidLog.fromJson(Map<String, dynamic>.from(e))));
     }
-    if (m['posInputMode'] == 'KEYBOARD' || m['posInputMode'] == 'TOUCH') {
-      posInputMode = '${m['posInputMode']}';
-    }
+      final localSavedMode = localStorageRead(_localInputModeKey);
+      if (localSavedMode == 'KEYBOARD' || localSavedMode == 'TOUCH') {
+        posInputMode = localSavedMode!;
+      } else if (m['posInputMode'] == 'KEYBOARD' ||
+          m['posInputMode'] == 'TOUCH') {
+        posInputMode = '${m['posInputMode']}';
+      }
     if (m['kioskSeq'] is num) {
       _kioskSeq = (m['kioskSeq'] as num).toInt();
     }
@@ -1041,8 +1054,9 @@ class MarketStore extends ChangeNotifier {
   void importSnapshot(Map<String, dynamic> snapshot, {bool notify = true}) {
     _suppressCloudNotify = true;
     try {
-      // Preserve local multi-terminal transactions & active terminal identity before applying catalog snapshot
+      // Preserve local multi-terminal transactions, active terminal identity & local input mode before applying catalog snapshot
       final prevActiveTermId = _activeTerminalId;
+      final prevInputMode = posInputMode;
       final prevTermSeqById = <String, int>{
         for (final t in terminals) t.id: t.nextTicketSeq,
       };
@@ -1058,6 +1072,7 @@ class MarketStore extends ChangeNotifier {
           terminals.any((t) => t.id == prevActiveTermId)) {
         _activeTerminalId = prevActiveTermId;
       }
+      posInputMode = prevInputMode;
 
       // Union-restore any local records not yet in Cloud snapshot
       final sIds = saleRecords.map((e) => e.id).toSet();
