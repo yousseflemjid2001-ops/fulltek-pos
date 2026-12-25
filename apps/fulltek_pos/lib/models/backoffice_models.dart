@@ -118,15 +118,17 @@ class RestoPurchase {
     return RestoPurchase(
       id: (j['id'] as num?)?.toInt() ?? 0,
       docNumber: '${j['doc_number'] ?? j['docNumber'] ?? ''}',
-      supplierId: (j['supplier_id'] as num?)?.toInt(),
+      supplierId: ((j['supplier_id'] ?? j['supplierId']) as num?)?.toInt(),
       supplierName: '${j['supplier_name'] ?? j['supplierName'] ?? ''}',
       docDate: '${j['doc_date'] ?? j['docDate'] ?? ''}',
       status: '${j['status'] ?? 'UNPAID'}',
-      subtotalHtMru: ((j['subtotal_ht_mru'] ?? 0) as num).toDouble(),
-      tvaMru: ((j['tva_mru'] ?? 0) as num).toDouble(),
-      totalTtcMru: ((j['total_ttc_mru'] ?? 0) as num).toDouble(),
-      paidMru: ((j['paid_mru'] ?? 0) as num).toDouble(),
-      payMethod: '${j['pay_method'] ?? 'Cash'}',
+      subtotalHtMru:
+          ((j['subtotal_ht_mru'] ?? j['subtotalHtMru'] ?? 0) as num).toDouble(),
+      tvaMru: ((j['tva_mru'] ?? j['tvaMru'] ?? 0) as num).toDouble(),
+      totalTtcMru:
+          ((j['total_ttc_mru'] ?? j['totalTtcMru'] ?? 0) as num).toDouble(),
+      paidMru: ((j['paid_mru'] ?? j['paidMru'] ?? 0) as num).toDouble(),
+      payMethod: '${j['pay_method'] ?? j['payMethod'] ?? 'Cash'}',
       items: rawItems
           .whereType<Map>()
           .map((m) => RestoPurchaseLine.fromJson(m.cast<String, dynamic>()))
@@ -134,6 +136,22 @@ class RestoPurchase {
       notes: '${j['notes'] ?? ''}',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'doc_number': docNumber,
+        'supplier_id': supplierId,
+        'supplier_name': supplierName,
+        'doc_date': docDate,
+        'status': status,
+        'subtotal_ht_mru': subtotalHtMru,
+        'tva_mru': tvaMru,
+        'total_ttc_mru': totalTtcMru,
+        'paid_mru': paidMru,
+        'pay_method': payMethod,
+        'items': items.map((e) => e.toJson()).toList(),
+        'notes': notes,
+      };
 }
 
 class RestoExpense {
@@ -163,13 +181,25 @@ class RestoExpense {
         id: (j['id'] as num?)?.toInt() ?? 0,
         category: '${j['category'] ?? 'Divers'}',
         label: '${j['label'] ?? ''}',
-        amountMru: ((j['amount_mru'] ?? 0) as num).toDouble(),
-        tvaMru: ((j['tva_mru'] ?? 0) as num).toDouble(),
-        payMethod: '${j['pay_method'] ?? 'Cash'}',
-        expenseDate: '${j['expense_date'] ?? ''}',
+        amountMru: ((j['amount_mru'] ?? j['amountMru'] ?? 0) as num).toDouble(),
+        tvaMru: ((j['tva_mru'] ?? j['tvaMru'] ?? 0) as num).toDouble(),
+        payMethod: '${j['pay_method'] ?? j['payMethod'] ?? 'Cash'}',
+        expenseDate: '${j['expense_date'] ?? j['expenseDate'] ?? ''}',
         ref: '${j['ref'] ?? ''}',
         notes: '${j['notes'] ?? ''}',
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'category': category,
+        'label': label,
+        'amount_mru': amountMru,
+        'tva_mru': tvaMru,
+        'pay_method': payMethod,
+        'expense_date': expenseDate,
+        'ref': ref,
+        'notes': notes,
+      };
 }
 
 class RestoInvoiceLine {
@@ -241,18 +271,20 @@ class RestoB2bInvoice {
     final rawItems = (j['items'] as List?) ?? const [];
     return RestoB2bInvoice(
       id: (j['id'] as num?)?.toInt() ?? 0,
-      docType: '${j['doc_type'] ?? 'FACTURE'}',
-      docNumber: '${j['doc_number'] ?? ''}',
-      clientName: '${j['client_name'] ?? ''}',
-      clientPhone: '${j['client_phone'] ?? ''}',
-      clientNif: '${j['client_nif'] ?? ''}',
-      docDate: '${j['doc_date'] ?? ''}',
+      docType: '${j['doc_type'] ?? j['docType'] ?? 'FACTURE'}',
+      docNumber: '${j['doc_number'] ?? j['docNumber'] ?? ''}',
+      clientName: '${j['client_name'] ?? j['clientName'] ?? ''}',
+      clientPhone: '${j['client_phone'] ?? j['clientPhone'] ?? ''}',
+      clientNif: '${j['client_nif'] ?? j['clientNif'] ?? ''}',
+      docDate: '${j['doc_date'] ?? j['docDate'] ?? ''}',
       status: '${j['status'] ?? 'UNPAID'}',
-      subtotalHtMru: ((j['subtotal_ht_mru'] ?? 0) as num).toDouble(),
-      tvaMru: ((j['tva_mru'] ?? 0) as num).toDouble(),
-      totalTtcMru: ((j['total_ttc_mru'] ?? 0) as num).toDouble(),
-      paidMru: ((j['paid_mru'] ?? 0) as num).toDouble(),
-      payMethod: '${j['pay_method'] ?? 'Bankily'}',
+      subtotalHtMru:
+          ((j['subtotal_ht_mru'] ?? j['subtotalHtMru'] ?? 0) as num).toDouble(),
+      tvaMru: ((j['tva_mru'] ?? j['tvaMru'] ?? 0) as num).toDouble(),
+      totalTtcMru:
+          ((j['total_ttc_mru'] ?? j['totalTtcMru'] ?? 0) as num).toDouble(),
+      paidMru: ((j['paid_mru'] ?? j['paidMru'] ?? 0) as num).toDouble(),
+      payMethod: '${j['pay_method'] ?? j['payMethod'] ?? 'Bankily'}',
       items: rawItems
           .whereType<Map>()
           .map((m) => RestoInvoiceLine.fromJson(m.cast<String, dynamic>()))
@@ -260,6 +292,24 @@ class RestoB2bInvoice {
       notes: '${j['notes'] ?? ''}',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'doc_type': docType,
+        'doc_number': docNumber,
+        'client_name': clientName,
+        'client_phone': clientPhone,
+        'client_nif': clientNif,
+        'doc_date': docDate,
+        'status': status,
+        'subtotal_ht_mru': subtotalHtMru,
+        'tva_mru': tvaMru,
+        'total_ttc_mru': totalTtcMru,
+        'paid_mru': paidMru,
+        'pay_method': payMethod,
+        'items': items.map((e) => e.toJson()).toList(),
+        'notes': notes,
+      };
 }
 
 /// Converts a Mauritanian Ouguiya (MRU) amount into French legal invoice words.

@@ -929,6 +929,60 @@ class MarketStore extends ChangeNotifier {
         }
       }
 
+      // 2b. Fusionner les lots DLC, sessions d'inventaire, brouillons/commandes et tickets en attente
+      final rawLots = peer['lots'];
+      if (rawLots is List && rawLots.isNotEmpty) {
+        final byId = {for (final l in lots) l.id: l};
+        for (final r in rawLots.whereType<Map>()) {
+          final lot = MarketStockLot.fromJson(Map<String, dynamic>.from(r));
+          if (!byId.containsKey(lot.id)) {
+            lots.add(lot);
+            changed = true;
+          }
+        }
+      }
+
+      final rawInv = peer['inventorySessions'];
+      if (rawInv is List && rawInv.isNotEmpty) {
+        final byId = {for (final s in inventorySessions) s.id: s};
+        for (final r in rawInv.whereType<Map>()) {
+          final sess =
+              MarketInventorySession.fromJson(Map<String, dynamic>.from(r));
+          if (!byId.containsKey(sess.id)) {
+            inventorySessions.insert(0, sess);
+            changed = true;
+          }
+        }
+      }
+
+      final rawDrafts = peer['draftOrders'];
+      if (rawDrafts is List && rawDrafts.isNotEmpty) {
+        for (final r in rawDrafts.whereType<Map>()) {
+          final d = MarketDraftOrder.fromJson(Map<String, dynamic>.from(r));
+          final idx = draftOrders.indexWhere((x) => x.id == d.id);
+          if (idx == -1) {
+            draftOrders.insert(0, d);
+            changed = true;
+          } else if (d.status != draftOrders[idx].status &&
+              d.status == 'RECEIVED') {
+            draftOrders[idx] = d;
+            changed = true;
+          }
+        }
+      }
+
+      final rawParked = peer['parkedTickets'];
+      if (rawParked is List && rawParked.isNotEmpty) {
+        final byId = {for (final p in parkedTickets) p.id: p};
+        for (final r in rawParked.whereType<Map>()) {
+          final pt = MarketKioskTicket.fromJson(Map<String, dynamic>.from(r));
+          if (!byId.containsKey(pt.id)) {
+            parkedTickets.insert(0, pt);
+            changed = true;
+          }
+        }
+      }
+
       // 3. Synchroniser les caisses (C1/C2/C3) et verrouiller nextTicketSeq de façon monotone
       final rawTerms = peer['terminals'];
       if (rawTerms is List && rawTerms.isNotEmpty) {

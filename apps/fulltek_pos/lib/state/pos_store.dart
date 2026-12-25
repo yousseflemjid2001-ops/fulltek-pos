@@ -2585,6 +2585,8 @@ class PosStore extends ChangeNotifier {
     restoPurchases = [];
     restoExpenses = [];
     restoInvoices = [];
+    _saveRestoSuppliers();
+    _saveBackOfficeLedgers();
     thirdPartySettlements.clear();
     treasuryMovements.clear();
     payrollEmployees.clear();
@@ -6928,21 +6930,26 @@ class PosStore extends ChangeNotifier {
             .map((m) => KarniCustomer.fromJson(m.cast<String, dynamic>()))
             .toList();
         _mergeCloudKarniCustomers(cloudKarni);
-        restoPurchases = ((data['purchases'] as List?) ?? const [])
+        final cloudPurchases = ((data['purchases'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoPurchase.fromJson(m.cast<String, dynamic>()))
             .toList();
-        restoExpenses = ((data['expenses'] as List?) ?? const [])
+        _mergeRestoPurchases(cloudPurchases, preferIncoming: true);
+        final cloudExpenses = ((data['expenses'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoExpense.fromJson(m.cast<String, dynamic>()))
             .toList();
-        restoInvoices = ((data['invoices'] as List?) ?? const [])
+        _mergeRestoExpenses(cloudExpenses, preferIncoming: true);
+        final cloudInvoices = ((data['invoices'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoB2bInvoice.fromJson(m.cast<String, dynamic>()))
             .toList();
+        _mergeRestoInvoices(cloudInvoices, preferIncoming: true);
         _mergeCloudOrdersAndRemakes(data);
         _saveRestoSuppliers();
+        _saveBackOfficeLedgers();
         await _fetchErpFinancialStateFromCloud();
+        unawaited(pushLanRelayState());
       }
     } catch (_) {} finally {
       isLoadingBackOffice = false;
@@ -7131,11 +7138,13 @@ class PosStore extends ChangeNotifier {
           return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        await fetchCloudCatalog();
-        await fetchBackOfficeData();
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchCloudCatalog();
+          await fetchBackOfficeData();
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : bascule automatiquement en enregistrement local + synchro LAN
       }
     }
     final tva = includeTva ? (effectiveTotal * 16 / 116).roundToDouble() : 0.0;
@@ -7157,6 +7166,8 @@ class PosStore extends ChangeNotifier {
         notes: notes.trim(),
       ),
     );
+    _saveBackOfficeLedgers();
+    unawaited(pushLanRelayState());
     notifyListeners();
     return null;
   }
@@ -7179,10 +7190,12 @@ class PosStore extends ChangeNotifier {
           return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        await fetchBackOfficeData();
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : enregistrement local + synchro LAN
       }
     }
     final idx = restoPurchases.indexWhere((p) => p.id == purchaseId);
@@ -7205,6 +7218,8 @@ class PosStore extends ChangeNotifier {
         notes: cur.notes,
         items: cur.items,
       );
+      _saveBackOfficeLedgers();
+      unawaited(pushLanRelayState());
       notifyListeners();
     }
     return null;
@@ -7246,10 +7261,12 @@ class PosStore extends ChangeNotifier {
           return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        await fetchBackOfficeData();
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : enregistrement local + synchro LAN
       }
     }
     final tva = includeTva ? (amountMru * 16 / 116).roundToDouble() : 0.0;
@@ -7267,6 +7284,8 @@ class PosStore extends ChangeNotifier {
         notes: notes.trim(),
       ),
     );
+    _saveBackOfficeLedgers();
+    unawaited(pushLanRelayState());
     notifyListeners();
     return null;
   }
@@ -7475,10 +7494,12 @@ class PosStore extends ChangeNotifier {
           return 'Ce document a déjà été converti et ne peut pas être reconverti.';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        await fetchBackOfficeData();
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : création locale + synchro LAN
       }
     }
     final tva = includeTva ? (effectiveTotal * 16 / 116).roundToDouble() : 0.0;
@@ -7527,6 +7548,8 @@ class PosStore extends ChangeNotifier {
         notes: notes.trim(),
       ),
     );
+    _saveBackOfficeLedgers();
+    unawaited(pushLanRelayState());
     notifyListeners();
     return null;
   }
@@ -7565,10 +7588,12 @@ class PosStore extends ChangeNotifier {
           return 'Ce document a déjà été converti et ne peut pas être reconverti.';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        await fetchBackOfficeData();
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : conversion locale + synchro LAN
       }
     }
     if (srcIdx >= 0) {
@@ -7613,6 +7638,8 @@ class PosStore extends ChangeNotifier {
           items: src.items,
         ),
       );
+      _saveBackOfficeLedgers();
+      unawaited(pushLanRelayState());
       notifyListeners();
     }
     return null;
@@ -8882,18 +8909,193 @@ class PosStore extends ChangeNotifier {
     } catch (_) {}
   }
 
+  String get _scopedBackOfficeLedgersKey => tenantCode.trim().isNotEmpty
+      ? 'fulltek_bo_ledgers_v1_${tenantCode.trim()}'
+      : 'fulltek_bo_ledgers_v1';
+
+  void _saveBackOfficeLedgers() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _scopedBackOfficeLedgersKey,
+        jsonEncode({
+          'purchases': restoPurchases.take(300).map((e) => e.toJson()).toList(),
+          'expenses': restoExpenses.take(300).map((e) => e.toJson()).toList(),
+          'invoices': restoInvoices.take(300).map((e) => e.toJson()).toList(),
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void _restoreBackOfficeLedgers() {
+    try {
+      final raw = localStorageRead(_scopedBackOfficeLedgersKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      final map = jsonDecode(raw);
+      if (map is! Map) return;
+      final rawP = map['purchases'];
+      if (rawP is List) {
+        _mergeRestoPurchases(
+          rawP
+              .whereType<Map>()
+              .map((e) => RestoPurchase.fromJson(Map<String, dynamic>.from(e)))
+              .toList(),
+        );
+      }
+      final rawE = map['expenses'];
+      if (rawE is List) {
+        _mergeRestoExpenses(
+          rawE
+              .whereType<Map>()
+              .map((e) => RestoExpense.fromJson(Map<String, dynamic>.from(e)))
+              .toList(),
+        );
+      }
+      final rawI = map['invoices'];
+      if (rawI is List) {
+        _mergeRestoInvoices(
+          rawI
+              .whereType<Map>()
+              .map((e) => RestoB2bInvoice.fromJson(Map<String, dynamic>.from(e)))
+              .toList(),
+        );
+      }
+    } catch (_) {}
+  }
+
+  bool _mergeRestoPurchases(List<RestoPurchase> incoming,
+      {bool preferIncoming = false}) {
+    bool changed = false;
+    const rank = {'UNPAID': 0, 'PARTIAL': 1, 'PAID': 2, 'RETURNED': 3};
+    for (final p in incoming) {
+      final key = p.docNumber.trim().toUpperCase();
+      final idx = restoPurchases.indexWhere(
+        (x) =>
+            (key.isNotEmpty && x.docNumber.trim().toUpperCase() == key) ||
+            (p.id > 0 && x.id == p.id),
+      );
+      if (idx == -1) {
+        restoPurchases.add(p);
+        changed = true;
+      } else {
+        final cur = restoPurchases[idx];
+        final curRank = rank[cur.status.toUpperCase()] ?? 0;
+        final inRank = rank[p.status.toUpperCase()] ?? 0;
+        if (preferIncoming ||
+            inRank > curRank ||
+            p.paidMru > cur.paidMru + 0.01) {
+          if (cur.status != p.status ||
+              (cur.paidMru - p.paidMru).abs() > 0.01 ||
+              cur.notes != p.notes ||
+              cur.id != p.id) {
+            restoPurchases[idx] = p;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) {
+      restoPurchases.sort((a, b) {
+        final d = b.docDate.compareTo(a.docDate);
+        return d != 0 ? d : b.id.compareTo(a.id);
+      });
+    }
+    return changed;
+  }
+
+  bool _mergeRestoExpenses(List<RestoExpense> incoming,
+      {bool preferIncoming = false}) {
+    bool changed = false;
+    for (final e in incoming) {
+      final idx = restoExpenses.indexWhere(
+        (x) =>
+            (e.id > 0 && x.id == e.id) ||
+            (x.expenseDate == e.expenseDate &&
+                x.label.trim().toLowerCase() == e.label.trim().toLowerCase() &&
+                (x.amountMru - e.amountMru).abs() < 0.01),
+      );
+      if (idx == -1) {
+        restoExpenses.add(e);
+        changed = true;
+      } else if (preferIncoming &&
+          (restoExpenses[idx].amountMru != e.amountMru ||
+              restoExpenses[idx].notes != e.notes ||
+              restoExpenses[idx].label != e.label)) {
+        restoExpenses[idx] = e;
+        changed = true;
+      }
+    }
+    if (changed) {
+      restoExpenses.sort((a, b) {
+        final d = b.expenseDate.compareTo(a.expenseDate);
+        return d != 0 ? d : b.id.compareTo(a.id);
+      });
+    }
+    return changed;
+  }
+
+  bool _mergeRestoInvoices(List<RestoB2bInvoice> incoming,
+      {bool preferIncoming = false}) {
+    bool changed = false;
+    const rank = {
+      'DRAFT': 0,
+      'UNPAID': 1,
+      'PARTIAL': 2,
+      'PAID': 3,
+      'CONVERTED': 4,
+      'CREDITED': 5,
+    };
+    for (final inv in incoming) {
+      final key = inv.docNumber.trim().toUpperCase();
+      final idx = restoInvoices.indexWhere(
+        (x) =>
+            (key.isNotEmpty && x.docNumber.trim().toUpperCase() == key) ||
+            (inv.id > 0 && x.id == inv.id),
+      );
+      if (idx == -1) {
+        restoInvoices.add(inv);
+        changed = true;
+      } else {
+        final cur = restoInvoices[idx];
+        final curRank = rank[cur.status.toUpperCase()] ?? 0;
+        final inRank = rank[inv.status.toUpperCase()] ?? 0;
+        if (preferIncoming ||
+            inRank > curRank ||
+            inv.paidMru > cur.paidMru + 0.01) {
+          if (cur.status != inv.status ||
+              (cur.paidMru - inv.paidMru).abs() > 0.01 ||
+              cur.notes != inv.notes ||
+              cur.id != inv.id) {
+            restoInvoices[idx] = inv;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) {
+      restoInvoices.sort((a, b) {
+        final d = b.docDate.compareTo(a.docDate);
+        return d != 0 ? d : b.id.compareTo(a.id);
+      });
+    }
+    return changed;
+  }
+
   void _restoreRestoSuppliers() {
     try {
       final raw = localStorageRead(_scopedSuppliersKey) ??
           localStorageRead(_restoSuppliersStorageKey);
-      if (raw == null || raw.trim().isEmpty) return;
-      final list = jsonDecode(raw);
-      if (list is! List) return;
-      restoSuppliers = list
-          .whereType<Map>()
-          .map((e) => RestoSupplier.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
+      if (raw != null && raw.trim().isNotEmpty) {
+        final list = jsonDecode(raw);
+        if (list is List) {
+          restoSuppliers = list
+              .whereType<Map>()
+              .map((e) => RestoSupplier.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
     } catch (_) {}
+    _restoreBackOfficeLedgers();
   }
 
   Future<String?> syncKarniCustomerNow(KarniCustomer c) =>
@@ -9865,6 +10067,7 @@ class PosStore extends ChangeNotifier {
     _erpFinancialDirty = true;
     _scheduleErpFinancialCloudSync();
     Future.microtask(_syncErpFinancialStateToCloud);
+    unawaited(pushLanRelayState());
     notifyListeners();
   }
 
@@ -9875,6 +10078,7 @@ class PosStore extends ChangeNotifier {
     _erpFinancialDirty = true;
     _scheduleErpFinancialCloudSync();
     Future.microtask(_syncErpFinancialStateToCloud);
+    unawaited(pushLanRelayState());
     notifyListeners();
   }
 
@@ -16947,6 +17151,99 @@ TOTAL TEST :                     250 MRU
                 changed = true;
               }
             }
+
+            // 5. Merge Back-Office Ledgers (Fournisseurs, Achats/Entrées Stock, Factures/Devis/BL/Avoirs, Dépenses)
+            if (peer['backoffice'] is Map) {
+              final bo = peer['backoffice'] as Map;
+              bool boChanged = false;
+              final rawSup = bo['suppliers'];
+              if (rawSup is List && rawSup.isNotEmpty) {
+                final existingSup = restoSuppliers
+                    .map((s) => s.name.trim().toLowerCase())
+                    .toSet();
+                for (final r in rawSup.whereType<Map>()) {
+                  final s =
+                      RestoSupplier.fromJson(Map<String, dynamic>.from(r));
+                  if (s.name.trim().isNotEmpty &&
+                      existingSup.add(s.name.trim().toLowerCase())) {
+                    restoSuppliers.add(s);
+                    boChanged = true;
+                  }
+                }
+                if (boChanged) _saveRestoSuppliers();
+              }
+              final rawPur = bo['purchases'];
+              if (rawPur is List && rawPur.isNotEmpty) {
+                if (_mergeRestoPurchases(rawPur
+                    .whereType<Map>()
+                    .map((r) =>
+                        RestoPurchase.fromJson(Map<String, dynamic>.from(r)))
+                    .toList())) {
+                  boChanged = true;
+                }
+              }
+              final rawExp = bo['expenses'];
+              if (rawExp is List && rawExp.isNotEmpty) {
+                if (_mergeRestoExpenses(rawExp
+                    .whereType<Map>()
+                    .map((r) =>
+                        RestoExpense.fromJson(Map<String, dynamic>.from(r)))
+                    .toList())) {
+                  boChanged = true;
+                }
+              }
+              final rawInv = bo['invoices'];
+              if (rawInv is List && rawInv.isNotEmpty) {
+                if (_mergeRestoInvoices(rawInv
+                    .whereType<Map>()
+                    .map((r) =>
+                        RestoB2bInvoice.fromJson(Map<String, dynamic>.from(r)))
+                    .toList())) {
+                  boChanged = true;
+                }
+              }
+              final rawInvMap = bo['invoicedTicketsByOrderId'];
+              if (rawInvMap is Map) {
+                for (final entry in rawInvMap.entries) {
+                  final k = '${entry.key}';
+                  final v = '${entry.value}';
+                  if (k.isNotEmpty &&
+                      v.isNotEmpty &&
+                      invoicedTicketsByOrderId[k] != v) {
+                    invoicedTicketsByOrderId[k] = v;
+                    boChanged = true;
+                  }
+                }
+              }
+              if (boChanged) {
+                _saveBackOfficeLedgers();
+                changed = true;
+              }
+            }
+
+            // 6. Merge Resto Stock Ingrédients (niveaux de stock & PMP)
+            final rawIngStock = peer['ingredientsStock'];
+            if (rawIngStock is List && rawIngStock.isNotEmpty) {
+              for (final r in rawIngStock.whereType<Map>()) {
+                final id = '${r['id'] ?? ''}';
+                final iIdx = ingredients.indexWhere((g) => g.id == id);
+                if (iIdx != -1) {
+                  final cur = ingredients[iIdx];
+                  final peerQty = ((r['currentStock'] ?? cur.currentStock) as num)
+                      .toDouble();
+                  final peerCost =
+                      ((r['pmpCostMru'] ?? cur.pmpCostMru) as num).toDouble();
+                  if ((peerQty - cur.currentStock).abs() > 0.001 ||
+                      (peerCost - cur.pmpCostMru).abs() > 0.01) {
+                    ingredients[iIdx] = cur.copyWith(
+                      currentStock: peerQty,
+                      pmpCostMru: peerCost,
+                    );
+                    changed = true;
+                  }
+                }
+              }
+            }
           } catch (_) {}
         }
       }
@@ -17132,6 +17429,15 @@ TOTAL TEST :                     250 MRU
                 market.movements.take(250).map((e) => e.toJson()).toList(),
             'receipts':
                 market.receipts.take(100).map((e) => e.toJson()).toList(),
+            'lots': market.lots.take(200).map((e) => e.toJson()).toList(),
+            'inventorySessions': market.inventorySessions
+                .take(50)
+                .map((e) => e.toJson())
+                .toList(),
+            'draftOrders':
+                market.draftOrders.take(100).map((e) => e.toJson()).toList(),
+            'parkedTickets':
+                market.parkedTickets.take(50).map((e) => e.toJson()).toList(),
             'voidLogs':
                 market.voidLogs.take(100).map((e) => e.toJson()).toList(),
             'terminals': market.terminals.map((e) => e.toJson()).toList(),
@@ -17154,7 +17460,34 @@ TOTAL TEST :                     250 MRU
               payrollEmployees.map((e) => e.toJson()).toList(),
           'payrollTransactions':
               payrollTransactions.take(150).map((p) => p.toJson()).toList(),
+          'deliveryDrivers':
+              deliveryDrivers.map((d) => d.toJson()).toList(),
+          'capitalSocialMru': capitalSocialMru,
+          if (capitalSocialUpdatedAt != null)
+            'capitalSocialUpdatedAt': capitalSocialUpdatedAt,
+          'fixedAssets': fixedAssets,
+          'customAssetCategories': customAssetCategories,
+          'waiterOrdersRequireCashierApproval':
+              waiterOrdersRequireCashierApproval,
+          if (waiterApprovalUpdatedAt != null)
+            'waiterApprovalUpdatedAt': waiterApprovalUpdatedAt,
         },
+        'backoffice': {
+          'suppliers': restoSuppliers.map((s) => s.toJson()).toList(),
+          'purchases':
+              restoPurchases.take(150).map((p) => p.toJson()).toList(),
+          'expenses': restoExpenses.take(150).map((e) => e.toJson()).toList(),
+          'invoices': restoInvoices.take(150).map((i) => i.toJson()).toList(),
+          'invoicedTicketsByOrderId': invoicedTicketsByOrderId,
+        },
+        if (!isMarket)
+          'ingredientsStock': ingredients
+              .map((g) => {
+                    'id': g.id,
+                    'currentStock': g.currentStock,
+                    'pmpCostMru': g.pmpCostMru,
+                  })
+              .toList(),
         'karniCustomers': karniCustomers.map((c) => c.toJson()).toList(),
       };
       final tablesPayload = [
