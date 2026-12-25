@@ -159,8 +159,19 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
     return true;
   }
 
-  DateTime _parseIsoDate(String s) =>
-      DateTime.tryParse(s.trim()) ?? DateTime.now();
+  DateTime _parseIsoDate(String s) {
+    final trimmed = s.trim();
+    final parsed = DateTime.tryParse(trimmed);
+    if (parsed == null) return DateTime.now();
+    // Les documents datés sans heure ('YYYY-MM-DD') valent 00:00:00 et tombaient
+    // dans HIER lorsque Fin journée > 00h (ex: 05h00). On les ancre à 12h00.
+    if (trimmed.length <= 10 &&
+        !trimmed.contains('T') &&
+        !trimmed.contains(':')) {
+      return DateTime(parsed.year, parsed.month, parsed.day, 12, 0, 0);
+    }
+    return parsed;
+  }
 
   String _fmtDate(DateTime d) {
     final l = d.toLocal();
@@ -319,19 +330,33 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
       final dt = _parseIsoDate(inv.docDate);
       final cname =
           inv.clientName.trim().isEmpty ? 'Client B2B' : inv.clientName.trim();
-      for (final l in inv.items) {
-        final matchedArt = articleByName[l.label.trim().toLowerCase()];
+      if (inv.items.isEmpty) {
         unifiedLines.add((
-          family: resolveFamily(label: l.label),
-          article: l.label,
+          family: 'Facturation B2B A4',
+          article: '${inv.docType} ${inv.docNumber}',
           client: cname,
           clientGroup: 'Clients B2B / Gros (411)',
           terminal: 'BACK-OFFICE',
-          qty: l.qty,
-          caMru: l.lineTotalMru,
-          costMru: matchedArt != null ? matchedArt.pmpCostMru * l.qty : 0,
+          qty: 1,
+          caMru: inv.totalTtcMru,
+          costMru: 0,
           date: dt,
         ));
+      } else {
+        for (final l in inv.items) {
+          final matchedArt = articleByName[l.label.trim().toLowerCase()];
+          unifiedLines.add((
+            family: resolveFamily(label: l.label),
+            article: l.label,
+            client: cname,
+            clientGroup: 'Clients B2B / Gros (411)',
+            terminal: 'BACK-OFFICE',
+            qty: l.qty,
+            caMru: l.lineTotalMru,
+            costMru: matchedArt != null ? matchedArt.pmpCostMru * l.qty : 0,
+            date: dt,
+          ));
+        }
       }
     }
 
