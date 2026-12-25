@@ -17050,10 +17050,12 @@ TOTAL TEST :                     250 MRU
     Map<String, String>? headers,
     String? body,
   }) async {
-    final direct =
-        await _httpRequest(method, url, headers: headers, body: body);
-    if (direct.statusCode != 0) return direct;
-    if (!url.contains('127.0.0.1') && !url.contains('localhost')) {
+    final isRemoteLan =
+        !url.contains('127.0.0.1') && !url.contains('localhost');
+    // Sur HTTPS (market.full-tek.com / app.full-tek.com), le navigateur bloque
+    // toute requête directe vers une IP HTTP LAN (Mixed Content) : passer en priorité
+    // par le Bridge local 127.0.0.1:19100/lan/proxy !
+    if (isRemoteLan && Uri.base.scheme == 'https') {
       try {
         final proxied = await _httpRequest(
           'POST',
@@ -17070,7 +17072,29 @@ TOTAL TEST :                     250 MRU
         }
       } catch (_) {}
     }
-    return direct;
+    try {
+      final direct =
+          await _httpRequest(method, url, headers: headers, body: body);
+      if (direct.statusCode != 0) return direct;
+    } catch (_) {}
+    if (isRemoteLan) {
+      try {
+        final proxied = await _httpRequest(
+          'POST',
+          'http://127.0.0.1:19100/lan/proxy',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'method': method,
+            'url': url,
+            if (body != null) 'body': body,
+          }),
+        );
+        if (proxied.statusCode != 0 && proxied.statusCode != 404) {
+          return proxied;
+        }
+      } catch (_) {}
+    }
+    return const HttpBridgeResponse(0, '');
   }
 
   /// Pousse les commandes ouvertes, tables, KDS + ventes clôturées, Market (ventes/stock/catalogue) & Trésorerie vers le Relais LAN local.

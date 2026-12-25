@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.0-offline-lan-erp'
+$Version = '2.7.1-offline-lan-erp'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -608,6 +608,8 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 public static class FtLanTcpForwarder {
@@ -633,13 +635,35 @@ public static class FtLanTcpForwarder {
       using (TcpClient local = new TcpClient("127.0.0.1", port)) {
         NetworkStream sIn = incoming.GetStream();
         NetworkStream sLoc = local.GetStream();
-        ManualResetEvent done = new ManualResetEvent(false);
+        // Rewrite Host header to 127.0.0.1:<port> so Windows HttpListener never rejects with 400 Invalid Hostname
+        byte[] firstBuf = new byte[16384];
+        int firstRead = sIn.Read(firstBuf, 0, firstBuf.Length);
+        if (firstRead > 0) {
+          string headText = Encoding.GetEncoding(28591).GetString(firstBuf, 0, firstRead);
+          int headerEnd = headText.IndexOf("\r\n\r\n");
+          if (headerEnd > 0) {
+            string headersPart = headText.Substring(0, headerEnd);
+            string fixedHeaders = Regex.Replace(
+              headersPart,
+              @"(?im)^Host:\s*[^\r\n]+",
+              "Host: 127.0.0.1:" + port
+            );
+            byte[] fixedHeaderBytes = Encoding.GetEncoding(28591).GetBytes(fixedHeaders + "\r\n\r\n");
+            sLoc.Write(fixedHeaderBytes, 0, fixedHeaderBytes.Length);
+            int bodyOffset = headerEnd + 4;
+            if (firstRead > bodyOffset) {
+              sLoc.Write(firstBuf, bodyOffset, firstRead - bodyOffset);
+            }
+          } else {
+            sLoc.Write(firstBuf, 0, firstRead);
+          }
+          sLoc.Flush();
+        }
         ThreadPool.QueueUserWorkItem(_ => {
           try { sIn.CopyTo(sLoc); } catch {}
           try { local.Client.Shutdown(SocketShutdown.Send); } catch {}
         });
         try { sLoc.CopyTo(sIn); } catch {}
-        done.Set();
       }
     } catch {}
   }
