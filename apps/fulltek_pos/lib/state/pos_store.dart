@@ -7019,10 +7019,12 @@ class PosStore extends ChangeNotifier {
         if (res.statusCode >= 400) {
           return 'Erreur serveur (HTTP ${res.statusCode})';
         }
-        await fetchBackOfficeData();
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : enregistrement local + synchro LAN
       }
     }
     final nextSeq = restoSuppliers.isEmpty
@@ -7044,6 +7046,7 @@ class PosStore extends ChangeNotifier {
       ),
     );
     _saveRestoSuppliers();
+    unawaited(pushLanRelayState());
     notifyListeners();
     return null;
   }
@@ -7322,15 +7325,17 @@ class PosStore extends ChangeNotifier {
           return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous.';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        await fetchBackOfficeData();
-        logAuditEvent(
-          action: 'MODIF_CHARGE',
-          ticketNumber: 'DEP-$id',
-          comment: '$category · ${label.trim()} · ${amountMru.toStringAsFixed(0)} MRU ($payMethod)',
-        );
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          logAuditEvent(
+            action: 'MODIF_CHARGE',
+            ticketNumber: 'DEP-$id',
+            comment: '$category · ${label.trim()} · ${amountMru.toStringAsFixed(0)} MRU ($payMethod)',
+          );
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : modification locale + synchro LAN
       }
     }
     final idx = restoExpenses.indexWhere((e) => e.id == id);
@@ -7353,6 +7358,8 @@ class PosStore extends ChangeNotifier {
         ticketNumber: 'DEP-$id',
         comment: '$category · ${label.trim()} · ${amountMru.toStringAsFixed(0)} MRU ($payMethod)',
       );
+      _saveBackOfficeLedgers();
+      unawaited(pushLanRelayState());
       notifyListeners();
     }
     return null;
@@ -7692,15 +7699,17 @@ class PosStore extends ChangeNotifier {
         if (res.statusCode >= 400) {
           return 'Erreur serveur (HTTP ${res.statusCode})';
         }
-        await fetchBackOfficeData();
-        logAuditEvent(
-          action: 'AVOIR_CLIENT',
-          ticketNumber: idx >= 0 ? restoInvoices[idx].docNumber : 'FAC-$invoiceId',
-          comment: 'Facture d\'avoir émise · $reason',
-        );
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          logAuditEvent(
+            action: 'AVOIR_CLIENT',
+            ticketNumber: idx >= 0 ? restoInvoices[idx].docNumber : 'FAC-$invoiceId',
+            comment: 'Facture d\'avoir émise · $reason',
+          );
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : avoir local + synchro LAN
       }
     }
     if (idx >= 0) {
@@ -7749,6 +7758,8 @@ class PosStore extends ChangeNotifier {
         ticketNumber: avoNum,
         comment: 'Avoir sur ${src.docNumber} · $reason',
       );
+      _saveBackOfficeLedgers();
+      unawaited(pushLanRelayState());
       notifyListeners();
     }
     return null;
@@ -7799,16 +7810,18 @@ class PosStore extends ChangeNotifier {
         if (res.statusCode >= 400) {
           return 'Erreur serveur (HTTP ${res.statusCode})';
         }
-        reverseMarketStockForReturn();
-        await fetchBackOfficeData();
-        logAuditEvent(
-          action: 'RETOUR_FOURNISSEUR',
-          ticketNumber: srcPurchase?.docNumber ?? 'ACH-$purchaseId',
-          comment: 'Retour / Annulation fournisseur · $reason',
-        );
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          reverseMarketStockForReturn();
+          await fetchBackOfficeData();
+          logAuditEvent(
+            action: 'RETOUR_FOURNISSEUR',
+            ticketNumber: srcPurchase?.docNumber ?? 'ACH-$purchaseId',
+            comment: 'Retour / Annulation fournisseur · $reason',
+          );
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : retour local + synchro LAN
       }
     }
     if (idx >= 0) {
@@ -7866,6 +7879,8 @@ class PosStore extends ChangeNotifier {
         ticketNumber: retNum,
         comment: 'Retour sur ${src.docNumber} · $reason',
       );
+      _saveBackOfficeLedgers();
+      unawaited(pushLanRelayState());
       notifyListeners();
     }
     return null;
@@ -7898,13 +7913,17 @@ class PosStore extends ChangeNotifier {
           return 'Document validé/converti verrouillé : utilisez "Facture d\'Avoir".';
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        await fetchBackOfficeData();
-        return null;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          return null;
+        }
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : suppression locale + synchro LAN
       }
     }
     restoInvoices.removeWhere((i) => i.id == invoiceId);
+    _saveBackOfficeLedgers();
+    unawaited(pushLanRelayState());
     notifyListeners();
     return null;
   }
