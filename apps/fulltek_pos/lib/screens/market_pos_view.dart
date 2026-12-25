@@ -7910,10 +7910,12 @@ class _MarketPosViewState extends State<MarketPosView> {
                                         child: Row(
                                           children: [
                                             Container(
+                                              width: 74,
+                                              alignment: Alignment.center,
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                      horizontal: 5.5,
-                                                      vertical: 2),
+                                                      horizontal: 4,
+                                                      vertical: 3),
                                               decoration: _is3dMarketMode
                                                   ? BoxDecoration(
                                                       gradient: LinearGradient(
@@ -7953,29 +7955,60 @@ class _MarketPosViewState extends State<MarketPosView> {
                                                           BorderRadius.circular(
                                                               4),
                                                     ),
-                                              child: Text(
-                                                sc.$1,
-                                                style: TextStyle(
-                                                  fontFamily: 'monospace',
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: _is3dMarketMode
-                                                      ? Colors.white
-                                                      : p.primary,
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  sc.$1,
+                                                  maxLines: 1,
+                                                  textAlign: TextAlign.center,
+                                                  style: TextStyle(
+                                                    fontFamily: 'monospace',
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: _is3dMarketMode
+                                                        ? Colors.white
+                                                        : p.primary,
+                                                  ),
                                                 ),
                                               ),
                                             ),
-                                            const SizedBox(width: 6),
+                                            const SizedBox(width: 8),
                                             Expanded(
-                                              child: Text(
-                                                '${sc.$2} · ${sc.$3}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: p.textPrimary,
-                                                ),
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      sc.$2,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: p.textPrimary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Flexible(
+                                                    child: Text(
+                                                      sc.$3,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      textAlign: TextAlign.end,
+                                                      textDirection:
+                                                          TextDirection.rtl,
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: p.textMuted,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
                                           ],
