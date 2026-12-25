@@ -392,24 +392,29 @@ class PosStore extends ChangeNotifier {
 
   int _marketCloudFailures = 0;
   int _lastMarketSyncLatencyMs = 0;
+  bool _marketCloudDirty = false;
+  bool _marketFetchInFlight = false;
+  int _lastSeenMarketRev = -1;
+  int _marketPollTick = 0;
 
   Duration _adaptiveMarketSyncDelay({bool immediate = false}) {
-    if (_marketCloudFailures >= 3) return const Duration(seconds: 25);
-    if (_marketCloudFailures >= 1) return const Duration(seconds: 12);
-    if (_lastMarketSyncLatencyMs > 2500) return const Duration(seconds: 8);
+    if (_marketCloudFailures >= 3) return const Duration(seconds: 15);
+    if (_marketCloudFailures >= 1) return const Duration(seconds: 8);
+    if (_lastMarketSyncLatencyMs > 2500) return const Duration(seconds: 5);
     return immediate
-        ? const Duration(milliseconds: 450)
-        : const Duration(milliseconds: 1800);
+        ? const Duration(milliseconds: 350)
+        : const Duration(milliseconds: 1200);
   }
 
   void _scheduleMarketCloudPush({bool immediate = false}) {
     if (!_enablePersistence) return;
-    final jwt = cloudJwtToken;
-    if (jwt == null || jwt.isEmpty || accountOffline) return;
     if (tenantModule != 'market' &&
         !Uri.base.host.toLowerCase().contains('market.')) {
       return;
     }
+    _marketCloudDirty = true;
+    final jwt = cloudJwtToken;
+    if (jwt == null || jwt.isEmpty || accountOffline) return;
     _marketCloudPushDebounce?.cancel();
     _marketCloudPushDebounce = Timer(
       _adaptiveMarketSyncDelay(immediate: immediate),
@@ -454,22 +459,29 @@ class PosStore extends ChangeNotifier {
       final ok = res.statusCode >= 200 && res.statusCode < 300;
       if (ok) {
         _marketCloudFailures = 0;
+        _marketCloudDirty = false;
         try {
           final respData = jsonDecode(res.body);
-          if (respData is Map && respData['payload'] is Map) {
-            market.mergeTransactionalLedgers(
-              Map<String, dynamic>.from(respData['payload'] as Map),
-              notify: true,
-            );
+          if (respData is Map) {
+            final rev = (respData['rev'] as num?)?.toInt();
+            if (rev != null && rev > 0) _lastSeenMarketRev = rev;
+            if (respData['payload'] is Map) {
+              market.mergeTransactionalLedgers(
+                Map<String, dynamic>.from(respData['payload'] as Map),
+                notify: true,
+              );
+            }
           }
         } catch (_) {}
       } else {
+        _marketCloudDirty = true;
         _marketCloudFailures = (_marketCloudFailures + 1).clamp(0, 6);
       }
       return ok;
     } catch (_) {
       sw.stop();
       _lastMarketSyncLatencyMs = sw.elapsedMilliseconds;
+      _marketCloudDirty = true;
       _marketCloudFailures = (_marketCloudFailures + 1).clamp(0, 6);
       return false;
     } finally {
@@ -481,9 +493,11 @@ class PosStore extends ChangeNotifier {
     }
   }
 
-  Future<void> fetchMarketCloudState() async {
+  Future<void> fetchMarketCloudState({bool force = false}) async {
     final jwt = cloudJwtToken;
     if (jwt == null || jwt.isEmpty || accountOffline) return;
+    if (_marketFetchInFlight || _marketCloudSyncInFlight) return;
+    _marketFetchInFlight = true;
     if (tenantCode.trim().isNotEmpty) {
       market.bindTenant(tenantCode);
     }
@@ -496,15 +510,20 @@ class PosStore extends ChangeNotifier {
       if (res.statusCode < 200 || res.statusCode >= 300) return;
       final d = jsonDecode(res.body);
       if (d is! Map) return;
+      final rev = (d['rev'] as num?)?.toInt() ?? 0;
+      if (!force && rev > 0 && rev == _lastSeenMarketRev && !_marketCloudDirty) {
+        return;
+      }
       if (d['hasData'] == true && d['payload'] is Map) {
         final cloudMap = Map<String, dynamic>.from(d['payload'] as Map);
         final cloudTs = (cloudMap['updatedAtMs'] as num?)?.toInt() ?? 0;
         final localTs = market.localUpdatedAtMs;
+        if (rev > 0) _lastSeenMarketRev = rev;
         // 1. Toujours fusionner les ventes/mouvements/BR des autres caisses (C1 ↔ C2)
         //    même en cas de décalage d'horloge Windows entre postes !
         market.mergeTransactionalLedgers(cloudMap, notify: true);
         // 2. Ensuite synchroniser le catalogue / stock
-        if (localTs > 0 && localTs > cloudTs) {
+        if (_marketCloudDirty || (localTs > 0 && localTs > cloudTs)) {
           await pushMarketCloudState();
         } else {
           market.importSnapshot(cloudMap, notify: true);
@@ -513,7 +532,10 @@ class PosStore extends ChangeNotifier {
         // First time syncing this Market tenant to Cloud: upload existing local articles/stock
         await pushMarketCloudState();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _marketFetchInFlight = false;
+    }
   }
 
   Future<void> _verifyRestoredSession() async {
@@ -9826,11 +9848,22 @@ class PosStore extends ChangeNotifier {
       }
     });
     // Real-time Cloud Multi-Device Sync (Tables, Open Orders & KDS) every 3s when online
+    // + Full·Tek Market Multi-Terminal Live Sync (C1 ↔ C2) every 6s (with offline auto-retry)
     _cloudLivePollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
         return;
       }
       pullCloudLiveState();
+      _marketPollTick++;
+      if (_marketPollTick % 2 == 0 &&
+          (tenantModule == 'market' ||
+              Uri.base.host.toLowerCase().contains('market.'))) {
+        if (_marketCloudDirty) {
+          pushMarketCloudState();
+        } else {
+          fetchMarketCloudState();
+        }
+      }
     });
   }
 
