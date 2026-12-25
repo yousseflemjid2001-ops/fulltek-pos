@@ -307,7 +307,14 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
       builder: (context, _) {
         final store = widget.store;
         final p = FullTekThemes.paletteOf(context);
-        final installerUrl = '${store.apiBaseUrl}/public/print-bridge/install.bat';
+        final isMarketMod = store.tenantModule == 'market' ||
+            Uri.base.host.toLowerCase().contains('market.');
+        final isHotelMod = store.tenantModule == 'hotel' ||
+            Uri.base.host.toLowerCase().contains('hotel.');
+        final bridgeMod =
+            isMarketMod ? 'market' : (isHotelMod ? 'hotel' : 'resto');
+        final installerUrl =
+            '${store.apiBaseUrl}/public/print-bridge/install.bat?module=$bridgeMod';
 
         ScrollController activeScroll() =>
             _sectionTab == 0 ? _tab0Scroll : _tab1Scroll;

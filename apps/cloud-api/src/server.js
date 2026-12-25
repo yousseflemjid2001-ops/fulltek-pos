@@ -1887,13 +1887,30 @@ function createApp(options = {}) {
         const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'api.full-tek.com';
         const psUrl = `${proto}://${hostHeader}/public/print-bridge/agent.ps1`;
         const jsUrl = `${proto}://${hostHeader}/public/print-bridge/server.js`;
+        const rawMod = String(urlObj.searchParams.get('module') || '').trim().toLowerCase();
+        const refHeader = String(req.headers.referer || '').toLowerCase();
+        const appMod = rawMod === 'market' || (!rawMod && refHeader.includes('market.'))
+          ? 'market'
+          : (rawMod === 'hotel' || (!rawMod && refHeader.includes('hotel.')) ? 'hotel' : 'resto');
+        const appUrl = appMod === 'market'
+          ? 'https://market.full-tek.com/'
+          : (appMod === 'hotel' ? 'https://hotel.full-tek.com/' : 'https://app.full-tek.com/');
+        const appBanner = appMod === 'market'
+          ? 'FULL-TEK MARKET'
+          : (appMod === 'hotel' ? 'FULL-TEK HOTEL' : 'FULL-TEK RESTO');
+        const shortcutName = appMod === 'market'
+          ? 'Full-Tek Market Caisse'
+          : (appMod === 'hotel' ? 'Full-Tek Hotel PMS' : 'Full-Tek Resto Caisse');
+        const launcherFile = appMod === 'market'
+          ? 'Launch-FullTek-Market-Caisse.ps1'
+          : (appMod === 'hotel' ? 'Launch-FullTek-Hotel-PMS.ps1' : 'Launch-FullTek-Caisse.ps1');
         const installerPs1 = [
           "$ErrorActionPreference = 'Stop'",
           "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
           "",
           "Write-Host '============================================================' -ForegroundColor Cyan",
-          "Write-Host '  FULL-TEK RESTO - PRINT BRIDGE & RELAIS LAN WI-FI (1-CLIC)' -ForegroundColor Cyan",
-          "Write-Host '  Impression directe + Synchro Tablettes/KDS sans Internet' -ForegroundColor Cyan",
+          `Write-Host '  ${appBanner} - PRINT BRIDGE & RELAIS LAN WI-FI (1-CLIC)' -ForegroundColor Cyan`,
+          "Write-Host '  Impression directe + Synchro Multi-Caisses sans Internet' -ForegroundColor Cyan",
           "Write-Host '============================================================' -ForegroundColor Cyan",
           "Write-Host ''",
           "",
@@ -1902,7 +1919,7 @@ function createApp(options = {}) {
           "$psPath = Join-Path $ftDir 'fulltek-print-bridge.ps1'",
           "$jsPath = Join-Path $ftDir 'fulltek-print-bridge.js'",
           "$startScript = Join-Path $ftDir 'start-bridge.ps1'",
-          "$launcherScript = Join-Path $ftDir 'Launch-FullTek-Caisse.ps1'",
+          `$launcherScript = Join-Path $ftDir '${launcherFile}'`,
           "",
           "Write-Host '[1/4] Telechargement du pilote Full-Tek Print Bridge & Relais LAN...'",
           "try {",
@@ -1966,6 +1983,7 @@ function createApp(options = {}) {
           "    if (-not (Test-Path $regPath)) { New-Item -Path $regPath -Force | Out-Null }",
           "    New-ItemProperty -Path $regPath -Name '1' -Value 'https://app.full-tek.com' -PropertyType String -Force | Out-Null",
           "    New-ItemProperty -Path $regPath -Name '2' -Value 'https://market.full-tek.com' -PropertyType String -Force | Out-Null",
+          "    New-ItemProperty -Path $regPath -Name '3' -Value 'https://hotel.full-tek.com' -PropertyType String -Force | Out-Null",
           "  } catch {}",
           "}",
           "try {",
@@ -1997,9 +2015,9 @@ function createApp(options = {}) {
           ")",
           "$b = $browsers | Where-Object { Test-Path $_ } | Select-Object -First 1",
           "if ($b) {",
-          "  Start-Process -FilePath $b -ArgumentList '--app=https://app.full-tek.com/ --disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'",
+          `  Start-Process -FilePath $b -ArgumentList '--app=${appUrl} --disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'`,
           "} else {",
-          "  Start-Process 'https://app.full-tek.com/'",
+          `  Start-Process '${appUrl}'`,
           "}",
           "'@",
           "Set-Content -Path $launcherScript -Value $launcherCode -Encoding UTF8",
@@ -2014,7 +2032,7 @@ function createApp(options = {}) {
           "  $b = $browsers | Where-Object { Test-Path $_ } | Select-Object -First 1",
           "  $ws = New-Object -ComObject WScript.Shell",
           "  $desk = [Environment]::GetFolderPath('Desktop')",
-          "  $sc = $ws.CreateShortcut((Join-Path $desk 'Full-Tek Resto Caisse.lnk'))",
+          `  $sc = $ws.CreateShortcut((Join-Path $desk '${shortcutName}.lnk'))`,
           "  $sc.TargetPath = 'powershell.exe'",
           "  $sc.Arguments = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + $launcherScript + '\"'",
           "  if ($b) { $sc.IconLocation = $b + ',0' }",
@@ -2051,8 +2069,8 @@ function createApp(options = {}) {
           "  Write-Host '[ERREUR] Le service ne repond pas encore sur 127.0.0.1:19100. Verifiez votre antivirus/pare-feu ou relancez.' -ForegroundColor Red",
           "}",
           "Write-Host ''",
-          "Write-Host '[INFO] Raccourci \"Full-Tek Resto Caisse\" pret sur le Bureau Windows.' -ForegroundColor White",
-          "Write-Host '       Fermez Chrome puis ouvrez le raccourci \"Full-Tek Resto Caisse\" : Detecter marchera a 100% !' -ForegroundColor White",
+          `Write-Host '[INFO] Raccourci "${shortcutName}" pret sur le Bureau Windows.' -ForegroundColor White`,
+          `Write-Host '       Fermez Chrome puis ouvrez le raccourci "${shortcutName}" : Detecter marchera a 100% !' -ForegroundColor White`,
           "Write-Host ''",
         ].join('\r\n');
         res.writeHead(200, {
@@ -2067,10 +2085,16 @@ function createApp(options = {}) {
       if (req.method === 'GET' && p === '/public/print-bridge/install.bat') {
         const proto = req.headers['x-forwarded-proto'] || 'https';
         const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'api.full-tek.com';
-        const installerUrl = `${proto}://${hostHeader}/public/print-bridge/install.ps1`;
+        const rawMod = String(urlObj.searchParams.get('module') || '').trim().toLowerCase();
+        const refHeader = String(req.headers.referer || '').toLowerCase();
+        const appMod = rawMod === 'market' || (!rawMod && refHeader.includes('market.'))
+          ? 'market'
+          : (rawMod === 'hotel' || (!rawMod && refHeader.includes('hotel.')) ? 'hotel' : 'resto');
+        const modLabel = appMod === 'market' ? 'Market' : (appMod === 'hotel' ? 'Hotel' : 'Resto');
+        const installerUrl = `${proto}://${hostHeader}/public/print-bridge/install.ps1?module=${appMod}`;
         const bat = [
           '@echo off',
-          'title Installation Full-Tek Print Bridge & Relais LAN v2.1',
+          `title Installation Full-Tek ${modLabel} Print Bridge & Relais LAN v2.7`,
           'set "INST=%TEMP%\\fulltek-install.ps1"',
           `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri '${installerUrl}' -OutFile $env:INST"`,
           'if not exist "%INST%" (',
@@ -2084,7 +2108,7 @@ function createApp(options = {}) {
         ].join('\r\n');
         res.writeHead(200, {
           'Content-Type': 'application/octet-stream',
-          'Content-Disposition': 'attachment; filename="FullTek-Print-Bridge-Install.bat"',
+          'Content-Disposition': `attachment; filename="FullTek-${modLabel}-Print-Bridge-Install.bat"`,
           'Access-Control-Allow-Origin': '*',
         });
         res.end(bat);
