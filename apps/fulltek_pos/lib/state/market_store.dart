@@ -717,12 +717,162 @@ class MarketStore extends ChangeNotifier {
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       };
 
+  /// Fusionne sans jamais écraser les journaux multi-caisses (Ventes C1/C2, Mouvements, BR, Inventaires, Annulations).
+  /// Immunisé contre les décalages d'horloge Windows entre PC 1 et PC 2 !
+  bool mergeTransactionalLedgers(Map<String, dynamic> cloudMap,
+      {bool notify = true}) {
+    bool changed = false;
+    _suppressCloudNotify = true;
+    try {
+      final srList = cloudMap['saleRecords'];
+      if (srList is List && srList.isNotEmpty) {
+        final existingIds = saleRecords.map((e) => e.id).toSet();
+        for (final raw in srList.whereType<Map>()) {
+          final item = MarketSaleLineRecord.fromJson(
+              Map<String, dynamic>.from(raw));
+          if (existingIds.add(item.id)) {
+            saleRecords.add(item);
+            changed = true;
+          }
+        }
+        if (changed) {
+          saleRecords.sort((a, b) => b.soldAt.compareTo(a.soldAt));
+          if (saleRecords.length > 1500) {
+            saleRecords.removeRange(1500, saleRecords.length);
+          }
+        }
+      }
+      final mvList = cloudMap['movements'];
+      if (mvList is List && mvList.isNotEmpty) {
+        final existingIds = movements.map((e) => e.id).toSet();
+        bool mvAdded = false;
+        for (final raw in mvList.whereType<Map>()) {
+          final item =
+              MarketStockMovement.fromJson(Map<String, dynamic>.from(raw));
+          if (existingIds.add(item.id)) {
+            movements.add(item);
+            mvAdded = true;
+          }
+        }
+        if (mvAdded) {
+          movements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          changed = true;
+        }
+      }
+      final rcList = cloudMap['receipts'];
+      if (rcList is List && rcList.isNotEmpty) {
+        final existingIds = receipts.map((e) => e.id).toSet();
+        bool rcAdded = false;
+        for (final raw in rcList.whereType<Map>()) {
+          final item =
+              MarketGoodsReceipt.fromJson(Map<String, dynamic>.from(raw));
+          if (existingIds.add(item.id)) {
+            receipts.add(item);
+            rcAdded = true;
+          }
+        }
+        if (rcAdded) {
+          receipts.sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+          changed = true;
+        }
+      }
+      final invList = cloudMap['inventorySessions'];
+      if (invList is List && invList.isNotEmpty) {
+        final existingIds = inventorySessions.map((e) => e.id).toSet();
+        bool invAdded = false;
+        for (final raw in invList.whereType<Map>()) {
+          final item = MarketInventorySession.fromJson(
+              Map<String, dynamic>.from(raw));
+          if (existingIds.add(item.id)) {
+            inventorySessions.add(item);
+            invAdded = true;
+          }
+        }
+        if (invAdded) {
+          inventorySessions.sort((a, b) => b.countedAt.compareTo(a.countedAt));
+          changed = true;
+        }
+      }
+      final vList = cloudMap['voidLogs'];
+      if (vList is List && vList.isNotEmpty) {
+        final existingIds = voidLogs.map((e) => e.id).toSet();
+        bool vAdded = false;
+        for (final raw in vList.whereType<Map>()) {
+          final item = MarketVoidLog.fromJson(Map<String, dynamic>.from(raw));
+          if (existingIds.add(item.id)) {
+            voidLogs.add(item);
+            vAdded = true;
+          }
+        }
+        if (vAdded) {
+          voidLogs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          changed = true;
+        }
+      }
+      if (changed) {
+        final snap = exportSnapshot();
+        if (cloudMap['updatedAtMs'] is num) {
+          snap['updatedAtMs'] = cloudMap['updatedAtMs'];
+        }
+        localStorageWrite(_storageKey, jsonEncode(snap));
+      }
+    } catch (_) {
+    } finally {
+      _suppressCloudNotify = false;
+    }
+    if (changed && notify) notifyListeners();
+    return changed;
+  }
+
   /// Hydrate le catalogue & stock Market depuis le serveur Cloud VPS (sans reboucler un push).
   void importSnapshot(Map<String, dynamic> snapshot, {bool notify = true}) {
     _suppressCloudNotify = true;
     try {
+      // Preserve local multi-terminal transactions before applying catalog snapshot
+      final prevSales = List<MarketSaleLineRecord>.from(saleRecords);
+      final prevMoves = List<MarketStockMovement>.from(movements);
+      final prevReceipts = List<MarketGoodsReceipt>.from(receipts);
+      final prevInvs = List<MarketInventorySession>.from(inventorySessions);
+      final prevVoids = List<MarketVoidLog>.from(voidLogs);
+
       _applyJsonMap(snapshot);
-      localStorageWrite(_storageKey, jsonEncode(exportSnapshot()));
+
+      // Union-restore any local records not yet in Cloud snapshot
+      final sIds = saleRecords.map((e) => e.id).toSet();
+      for (final s in prevSales) {
+        if (sIds.add(s.id)) saleRecords.add(s);
+      }
+      saleRecords.sort((a, b) => b.soldAt.compareTo(a.soldAt));
+
+      final mIds = movements.map((e) => e.id).toSet();
+      for (final m in prevMoves) {
+        if (mIds.add(m.id)) movements.add(m);
+      }
+      movements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+      final rIds = receipts.map((e) => e.id).toSet();
+      for (final r in prevReceipts) {
+        if (rIds.add(r.id)) receipts.add(r);
+      }
+      receipts.sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+
+      final iIds = inventorySessions.map((e) => e.id).toSet();
+      for (final i in prevInvs) {
+        if (iIds.add(i.id)) inventorySessions.add(i);
+      }
+      inventorySessions.sort((a, b) => b.countedAt.compareTo(a.countedAt));
+
+      final vIds = voidLogs.map((e) => e.id).toSet();
+      for (final v in prevVoids) {
+        if (vIds.add(v.id)) voidLogs.add(v);
+      }
+      voidLogs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+      final snap = exportSnapshot();
+      if (snapshot['updatedAtMs'] is num) {
+        snap['updatedAtMs'] = snapshot['updatedAtMs'];
+      }
+      localStorageWrite(_storageKey, jsonEncode(snap));
       _saveKioskTickets();
     } catch (_) {
     } finally {

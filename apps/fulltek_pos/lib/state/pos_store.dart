@@ -454,6 +454,15 @@ class PosStore extends ChangeNotifier {
       final ok = res.statusCode >= 200 && res.statusCode < 300;
       if (ok) {
         _marketCloudFailures = 0;
+        try {
+          final respData = jsonDecode(res.body);
+          if (respData is Map && respData['payload'] is Map) {
+            market.mergeTransactionalLedgers(
+              Map<String, dynamic>.from(respData['payload'] as Map),
+              notify: true,
+            );
+          }
+        } catch (_) {}
       } else {
         _marketCloudFailures = (_marketCloudFailures + 1).clamp(0, 6);
       }
@@ -491,7 +500,10 @@ class PosStore extends ChangeNotifier {
         final cloudMap = Map<String, dynamic>.from(d['payload'] as Map);
         final cloudTs = (cloudMap['updatedAtMs'] as num?)?.toInt() ?? 0;
         final localTs = market.localUpdatedAtMs;
-        // Protection anti-écrasement : ne jamais écraser des données locales plus récentes
+        // 1. Toujours fusionner les ventes/mouvements/BR des autres caisses (C1 ↔ C2)
+        //    même en cas de décalage d'horloge Windows entre postes !
+        market.mergeTransactionalLedgers(cloudMap, notify: true);
+        // 2. Ensuite synchroniser le catalogue / stock
         if (localTs > 0 && localTs > cloudTs) {
           await pushMarketCloudState();
         } else {

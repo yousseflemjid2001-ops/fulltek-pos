@@ -2306,10 +2306,48 @@ function createApp(options = {}) {
           }
           const updatedBy = String(b.terminalName || b.deviceId || 'POS Market').trim().slice(0, 120);
           const nowIso = new Date().toISOString();
-          const serialized = JSON.stringify(payload);
           const existing = database
-            .prepare('SELECT rev FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
+            .prepare('SELECT payload_json, rev FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
             .get(currentTenant.id);
+
+          // Multi-Caisse Safe Union Merge: NEVER let one terminal (C1) wipe another terminal's (C2) sales/movements/receipts!
+          let prevPayload = null;
+          if (existing && existing.payload_json) {
+            try {
+              const pObj = JSON.parse(existing.payload_json);
+              if (pObj && typeof pObj === 'object') prevPayload = pObj;
+            } catch (_) {}
+          }
+          const unionById = (prevArr, nextArr, maxLen, dateField) => {
+            const byId = new Map();
+            const addAll = (arr) => {
+              if (!Array.isArray(arr)) return;
+              for (const item of arr) {
+                if (!item || typeof item !== 'object') continue;
+                const key = String(item.id || `${item.ticketNumber || ''}_${item.articleId || ''}_${item[dateField] || ''}`).trim();
+                if (!key) continue;
+                byId.set(key, item);
+              }
+            };
+            addAll(prevArr);
+            addAll(nextArr);
+            const list = Array.from(byId.values());
+            if (dateField) {
+              list.sort((a, c) => (Date.parse(c[dateField] || '') || 0) - (Date.parse(a[dateField] || '') || 0));
+            }
+            return list.slice(0, maxLen);
+          };
+
+          const mergedPayload = { ...payload };
+          if (prevPayload && payload.explicitEmpty !== true) {
+            mergedPayload.saleRecords = unionById(prevPayload.saleRecords, payload.saleRecords, 1500, 'soldAt');
+            mergedPayload.movements = unionById(prevPayload.movements, payload.movements, 800, 'createdAt');
+            mergedPayload.receipts = unionById(prevPayload.receipts, payload.receipts, 300, 'receivedAt');
+            mergedPayload.inventorySessions = unionById(prevPayload.inventorySessions, payload.inventorySessions, 250, 'countedAt');
+            mergedPayload.voidLogs = unionById(prevPayload.voidLogs, payload.voidLogs, 400, 'createdAt');
+          }
+          mergedPayload.serverUpdatedAtMs = Date.now();
+          const serialized = JSON.stringify(mergedPayload);
           const nextRev = existing ? Number(existing.rev || 1) + 1 : 1;
           if (existing) {
             database
@@ -2332,6 +2370,7 @@ function createApp(options = {}) {
             rev: nextRev,
             updatedAt: nowIso,
             bytes: serialized.length,
+            payload: mergedPayload,
           });
         }
 
