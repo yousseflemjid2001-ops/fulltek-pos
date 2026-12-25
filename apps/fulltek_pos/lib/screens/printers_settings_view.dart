@@ -1319,7 +1319,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                             fontWeight: FontWeight.w800, fontSize: 13),
                       ),
                       subtitle: Text(
-                        'Sur le PC Caisse Maître : laissez http://127.0.0.1:19100 · Sur Tablettes / Caisses secondaires / KDS : saisissez l’IP Wi-Fi du PC Caisse (ex: http://192.168.1.50:19100).',
+                        'Tous les postes doivent pointer vers UN SEUL PC Maître (une seule adresse commune) :\n• Sur le PC Maître (ex: 192.168.1.120) : laissez http://127.0.0.1:19100\n• Sur le Poste 2 (ex: 192.168.1.121) & Poste 3 : remplacez 127.0.0.1 par l’IP du PC Maître → http://192.168.1.120:19100 puis cliquez sur « Tester & Connecter ».',
                         style: TextStyle(fontSize: 11.5, color: p.textMuted),
                       ),
                       value: store.lanRelayEnabled,
@@ -1367,6 +1367,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                     enabled: true,
                                     url: _lanUrlCtrl.text.trim(),
                                   );
+                                  _lanUrlCtrl.text = store.lanRelayUrl;
                                   if (mounted) {
                                     setState(() => _checkingLan = false);
                                     _toast(
@@ -1407,6 +1408,36 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                         ),
                       ],
                     ),
+                    if (store.printBridgeConnected &&
+                        !(store.printBridgeVersion ?? '').startsWith('2.7')) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: Colors.amber.shade700.withValues(alpha: 0.6)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.warning_amber_rounded,
+                                color: Colors.amber.shade800, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Mise à jour requise pour le multi-postes sans Internet : votre Print Bridge est en v${store.printBridgeVersion} (écoute 127.0.0.1 uniquement). Cliquez sur « Installer Print Bridge (Windows) » ci-dessus sur chaque PC pour activer la v2.7.0 LAN !',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     if (store.lanRelayHostIps.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Container(

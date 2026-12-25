@@ -16412,6 +16412,19 @@ TOTAL TEST :                     250 MRU
     _lanPollTimer = null;
   }
 
+  static String normalizeLanRelayUrl(String raw) {
+    var clean = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    if (clean.isEmpty) return '';
+    if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
+      clean = 'http://$clean';
+    }
+    final uri = Uri.tryParse(clean);
+    if (uri != null && !uri.hasPort && uri.host.isNotEmpty) {
+      clean = '${uri.scheme}://${uri.host}:19100';
+    }
+    return clean;
+  }
+
   /// Active/désactive et configure l'URL du Relais LAN (PC Caisse Maître : `http://127.0.0.1:19100`,
   /// Tablettes / Caisses secondaires / KDS : `http://192.168.x.x:19100`).
   Future<bool> configureLanRelay({
@@ -16419,7 +16432,7 @@ TOTAL TEST :                     250 MRU
     required String url,
   }) async {
     lanRelayEnabled = enabled;
-    final clean = url.trim().replaceAll(RegExp(r'/+$'), '');
+    final clean = normalizeLanRelayUrl(url);
     if (clean.isNotEmpty) {
       lanRelayUrl = clean;
     }
@@ -16450,7 +16463,7 @@ TOTAL TEST :                     250 MRU
       return false;
     }
     try {
-      final resp = await _httpRequest('GET', '$base/health');
+      final resp = await _lanHttpRequest('GET', '$base/health');
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         lanRelayConnected = data['ok'] == true;
@@ -16467,12 +16480,14 @@ TOTAL TEST :                     250 MRU
         return lanRelayConnected;
       }
       lanRelayConnected = false;
-      lanRelayLastError = 'HTTP ${resp.statusCode}';
+      lanRelayLastError =
+          'HTTP ${resp.statusCode} sur $base (vérifiez Print Bridge v2.7.0+ sur le PC Maître)';
       notifyListeners();
       return false;
     } catch (e) {
       lanRelayConnected = false;
-      lanRelayLastError = 'Relais LAN injoignable ($base)';
+      lanRelayLastError =
+          'Relais LAN injoignable sur $base — mettez à jour Print Bridge (v2.7.0+) sur les 2 PC';
       notifyListeners();
       return false;
     }
@@ -16480,9 +16495,10 @@ TOTAL TEST :                     250 MRU
 
   Future<bool> syncLanRelayNow() async {
     if (!lanRelayEnabled) return false;
+    _lanRelayRev = -1;
     final okPush = await pushLanRelayState();
-    if (!okPush) return await pullLanRelayState();
-    return true;
+    final okPull = await pullLanRelayState();
+    return okPush || okPull;
   }
 
   Map<String, dynamic> _serializeOrderForLan(PosOrder o) => {
