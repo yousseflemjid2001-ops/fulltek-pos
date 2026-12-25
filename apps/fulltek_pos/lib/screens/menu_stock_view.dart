@@ -781,7 +781,9 @@ class _MenuStockViewState extends State<MenuStockView> {
                             initialValue:
                                 store.categories.any((c) => c.id == catId)
                                     ? catId
-                                    : store.categories.first.id,
+                                    : (store.categories.isNotEmpty
+                                        ? store.categories.first.id
+                                        : null),
                             decoration: const InputDecoration(
                                 labelText: 'Famille / Catégorie'),
                             items: store.categories
@@ -807,9 +809,16 @@ class _MenuStockViewState extends State<MenuStockView> {
                                   const EdgeInsets.symmetric(horizontal: 10),
                             ),
                             onPressed: () async {
+                              final prevIds =
+                                  store.categories.map((c) => c.id).toSet();
                               await _openFamiliesManagerDialog();
                               setD(() {
-                                if (!store.categories
+                                final added = store.categories
+                                    .where((c) => !prevIds.contains(c.id))
+                                    .toList();
+                                if (added.isNotEmpty) {
+                                  catId = added.last.id;
+                                } else if (!store.categories
                                         .any((c) => c.id == catId) &&
                                     store.categories.isNotEmpty) {
                                   catId = store.categories.first.id;

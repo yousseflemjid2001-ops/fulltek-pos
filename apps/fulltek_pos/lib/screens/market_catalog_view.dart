@@ -2775,23 +2775,100 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(
-                                      child: DropdownButtonFormField<String?>(
-                                        initialValue: brandId,
-                                        isDense: true,
-                                        decoration: const InputDecoration(
-                                            labelText: 'Marque (Optionnel)',
-                                            isDense: true),
-                                        items: [
-                                          const DropdownMenuItem<String?>(
-                                              value: null,
-                                              child: Text('— Sans marque —')),
-                                          ..._mkt.brands.map((b) =>
-                                              DropdownMenuItem<String?>(
-                                                  value: b.id,
-                                                  child: Text(b.name))),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: DropdownButtonFormField<String?>(
+                                              initialValue: brandId,
+                                              isDense: true,
+                                              decoration: const InputDecoration(
+                                                  labelText: 'Marque (Optionnel)',
+                                                  isDense: true),
+                                              items: [
+                                                const DropdownMenuItem<String?>(
+                                                    value: null,
+                                                    child: Text('— Sans marque —')),
+                                                ..._mkt.brands.map((b) =>
+                                                    DropdownMenuItem<String?>(
+                                                        value: b.id,
+                                                        child: Text(b.name))),
+                                              ],
+                                              onChanged: (v) =>
+                                                  setD(() => brandId = v),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          IconButton(
+                                            tooltip: 'Nouvelle Marque',
+                                            visualDensity: VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                                minWidth: 32, minHeight: 36),
+                                            style: IconButton.styleFrom(
+                                              backgroundColor: p.primary
+                                                  .withValues(alpha: 0.12),
+                                              foregroundColor: p.primary,
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8)),
+                                            ),
+                                            icon: const Icon(Icons.add_rounded,
+                                                size: 18),
+                                            onPressed: () async {
+                                              final nameCtrl =
+                                                  TextEditingController();
+                                              final created =
+                                                  await showDialog<String>(
+                                                context: ctx,
+                                                builder: (dCtx) => AlertDialog(
+                                                  backgroundColor: p.surface,
+                                                  title: const Text(
+                                                      'Nouvelle Marque',
+                                                      style: TextStyle(
+                                                          fontSize: 15,
+                                                          fontWeight:
+                                                              FontWeight.w900)),
+                                                  content: TextField(
+                                                    controller: nameCtrl,
+                                                    autofocus: true,
+                                                    decoration:
+                                                        const InputDecoration(
+                                                            labelText:
+                                                                'Nom de la marque *',
+                                                            isDense: true),
+                                                    onSubmitted: (_) =>
+                                                        Navigator.of(dCtx).pop(
+                                                            nameCtrl.text
+                                                                .trim()),
+                                                  ),
+                                                  actions: [
+                                                    TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(),
+                                                        child: const Text(
+                                                            'Annuler')),
+                                                    FilledButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(nameCtrl
+                                                                    .text
+                                                                    .trim()),
+                                                        child: const Text(
+                                                            'Ajouter')),
+                                                  ],
+                                                ),
+                                              );
+                                              nameCtrl.dispose();
+                                              if (created != null &&
+                                                  created.isNotEmpty) {
+                                                final b = _mkt.upsertBrand(
+                                                    name: created);
+                                                setD(() => brandId = b.id);
+                                              }
+                                            },
+                                          ),
                                         ],
-                                        onChanged: (v) =>
-                                            setD(() => brandId = v),
                                       ),
                                     ),
                                   ],
@@ -2800,93 +2877,358 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                 Row(
                                   children: [
                                     Expanded(
-                                      child: DropdownButtonFormField<String?>(
-                                        initialValue: familleId,
-                                        isDense: true,
-                                        decoration: const InputDecoration(
-                                            labelText: 'Famille',
-                                            isDense: true),
-                                        items: [
-                                          const DropdownMenuItem<String?>(
-                                              value: null,
-                                              child: Text('— Aucune —')),
-                                          ...fams.map((f) =>
-                                              DropdownMenuItem<String?>(
-                                                value: f.id,
-                                                child: Text(f.nameFr,
-                                                    overflow:
-                                                        TextOverflow.ellipsis),
-                                              )),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: DropdownButtonFormField<String?>(
+                                              initialValue: familleId,
+                                              isDense: true,
+                                              decoration: const InputDecoration(
+                                                  labelText: 'Famille',
+                                                  isDense: true),
+                                              items: [
+                                                const DropdownMenuItem<String?>(
+                                                    value: null,
+                                                    child: Text('— Aucune —')),
+                                                ...fams.map((f) =>
+                                                    DropdownMenuItem<String?>(
+                                                      value: f.id,
+                                                      child: Text(f.nameFr,
+                                                          overflow: TextOverflow
+                                                              .ellipsis),
+                                                    )),
+                                              ],
+                                              onChanged: (v) => setD(() {
+                                                familleId = v;
+                                                sousFamilleId = null;
+                                                final node = _mkt.nodeById(v);
+                                                if (node != null) {
+                                                  if (node.parentId != null &&
+                                                      node.parentId!
+                                                          .isNotEmpty) {
+                                                    rayonId = node.parentId;
+                                                  }
+                                                  vatCtrl.text = node
+                                                      .defaultVatPercent
+                                                      .toStringAsFixed(0);
+                                                }
+                                              }),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          IconButton(
+                                            tooltip: 'Nouvelle Famille',
+                                            visualDensity: VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                                minWidth: 32, minHeight: 36),
+                                            style: IconButton.styleFrom(
+                                              backgroundColor: p.primary
+                                                  .withValues(alpha: 0.14),
+                                              foregroundColor: p.primary,
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8)),
+                                            ),
+                                            icon: const Icon(Icons.add_rounded,
+                                                size: 18),
+                                            onPressed: () async {
+                                              final frCtrl =
+                                                  TextEditingController();
+                                              final arCtrl =
+                                                  TextEditingController();
+                                              final ok = await showDialog<bool>(
+                                                context: ctx,
+                                                builder: (dCtx) => AlertDialog(
+                                                  backgroundColor: p.surface,
+                                                  title: const Text(
+                                                      'Nouvelle Famille',
+                                                      style: TextStyle(
+                                                          fontSize: 15,
+                                                          fontWeight:
+                                                              FontWeight.w900)),
+                                                  content: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      TextField(
+                                                        controller: frCtrl,
+                                                        autofocus: true,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                                labelText:
+                                                                    'Nom Famille (FR) *',
+                                                                hintText:
+                                                                    'Ex: Fruits & Légumes',
+                                                                isDense: true),
+                                                        onSubmitted: (_) =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(true),
+                                                      ),
+                                                      const SizedBox(height: 8),
+                                                      TextField(
+                                                        controller: arCtrl,
+                                                        textDirection:
+                                                            TextDirection.rtl,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                                labelText:
+                                                                    'Nom Arabe (Optionnel)',
+                                                                isDense: true),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  actions: [
+                                                    TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(false),
+                                                        child: const Text(
+                                                            'Annuler')),
+                                                    FilledButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(true),
+                                                        child: const Text(
+                                                            'Créer')),
+                                                  ],
+                                                ),
+                                              );
+                                              final nameFr = frCtrl.text.trim();
+                                              final nameAr = arCtrl.text.trim();
+                                              frCtrl.dispose();
+                                              arCtrl.dispose();
+                                              if (ok == true &&
+                                                  nameFr.isNotEmpty) {
+                                                final node =
+                                                    _mkt.upsertTaxonomyNode(
+                                                  nameFr: nameFr,
+                                                  nameAr: nameAr,
+                                                  level: 2,
+                                                  parentId: rayonId,
+                                                );
+                                                setD(() {
+                                                  familleId = node.id;
+                                                  sousFamilleId = null;
+                                                });
+                                              }
+                                            },
+                                          ),
                                         ],
-                                        onChanged: (v) => setD(() {
-                                          familleId = v;
-                                          sousFamilleId = null;
-                                          final node = _mkt.nodeById(v);
-                                          if (node != null) {
-                                            if (node.parentId != null &&
-                                                node.parentId!.isNotEmpty) {
-                                              rayonId = node.parentId;
-                                            }
-                                            vatCtrl.text = node
-                                                .defaultVatPercent
-                                                .toStringAsFixed(0);
-                                          }
-                                        }),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(
-                                      child: DropdownButtonFormField<String?>(
-                                        initialValue: sousFamilleId,
-                                        isDense: true,
-                                        decoration: const InputDecoration(
-                                            labelText: 'Sous-Famille (Opt.)',
-                                            isDense: true),
-                                        items: [
-                                          const DropdownMenuItem<String?>(
-                                              value: null,
-                                              child: Text('— Aucune —')),
-                                          ...sFams.map((sf) =>
-                                              DropdownMenuItem<String?>(
-                                                value: sf.id,
-                                                child: Text(sf.nameFr,
-                                                    overflow:
-                                                        TextOverflow.ellipsis),
-                                              )),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: DropdownButtonFormField<String?>(
+                                              initialValue: sousFamilleId,
+                                              isDense: true,
+                                              decoration: const InputDecoration(
+                                                  labelText:
+                                                      'Sous-Famille (Opt.)',
+                                                  isDense: true),
+                                              items: [
+                                                const DropdownMenuItem<String?>(
+                                                    value: null,
+                                                    child: Text('— Aucune —')),
+                                                ...sFams.map((sf) =>
+                                                    DropdownMenuItem<String?>(
+                                                      value: sf.id,
+                                                      child: Text(sf.nameFr,
+                                                          overflow: TextOverflow
+                                                              .ellipsis),
+                                                    )),
+                                              ],
+                                              onChanged: (v) => setD(
+                                                  () => sousFamilleId = v),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          IconButton(
+                                            tooltip: 'Nouvelle Sous-Famille',
+                                            visualDensity: VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                                minWidth: 32, minHeight: 36),
+                                            style: IconButton.styleFrom(
+                                              backgroundColor: p.primary
+                                                  .withValues(alpha: 0.12),
+                                              foregroundColor: p.primary,
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8)),
+                                            ),
+                                            icon: const Icon(Icons.add_rounded,
+                                                size: 18),
+                                            onPressed: () async {
+                                              final frCtrl =
+                                                  TextEditingController();
+                                              final created =
+                                                  await showDialog<String>(
+                                                context: ctx,
+                                                builder: (dCtx) => AlertDialog(
+                                                  backgroundColor: p.surface,
+                                                  title: const Text(
+                                                      'Nouvelle Sous-Famille',
+                                                      style: TextStyle(
+                                                          fontSize: 15,
+                                                          fontWeight:
+                                                              FontWeight.w900)),
+                                                  content: TextField(
+                                                    controller: frCtrl,
+                                                    autofocus: true,
+                                                    decoration:
+                                                        const InputDecoration(
+                                                            labelText:
+                                                                'Nom Sous-Famille *',
+                                                            isDense: true),
+                                                    onSubmitted: (_) =>
+                                                        Navigator.of(dCtx).pop(
+                                                            frCtrl.text.trim()),
+                                                  ),
+                                                  actions: [
+                                                    TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(),
+                                                        child: const Text(
+                                                            'Annuler')),
+                                                    FilledButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(frCtrl.text
+                                                                    .trim()),
+                                                        child: const Text(
+                                                            'Créer')),
+                                                  ],
+                                                ),
+                                              );
+                                              frCtrl.dispose();
+                                              if (created != null &&
+                                                  created.isNotEmpty) {
+                                                final node =
+                                                    _mkt.upsertTaxonomyNode(
+                                                  nameFr: created,
+                                                  level: 3,
+                                                  parentId: familleId,
+                                                );
+                                                setD(() =>
+                                                    sousFamilleId = node.id);
+                                              }
+                                            },
+                                          ),
                                         ],
-                                        onChanged: (v) =>
-                                            setD(() => sousFamilleId = v),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(
-                                      child: DropdownButtonFormField<String?>(
-                                        initialValue: rayonId,
-                                        isDense: true,
-                                        decoration: const InputDecoration(
-                                            labelText: 'Rayon (Optionnel)',
-                                            isDense: true),
-                                        items: [
-                                          const DropdownMenuItem<String?>(
-                                              value: null,
-                                              child: Text('— Aucun —')),
-                                          ..._mkt.rayons.map((r) =>
-                                              DropdownMenuItem<String?>(
-                                                value: r.id,
-                                                child: Text(r.nameFr,
-                                                    overflow:
-                                                        TextOverflow.ellipsis),
-                                              )),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: DropdownButtonFormField<String?>(
+                                              initialValue: rayonId,
+                                              isDense: true,
+                                              decoration: const InputDecoration(
+                                                  labelText: 'Rayon (Optionnel)',
+                                                  isDense: true),
+                                              items: [
+                                                const DropdownMenuItem<String?>(
+                                                    value: null,
+                                                    child: Text('— Aucun —')),
+                                                ..._mkt.rayons.map((r) =>
+                                                    DropdownMenuItem<String?>(
+                                                      value: r.id,
+                                                      child: Text(r.nameFr,
+                                                          overflow: TextOverflow
+                                                              .ellipsis),
+                                                    )),
+                                              ],
+                                              onChanged: (v) => setD(() {
+                                                rayonId = v;
+                                                final node = _mkt.nodeById(v);
+                                                if (node != null) {
+                                                  vatCtrl.text = node
+                                                      .defaultVatPercent
+                                                      .toStringAsFixed(0);
+                                                }
+                                              }),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          IconButton(
+                                            tooltip: 'Nouveau Rayon',
+                                            visualDensity: VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                                minWidth: 32, minHeight: 36),
+                                            style: IconButton.styleFrom(
+                                              backgroundColor: p.primary
+                                                  .withValues(alpha: 0.12),
+                                              foregroundColor: p.primary,
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8)),
+                                            ),
+                                            icon: const Icon(Icons.add_rounded,
+                                                size: 18),
+                                            onPressed: () async {
+                                              final frCtrl =
+                                                  TextEditingController();
+                                              final created =
+                                                  await showDialog<String>(
+                                                context: ctx,
+                                                builder: (dCtx) => AlertDialog(
+                                                  backgroundColor: p.surface,
+                                                  title: const Text(
+                                                      'Nouveau Rayon',
+                                                      style: TextStyle(
+                                                          fontSize: 15,
+                                                          fontWeight:
+                                                              FontWeight.w900)),
+                                                  content: TextField(
+                                                    controller: frCtrl,
+                                                    autofocus: true,
+                                                    decoration:
+                                                        const InputDecoration(
+                                                            labelText:
+                                                                'Nom du Rayon *',
+                                                            isDense: true),
+                                                    onSubmitted: (_) =>
+                                                        Navigator.of(dCtx).pop(
+                                                            frCtrl.text.trim()),
+                                                  ),
+                                                  actions: [
+                                                    TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(),
+                                                        child: const Text(
+                                                            'Annuler')),
+                                                    FilledButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dCtx)
+                                                                .pop(frCtrl.text
+                                                                    .trim()),
+                                                        child: const Text(
+                                                            'Créer')),
+                                                  ],
+                                                ),
+                                              );
+                                              frCtrl.dispose();
+                                              if (created != null &&
+                                                  created.isNotEmpty) {
+                                                final node =
+                                                    _mkt.upsertTaxonomyNode(
+                                                  nameFr: created,
+                                                  level: 1,
+                                                );
+                                                setD(() => rayonId = node.id);
+                                              }
+                                            },
+                                          ),
                                         ],
-                                        onChanged: (v) => setD(() {
-                                          rayonId = v;
-                                          final node = _mkt.nodeById(v);
-                                          if (node != null) {
-                                            vatCtrl.text = node
-                                                .defaultVatPercent
-                                                .toStringAsFixed(0);
-                                          }
-                                        }),
                                       ),
                                     ),
                                   ],

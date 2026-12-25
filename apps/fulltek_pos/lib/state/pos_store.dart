@@ -519,11 +519,38 @@ class PosStore extends ChangeNotifier {
         final cloudTs = (cloudMap['updatedAtMs'] as num?)?.toInt() ?? 0;
         final localTs = market.localUpdatedAtMs;
         if (rev > 0) _lastSeenMarketRev = rev;
+
+        // Vérifier si le poste local possède des ventes/réceptions/mouvements/articles
+        // créés hors-ligne qui ne sont pas encore dans le snapshot Cloud !
+        Set<String> extractIds(dynamic rawList) {
+          final out = <String>{};
+          if (rawList is List) {
+            for (final it in rawList) {
+              if (it is Map && it['id'] != null) {
+                final id = '${it['id']}'.trim();
+                if (id.isNotEmpty) out.add(id);
+              }
+            }
+          }
+          return out;
+        }
+
+        final cloudSaleIds = extractIds(cloudMap['saleRecords']);
+        final cloudReceiptIds = extractIds(cloudMap['receipts']);
+        final cloudMoveIds = extractIds(cloudMap['movements']);
+        final localHasUnsynced =
+            market.saleRecords.any((s) => !cloudSaleIds.contains(s.id)) ||
+                market.receipts.any((r) => !cloudReceiptIds.contains(r.id)) ||
+                market.movements.any((m) => !cloudMoveIds.contains(m.id));
+
         // 1. Toujours fusionner les ventes/mouvements/BR des autres caisses (C1 ↔ C2)
         //    même en cas de décalage d'horloge Windows entre postes !
         market.mergeTransactionalLedgers(cloudMap, notify: true);
-        // 2. Ensuite synchroniser le catalogue / stock
-        if (_marketCloudDirty || (localTs > 0 && localTs > cloudTs)) {
+        // 2. Si ce poste a des opérations locales non encore présentes sur le Cloud
+        //    (ex: vente faite hors-ligne avant reconnexion Wi-Fi), on pousse au Cloud !
+        if (localHasUnsynced ||
+            _marketCloudDirty ||
+            (localTs > 0 && localTs > cloudTs)) {
           await pushMarketCloudState();
         } else {
           market.importSnapshot(cloudMap, notify: true);
@@ -13422,8 +13449,10 @@ TOTAL TEST :                     250 MRU
 
   Future<int> syncPendingToCloud() async {
     if (isSyncing) return 0;
+    final isMarket = tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
     final pending = _syncQueue.where((q) => q.status == 'pending').toList();
-    if (pending.isEmpty && !_erpFinancialDirty) {
+    if (pending.isEmpty && !_erpFinancialDirty && !(isMarket && _marketCloudDirty)) {
       if (!cloudConnected &&
           cloudJwtToken != null &&
           cloudJwtToken!.isNotEmpty &&
@@ -13436,9 +13465,18 @@ TOTAL TEST :                     250 MRU
             lastSyncMessage = 'Connexion Cloud rétablie.';
             notifyListeners();
             Future.microtask(fetchOwnerNotifications);
+            if (isMarket) {
+              Future.microtask(() => fetchMarketCloudState(force: true));
+            }
           }
         } catch (_) {}
       } else {
+        if (isMarket &&
+            cloudJwtToken != null &&
+            cloudJwtToken!.isNotEmpty &&
+            !accountOffline) {
+          await fetchMarketCloudState(force: true);
+        }
         lastSyncMessage = 'Aucun élément en attente.';
         notifyListeners();
       }
@@ -13565,6 +13603,13 @@ TOTAL TEST :                     250 MRU
           cloudConnected = false;
           lastSyncMessage =
               'Mode hors-ligne — opérations ERP (411/401/580/421) sécurisées en local.';
+        }
+      }
+
+      if (allOk && isMarket) {
+        final mktOk = await pushMarketCloudState();
+        if (mktOk) {
+          syncedCount++;
         }
       }
 
