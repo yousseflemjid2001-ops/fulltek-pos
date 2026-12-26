@@ -396,6 +396,7 @@ class PosStore extends ChangeNotifier {
   int _marketCloudFailures = 0;
   int _lastMarketSyncLatencyMs = 0;
   bool _marketCloudDirty = false;
+  bool _marketCloudVerifiedOnce = false;
   bool _marketFetchInFlight = false;
   int _lastSeenMarketRev = -1;
   int _marketPollTick = 0;
@@ -529,9 +530,14 @@ class PosStore extends ChangeNotifier {
       final d = jsonDecode(res.body);
       if (d is! Map) return;
       final rev = (d['rev'] as num?)?.toInt() ?? 0;
-      if (!force && rev > 0 && rev == _lastSeenMarketRev && !_marketCloudDirty) {
+      if (!force &&
+          _marketCloudVerifiedOnce &&
+          rev > 0 &&
+          rev == _lastSeenMarketRev &&
+          !_marketCloudDirty) {
         return;
       }
+      _marketCloudVerifiedOnce = true;
       if (d['hasData'] == true && d['payload'] is Map) {
         final cloudMap = Map<String, dynamic>.from(d['payload'] as Map);
         final cloudTs = (cloudMap['updatedAtMs'] as num?)?.toInt() ?? 0;
@@ -11689,9 +11695,13 @@ class PosStore extends ChangeNotifier {
         primaryError = 'Erreur impression HTTP ${res.statusCode}';
       }
     } catch (_) {
-      printBridgeConnected = false;
-      notifyListeners();
-      primaryError = 'Print Bridge non joignable sur $base';
+      // Ne pas désactiver durablement le Bridge sur un simple timeout d'impression :
+      // relancer silencieusement un check santé après 1.5 s.
+      Future.delayed(
+        const Duration(milliseconds: 1500),
+        () => checkPrintBridgeStatus(),
+      );
+      primaryError = 'Print Bridge occupé ou lent sur $base';
     }
 
     // Automatic Failover to Backup Printer ("Imprimante de Secours") if configured

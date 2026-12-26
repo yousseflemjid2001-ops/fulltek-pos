@@ -21,8 +21,9 @@ Future<HttpBridgeResponse> httpBridgeRequest(
   // Timeout court obligatoire pour éviter de saturer le navigateur sur connexion mobile faible
   final isFastLocal = (url.contains('127.0.0.1') || url.contains('localhost')) &&
       !url.contains('/lan/proxy') &&
-      !url.contains('/scale/');
-  req.timeout = timeoutMs ?? (isFastLocal ? 2000 : 8000);
+      !url.contains('/scale/') &&
+      !url.contains('/print');
+  req.timeout = timeoutMs ?? (isFastLocal ? 2500 : 10000);
   headers?.forEach((k, v) => req.setRequestHeader(k, v));
   req.onLoadEnd.listen((_) {
     if (!completer.isCompleted) {
