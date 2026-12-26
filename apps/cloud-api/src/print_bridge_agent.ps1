@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.3-offline-lan-erp-hwid'
+$Version = '2.7.4-offline-lan-erp-hwid'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -637,41 +637,69 @@ public static class FtLanTcpForwarder {
       using (TcpClient local = new TcpClient("127.0.0.1", targetPort)) {
         incoming.NoDelay = true;
         local.NoDelay = true;
+        incoming.ReceiveTimeout = 8000;
+        incoming.SendTimeout = 8000;
+        local.ReceiveTimeout = 8000;
+        local.SendTimeout = 8000;
         NetworkStream sIn = incoming.GetStream();
         NetworkStream sLoc = local.GetStream();
-        byte[] firstBuf = new byte[16384];
-        int firstRead = sIn.Read(firstBuf, 0, firstBuf.Length);
-        if (firstRead > 0) {
-          string headText = Encoding.GetEncoding(28591).GetString(firstBuf, 0, firstRead);
-          int headerEnd = headText.IndexOf("\r\n\r\n");
-          if (headerEnd > 0) {
-            string headersPart = headText.Substring(0, headerEnd);
-            string fixedHeaders = Regex.Replace(
-              headersPart,
-              @"(?im)^Host:\s*[^\r\n]+",
-              "Host: 127.0.0.1:" + targetPort
-            );
-            fixedHeaders = Regex.Replace(
-              fixedHeaders,
-              @"(?im)^Connection:\s*[^\r\n]+\r?\n?",
-              ""
-            );
-            fixedHeaders = fixedHeaders.TrimEnd('\r', '\n') + "\r\nConnection: close";
-            byte[] fixedHeaderBytes = Encoding.GetEncoding(28591).GetBytes(fixedHeaders + "\r\n\r\n");
-            sLoc.Write(fixedHeaderBytes, 0, fixedHeaderBytes.Length);
-            int bodyOffset = headerEnd + 4;
-            if (firstRead > bodyOffset) {
-              sLoc.Write(firstBuf, bodyOffset, firstRead - bodyOffset);
-            }
-          } else {
-            sLoc.Write(firstBuf, 0, firstRead);
+
+        MemoryStream headMs = new MemoryStream();
+        byte[] tmp = new byte[8192];
+        int headerEnd = -1;
+        while (headMs.Length < 65536) {
+          int r = sIn.Read(tmp, 0, tmp.Length);
+          if (r <= 0) break;
+          headMs.Write(tmp, 0, r);
+          byte[] cur = headMs.ToArray();
+          string txt = Encoding.GetEncoding(28591).GetString(cur);
+          headerEnd = txt.IndexOf("\r\n\r\n");
+          if (headerEnd >= 0) break;
+        }
+
+        byte[] allInitial = headMs.ToArray();
+        if (allInitial.Length > 0 && headerEnd > 0) {
+          string headText = Encoding.GetEncoding(28591).GetString(allInitial, 0, headerEnd);
+          long contentLength = 0;
+          Match clMatch = Regex.Match(headText, @"(?im)^Content-Length:\s*(\d+)");
+          if (clMatch.Success) { long.TryParse(clMatch.Groups[1].Value, out contentLength); }
+
+          string fixedHeaders = Regex.Replace(
+            headText,
+            @"(?im)^Host:\s*[^\r\n]+",
+            "Host: 127.0.0.1:" + targetPort
+          );
+          fixedHeaders = Regex.Replace(
+            fixedHeaders,
+            @"(?im)^Connection:\s*[^\r\n]+\r?\n?",
+            ""
+          );
+          fixedHeaders = fixedHeaders.TrimEnd('\r', '\n') + "\r\nConnection: close";
+          byte[] fixedHeaderBytes = Encoding.GetEncoding(28591).GetBytes(fixedHeaders + "\r\n\r\n");
+          sLoc.Write(fixedHeaderBytes, 0, fixedHeaderBytes.Length);
+
+          int bodyOffset = headerEnd + 4;
+          int initialBodyLen = Math.Max(0, allInitial.Length - bodyOffset);
+          if (initialBodyLen > 0) {
+            sLoc.Write(allInitial, bodyOffset, initialBodyLen);
+          }
+
+          long remaining = contentLength - initialBodyLen;
+          while (remaining > 0) {
+            int toRead = (int)Math.Min(tmp.Length, remaining);
+            int r = sIn.Read(tmp, 0, toRead);
+            if (r <= 0) break;
+            sLoc.Write(tmp, 0, r);
+            remaining -= r;
           }
           sLoc.Flush();
-        }
-        ThreadPool.QueueUserWorkItem(_ => {
-          try { sIn.CopyTo(sLoc); } catch {}
           try { local.Client.Shutdown(SocketShutdown.Send); } catch {}
-        });
+        } else if (allInitial.Length > 0) {
+          sLoc.Write(allInitial, 0, allInitial.Length);
+          sLoc.Flush();
+          try { local.Client.Shutdown(SocketShutdown.Send); } catch {}
+        }
+
         try { sLoc.CopyTo(sIn); } catch {}
       }
     } catch {}

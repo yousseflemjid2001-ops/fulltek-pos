@@ -174,6 +174,17 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
     final voidsTotalMru =
         remakes.fold<double>(0.0, (s, r) => s + r.amountMru);
 
+    double orderTotalDiscount(PosOrder o) =>
+        o.discountAmount +
+        o.items.fold<double>(
+            0.0, (ls, l) => ls + (l.isComp ? 0.0 : l.lineDiscountMru));
+    final totalDiscountsMru = orders.fold<double>(
+      0.0,
+      (s, o) => s + orderTotalDiscount(o),
+    );
+    final discountedTicketsCount =
+        orders.where((o) => orderTotalDiscount(o) > 0.01).length;
+
     // Hourly revenue 08h -> 23h
     final hourly = <int, double>{for (var h = 8; h <= 23; h++) h: 0.0};
     for (final o in orders) {
@@ -634,6 +645,18 @@ class _OwnerDashboardViewState extends State<OwnerDashboardView> {
                     badge: 'Moyenne TTC',
                     icon: Icons.shopping_bag_rounded,
                     color: p.success,
+                    p: p,
+                  ),
+                  _modernKpiCard(
+                    title: 'Total Remises (${_periodLabel(_period)})',
+                    value: _fmtMru(totalDiscountsMru),
+                    subtitle:
+                        '$discountedTicketsCount ticket(s) avec remise · ${revenueTtc > 0 ? (totalDiscountsMru * 100 / (revenueTtc + totalDiscountsMru)).toStringAsFixed(1) : '0.0'}% du brut',
+                    badge: discountedTicketsCount > 0
+                        ? '$discountedTicketsCount remise(s)'
+                        : '0 remise',
+                    icon: Icons.local_offer_rounded,
+                    color: p.warning,
                     p: p,
                   ),
                   if (store.tenantModule.toLowerCase() == 'market') ...[

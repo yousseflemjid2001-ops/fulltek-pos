@@ -89,7 +89,6 @@ class ReceiptFormatter {
 
     final buf = StringBuffer();
     buf.writeln(_line('='));
-    buf.writeln(_center('FULL-TEK MARKET POS'));
     final cleanStore = storeName.trim();
     if (cleanStore.isNotEmpty) {
       buf.writeln(_center(cleanStore.toUpperCase()));
@@ -202,14 +201,9 @@ class ReceiptFormatter {
     if (order.isTraining) {
       buf.writeln('*** TICKET FORMATION - NON VALIDE ***');
     }
-    final isMarketTicket =
-        order.ticketNumber.toUpperCase().startsWith('MKT-') ||
-            Uri.base.host.toLowerCase().contains('market.');
-    buf.writeln(
-        _center(isMarketTicket ? 'FULL-TEK MARKET POS' : 'FULL-TEK RESTO POS'));
     final cleanStore = storeName.trim();
     if (cleanStore.isNotEmpty) {
-      buf.writeln(_center(cleanStore));
+      buf.writeln(_center(cleanStore.toUpperCase()));
     }
     final infoParts = <String>[
       if (address.trim().isNotEmpty) address.trim(),
@@ -538,7 +532,6 @@ class ReceiptFormatter {
     buf.writeln(_padRow('TOTAL A PAYER:', formatMru(order.netTotal)));
     buf.writeln(_line('='));
     buf.writeln(_center('DOCUMENT NON PAYE - MERCI'));
-    buf.writeln(_center('Propulse par Full-Tek POS (Mauritanie)'));
     buf.writeln(_line('='));
     return buf.toString();
   }

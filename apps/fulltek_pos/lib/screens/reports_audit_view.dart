@@ -466,7 +466,7 @@ class _ReportsAuditViewState extends State<ReportsAuditView> {
   </tbody>
 </table>
 ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: invNo, docType: 'FACTURE', storeName: store.tenantName, totalMru: grandTotal)}
-<p class="meta">Facture acquittée en caisse (sans double mouvement de stock) · Générée par ${isMarket ? 'Full-Tek Market POS' : 'Full-Tek Resto POS'}.</p>
+<p class="meta">Facture acquittée en caisse (sans double mouvement de stock).</p>
 ''';
 
     final printed = printReportA4Html('Facture $invNo', html);
@@ -1780,7 +1780,7 @@ ${DocumentBarcodeHelper.buildA4DocumentBarcodeStrip(docNumber: invNo, docType: '
   String _buildExportCsv(PosStore store, List<PosOrder> orders) {
     final buf = StringBuffer();
     buf.writeln(
-        'FULL-TEK RESTO · EXPORT RAPPORTS (${_fmtDate(_fromDate)} au ${_fmtDate(_toDate)})');
+        '${(store.tenantName.trim().isNotEmpty ? store.tenantName.trim() : 'ÉTABLISSEMENT').toUpperCase()} · EXPORT RAPPORTS (${_fmtDate(_fromDate)} au ${_fmtDate(_toDate)})');
     buf.writeln('Restaurant;${store.tenantName}');
     buf.writeln('');
 

@@ -108,7 +108,7 @@ bool _isNumericLikeCell(String v) {
 String _formatExcelReportTitle(String filename) {
   var base = filename.replaceAll(RegExp(r'\.[^.]+$'), '');
   base = base.replaceAll('_', ' ').replaceAll('-', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (base.isEmpty) return 'Rapport Full·Tek ERP';
+  if (base.isEmpty) return 'Rapport';
   return base[0].toUpperCase() + base.substring(1);
 }
 
@@ -147,7 +147,7 @@ String _buildStyledExcelHtml(String filename, String csvContent) {
   body.writeln(
       '<tr><td colspan="$maxCols" class="ft-banner">${esc.convert(title)}</td></tr>');
   body.writeln(
-      '<tr><td colspan="$maxCols" class="ft-sub">Full·Tek ERP · Export Excel Officiel · Généré le $stamp</td></tr>');
+      '<tr><td colspan="$maxCols" class="ft-sub">Export Excel · Généré le $stamp</td></tr>');
 
   bool expectHeader = true;
   int dataRowIdx = 0;

@@ -1269,6 +1269,33 @@ $termLinesWa
                               fontSize: 12,
                             ),
                           ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 6,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.22),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: Colors.amberAccent
+                                        .withValues(alpha: 0.55),
+                                  ),
+                                ),
+                                child: Text(
+                                  '🏷️ Total Remises : ${_fmt(totDiscountsMru)} MRU (${discountRows.length} ticket${discountRows.length > 1 ? 's' : ''})',
+                                  style: const TextStyle(
+                                    color: Color(0xFFFDE68A),
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),

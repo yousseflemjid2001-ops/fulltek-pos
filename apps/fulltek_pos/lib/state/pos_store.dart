@@ -132,6 +132,7 @@ class PosStore extends ChangeNotifier {
   Timer? _lanPollTimer;
   Timer? _livePushDebounceTimer;
   bool _lanSyncInFlight = false;
+  int _lanConsecutiveFailures = 0;
 
   // ── Single-Session Anti-Concurrent Login Lock (Multi-PC & Multi-Tab) ──
   String? _sessionDeviceIdCache;
@@ -17697,18 +17698,25 @@ TOTAL TEST :                     250 MRU
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         if (data['ok'] == true) {
+          _lanConsecutiveFailures = 0;
           _applyRemoteLanState(data);
           return true;
         }
       }
-      lanRelayConnected = false;
-      lanRelayLastError = 'Push LAN HTTP ${resp.statusCode}';
-      notifyListeners();
+      _lanConsecutiveFailures++;
+      if (_lanConsecutiveFailures >= 3) {
+        lanRelayConnected = false;
+        lanRelayLastError = 'Push LAN HTTP ${resp.statusCode}';
+        notifyListeners();
+      }
       return false;
     } catch (_) {
-      lanRelayConnected = false;
-      lanRelayLastError = 'Relais LAN hors ligne';
-      notifyListeners();
+      _lanConsecutiveFailures++;
+      if (_lanConsecutiveFailures >= 3) {
+        lanRelayConnected = false;
+        lanRelayLastError = 'Relais LAN hors ligne';
+        notifyListeners();
+      }
       return false;
     }
   }
@@ -17727,6 +17735,7 @@ TOTAL TEST :                     250 MRU
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         if (data['ok'] == true) {
+          _lanConsecutiveFailures = 0;
           if (data['unchanged'] == true) {
             final wasDisconnected = !lanRelayConnected;
             lanRelayConnected = true;
@@ -17739,14 +17748,16 @@ TOTAL TEST :                     250 MRU
           return true;
         }
       }
-      if (lanRelayConnected) {
+      _lanConsecutiveFailures++;
+      if (lanRelayConnected && _lanConsecutiveFailures >= 3) {
         lanRelayConnected = false;
         lanRelayLastError = 'Pull LAN HTTP ${resp.statusCode}';
         notifyListeners();
       }
       return false;
     } catch (_) {
-      if (lanRelayConnected) {
+      _lanConsecutiveFailures++;
+      if (lanRelayConnected && _lanConsecutiveFailures >= 3) {
         lanRelayConnected = false;
         lanRelayLastError = 'Relais LAN hors ligne';
         notifyListeners();
