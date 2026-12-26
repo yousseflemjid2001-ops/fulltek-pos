@@ -483,10 +483,11 @@ class PosStore extends ChangeNotifier {
             final rev = (respData['rev'] as num?)?.toInt();
             if (rev != null && rev > 0) _lastSeenMarketRev = rev;
             if (respData['payload'] is Map) {
-              market.mergeTransactionalLedgers(
+              final merged = market.mergeTransactionalLedgers(
                 Map<String, dynamic>.from(respData['payload'] as Map),
                 notify: true,
               );
+              if (merged) notifyListeners();
             }
           }
         } catch (_) {}
@@ -560,9 +561,9 @@ class PosStore extends ChangeNotifier {
                 market.receipts.any((r) => !cloudReceiptIds.contains(r.id)) ||
                 market.movements.any((m) => !cloudMoveIds.contains(m.id));
 
-        // 1. Toujours fusionner les ventes/mouvements/BR des autres caisses (C1 ↔ C2)
+        // 1. Toujours fusionner les ventes/mouvements/BR des autres caisses (C1 ↔ C2 ↔ C3)
         //    même en cas de décalage d'horloge Windows entre postes !
-        market.mergeTransactionalLedgers(cloudMap, notify: true);
+        final mergedNew = market.mergeTransactionalLedgers(cloudMap, notify: true);
         // 2. Si ce poste a des opérations locales non encore présentes sur le Cloud
         //    (ex: vente faite hors-ligne avant reconnexion Wi-Fi), on pousse au Cloud !
         if (localHasUnsynced ||
@@ -571,6 +572,12 @@ class PosStore extends ChangeNotifier {
           await pushMarketCloudState();
         } else {
           market.importSnapshot(cloudMap, notify: true);
+        }
+        // Toujours notifier PosStore pour rafraîchir immédiatement Trésorerie, Tableau de Bord & Aperçu Ventes !
+        if (mergedNew || force) {
+          notifyListeners();
+        } else {
+          notifyListeners();
         }
       } else if (market.hasLocalSavedData) {
         // First time syncing this Market tenant to Cloud: upload existing local articles/stock
