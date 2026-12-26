@@ -783,7 +783,7 @@ function handlePosSyncItem(database, tenantId, item, nowIso, insertAudit) {
   }
 
   if (entityType === 'order') {
-    const orderCode = externalId || `ORD-${Date.now()}`;
+    let orderCode = externalId || `ORD-${Date.now()}`;
     const rawStatus = String(pick(p, 'status') ?? 'PAID').trim().toUpperCase();
     const status =
       rawStatus === 'COMPLETED' ? 'PAID'
