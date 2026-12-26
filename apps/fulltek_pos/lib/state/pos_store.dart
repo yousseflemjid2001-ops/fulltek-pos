@@ -2674,8 +2674,11 @@ class PosStore extends ChangeNotifier {
       cloudConnected = true;
       accountLoggedIn = true;
       lastSyncMessage = '✅ Session Cloud renouvelée (90 jours) — synchronisation en cours...';
+      _saveToStorage();
       notifyListeners();
       await syncPendingToCloud();
+      await fetchMarketCloudState(force: true);
+      await fetchBackOfficeData();
       return null;
     } catch (_) {
       return 'Serveur Cloud injoignable.';
