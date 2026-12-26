@@ -1893,7 +1893,7 @@ function createApp(options = {}) {
         const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'api.full-tek.com';
         const psUrl = `${proto}://${hostHeader}/public/print-bridge/agent.ps1`;
         const jsUrl = `${proto}://${hostHeader}/public/print-bridge/server.js`;
-        const rawMod = String(urlObj.searchParams.get('module') || '').trim().toLowerCase();
+        const rawMod = String(url.searchParams.get('module') || '').trim().toLowerCase();
         const refHeader = String(req.headers.referer || '').toLowerCase();
         const appMod = rawMod === 'market' || (!rawMod && refHeader.includes('market.'))
           ? 'market'
@@ -2091,7 +2091,7 @@ function createApp(options = {}) {
       if (req.method === 'GET' && p === '/public/print-bridge/install.bat') {
         const proto = req.headers['x-forwarded-proto'] || 'https';
         const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'api.full-tek.com';
-        const rawMod = String(urlObj.searchParams.get('module') || '').trim().toLowerCase();
+        const rawMod = String(url.searchParams.get('module') || '').trim().toLowerCase();
         const refHeader = String(req.headers.referer || '').toLowerCase();
         const appMod = rawMod === 'market' || (!rawMod && refHeader.includes('market.'))
           ? 'market'
