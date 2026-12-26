@@ -1921,6 +1921,8 @@ class PosStore extends ChangeNotifier {
       }
 
       final orderItems = <OrderItem>[];
+      final ticketDiscount =
+          lines.fold<double>(0.0, (s, r) => s + r.lineDiscountMru);
       for (int i = 0; i < lines.length; i++) {
         final r = lines[i];
         final qtyLabel = r.qtySold % 1 == 0
@@ -1936,7 +1938,7 @@ class PosStore extends ChangeNotifier {
               nameFr: '$qtyLabel × ${r.articleName}',
               nameAr: r.articleName,
               nameEn: r.articleName,
-              priceMru: r.lineTotalTtcMru,
+              priceMru: r.lineTotalTtcMru + r.lineDiscountMru,
               kitchenStation: 'MARKET',
               available: true,
               icon: '🛒',
@@ -1960,6 +1962,7 @@ class PosStore extends ChangeNotifier {
           cashierName: termLabel,
           items: orderItems,
           payments: parsedPayments,
+          discountAmountFixedMru: ticketDiscount,
           status: 'paid',
           createdAt: first.soldAt,
           paidAt: first.soldAt,
@@ -12895,6 +12898,8 @@ TOTAL TEST :                     250 MRU
     required double amountMru,
     required String paymentMethodLabel,
     int quantity = 1,
+    double discountMru = 0.0,
+    double discountPercent = 0.0,
     List<({String label, double amountMru, String? reference})>? splitPayments,
   }) {
     final now = DateTime.now();
@@ -12927,7 +12932,10 @@ TOTAL TEST :                     250 MRU
 
     final pm = resolveMethod(cleanLabel);
 
-    final unitPrice = quantity > 0 ? (amountMru / quantity) : amountMru;
+    final cleanDiscountMru = isFree ? 0.0 : discountMru.clamp(0.0, 1e12);
+    final grossAmountMru = amountMru + cleanDiscountMru;
+    final unitPrice =
+        quantity > 0 ? (grossAmountMru / quantity) : grossAmountMru;
     final isMarketSale = serviceTag.toUpperCase().startsWith('MARKET');
     final catId = serviceTag == 'PARKING'
         ? 'cat-parking'
@@ -12991,6 +12999,8 @@ TOTAL TEST :                     250 MRU
       paidAt: now,
       items: [line],
       payments: payments,
+      discountPercent: isFree ? 0.0 : discountPercent,
+      discountAmountFixedMru: cleanDiscountMru,
       isTraining: trainingMode,
       orderComment: serviceTag == 'PARKING'
           ? 'Poste Parking'

@@ -2099,6 +2099,7 @@ class MarketStore extends ChangeNotifier {
               double lineTotalTtcMru,
             })>
         lines,
+    List<double>? lineDiscountsMru,
     bool recordSalesAnalytics = true,
   }) {
     final now = DateTime.now();
@@ -2251,6 +2252,9 @@ class MarketStore extends ChangeNotifier {
 
       // 4. Record line-level sales analytics (Top Ventes & Realized Margin)
       if (recordSalesAnalytics && line.lineTotalTtcMru > 0) {
+        final lDisc = (lineDiscountsMru != null && i < lineDiscountsMru.length)
+            ? lineDiscountsMru[i].clamp(0.0, 1e12)
+            : 0.0;
         saleRecords.insert(
           0,
           MarketSaleLineRecord(
@@ -2265,6 +2269,7 @@ class MarketStore extends ChangeNotifier {
             baseUnitsDeducted: line.baseUnitsQty,
             unitPriceTtcMru: line.unitPriceTtcMru,
             lineTotalTtcMru: line.lineTotalTtcMru,
+            lineDiscountMru: lDisc,
             lineCostMru: line.baseUnitsQty * costPerBase,
             paymentMethod: paymentMethod,
             soldAt: now,

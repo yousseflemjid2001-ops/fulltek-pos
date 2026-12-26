@@ -1991,6 +1991,7 @@ class _MarketPosViewState extends State<MarketPosView> {
           subAfterPromos > 0.001 ? (finalChargedMru / subAfterPromos) : 1.0;
       double runningAllocated = 0.0;
       final cartLen = _cart.length;
+      final transferLineDiscounts = <double>[];
       _mkt.deductStockForSaleLines(
         ticketNumber: ticketNo,
         paymentMethod: methodLabel,
@@ -2012,6 +2013,8 @@ class _MarketPosViewState extends State<MarketPosView> {
               ? (finalChargedMru - runningAllocated).clamp(0.0, 1e12)
               : (netAfterPromo * exactNetFactor);
           runningAllocated += finalLineTotal;
+          transferLineDiscounts
+              .add((l.lineTotalTtc - finalLineTotal).clamp(0.0, 1e12));
           final finalUnit = l.qty > 0 ? finalLineTotal / l.qty : 0.0;
           return (
             articleId: l.article.id,
@@ -2021,6 +2024,7 @@ class _MarketPosViewState extends State<MarketPosView> {
             lineTotalTtcMru: finalLineTotal,
           );
         }).toList(),
+        lineDiscountsMru: transferLineDiscounts,
       );
       final receiptText = ReceiptFormatter.formatMarketReceipt80mm(
         ticketNumber: ticketNo,
@@ -3922,38 +3926,43 @@ class _MarketPosViewState extends State<MarketPosView> {
         subAfterPromos > 0.001 ? (total / subAfterPromos) : 1.0;
     double runningAllocated = 0.0;
     final cartLen = _cart.length;
+    final saleLineDiscounts = <double>[];
+    final saleLinesPayload = _cart.asMap().entries.map((entry) {
+      final idx = entry.key;
+      final l = entry.value;
+      final promoHit = _mkt.bestPromoForLine(
+        article: l.article,
+        qty: l.qty,
+        unitPriceMru: l.effectiveUnitPriceMru,
+        isPackaging: l.packaging != null,
+        packMultiplier: l.packaging?.conversionFactor ?? 1.0,
+      );
+      final lineNetAfterPromo =
+          (l.lineTotalTtc - (promoHit?.discountMru ?? 0.0)).clamp(0.0, 1e12);
+      final finalLineTotal = (idx == cartLen - 1)
+          ? (total - runningAllocated).clamp(0.0, 1e12)
+          : (lineNetAfterPromo * exactNetFactor);
+      runningAllocated += finalLineTotal;
+      saleLineDiscounts.add((l.lineTotalTtc - finalLineTotal).clamp(0.0, 1e12));
+      final finalUnit = l.qty > 0 ? finalLineTotal / l.qty : 0.0;
+      return (
+        articleId: l.article.id,
+        qtySold: l.qty,
+        baseUnitsQty: l.baseUnitsToDeduct,
+        unitPriceTtcMru: finalUnit,
+        lineTotalTtcMru: finalLineTotal,
+      );
+    }).toList();
     _mkt.deductStockForSaleLines(
       ticketNumber: ticketNo,
       paymentMethod: paymentMethodLabel,
       staffName: widget.store.currentStaff?.name ?? 'Caisse',
-      lines: _cart.asMap().entries.map((entry) {
-        final idx = entry.key;
-        final l = entry.value;
-        final promoHit = _mkt.bestPromoForLine(
-          article: l.article,
-          qty: l.qty,
-          unitPriceMru: l.effectiveUnitPriceMru,
-          isPackaging: l.packaging != null,
-          packMultiplier: l.packaging?.conversionFactor ?? 1.0,
-        );
-        final lineNetAfterPromo =
-            (l.lineTotalTtc - (promoHit?.discountMru ?? 0.0)).clamp(0.0, 1e12);
-        final finalLineTotal = (idx == cartLen - 1)
-            ? (total - runningAllocated).clamp(0.0, 1e12)
-            : (lineNetAfterPromo * exactNetFactor);
-        runningAllocated += finalLineTotal;
-        final finalUnit = l.qty > 0 ? finalLineTotal / l.qty : 0.0;
-        return (
-          articleId: l.article.id,
-          qtySold: l.qty,
-          baseUnitsQty: l.baseUnitsToDeduct,
-          unitPriceTtcMru: finalUnit,
-          lineTotalTtcMru: finalLineTotal,
-        );
-      }).toList(),
+      lines: saleLinesPayload,
+      lineDiscountsMru: saleLineDiscounts,
     );
 
-    // 2. Record sale in PosStore so X/Z, Sales Journal, Accounting & Cloud Sync stay 100% unified
+    // 2. Record sale in PosStore so X/Z, Sales Journal, Financial Dashboard (Total Remises) & Cloud/LAN Sync stay 100% unified
+    final effectiveTotalDiscountMru = (_grossTtc - total).clamp(0.0, 1e12);
     final summaryLabel = _cart.map((l) {
       final b = l.displayBreakdown(forTicket: true);
       return '${b.qtyLabel} ${b.designation}';
@@ -3965,6 +3974,8 @@ class _MarketPosViewState extends State<MarketPosView> {
       amountMru: total,
       paymentMethodLabel: paymentMethodLabel,
       quantity: _cart.length,
+      discountMru: effectiveTotalDiscountMru,
+      discountPercent: _discountPercent,
       splitPayments: splitPayments,
     );
 

@@ -1511,6 +1511,7 @@ class MarketSaleLineRecord {
   final double baseUnitsDeducted;
   final double unitPriceTtcMru;
   final double lineTotalTtcMru;
+  final double lineDiscountMru;
   final double lineCostMru;
   final String paymentMethod;
   final DateTime soldAt;
@@ -1528,6 +1529,7 @@ class MarketSaleLineRecord {
     required this.baseUnitsDeducted,
     required this.unitPriceTtcMru,
     required this.lineTotalTtcMru,
+    this.lineDiscountMru = 0.0,
     required this.lineCostMru,
     required this.paymentMethod,
     required this.soldAt,
@@ -1548,6 +1550,7 @@ class MarketSaleLineRecord {
         'baseUnitsDeducted': baseUnitsDeducted,
         'unitPriceTtcMru': unitPriceTtcMru,
         'lineTotalTtcMru': lineTotalTtcMru,
+        'lineDiscountMru': lineDiscountMru,
         'lineCostMru': lineCostMru,
         'paymentMethod': paymentMethod,
         'soldAt': soldAt.toIso8601String(),
@@ -1567,6 +1570,7 @@ class MarketSaleLineRecord {
         baseUnitsDeducted: ((j['baseUnitsDeducted'] ?? 0) as num).toDouble(),
         unitPriceTtcMru: ((j['unitPriceTtcMru'] ?? 0) as num).toDouble(),
         lineTotalTtcMru: ((j['lineTotalTtcMru'] ?? 0) as num).toDouble(),
+        lineDiscountMru: ((j['lineDiscountMru'] ?? 0) as num).toDouble(),
         lineCostMru: ((j['lineCostMru'] ?? 0) as num).toDouble(),
         paymentMethod: '${j['paymentMethod'] ?? 'Espèces'}',
         soldAt: DateTime.tryParse('${j['soldAt'] ?? ''}') ?? DateTime.now(),
