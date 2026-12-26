@@ -953,7 +953,16 @@ function handlePosSyncItem(database, tenantId, item, nowIso, insertAudit) {
           }
         } catch (_) {}
 
-        if (incomingClientId && existingClientId && incomingClientId !== existingClientId) {
+        const existingTotal = Math.round(Number(existing.total_mru || 0));
+        const existingTs = Date.parse(String(existing.created_at || '')) || 0;
+        const incomingTs = Date.parse(String(orderCreatedAt || '')) || 0;
+        const isSameCheckoutEcho =
+          Math.abs(existingTotal - totalMru) <= 1 &&
+          existingTs > 0 &&
+          incomingTs > 0 &&
+          Math.abs(existingTs - incomingTs) <= 180000;
+
+        if (!isSameCheckoutEcho && incomingClientId && existingClientId && incomingClientId !== existingClientId) {
           // Distinct paid checkout that shared the same human ticket number: disambiguate order_code so zero revenue is ever lost!
           const suffix = incomingClientId.replace(/[^a-zA-Z0-9]/g, '').slice(-5) || String(Date.now()).slice(-4);
           orderCode = `${orderCode}#${suffix}`;

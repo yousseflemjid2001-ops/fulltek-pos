@@ -372,7 +372,12 @@ class _MarketFinancialDashboardViewState
           PosOrder? matchedOrd;
           for (final o in orders) {
             if (matchedOrderIds.contains(o.id)) continue;
-            if (o.ticketNumber.trim().toUpperCase() != tKey) continue;
+            final oBaseTicket =
+                o.ticketNumber.trim().split('#').first.toUpperCase();
+            if (oBaseTicket != tKey &&
+                o.ticketNumber.trim().toUpperCase() != tKey) {
+              continue;
+            }
             final oTime = o.paidAt ?? o.createdAt;
             if ((o.netTotal - ticketSum).abs() <= 1.5 &&
                 oTime.difference(batchSoldAt).inSeconds.abs() <= 180) {
@@ -443,9 +448,9 @@ class _MarketFinancialDashboardViewState
         // Also include any remaining non-Market / Back-Office completedOrders that had no saleRecords batch
         for (final o in orders) {
           if (matchedOrderIds.contains(o.id)) continue;
-          final tKey = o.ticketNumber.trim().toUpperCase();
-          final rawCode = o.ticketNumber.contains('-')
-              ? o.ticketNumber.split('-').first.trim().toUpperCase()
+          final tKey = o.ticketNumber.trim().split('#').first.toUpperCase();
+          final rawCode = tKey.contains('-')
+              ? tKey.split('-').first.trim().toUpperCase()
               : 'C1';
           final isBoCode =
               rawCode == 'FAC' || rawCode == 'BL' || rawCode == 'BO';

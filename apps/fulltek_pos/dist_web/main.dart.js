@@ -158102,59 +158102,60 @@ for(;;){if(!(j<m9.length)){b=l4
 break}c$2:{a1=m9[j]
 a2=a1.a
 if(o.l(0,a2))break c$2
-if(B.a.k(a1.b).toUpperCase()!==e)break c$2
-a3=a1.ax
-if(a3==null)a3=a1.at
-if(Math.abs(a1.gaA()-c)<=1.5&&Math.abs(B.n.bA(a3.b-a0+1000*(a3.a-a),1e6))<=180){o.M(0,a2)
+a3=B.a.k(a1.b)
+if(B.c.gK(a3.split("#")).toUpperCase()!==e&&a3.toUpperCase()!==e)break c$2
+a4=a1.ax
+if(a4==null)a4=a1.at
+if(Math.abs(a1.gaA()-c)<=1.5&&Math.abs(B.n.bA(a4.b-a0+1000*(a4.a-a),1e6))<=180){o.M(0,a2)
 b=a1
-break}}m9.length===g||(0,A.G)(m9);++j}a4=B.a.k(f.ga2p()).toUpperCase()
-a5=A.dz(e,"-",0)?B.a.k(B.c.gK(e.split("-"))).toUpperCase():l6
-if(a4.length!==0)a6=a4
-else a6=a5.length===0?l6:a5
-a7=a6==="FAC"||a6==="BL"||a6==="BO"||a6==="BACK-OFFICE"
-if(a7)p.M(0,e)
-a8=a7?l7:a6
-g=r.i(0,a8)
-r.A(0,a8,(g==null?0:g)+1)
-a9=s.ca(0,a8,new A.bL5(a7,a8))
-if(b!=null&&b.Q.length!==0)for(g=b.Q,a=g.length,a0="Caisse "+a8,a2=b.b,b0=b.cx,b1=b0==null,j=0;j<g.length;g.length===a||(0,A.G)(g),++j){b2=g[j]
+break}}m9.length===g||(0,A.G)(m9);++j}a5=B.a.k(f.ga2p()).toUpperCase()
+a6=A.dz(e,"-",0)?B.a.k(B.c.gK(e.split("-"))).toUpperCase():l6
+if(a5.length!==0)a7=a5
+else a7=a6.length===0?l6:a6
+a8=a7==="FAC"||a7==="BL"||a7==="BO"||a7==="BACK-OFFICE"
+if(a8)p.M(0,e)
+a9=a8?l7:a7
+g=r.i(0,a9)
+r.A(0,a9,(g==null?0:g)+1)
+b0=s.ca(0,a9,new A.bL5(a8,a9))
+if(b!=null&&b.Q.length!==0)for(g=b.Q,a=g.length,a0="Caisse "+a9,a2=b.b,a3=b.cx,b1=a3==null,j=0;j<g.length;g.length===a||(0,A.G)(g),++j){b2=g[j]
 b3=m7.Ul(b2.a)
 b4=b2.b
-m7.J9(a9,b3,b4)
-if(b3==="credit"&&b4>0){if(B.a.k(b1?"":b0).length!==0){b0.toString
-b5=B.a.k(b0)}else b5=l8
-q.push(new A.p2(b5,a2,a7?l9:a0,b4))}}else{b6=A.cXn(A.e(f.gty()),c)
-for(g=b6.length,a="Caisse "+a8,j=0;j<b6.length;b6.length===g||(0,A.G)(b6),++j){b2=b6[j]
+m7.J9(b0,b3,b4)
+if(b3==="credit"&&b4>0){if(B.a.k(b1?"":a3).length!==0){a3.toString
+b5=B.a.k(a3)}else b5=l8
+q.push(new A.p2(b5,a2,a8?l9:a0,b4))}}else{b6=A.cXn(A.e(f.gty()),c)
+for(g=b6.length,a="Caisse "+a9,j=0;j<b6.length;b6.length===g||(0,A.G)(b6),++j){b2=b6[j]
 b3=m7.Ul(b2.a)
 a0=b2.b
-m7.J9(a9,b3,a0)
+m7.J9(b0,b3,a0)
 if(b3==="credit"&&a0>0){a2=f.gty()
-b0=f.gpd()
-b1=a7?l9:a
-q.push(new A.p2(A.e(a2),b0,b1,a0))}}}}for(k=m9.length,l=l.h("aV<2>"),j=0;j<m9.length;m9.length===k||(0,A.G)(m9),++j){a1=m9[j]
+a3=f.gpd()
+b1=a8?l9:a
+q.push(new A.p2(A.e(a2),a3,b1,a0))}}}}for(k=m9.length,l=l.h("aV<2>"),j=0;j<m9.length;m9.length===k||(0,A.G)(m9),++j){a1=m9[j]
 if(o.l(0,a1.a))continue
 g=a1.b
-e=B.a.k(g).toUpperCase()
-b7=A.dz(g,"-",0)?B.a.k(B.c.gK(g.split("-"))).toUpperCase():l6
-a7=b7==="FAC"||b7==="BL"||b7==="BO"
+e=B.c.gK(B.a.k(g).split("#")).toUpperCase()
+b7=A.dz(e,"-",0)?B.a.k(B.c.gK(e.split("-"))).toUpperCase():l6
+a8=b7==="FAC"||b7==="BL"||b7==="BO"
 b8=new A.aV(m,l).ak(0,new A.bLb(e))
-if(!a7&&b8)continue
-if(a7)p.M(0,e)
-if(a7)a6=l7
-else a6=b7.length===0?l6:b7
-a=r.i(0,a6)
-r.A(0,a6,(a==null?0:a)+1)
-a9=s.ca(0,a6,new A.bLc(a7,a6))
+if(!a8&&b8)continue
+if(a8)p.M(0,e)
+if(a8)a7=l7
+else a7=b7.length===0?l6:b7
+a=r.i(0,a7)
+r.A(0,a7,(a==null?0:a)+1)
+b0=s.ca(0,a7,new A.bLc(a8,a7))
 a=a1.Q
 a0=a.length
-if(a0===0)a9.d=a9.d+a1.gaA()
-else for(a2="Caisse "+a6,b0=a1.cx,b1=b0==null,b9=0;b9<a.length;a.length===a0||(0,A.G)(a),++b9){b2=a[b9]
+if(a0===0)b0.d=b0.d+a1.gaA()
+else for(a2="Caisse "+a7,a3=a1.cx,b1=a3==null,b9=0;b9<a.length;a.length===a0||(0,A.G)(a),++b9){b2=a[b9]
 b3=m7.Ul(b2.a)
 b4=b2.b
-m7.J9(a9,b3,b4)
-if(b3==="credit"&&b4>0){if(B.a.k(b1?"":b0).length!==0){b0.toString
-b5=B.a.k(b0)}else b5=l8
-q.push(new A.p2(b5,g,a7?l9:a2,b4))}}}l=m5.cB
+m7.J9(b0,b3,b4)
+if(b3==="credit"&&b4>0){if(B.a.k(b1?"":a3).length!==0){a3.toString
+b5=B.a.k(a3)}else b5=l8
+q.push(new A.p2(b5,g,a8?l9:a2,b4))}}}l=m5.cB
 k=A.k(l).h("n<1>")
 c0=A.o(new A.n(l,new A.bLd(m7,p),k),k.h("v.E"))
 if(c0.length!==0){c1=s.ca(0,l7,new A.bLe())
@@ -158174,18 +158175,18 @@ q.push(new A.p2(k,c2.c,"Facturation B2B",c5))}}}l=s.$ti.h("cQ<1>")
 c6=A.o(new A.cQ(s,l),l.h("v.E"))
 B.c.b2(c6,new A.bLf())
 l=A.a([],t.cY)
-for(k=c6.length,j=0;j<c6.length;c6.length===k||(0,A.G)(c6),++j){a6=c6[j]
-g=s.i(0,a6).a
-a=r.i(0,a6)
+for(k=c6.length,j=0;j<c6.length;c6.length===k||(0,A.G)(c6),++j){a7=c6[j]
+g=s.i(0,a7).a
+a=r.i(0,a7)
 g=new A.kD(g,a==null?0:a)
-g.d=s.i(0,a6).d
-g.e=s.i(0,a6).e
-g.f=s.i(0,a6).f
-g.r=s.i(0,a6).r
-g.w=s.i(0,a6).w
-g.x=s.i(0,a6).x
+g.d=s.i(0,a7).d
+g.e=s.i(0,a7).e
+g.f=s.i(0,a7).f
+g.r=s.i(0,a7).r
+g.w=s.i(0,a7).w
+g.x=s.i(0,a7).x
 l.push(g)}m4.a=m4.b=m4.c=m4.d=m4.e=m4.f=0
-for(k=l.length,j=0,g=0,a=0,a0=0,a2=0,b0=0,b1=0;j<k;++j,b1=d3,b0=d2,a2=d1,a0=d0,a=c9,g=c8){c7=l[j]
+for(k=l.length,j=0,g=0,a=0,a0=0,a2=0,a3=0,b1=0;j<k;++j,b1=d3,a3=d2,a2=d1,a0=d0,a=c9,g=c8){c7=l[j]
 c8=g+c7.d
 m4.f=c8
 c9=a+c7.e
@@ -158194,10 +158195,10 @@ d0=a0+c7.f
 m4.d=d0
 d1=a2+c7.r
 m4.c=d1
-d2=b0+c7.w
+d2=a3+c7.w
 m4.b=d2
 d3=b1+c7.x
-m4.a=d3}d4=g+a+a0+a2+b0
+m4.a=d3}d4=g+a+a0+a2+a3
 d5=new A.a5(Date.now(),0,!1)
 d6=A.be(A.ax(d5),A.aE(d5),A.aN(d5),0,0,0)
 d7=A.a([],t.tE)
@@ -158216,17 +158217,17 @@ e2=a2?l4:e1.w
 if(e2==null)e2=30
 e3=A.be(A.ax(e0),A.aE(e0),A.aN(e0),0,0,0).aW(864e8*e2)
 e4=B.n.bA(a0-e3.b+1000*(a-e3.a),l5)
-if(e4>=0){b0=B.a.k(c2.d)
-d8.M(0,b0.toLowerCase())
-b0=b0.length!==0?b0:m0
+if(e4>=0){a3=B.a.k(c2.d)
+d8.M(0,a3.toLowerCase())
+a3=a3.length!==0?a3:m0
 b1=B.a.k(c2.e)
 if(b1.length!==0)a2=b1
 else{a2=a2?l4:e1.d
-if(a2==null)a2=""}d7.push(new A.n0(b0,a2,c2.c,B.a.N(B.n.n(A.aN(e3)),2,"0")+"/"+B.a.N(B.n.n(A.aE(e3)),2,"0")+"/"+A.ax(e3),e4,c5))}}for(k=m5.dy,g=k.length,j=0;j<k.length;k.length===g||(0,A.G)(k),++j){e5=k[j]
+if(a2==null)a2=""}d7.push(new A.n0(a3,a2,c2.c,B.a.N(B.n.n(A.aN(e3)),2,"0")+"/"+B.a.N(B.n.n(A.aE(e3)),2,"0")+"/"+A.ax(e3),e4,c5))}}for(k=m5.dy,g=k.length,j=0;j<k.length;k.length===g||(0,A.G)(k),++j){e5=k[j]
 a2=e5.y
 if(a2<=0.01)continue
-b0=e5.c
-if(d8.l(0,B.a.k(b0).toLowerCase()))continue
+a3=e5.c
+if(d8.l(0,B.a.k(a3).toLowerCase()))continue
 b1=e5.z
 e6=A.be(A.ax(b1),A.aE(b1),A.aN(b1),0,0,0)
 e2=e5.w
@@ -158234,7 +158235,7 @@ e3=e6.aW(864e8*(e2>0?e2:30))
 e4=B.n.bA(a0-e3.b+1000*(a-e3.a),l5)
 if(e4>=0){b1=e5.b
 b1=b1.length!==0?b1:"Compte 411"
-d7.push(new A.n0(b0,e5.d,b1,B.a.N(B.n.n(A.aN(e3)),2,"0")+"/"+B.a.N(B.n.n(A.aE(e3)),2,"0")+"/"+A.ax(e3),e4,a2))}}B.c.b2(d7,new A.bLh())
+d7.push(new A.n0(a3,e5.d,b1,B.a.N(B.n.n(A.aN(e3)),2,"0")+"/"+B.a.N(B.n.n(A.aE(e3)),2,"0")+"/"+A.ax(e3),e4,a2))}}B.c.b2(d7,new A.bLh())
 e7=B.c.a0(d7,0,new A.bKW())
 e8=A.a([],t.rx)
 m4.r=0
@@ -158260,9 +158261,9 @@ a=f4.e
 f3.M(0,g.toLowerCase()+"|"+B.b.af(a)+"|"+A.aN(f4.y))
 a0=f4.f
 a2=a0.length===0?m1:a0
-b0=f4.x
-b0=b0.length!==0?" \xb7 "+b0:""
-f1.push(new A.tA(g,a2,f4.r+b0,a))
+a3=f4.x
+a3=a3.length!==0?" \xb7 "+a3:""
+f1.push(new A.tA(g,a2,f4.r+a3,a))
 f2.$2(a0,a)}}for(k=A.ho(m5.hc,t.iN),g=k.length,j=0;j<g;++j){f5=k[j]
 if(f5.b==="karni"&&m7.oc(f5.f)){a=f5.d
 a0=a.i(0,"paid_mru")
@@ -158286,12 +158287,12 @@ m4.at+=g6
 a=B.a.k(g5.d)
 a0=a.length===0
 a2=a0?m2:a
-b0=g5.b
-f9.push(new A.o5(a2,b0,g6,c5))
+a3=g5.b
+f9.push(new A.o5(a2,a3,g6,c5))
 a2=g5.y
 if(a2>0){if(a0)a=m2
 a0=g5.z
-g0.push(new A.qE(a,a0.length===0?m1:a0,b0,a2))
+g0.push(new A.qE(a,a0.length===0?m1:a0,a3,a2))
 switch(m7.uf(a0)){case"bankily":g1+=a2
 break
 case"sedad":g2+=a2
@@ -158310,10 +158311,10 @@ m4.at+=h0
 a=B.a.k(g9.c)
 a0=a.length===0
 a2=a0?m3:a
-b0=g9.d
+a3=g9.d
 b1=g9.a
-b0=b0.length!==0?b1+" ("+b0+")":b1
-f9.push(new A.o5(a2,b0,h0,h0-h1))
+a3=a3.length!==0?b1+" ("+a3+")":b1
+f9.push(new A.o5(a2,a3,h0,h0-h1))
 if(h1>0){g0.push(new A.qE(a0?m3:a,g,b1,h1))
 switch(m7.uf(g)){case"bankily":g1+=h1
 break
@@ -158414,7 +158415,7 @@ g=m7.aQ(m4.a)
 a=q.length
 a0=m7.aQ(f8)
 a2=f1.length
-b0=m7.aQ(m4.at)
+a3=m7.aQ(m4.at)
 b1=f9.length
 b4=m7.aQ(h3)
 b5=g0.length
@@ -158424,7 +158425,7 @@ k9=m7.aQ(j2)
 l0=i2.length
 l1=k5>=0
 l2=l1?"+":""
-l3="\ud83d\udcca *BILAN FINANCIER \u2014 "+m6.toUpperCase()+"*\n\ud83d\udcc5 "+m8+" (Temps R\xe9el)\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n"+k6+"\n\u2705 *CA Total : "+k+" MRU*\n\ud83d\udcb3 Cr\xe9dits Clients (411) : "+g+" MRU ("+a+")\n\ud83d\udce5 Recouvrements Clients 411 : +"+a0+" MRU ("+a2+")\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\ud83d\udce6 Livraisons Fournisseurs re\xe7ues : "+b0+" MRU ("+b1+")\n\ud83d\udce4 R\xe8glements Fournisseurs (401) : -"+b4+" MRU ("+b5+")\n\ud83d\udce4 D\xe9penses : -"+k7+" MRU ("+k8+")\n\ud83d\udce4 Salaires & Avances : -"+k9+" MRU ("+l0+")\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\ud83d\udcb0 *TR\xc9SORERIE NETTE : "+l2+m7.aQ(k5)+" MRU*\n\u2022 Esp\xe8ces : "+m7.aQ(j9-j3)+" MRU\n\u2022 Bankily : "+m7.aQ(k0-j4)+" MRU\n\u2022 Sedad : "+m7.aQ(k1-j5)+" MRU\n\u2022 Masrivi : "+m7.aQ(k2-j6)+" MRU\n\u2022 Bimbank : "+m7.aQ(k3-j7)+" MRU"
+l3="\ud83d\udcca *BILAN FINANCIER \u2014 "+m6.toUpperCase()+"*\n\ud83d\udcc5 "+m8+" (Temps R\xe9el)\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n"+k6+"\n\u2705 *CA Total : "+k+" MRU*\n\ud83d\udcb3 Cr\xe9dits Clients (411) : "+g+" MRU ("+a+")\n\ud83d\udce5 Recouvrements Clients 411 : +"+a0+" MRU ("+a2+")\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\ud83d\udce6 Livraisons Fournisseurs re\xe7ues : "+a3+" MRU ("+b1+")\n\ud83d\udce4 R\xe8glements Fournisseurs (401) : -"+b4+" MRU ("+b5+")\n\ud83d\udce4 D\xe9penses : -"+k7+" MRU ("+k8+")\n\ud83d\udce4 Salaires & Avances : -"+k9+" MRU ("+l0+")\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\ud83d\udcb0 *TR\xc9SORERIE NETTE : "+l2+m7.aQ(k5)+" MRU*\n\u2022 Esp\xe8ces : "+m7.aQ(j9-j3)+" MRU\n\u2022 Bankily : "+m7.aQ(k0-j4)+" MRU\n\u2022 Sedad : "+m7.aQ(k1-j5)+" MRU\n\u2022 Masrivi : "+m7.aQ(k2-j6)+" MRU\n\u2022 Bimbank : "+m7.aQ(k3-j7)+" MRU"
 l2=A.m(14)
 m6=m7.a.c.d==="ar"
 m8=A.b(m6?"\ud83d\udcca \u0644\u0648\u062d\u0629 \u0627\u0644\u0642\u064a\u0627\u062f\u0629 \u0627\u0644\u0645\u0627\u0644\u064a\u0629 \u0648\u062e\u0632\u064a\u0646\u0629 \u0627\u0644\u0645\u062f\u064a\u0631 (\u0645\u0628\u0627\u0634\u0631)":"\ud83d\udcca Tableau de Bord Financier & Tr\xe9sorerie Patron (Temps R\xe9el)",l4,l4,l4,l4,l4,B.aYo,l4,l4,l4)
@@ -158436,7 +158437,7 @@ g=m7.yl(B.bAR,m7.a.c.d==="ar"?"\u0623\u0645\u0633":"Hier")
 a=m7.yl(B.bAS,m7.a.c.d==="ar"?"7 \u0623\u064a\u0627\u0645":"7 jours")
 a0=m7.yl(B.bAT,m7.a.c.d==="ar"?"\u0647\u0630\u0627 \u0627\u0644\u0634\u0647\u0631":"Ce mois")
 a2=m7.yl(B.bAU,m7.a.c.d==="ar"?"\u0633\u0646\u0648\u064a":"Annuel")
-b0=m7.yl(B.bAV,m7.a.c.d==="ar"?"\u0627\u0644\u0643\u0644":"Tout")
+a3=m7.yl(B.bAV,m7.a.c.d==="ar"?"\u0627\u0644\u0643\u0644":"Tout")
 b1=A.m(9)
 b4=m7.d===B.us
 b5=b4?B.bs:B.nf
@@ -158446,17 +158447,17 @@ if(m7.d===B.us)b4="\ud83d\udcc5 "+m7.abi(m7.e)
 else b4=m7.a.c.d==="ar"?"\ud83d\udcc5 \u064a\u0648\u0645 \u0645\u062d\u062f\u062f":"\ud83d\udcc5 Jour pr\xe9cis"
 b1=A.aW(!1,b1,!0,A.q(l4,A.b(b4,l4,l4,l4,l4,l4,A.j(l4,l4,m7.d===B.us?B.bQ:B.v,l4,l4,l4,l4,l4,l4,l4,l4,12,l4,l4,B.C,l4,l4,!0,l4,l4,l4,l4,l4,l4,l4,l4),l4,l4,l4),B.i,l4,l4,new A.r(b5,l4,k8,k7,l4,l4,B.k),l4,l4,l4,l4,B.lz,l4,l4,l4),l4,!0,l4,l4,l4,l4,l4,l4,l4,l4,l4,l4,m7.gaTI(),l4,l4,l4,l4,l4,l4,l4)
 b4=A.dU(l4,l4,B.cO,l4,l4,l4,l4,l4,l4,B.v,l4,l4,B.br,l4,l4,l4,l4,l4,l4,l4)
-m5=A.q(l4,A.u(A.a([m6,B.K,A.a7(B.H,A.a([m8,g,a,a0,a2,b0,b1,B.O,A.cd(B.xV,l4,A.b(m7.a.c.d==="ar"?"\u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u0635\u0646\u0627\u062f\u064a\u0642":"Sync Multi-Caisses",l4,l4,l4,l4,l4,B.aF,l4,l4,l4),new A.bL0(m7,m5),b4),A.cd(B.ro,l4,B.bpB,new A.bL1(m7,l,q,f1,f9,g0,i2,i1,j9,j3,k0,j4,k1,j5,k2,j6,k3,j7,k5),A.dU(l4,l4,B.iM,l4,l4,l4,l4,l4,l4,B.v,l4,l4,B.br,l4,l4,l4,l4,l4,l4,l4)),A.cd(B.d2,l4,B.bg0,new A.bL2(m4,m7,l,q,f1,f9,g0,i2,f0,f8,h2,h3,i0,i1,j1,j2,j3,j8,j9,k0,j4,k1,j5,k2,j6,k3,j7,k4,k5),A.dU(l4,l4,B.aB,l4,l4,l4,l4,l4,l4,B.v,l4,l4,B.br,l4,l4,l4,l4,l4,l4,l4)),A.cd(B.o0,l4,B.bkz,new A.bL3(l3),A.dU(l4,l4,B.aU,l4,l4,l4,l4,l4,l4,B.v,l4,l4,B.br,l4,l4,l4,l4,l4,l4,l4))],k),B.a1,8,8)],k),B.G,B.e,B.f,0,B.j),B.i,l4,l4,new A.r(l4,l4,l4,l2,l4,B.Ix,B.k),l4,l4,l4,l4,B.hZ,l4,l4,l4)
+m5=A.q(l4,A.u(A.a([m6,B.K,A.a7(B.H,A.a([m8,g,a,a0,a2,a3,b1,B.O,A.cd(B.xV,l4,A.b(m7.a.c.d==="ar"?"\u0645\u0632\u0627\u0645\u0646\u0629 \u0627\u0644\u0635\u0646\u0627\u062f\u064a\u0642":"Sync Multi-Caisses",l4,l4,l4,l4,l4,B.aF,l4,l4,l4),new A.bL0(m7,m5),b4),A.cd(B.ro,l4,B.bpB,new A.bL1(m7,l,q,f1,f9,g0,i2,i1,j9,j3,k0,j4,k1,j5,k2,j6,k3,j7,k5),A.dU(l4,l4,B.iM,l4,l4,l4,l4,l4,l4,B.v,l4,l4,B.br,l4,l4,l4,l4,l4,l4,l4)),A.cd(B.d2,l4,B.bg0,new A.bL2(m4,m7,l,q,f1,f9,g0,i2,f0,f8,h2,h3,i0,i1,j1,j2,j3,j8,j9,k0,j4,k1,j5,k2,j6,k3,j7,k4,k5),A.dU(l4,l4,B.aB,l4,l4,l4,l4,l4,l4,B.v,l4,l4,B.br,l4,l4,l4,l4,l4,l4,l4)),A.cd(B.o0,l4,B.bkz,new A.bL3(l3),A.dU(l4,l4,B.aU,l4,l4,l4,l4,l4,l4,B.v,l4,l4,B.br,l4,l4,l4,l4,l4,l4,l4))],k),B.a1,8,8)],k),B.G,B.e,B.f,0,B.j),B.i,l4,l4,new A.r(l4,l4,l4,l2,l4,B.Ix,B.k),l4,l4,l4,l4,B.hZ,l4,l4,l4)
 m6=l1?B.aE4:B.aEq
 m8=A.m(12)
 g=A.b("Ventes Encaiss\xe9es ("+m7.aQ(d4)+") + Recouvrements 411 ("+m7.aQ(f8)+") \u2212 Sorties ("+m7.aQ(j8)+")  \xb7  Cr\xe9dits Clients accord\xe9s hors caisse : "+m7.aQ(m4.a)+" MRU",l4,l4,l4,l4,l4,A.j(l4,l4,B.v.p(0.9),l4,l4,l4,l4,l4,l4,l4,l4,12,l4,l4,l4,l4,l4,!0,l4,l4,l4,l4,l4,l4,l4,l4),l4,l4,l4)
 a=B.W.p(0.22)
 a0=A.m(8)
 a2=A.M(B.Ob.p(0.55),1)
-b0=m7.aQ(m4.r)
+a3=m7.aQ(m4.r)
 b1=e8.length
 b4=b1>1?"s":""
-a0=A.l(A.u(A.a([B.b6X,B.aG,g,B.T,A.a7(B.H,A.a([A.q(l4,A.b("\ud83c\udff7\ufe0f Total Remises : "+b0+" MRU ("+b1+" ticket"+b4+")",l4,l4,l4,l4,l4,B.aYy,l4,l4,l4),B.i,l4,l4,new A.r(a,l4,a2,a0,l4,l4,B.k),l4,l4,l4,l4,B.dA,l4,l4,l4)],k),B.I,6,10)],k),B.G,B.e,B.f,0,B.j),1)
+a0=A.l(A.u(A.a([B.b6X,B.aG,g,B.T,A.a7(B.H,A.a([A.q(l4,A.b("\ud83c\udff7\ufe0f Total Remises : "+a3+" MRU ("+b1+" ticket"+b4+")",l4,l4,l4,l4,l4,B.aYy,l4,l4,l4),B.i,l4,l4,new A.r(a,l4,a2,a0,l4,l4,B.k),l4,l4,l4,l4,B.dA,l4,l4,l4)],k),B.I,6,10)],k),B.G,B.e,B.f,0,B.j),1)
 g=l1?"+":""
 m6=A.q(l4,A.p(A.a([a0,B.ak,A.b(g+m7.aQ(k5)+" MRU",l4,l4,l4,l4,l4,B.b2o,l4,l4,l4)],k),B.h,B.e,B.f,0,l4),B.i,l4,l4,new A.r(l4,l4,l4,m8,l4,new A.cm(B.bJ,B.cl,B.aC,m6,l4,l4),B.k),l4,l4,l4,l4,B.hZ,l4,l4,l4)
 m8=this.c
