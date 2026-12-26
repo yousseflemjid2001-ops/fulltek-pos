@@ -444,7 +444,7 @@ class PosStore extends ChangeNotifier {
 
   Future<bool> pushMarketCloudState() async {
     final jwt = cloudJwtToken;
-    if (jwt == null || jwt.isEmpty || accountOffline) return false;
+    if (jwt == null || jwt.isEmpty) return false;
     if (tenantCode.trim().isNotEmpty) {
       market.bindTenant(tenantCode);
     }
@@ -476,6 +476,10 @@ class PosStore extends ChangeNotifier {
       _lastMarketSyncLatencyMs = sw.elapsedMilliseconds;
       final ok = res.statusCode >= 200 && res.statusCode < 300;
       if (ok) {
+        if (accountOffline || !cloudConnected) {
+          accountOffline = false;
+          cloudConnected = true;
+        }
         _marketCloudFailures = 0;
         _marketCloudDirty = false;
         try {
@@ -514,7 +518,7 @@ class PosStore extends ChangeNotifier {
 
   Future<void> fetchMarketCloudState({bool force = false}) async {
     final jwt = cloudJwtToken;
-    if (jwt == null || jwt.isEmpty || accountOffline) return;
+    if (jwt == null || jwt.isEmpty) return;
     if (_marketFetchInFlight || _marketCloudSyncInFlight) return;
     _marketFetchInFlight = true;
     if (tenantCode.trim().isNotEmpty) {
@@ -527,6 +531,10 @@ class PosStore extends ChangeNotifier {
         headers: {'Authorization': 'Bearer $jwt'},
       );
       if (res.statusCode < 200 || res.statusCode >= 300) return;
+      if (accountOffline || !cloudConnected) {
+        accountOffline = false;
+        cloudConnected = true;
+      }
       final d = jsonDecode(res.body);
       if (d is! Map) return;
       final rev = (d['rev'] as num?)?.toInt() ?? 0;
@@ -10295,31 +10303,28 @@ class PosStore extends ChangeNotifier {
     _cloudAutoSyncTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       if (cloudJwtToken == null ||
           cloudJwtToken!.isEmpty ||
-          accountOffline ||
           isSyncing) {
         return;
       }
-      if (pendingSyncCount > 0 || !cloudConnected) {
+      if (pendingSyncCount > 0 || !cloudConnected || accountOffline) {
         syncPendingToCloud();
       }
     });
     // Real-time Cloud Multi-Device Sync (Tables, Open Orders & KDS) every 3s when online
-    // + Full·Tek Market Multi-Terminal Live Sync (C1 ↔ C2 ↔ C3) every 6s (with offline auto-retry)
+    // + Full·Tek Market Multi-Terminal Live Sync (C1 ↔ C2 ↔ C3) every 6s (with automatic online recovery)
     // + ERP Treasury/Wallets/411/401/421/Back-Office Live Sync every 15s across all PCs
     _cloudLivePollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      if (cloudJwtToken == null || cloudJwtToken!.isEmpty) {
         return;
       }
-      pullCloudLiveState();
+      if (!accountOffline) {
+        pullCloudLiveState();
+      }
       _marketPollTick++;
       if (_marketPollTick % 2 == 0 &&
           (tenantModule == 'market' ||
               Uri.base.host.toLowerCase().contains('market.'))) {
-        if (_marketCloudDirty) {
-          pushMarketCloudState();
-        } else {
-          fetchMarketCloudState();
-        }
+        fetchMarketCloudState();
       }
       if (_marketPollTick % 5 == 0) {
         if (_erpFinancialDirty) {
@@ -10664,6 +10669,10 @@ class PosStore extends ChangeNotifier {
         },
       );
       if (res.statusCode < 200 || res.statusCode >= 300) return;
+      if (accountOffline || !cloudConnected) {
+        accountOffline = false;
+        cloudConnected = true;
+      }
       final data = jsonDecode(res.body);
       if (data is! Map) return;
       _applyErpFinancialStateMap(data);

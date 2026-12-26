@@ -1985,14 +1985,18 @@ class _MarketPosViewState extends State<MarketPosView> {
       String methodLabel,
       double finalChargedMru,
     ) {
-      final ratio = _netTotal > 0 ? (finalChargedMru / _netTotal) : 1.0;
-      final discountFactor =
-          _discountPercent > 0 ? (1.0 - _discountPercent / 100.0) : 1.0;
+      final subAfterPromos = _afterPromoTtc;
+      final exactNetFactor =
+          subAfterPromos > 0.001 ? (finalChargedMru / subAfterPromos) : 1.0;
+      double runningAllocated = 0.0;
+      final cartLen = _cart.length;
       _mkt.deductStockForSaleLines(
         ticketNumber: ticketNo,
         paymentMethod: methodLabel,
         staffName: store.currentStaff?.name ?? 'Caisse',
-        lines: _cart.map((l) {
+        lines: _cart.asMap().entries.map((entry) {
+          final idx = entry.key;
+          final l = entry.value;
           final promoHit = _mkt.bestPromoForLine(
             article: l.article,
             qty: l.qty,
@@ -2003,7 +2007,10 @@ class _MarketPosViewState extends State<MarketPosView> {
           final netAfterPromo =
               (l.lineTotalTtc - (promoHit?.discountMru ?? 0.0))
                   .clamp(0.0, 1e12);
-          final finalLineTotal = netAfterPromo * discountFactor * ratio;
+          final finalLineTotal = (idx == cartLen - 1)
+              ? (finalChargedMru - runningAllocated).clamp(0.0, 1e12)
+              : (netAfterPromo * exactNetFactor);
+          runningAllocated += finalLineTotal;
           final finalUnit = l.qty > 0 ? finalLineTotal / l.qty : 0.0;
           return (
             articleId: l.article.id,
@@ -2029,7 +2036,7 @@ class _MarketPosViewState extends State<MarketPosView> {
           return (
             qtyLabel: b.qtyLabel,
             designation: b.designation,
-            totalMru: l.lineTotalTtc * discountFactor * ratio,
+            totalMru: l.lineTotalTtc * exactNetFactor,
           );
         }).toList(),
         totalHt: finalChargedMru,
@@ -3908,14 +3915,19 @@ class _MarketPosViewState extends State<MarketPosView> {
             : total);
     final changeDue = (tendered - total).clamp(0.0, 1e12);
 
-    // 1. M1 + M2 + M4: Deduct base-unit stock in FEFO order, log Stock Card movement & record line-level sales/margin analytics (net of auto-promos & ticket discount)
-    final discountFactor =
-        _discountPercent > 0 ? (1.0 - _discountPercent / 100.0) : 1.0;
+    // 1. M1 + M2 + M4: Deduct base-unit stock in FEFO order, log Stock Card movement & record line-level sales/margin analytics (exact pro-rata of final rounded net total so all PCs match to the exact MRU!)
+    final subAfterPromos = _afterPromoTtc;
+    final exactNetFactor =
+        subAfterPromos > 0.001 ? (total / subAfterPromos) : 1.0;
+    double runningAllocated = 0.0;
+    final cartLen = _cart.length;
     _mkt.deductStockForSaleLines(
       ticketNumber: ticketNo,
       paymentMethod: paymentMethodLabel,
       staffName: widget.store.currentStaff?.name ?? 'Caisse',
-      lines: _cart.map((l) {
+      lines: _cart.asMap().entries.map((entry) {
+        final idx = entry.key;
+        final l = entry.value;
         final promoHit = _mkt.bestPromoForLine(
           article: l.article,
           qty: l.qty,
@@ -3925,7 +3937,10 @@ class _MarketPosViewState extends State<MarketPosView> {
         );
         final lineNetAfterPromo =
             (l.lineTotalTtc - (promoHit?.discountMru ?? 0.0)).clamp(0.0, 1e12);
-        final finalLineTotal = lineNetAfterPromo * discountFactor;
+        final finalLineTotal = (idx == cartLen - 1)
+            ? (total - runningAllocated).clamp(0.0, 1e12)
+            : (lineNetAfterPromo * exactNetFactor);
+        runningAllocated += finalLineTotal;
         final finalUnit = l.qty > 0 ? finalLineTotal / l.qty : 0.0;
         return (
           articleId: l.article.id,
