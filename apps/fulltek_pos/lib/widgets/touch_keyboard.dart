@@ -302,24 +302,20 @@ class _TouchKeyboardHostState extends State<TouchKeyboardHost> {
         animation: _kb,
         builder: (context, _) {
           final show = _kb.visible;
-          final align = switch (_kb.dock) {
-            TouchKeyboardDock.left => Alignment.bottomLeft,
-            TouchKeyboardDock.center => Alignment.bottomCenter,
-            TouchKeyboardDock.right => Alignment.bottomRight,
-          };
           return Stack(
             children: [
               Positioned.fill(child: widget.child),
               if (show)
-                Positioned(
-                  left: 10,
-                  right: 10,
-                  bottom: 8,
-                  child: Align(
-                    alignment: align,
-                    child: _DockedTouchKeyboardPanel(
-                      key: _keyboardPanelKey,
-                      kb: _kb,
+                Positioned.fill(
+                  child: Container(
+                    color: Colors.black.withValues(alpha: 0.36),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 16),
+                    child: Center(
+                      child: _DockedTouchKeyboardPanel(
+                        key: _keyboardPanelKey,
+                        kb: _kb,
+                      ),
                     ),
                   ),
                 ),
@@ -365,47 +361,46 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
     final isObscure = editable?.widget.obscureText == true;
     final preview = isObscure ? ('•' * rawVal.length) : rawVal;
 
-    // On wide screens keep keyboard compact (~60% left side) so the right-side Cart & Checkout remain fully visible!
     final double panelMaxW = kb.mode == TouchKeyboardMode.numeric
-        ? 360.0
-        : (screenW >= 1100 ? 700.0 : (screenW * 0.68).clamp(340.0, 700.0));
+        ? 480.0
+        : (screenW >= 1040 ? 960.0 : (screenW * 0.94).clamp(360.0, 960.0));
 
     return TextFieldTapRegion(
       child: Material(
         key: const Key('global_touch_keyboard'),
-        elevation: 18,
-        borderRadius: BorderRadius.circular(16),
+        elevation: 24,
+        borderRadius: BorderRadius.circular(18),
         color: p.surface,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: panelMaxW),
           child: Container(
             decoration: BoxDecoration(
               color: p.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: p.primary, width: 2),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: p.primary, width: 2.5),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
+                  color: Colors.black.withValues(alpha: 0.48),
+                  blurRadius: 28,
+                  offset: const Offset(0, 10),
                 ),
               ],
             ),
-            padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Top control bar: mode switchers (FR / عربي / 123) + live preview + Dock L/C/R + Close
+                // 1. Barre supérieure : sélecteurs FR / عربي / 123 + Effacer tout + ESC (Fermer)
                 Row(
                   children: [
                     _modePill(
                       key: const Key('touch_kb_mode_fr'),
-                      label: 'FR',
+                      label: 'FR AZERTY',
                       active: kb.mode == TouchKeyboardMode.azerty,
                       onTap: () => kb.setMode(TouchKeyboardMode.azerty),
                       p: p,
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 6),
                     _modePill(
                       key: const Key('touch_kb_mode_ar'),
                       label: 'عربي',
@@ -413,7 +408,7 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
                       onTap: () => kb.setMode(TouchKeyboardMode.arabic),
                       p: p,
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 6),
                     _modePill(
                       key: const Key('touch_kb_mode_num'),
                       label: '123',
@@ -421,73 +416,103 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
                       onTap: () => kb.setMode(TouchKeyboardMode.numeric),
                       p: p,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
+                    const Spacer(),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: kb.clearAll,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
+                            horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
-                          color: p.surfaceAlt,
+                          color: p.warning.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: p.border),
+                          border: Border.all(
+                              color: p.warning.withValues(alpha: 0.45)),
                         ),
                         child: Text(
-                          preview.isEmpty ? 'Clavier tactile...' : preview,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          'Eff',
                           style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: preview.isEmpty
-                                ? p.textMuted
-                                : p.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w900,
+                            color: p.warning,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    // Quick position switcher (Left / Center / Right)
-                    _dockIconBtn(
-                      icon: Icons.align_horizontal_left_rounded,
-                      active: kb.dock == TouchKeyboardDock.left,
-                      onTap: () => kb.setDock(TouchKeyboardDock.left),
-                      p: p,
-                    ),
-                    const SizedBox(width: 2),
-                    _dockIconBtn(
-                      icon: Icons.align_horizontal_center_rounded,
-                      active: kb.dock == TouchKeyboardDock.center,
-                      onTap: () => kb.setDock(TouchKeyboardDock.center),
-                      p: p,
-                    ),
-                    const SizedBox(width: 2),
-                    _dockIconBtn(
-                      icon: Icons.align_horizontal_right_rounded,
-                      active: kb.dock == TouchKeyboardDock.right,
-                      onTap: () => kb.setDock(TouchKeyboardDock.right),
-                      p: p,
-                    ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     InkWell(
                       key: const Key('touch_kb_close_btn'),
                       borderRadius: BorderRadius.circular(8),
                       onTap: kb.hide,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 6),
+                            horizontal: 14, vertical: 8),
                         decoration: BoxDecoration(
-                          color: p.danger.withValues(alpha: 0.14),
+                          color: p.danger.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                              color: p.danger.withValues(alpha: 0.4)),
+                              color: p.danger.withValues(alpha: 0.45)),
                         ),
-                        child: Icon(Icons.keyboard_hide_rounded,
-                            size: 17, color: p.danger),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.close_rounded,
+                                size: 17, color: p.danger),
+                            const SizedBox(width: 4),
+                            Text(
+                              'ESC',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                                color: p.danger,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 10),
+                // 2. Grand champ d'aperçu en direct (style caisse pro : texte bien visible avant validation)
+                Container(
+                  width: double.infinity,
+                  constraints: const BoxConstraints(minHeight: 54),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.primary, width: 2),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  alignment: kb.mode == TouchKeyboardMode.arabic
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Text(
+                    preview.isEmpty ? 'Tapez votre saisie ici...' : '$preview|',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection: kb.mode == TouchKeyboardMode.arabic
+                        ? TextDirection.rtl
+                        : TextDirection.ltr,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.3,
+                      color: preview.isEmpty
+                          ? const Color(0xFF94A3B8)
+                          : const Color(0xFF0F172A),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 if (kb.mode == TouchKeyboardMode.numeric)
                   _buildNumericPad(p)
                 else
@@ -572,7 +597,7 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
                     key: Key('touch_kb_num_$k'),
                     label: k,
                     p: p,
-                    height: 44,
+                    height: 58,
                     bg: isClear
                         ? p.danger.withValues(alpha: 0.16)
                         : (isBack
@@ -600,9 +625,9 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
         SizedBox(
           width: double.infinity,
           child: _keyBtn(
-            label: '✓ Valider',
+            label: '✓ Valider / Entrée',
             p: p,
-            height: 40,
+            height: 54,
             bg: p.primary,
             fg: p.onPrimary,
             onTap: kb.submitAndClose,
@@ -629,31 +654,31 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
               final shown = (isAzerty && kb.isUppercase) ? k.toUpperCase() : k;
               return Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.all(2),
+                  padding: const EdgeInsets.all(3),
                   child: _keyBtn(
                     key: Key('touch_kb_key_$k'),
                     label: shown,
                     p: p,
-                    height: 39,
+                    height: 54,
                     onTap: () => kb.insertText(k),
                   ),
                 ),
               );
             }).toList(),
           ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 6),
         Row(
           children: [
             if (isAzerty)
               Expanded(
                 flex: 2,
                 child: Padding(
-                  padding: const EdgeInsets.all(2),
+                  padding: const EdgeInsets.all(3),
                   child: _keyBtn(
                     key: const Key('touch_kb_shift_btn'),
                     label: shiftLabel,
                     p: p,
-                    height: 40,
+                    height: 54,
                     bg: kb.isUppercase ? p.primary : p.surfaceAlt,
                     fg: kb.isUppercase ? p.onPrimary : p.textPrimary,
                     onTap: kb.toggleShift,
@@ -663,12 +688,12 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
             Expanded(
               flex: 5,
               child: Padding(
-                padding: const EdgeInsets.all(2),
+                padding: const EdgeInsets.all(3),
                 child: _keyBtn(
                   key: const Key('touch_kb_space_btn'),
                   label: kb.mode == TouchKeyboardMode.arabic ? 'مسافة' : 'Espace',
                   p: p,
-                  height: 40,
+                  height: 54,
                   onTap: () => kb.insertText(' '),
                 ),
               ),
@@ -676,12 +701,12 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
             Expanded(
               flex: 2,
               child: Padding(
-                padding: const EdgeInsets.all(2),
+                padding: const EdgeInsets.all(3),
                 child: _keyBtn(
                   key: const Key('touch_kb_backspace_btn'),
                   label: '⌫ Effacer',
                   p: p,
-                  height: 40,
+                  height: 54,
                   bg: p.warning.withValues(alpha: 0.16),
                   fg: p.warning,
                   onTap: kb.backspace,
@@ -691,12 +716,12 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
             Expanded(
               flex: 2,
               child: Padding(
-                padding: const EdgeInsets.all(2),
+                padding: const EdgeInsets.all(3),
                 child: _keyBtn(
                   key: const Key('touch_kb_ok_btn'),
-                  label: '✓ OK',
+                  label: '✓ Valider',
                   p: p,
-                  height: 40,
+                  height: 54,
                   bg: p.primary,
                   fg: p.onPrimary,
                   onTap: kb.submitAndClose,
@@ -714,30 +739,39 @@ class _DockedTouchKeyboardPanel extends StatelessWidget {
     required String label,
     required PosPalette p,
     required VoidCallback onTap,
-    double height = 39,
+    double height = 54,
     Color? bg,
     Color? fg,
   }) {
     return Material(
       color: bg ?? p.surfaceAlt,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
+      elevation: 2,
       child: InkWell(
         key: key,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         onTap: onTap,
         child: Container(
           height: height,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: p.border),
+            borderRadius: BorderRadius.circular(10),
+            border: Border(
+              top: BorderSide(color: p.border),
+              left: BorderSide(color: p.border),
+              right: BorderSide(color: p.border),
+              bottom: BorderSide(
+                color: p.border.withValues(alpha: 0.9),
+                width: 3,
+              ),
+            ),
           ),
           child: Text(
             label,
             maxLines: 1,
             style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
               color: fg ?? p.textPrimary,
             ),
           ),
