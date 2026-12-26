@@ -7,7 +7,7 @@
 //   never hang on dead WAN TCP sockets when LAN switch/router has no Internet
 // - Uses Cache-First (Stale-While-Revalidate) for heavy WASM/fonts/shaders for instant boot
 
-const CACHE_NAME = 'fulltek-pos-offline-v180';
+const CACHE_NAME = 'fulltek-pos-offline-v181';
 
 const PRECACHE_URLS = [
   '/',

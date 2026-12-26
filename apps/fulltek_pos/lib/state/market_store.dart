@@ -170,6 +170,20 @@ class MarketStore extends ChangeNotifier {
     return terminals.where((t) => t.active).toList();
   }
 
+  late final String localTerminalDeviceId = _initLocalTerminalDeviceId();
+
+  static String _initLocalTerminalDeviceId() {
+    try {
+      final saved = localStorageRead('fulltek_mkt_term_device_v1');
+      if (saved != null && saved.trim().isNotEmpty) return saved.trim();
+      final gen = 'MKTDEV-${DateTime.now().microsecondsSinceEpoch}';
+      localStorageWrite('fulltek_mkt_term_device_v1', gen);
+      return gen;
+    } catch (_) {
+      return 'MKTDEV-LOCAL';
+    }
+  }
+
   String? selectActiveTerminal(
     String terminalId, {
     bool markConfirmed = true,
@@ -182,30 +196,31 @@ class MarketStore extends ChangeNotifier {
       return '🔴 Le poste ${terminals[idx].code} est désactivé. Réactivez-le dans la gestion des postes.';
     }
     final cleanStaff = (staffName ?? '').trim();
+    final isSameLocalTerm = terminalId == _activeTerminalId;
     if (!forceTakeover &&
-        cleanStaff.isNotEmpty &&
-        terminals[idx].isOccupiedByOther(cleanStaff)) {
-      return '🔒 Le terminal ${terminals[idx].code} est déjà ouvert par « ${terminals[idx].activeStaffName} ». Choisissez un autre poste ou demandez au Gérant de le libérer.';
+        terminals[idx].isOccupiedByOther(
+          cleanStaff,
+          currentDeviceId: localTerminalDeviceId,
+          isCurrentLocalTerminal: isSameLocalTerm,
+        )) {
+      return '🔒 Le terminal ${terminals[idx].code} est déjà ouvert par « ${terminals[idx].activeStaffName} » sur un autre poste.';
     }
-    // Libérer l'ancien terminal occupé par le même caissier
-    if (cleanStaff.isNotEmpty) {
-      for (int i = 0; i < terminals.length; i++) {
-        if (i != idx &&
-            terminals[i].activeStaffName.trim().toLowerCase() ==
-                cleanStaff.toLowerCase()) {
-          terminals[i] = terminals[i].copyWith(clearOccupied: true);
-        }
+    // Libérer uniquement l'ancien terminal qui était occupé par CE MÊME PC physique
+    for (int i = 0; i < terminals.length; i++) {
+      if (i != idx &&
+          terminals[i].activeDeviceId.isNotEmpty &&
+          terminals[i].activeDeviceId == localTerminalDeviceId) {
+        terminals[i] = terminals[i].copyWith(clearOccupied: true);
       }
-      terminals[idx] = terminals[idx].copyWith(
-        activeStaffName: cleanStaff,
-        occupiedAt: DateTime.now(),
-        lastHeartbeatAt: DateTime.now(),
-      );
-    } else {
-      terminals[idx] = terminals[idx].copyWith(
-        lastHeartbeatAt: DateTime.now(),
-      );
     }
+    terminals[idx] = terminals[idx].copyWith(
+      activeStaffName: cleanStaff.isNotEmpty
+          ? cleanStaff
+          : terminals[idx].activeStaffName,
+      activeDeviceId: localTerminalDeviceId,
+      occupiedAt: DateTime.now(),
+      lastHeartbeatAt: DateTime.now(),
+    );
     _activeTerminalId = terminalId;
     if (markConfirmed) hasConfirmedTerminalThisSession = true;
     try {

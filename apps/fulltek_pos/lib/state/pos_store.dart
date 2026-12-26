@@ -1725,20 +1725,12 @@ class PosStore extends ChangeNotifier {
       if (map['silentDirectPrintEnabled'] is bool) {
         silentDirectPrintEnabled = map['silentDirectPrintEnabled'] as bool;
       }
-      if (map['lanRelayUrl'] is String &&
-          (map['lanRelayUrl'] as String).trim().isNotEmpty) {
-        lanRelayUrl = (map['lanRelayUrl'] as String).trim();
-      }
       if (map['lanDeviceId'] is String &&
           (map['lanDeviceId'] as String).trim().isNotEmpty) {
         lanDeviceId = (map['lanDeviceId'] as String).trim();
       }
-      if (map['lanRelayEnabled'] is bool) {
-        lanRelayEnabled = map['lanRelayEnabled'] as bool;
-        if (lanRelayEnabled) {
-          _startLanRelayPolling();
-        }
-      }
+      // Ne JAMAIS laisser un ancien snapshot écraser la configuration Relais LAN dédiée de ce poste !
+      _restoreLanRelayConfigDedicated();
       if (map['erpFinancialDirty'] is bool) {
         _erpFinancialDirty = map['erpFinancialDirty'] as bool;
       }
@@ -16716,6 +16708,7 @@ TOTAL TEST :                     250 MRU
   void _startLanRelayPolling() {
     _lanPollTimer?.cancel();
     if (!lanRelayEnabled || _cleanLanRelayBase.isEmpty) return;
+    Future.microtask(pullLanRelayState);
     _lanPollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (lanRelayEnabled) {
         pullLanRelayState();

@@ -1072,8 +1072,11 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
                   const SizedBox(height: 4),
                   ...filteredTerms.map((t) {
                     final isSelected = t.id == currentId;
-                    final occupiedByOther =
-                        t.isOccupiedByOther(currentStaffName);
+                    final occupiedByOther = t.isOccupiedByOther(
+                      currentStaffName,
+                      currentDeviceId: mkt.localTerminalDeviceId,
+                      isCurrentLocalTerminal: isSelected,
+                    );
                     final rColor = roleColor(t.role);
                     return Container(
                       margin: const EdgeInsets.only(bottom: 8),
@@ -1108,7 +1111,43 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
                                   staffName: currentStaffName,
                                 );
                                 if (err != null) {
+                                  // Sélectionner visuellement ce poste pour permettre "Reprendre ce poste" en 1 clic
                                   setDlg(() => lockErr = err);
+                                  showDialog<bool>(
+                                    context: ctx,
+                                    builder: (dCtx) => AlertDialog(
+                                      title: Text('Reprendre ${t.code} ?'),
+                                      content: Text(
+                                        '$err\n\nVoulez-vous forcer l\'ouverture de ${t.code} sur cet ordinateur ?',
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(dCtx, false),
+                                          child: const Text('Annuler'),
+                                        ),
+                                        FilledButton.icon(
+                                          onPressed: () =>
+                                              Navigator.pop(dCtx, true),
+                                          icon: const Icon(
+                                              Icons.lock_open_rounded,
+                                              size: 16),
+                                          label: Text('Ouvrir ${t.code} ici'),
+                                        ),
+                                      ],
+                                    ),
+                                  ).then((take) {
+                                    if (take == true) {
+                                      mkt.selectActiveTerminal(
+                                        t.id,
+                                        markConfirmed: true,
+                                        staffName: currentStaffName,
+                                        forceTakeover: true,
+                                      );
+                                      chosenTerminal = mkt.activeTerminal;
+                                      if (ctx.mounted) Navigator.of(ctx).pop();
+                                    }
+                                  });
                                   return;
                                 }
                                 store.logAuditEvent(
@@ -1378,12 +1417,45 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
 
                   if (lockErr != null) ...[
                     const SizedBox(height: 6),
-                    Text(
-                      lockErr!,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFFDC2626),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDC2626).withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: const Color(0xFFDC2626)
+                                .withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              lockErr!,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFDC2626),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: () {
+                              mkt.selectActiveTerminal(
+                                mkt.activeTerminal.id,
+                                markConfirmed: true,
+                                staffName: currentStaffName,
+                                forceTakeover: true,
+                              );
+                              chosenTerminal = mkt.activeTerminal;
+                              Navigator.of(ctx).pop();
+                            },
+                            icon: const Icon(Icons.lock_open_rounded, size: 15),
+                            label: const Text('Reprendre ce poste',
+                                style: TextStyle(fontSize: 11.5)),
+                          ),
+                        ],
                       ),
                     ),
                   ],

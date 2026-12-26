@@ -1586,6 +1586,7 @@ class MarketTerminal {
   final bool active;
   final int nextTicketSeq;
   final String activeStaffName; // Compte actuellement connecté sur ce poste
+  final String activeDeviceId; // Appareil physique propriétaire de cette caisse
   final DateTime? occupiedAt;
 
   /// Type / Rôle du poste réseau :
@@ -1619,6 +1620,7 @@ class MarketTerminal {
     this.active = true,
     this.nextTicketSeq = 1001,
     this.activeStaffName = '',
+    this.activeDeviceId = '',
     this.occupiedAt,
     this.role = 'POS',
     this.autoStartView = 'pos',
@@ -1701,15 +1703,32 @@ class MarketTerminal {
         _ => 'pos',
       };
 
-  bool isOccupiedByOther(String currentStaffName) {
+  bool isOccupiedByOther(
+    String currentStaffName, {
+    String? currentDeviceId,
+    bool isCurrentLocalTerminal = false,
+  }) {
     // Les bornes publiques et afficheurs de prix ne bloquent pas par nom d'utilisateur
     if (role == 'SELF_CHECKOUT' || role == 'PRICE_CHECKER') return false;
+    // Un poste déjà assigné à CET ordinateur/navigateur ne se bloque jamais lui-même après F5 / Ctrl+Shift+R !
+    if (isCurrentLocalTerminal) return false;
+    final cleanDev = (currentDeviceId ?? '').trim();
+    if (cleanDev.isNotEmpty &&
+        activeDeviceId.trim().isNotEmpty &&
+        activeDeviceId.trim() == cleanDev) {
+      return false;
+    }
     final occ = activeStaffName.trim();
     if (occ.isEmpty) return false;
+    // Si aucune empreinte d'appareil n'était enregistrée (ancien verrou) et même utilisateur -> libre
     final cur = currentStaffName.trim();
-    if (occ.toLowerCase() == cur.toLowerCase()) return false;
-    if (occupiedAt != null &&
-        DateTime.now().difference(occupiedAt!).inHours >= 12) {
+    if (activeDeviceId.trim().isEmpty &&
+        cur.isNotEmpty &&
+        occ.toLowerCase() == cur.toLowerCase()) {
+      return false;
+    }
+    final ref = lastHeartbeatAt ?? occupiedAt;
+    if (ref != null && DateTime.now().difference(ref).inMinutes >= 20) {
       return false;
     }
     return true;
@@ -1722,6 +1741,7 @@ class MarketTerminal {
     bool? active,
     int? nextTicketSeq,
     String? activeStaffName,
+    String? activeDeviceId,
     DateTime? occupiedAt,
     bool clearOccupied = false,
     String? role,
@@ -1741,6 +1761,8 @@ class MarketTerminal {
         nextTicketSeq: nextTicketSeq ?? this.nextTicketSeq,
         activeStaffName:
             clearOccupied ? '' : (activeStaffName ?? this.activeStaffName),
+        activeDeviceId:
+            clearOccupied ? '' : (activeDeviceId ?? this.activeDeviceId),
         occupiedAt: clearOccupied ? null : (occupiedAt ?? this.occupiedAt),
         role: role ?? this.role,
         autoStartView: autoStartView ?? this.autoStartView,
@@ -1760,6 +1782,7 @@ class MarketTerminal {
         'active': active,
         'nextTicketSeq': nextTicketSeq,
         'activeStaffName': activeStaffName,
+        'activeDeviceId': activeDeviceId,
         'occupiedAt': occupiedAt?.toIso8601String(),
         'role': role,
         'autoStartView': autoStartView,
@@ -1780,6 +1803,7 @@ class MarketTerminal {
       active: j['active'] != false,
       nextTicketSeq: ((j['nextTicketSeq'] ?? 1001) as num).toInt(),
       activeStaffName: '${j['activeStaffName'] ?? ''}',
+      activeDeviceId: '${j['activeDeviceId'] ?? ''}',
       occupiedAt: j['occupiedAt'] != null
           ? DateTime.tryParse('${j['occupiedAt']}')
           : null,
