@@ -118,7 +118,7 @@ class PosStore extends ChangeNotifier {
   String? printBridgeVersion;
 
   // LAN Relay (Multi-Caisses / Tablettes / KDS sans Internet sur le Wi-Fi local)
-  bool lanRelayEnabled = false;
+  bool lanRelayEnabled = true;
   String lanRelayUrl = 'http://127.0.0.1:19100';
   bool lanRelayConnected = false;
   List<String> lanRelayHostIps = [];
@@ -757,6 +757,7 @@ class PosStore extends ChangeNotifier {
       _restoreFromStorage();
       _restoreOfflineCatalogCache();
       _restorePrinterConfigDedicated();
+      _restoreLanRelayConfigDedicated();
       _restoreThirdPartySettlements();
       _restoreKarniCustomers();
       _restoreRestoSuppliers();
@@ -16740,6 +16741,34 @@ TOTAL TEST :                     250 MRU
     return clean;
   }
 
+  void _saveLanRelayConfigDedicated() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+          'fulltek_lan_relay_enabled_v2', lanRelayEnabled ? '1' : '0');
+      final clean = normalizeLanRelayUrl(lanRelayUrl);
+      if (clean.isNotEmpty) {
+        localStorageWrite('fulltek_lan_relay_url_v2', clean);
+      }
+    } catch (_) {}
+  }
+
+  void _restoreLanRelayConfigDedicated() {
+    try {
+      final savedEnabled = localStorageRead('fulltek_lan_relay_enabled_v2');
+      // Activé par défaut en permanence (ne se désactive que si l'utilisateur le coupe explicitement)
+      lanRelayEnabled = savedEnabled == '0' ? false : true;
+      final savedUrl = localStorageRead('fulltek_lan_relay_url_v2');
+      if (savedUrl != null && savedUrl.trim().isNotEmpty) {
+        final clean = normalizeLanRelayUrl(savedUrl);
+        if (clean.isNotEmpty) lanRelayUrl = clean;
+      }
+      if (lanRelayEnabled) {
+        _startLanRelayPolling();
+      }
+    } catch (_) {}
+  }
+
   /// Active/désactive et configure l'URL du Relais LAN (PC Caisse Maître : `http://127.0.0.1:19100`,
   /// Tablettes / Caisses secondaires / KDS : `http://192.168.x.x:19100`).
   Future<bool> configureLanRelay({
@@ -16759,6 +16788,7 @@ TOTAL TEST :                     250 MRU
       _stopLanRelayPolling();
       lanRelayConnected = false;
     }
+    _saveLanRelayConfigDedicated();
     _saveToStorage();
     notifyListeners();
     if (lanRelayEnabled) {
