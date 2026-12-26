@@ -1357,8 +1357,8 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                             controller: _lanUrlCtrl,
                             decoration: const InputDecoration(
                               labelText:
-                                  'Adresse du Relais LAN (PC Caisse Maître)',
-                              hintText: 'http://192.168.1.50:19100',
+                                  'Adresse du Relais LAN (Saisie manuelle · verrouillée sur ce PC)',
+                              hintText: 'Ex: 192.168.1.120 (ou 127.0.0.1 sur PC Maître)',
                               isDense: true,
                               prefixIcon: Icon(Icons.lan_rounded, size: 18),
                             ),
@@ -1379,7 +1379,7 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                                     setState(() => _checkingLan = false);
                                     _toast(
                                       ok
-                                          ? '✅ Relais LAN connecté (${store.lanRelayUrl})'
+                                          ? '✅ Relais LAN verrouillé sur ce PC (${store.lanRelayUrl})'
                                           : '❌ ${store.lanRelayLastError ?? 'Impossible de joindre le Relais LAN'}',
                                       isError: !ok,
                                     );
@@ -1415,6 +1415,49 @@ class _PrintersSettingsViewState extends State<PrintersSettingsView> {
                         ),
                       ],
                     ),
+                    Builder(builder: (_) {
+                      final activeCode = store.market.activeTerminal?.code
+                              .trim()
+                              .toUpperCase() ??
+                          '';
+                      final isSecondaryTerminal =
+                          isMarketMod && activeCode.isNotEmpty && activeCode != 'C1';
+                      final isLoopback = store.lanRelayUrl.contains('127.0.0.1') ||
+                          store.lanRelayUrl.toLowerCase().contains('localhost');
+                      if (!isSecondaryTerminal || !isLoopback) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.orange.shade700.withValues(alpha: 0.65),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded,
+                                  color: Colors.orange.shade800, size: 19),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '⚠️ Poste secondaire ($activeCode) sur 127.0.0.1 (isolé sur lui-même) : saisissez manuellement l\'adresse IP du PC Maître C1 (ex: 192.168.1.120) dans le champ ci-dessus puis cliquez sur « Tester & Connecter ».',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
                     if (store.printBridgeConnected &&
                         !(store.printBridgeVersion ?? '').startsWith('2.7')) ...[
                       const SizedBox(height: 8),

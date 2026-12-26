@@ -1737,8 +1737,12 @@ class PosStore extends ChangeNotifier {
           (map['lanDeviceId'] as String).trim().isNotEmpty) {
         lanDeviceId = (map['lanDeviceId'] as String).trim();
       }
-      // Ne JAMAIS laisser un ancien snapshot écraser la configuration Relais LAN dédiée de ce poste !
-      _restoreLanRelayConfigDedicated();
+      // Ne JAMAIS laisser un ancien snapshot écraser la configuration Relais LAN dédiée de ce poste,
+      // tout en migrant une IP manuelle déjà saisie (ex: 192.168.1.120) si la clé v2 n'existe pas encore.
+      _restoreLanRelayConfigDedicated(
+        fallbackSnapshotUrl:
+            map['lanRelayUrl'] is String ? map['lanRelayUrl'] as String : null,
+      );
       if (map['erpFinancialDirty'] is bool) {
         _erpFinancialDirty = map['erpFinancialDirty'] as bool;
       }
@@ -16755,7 +16759,7 @@ TOTAL TEST :                     250 MRU
     } catch (_) {}
   }
 
-  void _restoreLanRelayConfigDedicated() {
+  void _restoreLanRelayConfigDedicated({String? fallbackSnapshotUrl}) {
     try {
       final savedEnabled = localStorageRead('fulltek_lan_relay_enabled_v2');
       // Activé par défaut en permanence (ne se désactive que si l'utilisateur le coupe explicitement)
@@ -16764,6 +16768,15 @@ TOTAL TEST :                     250 MRU
       if (savedUrl != null && savedUrl.trim().isNotEmpty) {
         final clean = normalizeLanRelayUrl(savedUrl);
         if (clean.isNotEmpty) lanRelayUrl = clean;
+      } else if (fallbackSnapshotUrl != null &&
+          fallbackSnapshotUrl.trim().isNotEmpty) {
+        final clean = normalizeLanRelayUrl(fallbackSnapshotUrl);
+        if (clean.isNotEmpty) {
+          lanRelayUrl = clean;
+          if (!clean.contains('127.0.0.1') && !clean.contains('localhost')) {
+            localStorageWrite('fulltek_lan_relay_url_v2', clean);
+          }
+        }
       }
       if (lanRelayEnabled) {
         _startLanRelayPolling();

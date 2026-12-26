@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/fulltek_themes.dart';
 
 enum TouchKeyboardMode { azerty, arabic, numeric }
@@ -73,13 +74,26 @@ class TouchKeyboardController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void openForCurrentFocus({TouchKeyboardMode? forcedMode}) {
-    final editable = _findFocusedEditable();
-    if (editable != null) {
-      _activeEditable = editable;
+  void openForEditable(
+    EditableTextState editable, {
+    TouchKeyboardMode? forcedMode,
+  }) {
+    if (!editable.mounted || editable.widget.readOnly) return;
+    final changedTarget = _activeEditable != editable;
+    _activeEditable = editable;
+    if (changedTarget || !_visible || forcedMode != null) {
       _mode = forcedMode ?? _detectModeFor(editable);
-      _visible = true;
-      notifyListeners();
+      _shift = false;
+      _capsLock = false;
+    }
+    _visible = true;
+    notifyListeners();
+  }
+
+  void openForCurrentFocus({TouchKeyboardMode? forcedMode}) {
+    final editable = findFocusedEditable();
+    if (editable != null) {
+      openForEditable(editable, forcedMode: forcedMode);
     }
   }
 
@@ -89,8 +103,12 @@ class TouchKeyboardController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void handleFocusChange() {
-    final editable = _findFocusedEditable();
+  /// Updates the tracked editable on focus change.
+  /// CRITICAL POS UX: Never auto-pop the keyboard on programmatic `.requestFocus()`
+  /// or `autofocus: true` (e.g. background USB barcode scanner focus after startup,
+  /// adding an article, or completing a payment). Only open when [openedByUserTap] is true!
+  void handleFocusChange({bool openedByUserTap = false}) {
+    final editable = findFocusedEditable();
     if (editable == null) {
       if (_visible || _activeEditable != null) {
         _visible = false;
@@ -101,13 +119,17 @@ class TouchKeyboardController extends ChangeNotifier {
     }
     final changedTarget = _activeEditable != editable;
     _activeEditable = editable;
-    if (autoOpenEnabled) {
+    if (autoOpenEnabled && openedByUserTap && !editable.widget.readOnly) {
       if (changedTarget || !_visible) {
         _mode = _detectModeFor(editable);
         _shift = false;
         _capsLock = false;
         _visible = true;
       }
+      notifyListeners();
+    } else if (changedTarget && _visible) {
+      // Focus moved programmatically away from the field being edited -> close keyboard cleanly
+      _visible = false;
       notifyListeners();
     }
   }
@@ -126,7 +148,7 @@ class TouchKeyboardController extends ChangeNotifier {
     return TouchKeyboardMode.azerty;
   }
 
-  EditableTextState? _findFocusedEditable() {
+  EditableTextState? findFocusedEditable() {
     final node = FocusManager.instance.primaryFocus;
     if (node == null || node is FocusScopeNode) return null;
     final ctx = node.context;
@@ -245,23 +267,53 @@ class TouchKeyboardHost extends StatefulWidget {
 class _TouchKeyboardHostState extends State<TouchKeyboardHost> {
   final _kb = TouchKeyboardController.instance;
   final GlobalKey _keyboardPanelKey = GlobalKey();
+  Offset? _pointerDownPos;
+  bool _wasDrag = false;
+  Offset? _lastTapGlobalPos;
+  DateTime? _lastTapAt;
 
   @override
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_onFocus);
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     FocusManager.instance.removeListener(_onFocus);
     super.dispose();
+  }
+
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        _kb.visible &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      _lastTapAt = null;
+      _kb.hide();
+      return true;
+    }
+    return false;
   }
 
   void _onFocus() {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _kb.handleFocusChange();
+      if (!mounted) return;
+      final editable = _kb.findFocusedEditable();
+      final now = DateTime.now();
+      final recentTap = !_wasDrag &&
+          _lastTapGlobalPos != null &&
+          _lastTapAt != null &&
+          now.difference(_lastTapAt!).inMilliseconds <= 1200;
+      final tappedInside = recentTap &&
+          editable != null &&
+          _isPointInsideTextField(editable.context, _lastTapGlobalPos!);
+      if (tappedInside) {
+        _lastTapAt = null;
+      }
+      _kb.handleFocusChange(openedByUserTap: tappedInside);
     });
   }
 
@@ -271,26 +323,93 @@ class _TouchKeyboardHostState extends State<TouchKeyboardHost> {
     if (ro is! RenderBox || !ro.hasSize || !ro.attached) return false;
     final topLeft = ro.localToGlobal(Offset.zero);
     final rect = topLeft & ro.size;
-    // Small 10px tolerance around input field borders
     return rect.inflate(10).contains(globalPos);
+  }
+
+  /// Checks whether [globalPos] landed inside the clickable input area of [editableCtx]
+  /// (including its [InputDecorator] vertical height and leading prefixIcon, while excluding
+  /// trailing suffixIcon action buttons).
+  bool _isPointInsideTextField(BuildContext? editableCtx, Offset globalPos) {
+    if (editableCtx == null || !editableCtx.mounted) return false;
+    final ro = editableCtx.findRenderObject();
+    if (ro is! RenderBox || !ro.hasSize || !ro.attached) return false;
+    final editRect = ro.localToGlobal(Offset.zero) & ro.size;
+
+    Rect? decRect;
+    editableCtx.visitAncestorElements((el) {
+      if (el.widget is InputDecorator) {
+        final decRo = el.findRenderObject();
+        if (decRo is RenderBox && decRo.hasSize && decRo.attached) {
+          decRect = decRo.localToGlobal(Offset.zero) & decRo.size;
+        }
+        return false;
+      }
+      return true;
+    });
+
+    final isRtl = Directionality.maybeOf(editableCtx) == TextDirection.rtl;
+    final leftPad = isRtl ? 10.0 : 48.0;
+    final rightPad = isRtl ? 48.0 : 10.0;
+    final top = decRect != null ? decRect!.top : editRect.top - 16.0;
+    final bottom = decRect != null ? decRect!.bottom : editRect.bottom + 16.0;
+    final hitRect = Rect.fromLTRB(
+      editRect.left - leftPad,
+      top - 4.0,
+      editRect.right + rightPad,
+      bottom + 4.0,
+    );
+    return hitRect.contains(globalPos);
   }
 
   void _handleGlobalPointerDown(PointerDownEvent event) {
     final pos = event.position;
+    _pointerDownPos = pos;
+    _wasDrag = false;
     if (_kb.visible) {
       // Keep keyboard open when tapping inside the keyboard itself or the active text field
-      if (_isPointInsideContext(_keyboardPanelKey.currentContext, pos)) return;
-      if (_isPointInsideContext(_kb.activeEditable?.context, pos)) return;
-      // Tapped anywhere else -> hide keyboard & unfocus seamlessly (iOS/Android UX)
-      FocusManager.instance.primaryFocus?.unfocus();
+      if (_isPointInsideContext(_keyboardPanelKey.currentContext, pos)) {
+        _lastTapAt = null;
+        return;
+      }
+      if (_isPointInsideTextField(_kb.activeEditable?.context, pos)) return;
+      // Tapped outside -> hide keyboard cleanly. Keep autofocus scanner field focused for USB barcode readers!
+      _lastTapAt = null;
+      if (_kb.activeEditable?.widget.autofocus != true) {
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
       _kb.hide();
       return;
     }
-    // If keyboard was dismissed while a TextField still holds focus, tapping it re-opens keyboard
-    if (_kb.autoOpenEnabled &&
-        _isPointInsideContext(_kb.activeEditable?.context, pos)) {
-      _kb.openForCurrentFocus();
+    _lastTapGlobalPos = pos;
+    _lastTapAt = DateTime.now();
+  }
+
+  void _handleGlobalPointerMove(PointerMoveEvent event) {
+    final down = _pointerDownPos;
+    if (down != null && (event.position - down).distance > 24.0) {
+      _wasDrag = true;
     }
+  }
+
+  void _handleGlobalPointerUp(PointerUpEvent event) {
+    if (_wasDrag) return;
+    final upPos = event.position;
+    if (_kb.visible) return;
+    _lastTapGlobalPos = upPos;
+    _lastTapAt = DateTime.now();
+    // If user explicitly tapped a TextField that ALREADY held focus (e.g. Market scanner bar),
+    // FocusManager won't fire _onFocus(), so open the keyboard right here on tap release!
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _kb.visible || !_kb.autoOpenEnabled) return;
+      if (_lastTapAt == null) return;
+      final editable = _kb.findFocusedEditable();
+      if (editable != null &&
+          !editable.widget.readOnly &&
+          _isPointInsideTextField(editable.context, upPos)) {
+        _lastTapAt = null;
+        _kb.openForEditable(editable);
+      }
+    });
   }
 
   @override
@@ -298,6 +417,8 @@ class _TouchKeyboardHostState extends State<TouchKeyboardHost> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: _handleGlobalPointerDown,
+      onPointerMove: _handleGlobalPointerMove,
+      onPointerUp: _handleGlobalPointerUp,
       child: AnimatedBuilder(
         animation: _kb,
         builder: (context, _) {

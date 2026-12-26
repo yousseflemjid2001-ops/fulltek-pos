@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/market_models.dart';
@@ -209,9 +210,8 @@ class _MarketPosViewState extends State<MarketPosView> {
     _mkt.bindTenant(widget.store.tenantCode);
     _mkt.addListener(_onStoreChanged);
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
-    if (_mkt.isKeyboardMode) {
-      TouchKeyboardController.instance.setAutoOpen(false);
-    }
+    TouchKeyboardController.instance.setAutoOpen(!_mkt.isKeyboardMode && kIsWeb);
+    TouchKeyboardController.instance.hide();
     _mkt.syncKioskTicketsFromStorage(notify: false);
     _kioskSyncTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (mounted) _mkt.syncKioskTicketsFromStorage();
@@ -232,8 +232,9 @@ class _MarketPosViewState extends State<MarketPosView> {
   }
 
   void _onStoreChanged() {
-    if (_mkt.isKeyboardMode && TouchKeyboardController.instance.autoOpenEnabled) {
-      TouchKeyboardController.instance.setAutoOpen(false);
+    final wantTouchKb = !_mkt.isKeyboardMode && kIsWeb;
+    if (TouchKeyboardController.instance.autoOpenEnabled != wantTouchKb) {
+      TouchKeyboardController.instance.setAutoOpen(wantTouchKb);
     }
     if (mounted) setState(() {});
   }
