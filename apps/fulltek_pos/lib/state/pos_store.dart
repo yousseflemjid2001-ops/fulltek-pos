@@ -18577,7 +18577,11 @@ TOTAL TEST :                     250 MRU
         'appliedPurgeIds': _appliedPurgeIds.toList(),
         if (isMarket)
           'market': {
-            'catalogUpdatedAtMs': market.localUpdatedAtMs,
+            'catalogUpdatedAtMs': market.catalogUpdatedAtMs,
+            'deletedTaxonomyIds': market.deletedTaxonomyIds.toList(),
+            'deletedBrandIds': market.deletedBrandIds.toList(),
+            'deletedArticleIds': market.deletedArticleIds.toList(),
+            'deletedPromoIds': market.deletedPromoIds.toList(),
             'saleRecords':
                 market.saleRecords.take(400).map((e) => e.toJson()).toList(),
             'movements':

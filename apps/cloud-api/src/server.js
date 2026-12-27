@@ -2548,6 +2548,78 @@ function createApp(options = {}) {
             mergedPayload.inventorySessions = unionById(prevPayload.inventorySessions, payload.inventorySessions, 250, 'countedAt');
             mergedPayload.voidLogs = unionById(prevPayload.voidLogs, payload.voidLogs, 400, 'createdAt');
 
+            // Safe Multi-PC Catalog Merge (Taxonomy, Brands, Promotions, Articles):
+            // A cashier PC that only made POS sales (older catalogUpdatedAtMs) can NEVER revert
+            // renamed or newly added Families / Brands / Articles created on another PC!
+            const prevCatTs = Number(prevPayload.catalogUpdatedAtMs || 0);
+            const inCatTs = Number(payload.catalogUpdatedAtMs || 0);
+            const incomingCatalogWins = inCatTs > prevCatTs;
+            const unionSet = (a, b) => Array.from(new Set([
+              ...(Array.isArray(a) ? a : []),
+              ...(Array.isArray(b) ? b : []),
+            ].map((x) => String(x || '').trim()).filter(Boolean)));
+            const delTax = new Set(unionSet(prevPayload.deletedTaxonomyIds, payload.deletedTaxonomyIds));
+            const delBr = new Set(unionSet(prevPayload.deletedBrandIds, payload.deletedBrandIds));
+            const delArt = new Set(unionSet(prevPayload.deletedArticleIds, payload.deletedArticleIds));
+            const delPr = new Set(unionSet(prevPayload.deletedPromoIds, payload.deletedPromoIds));
+
+            const mergeCatalogById = (prevArr, nextArr, delSet, inWins) => {
+              const byId = new Map();
+              const first = inWins ? prevArr : nextArr;
+              const second = inWins ? nextArr : prevArr;
+              for (const item of Array.isArray(first) ? first : []) {
+                if (!item || typeof item !== 'object' || !item.id) continue;
+                const k = String(item.id);
+                if (!delSet.has(k)) byId.set(k, item);
+              }
+              for (const item of Array.isArray(second) ? second : []) {
+                if (!item || typeof item !== 'object' || !item.id) continue;
+                const k = String(item.id);
+                if (!delSet.has(k)) byId.set(k, item);
+              }
+              return Array.from(byId.values());
+            };
+
+            mergedPayload.taxonomy = mergeCatalogById(prevPayload.taxonomy, payload.taxonomy, delTax, incomingCatalogWins);
+            mergedPayload.brands = mergeCatalogById(prevPayload.brands, payload.brands, delBr, incomingCatalogWins);
+            mergedPayload.promotions = mergeCatalogById(prevPayload.promotions, payload.promotions, delPr, incomingCatalogWins);
+            // For articles: preserve newer catalog metadata (name, family, prices, barcodes) while keeping latest stock
+            if (Array.isArray(prevPayload.articles) || Array.isArray(payload.articles)) {
+              const prevArtById = new Map();
+              for (const a of Array.isArray(prevPayload.articles) ? prevPayload.articles : []) {
+                if (a && a.id && !delArt.has(String(a.id))) prevArtById.set(String(a.id), a);
+              }
+              const inArtById = new Map();
+              for (const a of Array.isArray(payload.articles) ? payload.articles : []) {
+                if (a && a.id && !delArt.has(String(a.id))) inArtById.set(String(a.id), a);
+              }
+              const allArtIds = new Set([...prevArtById.keys(), ...inArtById.keys()]);
+              const mergedArts = [];
+              for (const aid of allArtIds) {
+                const pa = prevArtById.get(aid);
+                const ia = inArtById.get(aid);
+                if (pa && !ia) {
+                  mergedArts.push(pa);
+                } else if (!pa && ia) {
+                  mergedArts.push(ia);
+                } else if (incomingCatalogWins) {
+                  mergedArts.push(ia);
+                } else {
+                  // Server catalog metadata wins, keep incoming live stock delta if cashier just sold
+                  mergedArts.push({
+                    ...pa,
+                    currentStockBaseUnit: ia.currentStockBaseUnit ?? pa.currentStockBaseUnit,
+                  });
+                }
+              }
+              mergedPayload.articles = mergedArts;
+            }
+            mergedPayload.catalogUpdatedAtMs = Math.max(prevCatTs, inCatTs);
+            mergedPayload.deletedTaxonomyIds = Array.from(delTax);
+            mergedPayload.deletedBrandIds = Array.from(delBr);
+            mergedPayload.deletedArticleIds = Array.from(delArt);
+            mergedPayload.deletedPromoIds = Array.from(delPr);
+
             // Preserve monotonic nextTicketSeq per terminal across C1 / C2 / C3 so another PC never resets a terminal's counter!
             const maxSeqByCode = new Map();
             for (const sr of Array.isArray(mergedPayload.saleRecords) ? mergedPayload.saleRecords : []) {

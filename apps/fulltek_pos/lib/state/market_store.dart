@@ -14,6 +14,16 @@ class MarketStore extends ChangeNotifier {
   final List<MarketTaxonomyNode> taxonomy = [];
   final List<MarketBrand> brands = [];
   final List<MarketArticle> articles = [];
+  int catalogUpdatedAtMs = 0;
+  final Set<String> deletedTaxonomyIds = <String>{};
+  final Set<String> deletedBrandIds = <String>{};
+  final Set<String> deletedArticleIds = <String>{};
+  final Set<String> deletedPromoIds = <String>{};
+
+  void _touchCatalog() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    catalogUpdatedAtMs = now > catalogUpdatedAtMs ? now : catalogUpdatedAtMs + 1;
+  }
   final List<MarketStockLot> lots = [];
   final List<MarketStockMovement> movements = [];
   final List<MarketGoodsReceipt> receipts = [];
@@ -664,6 +674,29 @@ class MarketStore extends ChangeNotifier {
             .map((e) =>
                 MarketNetworkScale.fromJson(Map<String, dynamic>.from(e))));
     }
+    if (m['catalogUpdatedAtMs'] is num) {
+      catalogUpdatedAtMs = (m['catalogUpdatedAtMs'] as num).toInt();
+    }
+    if (m['deletedTaxonomyIds'] is List) {
+      deletedTaxonomyIds
+        ..clear()
+        ..addAll((m['deletedTaxonomyIds'] as List).map((e) => '$e').where((s) => s.isNotEmpty));
+    }
+    if (m['deletedBrandIds'] is List) {
+      deletedBrandIds
+        ..clear()
+        ..addAll((m['deletedBrandIds'] as List).map((e) => '$e').where((s) => s.isNotEmpty));
+    }
+    if (m['deletedArticleIds'] is List) {
+      deletedArticleIds
+        ..clear()
+        ..addAll((m['deletedArticleIds'] as List).map((e) => '$e').where((s) => s.isNotEmpty));
+    }
+    if (m['deletedPromoIds'] is List) {
+      deletedPromoIds
+        ..clear()
+        ..addAll((m['deletedPromoIds'] as List).map((e) => '$e').where((s) => s.isNotEmpty));
+    }
     // Keep per-device selected terminal strictly local to this PC/browser
     try {
       final savedTermId = localStorageRead(_terminalStorageKey);
@@ -753,6 +786,11 @@ class MarketStore extends ChangeNotifier {
         'multiDepotLedger':
             DepotPosLinkService.exportJsonMap(_tenantKey, isMarket: true),
         'explicitEmpty': articles.isEmpty && taxonomy.isEmpty,
+        'catalogUpdatedAtMs': catalogUpdatedAtMs,
+        'deletedTaxonomyIds': deletedTaxonomyIds.toList(),
+        'deletedBrandIds': deletedBrandIds.toList(),
+        'deletedArticleIds': deletedArticleIds.toList(),
+        'deletedPromoIds': deletedPromoIds.toList(),
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
       };
 
@@ -848,6 +886,96 @@ class MarketStore extends ChangeNotifier {
           changed = true;
         }
       }
+      // Fusion sécurisée du catalogue (Familles, Marques, Promos) basée sur catalogUpdatedAtMs
+      final cloudCatTs = (cloudMap['catalogUpdatedAtMs'] as num?)?.toInt() ?? 0;
+      final cloudDelTax = ((cloudMap['deletedTaxonomyIds'] as List?) ?? const [])
+          .map((e) => '$e')
+          .where((s) => s.isNotEmpty)
+          .toSet();
+      if (cloudDelTax.isNotEmpty) {
+        deletedTaxonomyIds.addAll(cloudDelTax);
+        final before = taxonomy.length;
+        taxonomy.removeWhere((t) => deletedTaxonomyIds.contains(t.id));
+        if (taxonomy.length != before) changed = true;
+      }
+      final cloudDelBr = ((cloudMap['deletedBrandIds'] as List?) ?? const [])
+          .map((e) => '$e')
+          .where((s) => s.isNotEmpty)
+          .toSet();
+      if (cloudDelBr.isNotEmpty) {
+        deletedBrandIds.addAll(cloudDelBr);
+        final before = brands.length;
+        brands.removeWhere((b) => deletedBrandIds.contains(b.id));
+        if (brands.length != before) changed = true;
+      }
+      final cloudDelPr = ((cloudMap['deletedPromoIds'] as List?) ?? const [])
+          .map((e) => '$e')
+          .where((s) => s.isNotEmpty)
+          .toSet();
+      if (cloudDelPr.isNotEmpty) {
+        deletedPromoIds.addAll(cloudDelPr);
+        final before = promotions.length;
+        promotions.removeWhere((p) => deletedPromoIds.contains(p.id));
+        if (promotions.length != before) changed = true;
+      }
+      final cloudCatalogNewer = cloudCatTs > catalogUpdatedAtMs;
+      final cTaxList = cloudMap['taxonomy'];
+      if (cTaxList is List && cTaxList.isNotEmpty) {
+        for (final raw in cTaxList.whereType<Map>()) {
+          final node =
+              MarketTaxonomyNode.fromJson(Map<String, dynamic>.from(raw));
+          if (deletedTaxonomyIds.contains(node.id)) continue;
+          final idx = taxonomy.indexWhere((t) => t.id == node.id);
+          if (idx == -1) {
+            taxonomy.add(node);
+            changed = true;
+          } else if (cloudCatalogNewer &&
+              (taxonomy[idx].nameFr != node.nameFr ||
+                  taxonomy[idx].nameAr != node.nameAr ||
+                  taxonomy[idx].code != node.code ||
+                  taxonomy[idx].parentId != node.parentId ||
+                  taxonomy[idx].defaultVatPercent != node.defaultVatPercent ||
+                  taxonomy[idx].targetMarginPercent !=
+                      node.targetMarginPercent)) {
+            taxonomy[idx] = node;
+            changed = true;
+          }
+        }
+      }
+      final cBrList = cloudMap['brands'];
+      if (cBrList is List && cBrList.isNotEmpty) {
+        for (final raw in cBrList.whereType<Map>()) {
+          final b = MarketBrand.fromJson(Map<String, dynamic>.from(raw));
+          if (deletedBrandIds.contains(b.id)) continue;
+          final idx = brands.indexWhere((x) => x.id == b.id);
+          if (idx == -1) {
+            brands.add(b);
+            changed = true;
+          } else if (cloudCatalogNewer && brands[idx].name != b.name) {
+            brands[idx] = b;
+            changed = true;
+          }
+        }
+      }
+      final cPrList = cloudMap['promotions'];
+      if (cPrList is List && cPrList.isNotEmpty) {
+        for (final raw in cPrList.whereType<Map>()) {
+          final pr = MarketPromotion.fromJson(Map<String, dynamic>.from(raw));
+          if (deletedPromoIds.contains(pr.id)) continue;
+          final idx = promotions.indexWhere((x) => x.id == pr.id);
+          if (idx == -1) {
+            promotions.add(pr);
+            changed = true;
+          } else if (cloudCatalogNewer) {
+            promotions[idx] = pr;
+            changed = true;
+          }
+        }
+      }
+      if (cloudCatTs > catalogUpdatedAtMs) {
+        catalogUpdatedAtMs = cloudCatTs;
+        changed = true;
+      }
       if (changed) {
         final snap = exportSnapshot();
         if (cloudMap['updatedAtMs'] is num) {
@@ -875,19 +1003,23 @@ class MarketStore extends ChangeNotifier {
     try {
       // 1. Appliquer les nouveaux articles / familles / marques / promos créés hors-ligne sur un autre poste
       final peerCatTs = (peer['catalogUpdatedAtMs'] as num?)?.toInt() ?? 0;
+      final peerCatalogNewer = peerCatTs > catalogUpdatedAtMs;
       final rawTax = peer['taxonomy'];
       if (rawTax is List && rawTax.isNotEmpty) {
         final byId = {for (final t in taxonomy) t.id: t};
         for (final r in rawTax.whereType<Map>()) {
           final node =
               MarketTaxonomyNode.fromJson(Map<String, dynamic>.from(r));
-          if (!byId.containsKey(node.id) || peerCatTs > curLocalTs) {
+          if (deletedTaxonomyIds.contains(node.id)) continue;
+          if (!byId.containsKey(node.id) || peerCatalogNewer) {
             final idx = taxonomy.indexWhere((x) => x.id == node.id);
             if (idx == -1) {
               taxonomy.add(node);
               changed = true;
-            } else if (peerCatTs > curLocalTs &&
-                taxonomy[idx].nameFr != node.nameFr) {
+            } else if (peerCatalogNewer &&
+                (taxonomy[idx].nameFr != node.nameFr ||
+                    taxonomy[idx].nameAr != node.nameAr ||
+                    taxonomy[idx].code != node.code)) {
               taxonomy[idx] = node;
               changed = true;
             }
@@ -1316,7 +1448,9 @@ class MarketStore extends ChangeNotifier {
           targetMarginPercent: targetMarginPercent.clamp(0.0, 95.0),
         );
         taxonomy[idx] = updated;
-        _save();
+        deletedTaxonomyIds.remove(updated.id);
+        _touchCatalog();
+        _save(immediateCloud: true);
         notifyListeners();
         return updated;
       }
@@ -1335,7 +1469,9 @@ class MarketStore extends ChangeNotifier {
       targetMarginPercent: targetMarginPercent.clamp(0.0, 95.0),
     );
     taxonomy.add(created);
-    _save();
+    deletedTaxonomyIds.remove(created.id);
+    _touchCatalog();
+    _save(immediateCloud: true);
     notifyListeners();
     return created;
   }
@@ -1363,6 +1499,8 @@ class MarketStore extends ChangeNotifier {
     }
 
     taxonomy.removeWhere((t) => toRemove.contains(t.id));
+    deletedTaxonomyIds.addAll(toRemove);
+    _touchCatalog();
     _save(immediateCloud: true);
     notifyListeners();
     return null;
@@ -1386,7 +1524,9 @@ class MarketStore extends ChangeNotifier {
           notes: notes.trim(),
         );
         brands[idx] = updated;
-        _save();
+        deletedBrandIds.remove(updated.id);
+        _touchCatalog();
+        _save(immediateCloud: true);
         notifyListeners();
         return updated;
       }
@@ -1398,7 +1538,9 @@ class MarketStore extends ChangeNotifier {
       notes: notes.trim(),
     );
     brands.add(created);
-    _save();
+    deletedBrandIds.remove(created.id);
+    _touchCatalog();
+    _save(immediateCloud: true);
     notifyListeners();
     return created;
   }
@@ -1410,6 +1552,8 @@ class MarketStore extends ChangeNotifier {
       return '🚫 Suppression interdite : la marque « ${b?.name ?? id} » est utilisée par $linked article(s).';
     }
     brands.removeWhere((b) => b.id == id);
+    deletedBrandIds.add(id);
+    _touchCatalog();
     _save(immediateCloud: true);
     notifyListeners();
     return null;
@@ -1493,7 +1637,9 @@ class MarketStore extends ChangeNotifier {
       }
     }
 
-    _save();
+    deletedArticleIds.remove(article.id);
+    _touchCatalog();
+    _save(immediateCloud: true);
     notifyListeners();
     return article;
   }
@@ -1580,6 +1726,7 @@ class MarketStore extends ChangeNotifier {
       }
     }
     if (generated > 0) {
+      _touchCatalog();
       _save(immediateCloud: true);
       notifyListeners();
     }
@@ -1615,6 +1762,8 @@ class MarketStore extends ChangeNotifier {
       }
     }
     articles.removeWhere((a) => a.id == id);
+    deletedArticleIds.add(id);
+    _touchCatalog();
     _save(immediateCloud: true);
     notifyListeners();
     return null;
@@ -2820,7 +2969,9 @@ class MarketStore extends ChangeNotifier {
     } else {
       promotions.insert(0, promo);
     }
-    _save();
+    deletedPromoIds.remove(promo.id);
+    _touchCatalog();
+    _save(immediateCloud: true);
     notifyListeners();
     return promo;
   }
@@ -2829,13 +2980,16 @@ class MarketStore extends ChangeNotifier {
     final idx = promotions.indexWhere((p) => p.id == id);
     if (idx == -1) return;
     promotions[idx] = promotions[idx].copyWith(active: !promotions[idx].active);
-    _save();
+    _touchCatalog();
+    _save(immediateCloud: true);
     notifyListeners();
   }
 
   void deletePromotion(String id) {
     promotions.removeWhere((p) => p.id == id);
-    _save();
+    deletedPromoIds.add(id);
+    _touchCatalog();
+    _save(immediateCloud: true);
     notifyListeners();
   }
 
