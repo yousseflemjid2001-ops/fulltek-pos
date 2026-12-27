@@ -25,6 +25,9 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
   String? body,
 });
 
+/// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
+const String kFullTekWebVersion = 'v193';
+
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
   final MarketStore market = MarketStore();
@@ -599,6 +602,7 @@ class PosStore extends ChangeNotifier {
                 final merged = market.mergeTransactionalLedgers(
                   pMap,
                   notify: true,
+                  syncArticlesFromCloud: true,
                 );
                 if (merged) notifyListeners();
               }

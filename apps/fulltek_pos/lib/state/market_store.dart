@@ -797,7 +797,9 @@ class MarketStore extends ChangeNotifier {
   /// Fusionne sans jamais écraser les journaux multi-caisses (Ventes C1/C2, Mouvements, BR, Inventaires, Annulations).
   /// Immunisé contre les décalages d'horloge Windows entre PC 1 et PC 2 !
   bool mergeTransactionalLedgers(Map<String, dynamic> cloudMap,
-      {bool notify = true, bool applyStockDeltas = true}) {
+      {bool notify = true,
+      bool applyStockDeltas = true,
+      bool syncArticlesFromCloud = false}) {
     bool changed = false;
     _suppressCloudNotify = true;
     try {
@@ -994,6 +996,62 @@ class MarketStore extends ChangeNotifier {
       if (cloudCatTs > catalogUpdatedAtMs) {
         catalogUpdatedAtMs = cloudCatTs;
         changed = true;
+      }
+      // Synchroniser aussi les fiches articles (PMP, Prix, Famille, Stock autoritaire Cloud)
+      final cloudDelArt = ((cloudMap['deletedArticleIds'] as List?) ?? const [])
+          .map((e) => '$e')
+          .where((s) => s.isNotEmpty)
+          .toSet();
+      if (cloudDelArt.isNotEmpty) {
+        deletedArticleIds.addAll(cloudDelArt);
+        final before = articles.length;
+        articles.removeWhere((a) => deletedArticleIds.contains(a.id));
+        if (articles.length != before) changed = true;
+      }
+      final cArtList = cloudMap['articles'];
+      if (cArtList is List &&
+          cArtList.isNotEmpty &&
+          (syncArticlesFromCloud || cloudCatalogNewer)) {
+        bool artStockUpdated = false;
+        for (final raw in cArtList.whereType<Map>()) {
+          final remoteArt =
+              MarketArticle.fromJson(Map<String, dynamic>.from(raw));
+          if (deletedArticleIds.contains(remoteArt.id)) continue;
+          final idx = articles.indexWhere((a) => a.id == remoteArt.id);
+          if (idx == -1) {
+            articles.add(remoteArt);
+            artStockUpdated = true;
+            changed = true;
+          } else {
+            final cur = articles[idx];
+            final nextStock = syncArticlesFromCloud
+                ? remoteArt.currentStockBaseUnit
+                : cur.currentStockBaseUnit;
+            final diff = (cur.currentStockBaseUnit - nextStock).abs() > 0.001 ||
+                (cur.pmpCostMru - remoteArt.pmpCostMru).abs() > 0.01 ||
+                (cur.purchasePriceHtMru - remoteArt.purchasePriceHtMru).abs() >
+                    0.01 ||
+                cur.nameFr != remoteArt.nameFr ||
+                cur.retailPriceMru != remoteArt.retailPriceMru ||
+                cur.familleId != remoteArt.familleId;
+            if (diff) {
+              articles[idx] = remoteArt.copyWith(
+                currentStockBaseUnit: nextStock,
+              );
+              artStockUpdated = true;
+              changed = true;
+            }
+          }
+        }
+        if (artStockUpdated) {
+          DepotPosLinkService.reconcileWithCatalog(
+            _tenantKey,
+            isMarket: true,
+            catalogStockByItemId: {
+              for (final a in articles) a.id: a.currentStockBaseUnit,
+            },
+          );
+        }
       }
       if (changed) {
         final snap = exportSnapshot();
