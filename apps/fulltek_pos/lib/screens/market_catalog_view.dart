@@ -1627,6 +1627,438 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
+                                    tooltip: 'Modifier lignes / quantités',
+                                    icon: Icon(Icons.edit_rounded,
+                                        size: 18, color: p.primary),
+                                    onPressed: () async {
+                                      final editLines =
+                                          List<MarketDraftOrderLine>.from(
+                                              d.lines);
+                                      final editNoteCtrl =
+                                          TextEditingController(text: d.note);
+                                      String? addArtId = _mkt.articles.isNotEmpty
+                                          ? _mkt.articles.first.id
+                                          : null;
+                                      final addQtyCtrl =
+                                          TextEditingController(text: '1');
+                                      final addPuCtrl = TextEditingController(
+                                        text: _mkt.articles.isNotEmpty
+                                            ? _mkt.articles.first.retailPriceMru
+                                                .toStringAsFixed(0)
+                                            : '',
+                                      );
+                                      await showDialog<void>(
+                                        context: ctx,
+                                        builder: (cEdit) => StatefulBuilder(
+                                          builder: (cEdit, setE) {
+                                            final tot = editLines.fold<double>(
+                                                0, (s, l) => s + l.lineTotalMru);
+                                            return AlertDialog(
+                                              backgroundColor: p.surface,
+                                              title: Text(
+                                                '✏️ Modifier ${d.docNumber} · ${d.customerName}',
+                                                style: const TextStyle(
+                                                    fontSize: 15,
+                                                    fontWeight:
+                                                        FontWeight.w900),
+                                              ),
+                                              content: SizedBox(
+                                                width: 560,
+                                                child: SingleChildScrollView(
+                                                  child: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .stretch,
+                                                    children: [
+                                                      TextField(
+                                                        controller:
+                                                            editNoteCtrl,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                          labelText: 'Note',
+                                                          isDense: true,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(
+                                                          height: 10),
+                                                      ...editLines
+                                                          .asMap()
+                                                          .entries
+                                                          .map((entry) {
+                                                        final idx = entry.key;
+                                                        final ln = entry.value;
+                                                        return Container(
+                                                          margin:
+                                                              const EdgeInsets
+                                                                  .only(
+                                                                  bottom: 6),
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .symmetric(
+                                                                  horizontal: 8,
+                                                                  vertical: 6),
+                                                          decoration:
+                                                              BoxDecoration(
+                                                            color: p.surfaceAlt,
+                                                            borderRadius:
+                                                                BorderRadius
+                                                                    .circular(
+                                                                        8),
+                                                            border: Border.all(
+                                                                color:
+                                                                    p.border),
+                                                          ),
+                                                          child: Row(
+                                                            children: [
+                                                              Expanded(
+                                                                flex: 4,
+                                                                child: Text(
+                                                                  ln.articleName,
+                                                                  style: const TextStyle(
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w800,
+                                                                      fontSize:
+                                                                          12),
+                                                                ),
+                                                              ),
+                                                              SizedBox(
+                                                                width: 72,
+                                                                child:
+                                                                    TextFormField(
+                                                                  key: ValueKey(
+                                                                      'ed-q-${ln.articleId}-$idx'),
+                                                                  initialValue: ln
+                                                                      .qtyBase
+                                                                      .toStringAsFixed(ln.qtyBase % 1 == 0
+                                                                          ? 0
+                                                                          : 2),
+                                                                  keyboardType: const TextInputType
+                                                                      .numberWithOptions(
+                                                                      decimal:
+                                                                          true),
+                                                                  decoration:
+                                                                      const InputDecoration(
+                                                                    labelText:
+                                                                        'Qté',
+                                                                    isDense:
+                                                                        true,
+                                                                  ),
+                                                                  onChanged:
+                                                                      (v) {
+                                                                    final q = double.tryParse(v
+                                                                            .trim()
+                                                                            .replaceAll(',', '.')) ??
+                                                                        0;
+                                                                    if (q > 0) {
+                                                                      setE(() {
+                                                                        editLines[idx] =
+                                                                            MarketDraftOrderLine(
+                                                                          articleId:
+                                                                              ln.articleId,
+                                                                          articleName:
+                                                                              ln.articleName,
+                                                                          sku: ln
+                                                                              .sku,
+                                                                          qtyBase:
+                                                                              q,
+                                                                          unitPriceMru:
+                                                                              ln.unitPriceMru,
+                                                                        );
+                                                                      });
+                                                                    }
+                                                                  },
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                  width: 6),
+                                                              SizedBox(
+                                                                width: 82,
+                                                                child:
+                                                                    TextFormField(
+                                                                  key: ValueKey(
+                                                                      'ed-p-${ln.articleId}-$idx'),
+                                                                  initialValue: ln
+                                                                      .unitPriceMru
+                                                                      .toStringAsFixed(
+                                                                          0),
+                                                                  keyboardType: const TextInputType
+                                                                      .numberWithOptions(
+                                                                      decimal:
+                                                                          true),
+                                                                  decoration:
+                                                                      const InputDecoration(
+                                                                    labelText:
+                                                                        'P.U',
+                                                                    isDense:
+                                                                        true,
+                                                                  ),
+                                                                  onChanged:
+                                                                      (v) {
+                                                                    final pu = double.tryParse(v
+                                                                            .trim()
+                                                                            .replaceAll(',', '.')) ??
+                                                                        0;
+                                                                    if (pu >=
+                                                                        0) {
+                                                                      setE(() {
+                                                                        editLines[idx] =
+                                                                            MarketDraftOrderLine(
+                                                                          articleId:
+                                                                              ln.articleId,
+                                                                          articleName:
+                                                                              ln.articleName,
+                                                                          sku: ln
+                                                                              .sku,
+                                                                          qtyBase:
+                                                                              ln.qtyBase,
+                                                                          unitPriceMru:
+                                                                              pu,
+                                                                        );
+                                                                      });
+                                                                    }
+                                                                  },
+                                                                ),
+                                                              ),
+                                                              const SizedBox(
+                                                                  width: 6),
+                                                              SizedBox(
+                                                                width: 78,
+                                                                child: Text(
+                                                                  '${ln.lineTotalMru.toStringAsFixed(0)} MRU',
+                                                                  textAlign:
+                                                                      TextAlign
+                                                                          .right,
+                                                                  style: const TextStyle(
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w800,
+                                                                      fontSize:
+                                                                          11.5),
+                                                                ),
+                                                              ),
+                                                              IconButton(
+                                                                tooltip:
+                                                                    'Retirer cet article',
+                                                                icon: Icon(
+                                                                    Icons
+                                                                        .delete_outline_rounded,
+                                                                    size: 18,
+                                                                    color: p
+                                                                        .danger),
+                                                                onPressed: () =>
+                                                                    setE(() =>
+                                                                        editLines
+                                                                            .removeAt(idx)),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        );
+                                                      }),
+                                                      const Divider(height: 16),
+                                                      Row(
+                                                        children: [
+                                                          Expanded(
+                                                            flex: 4,
+                                                            child:
+                                                                DropdownButtonFormField<
+                                                                    String>(
+                                                              initialValue:
+                                                                  addArtId,
+                                                              isExpanded: true,
+                                                              isDense: true,
+                                                              decoration:
+                                                                  const InputDecoration(
+                                                                labelText:
+                                                                    '+ Ajouter article',
+                                                              ),
+                                                              items: _mkt
+                                                                  .articles
+                                                                  .map((a) =>
+                                                                      DropdownMenuItem(
+                                                                        value: a
+                                                                            .id,
+                                                                        child: Text(
+                                                                            a.nameFr,
+                                                                            overflow:
+                                                                                TextOverflow.ellipsis),
+                                                                      ))
+                                                                  .toList(),
+                                                              onChanged: (id) {
+                                                                final f = _mkt
+                                                                    .articles
+                                                                    .where((a) =>
+                                                                        a.id ==
+                                                                        id)
+                                                                    .firstOrNull;
+                                                                setE(() {
+                                                                  addArtId = id;
+                                                                  if (f !=
+                                                                      null) {
+                                                                    addPuCtrl
+                                                                        .text = f
+                                                                            .retailPriceMru
+                                                                            .toStringAsFixed(0);
+                                                                  }
+                                                                });
+                                                              },
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                              width: 6),
+                                                          SizedBox(
+                                                            width: 64,
+                                                            child: TextField(
+                                                              controller:
+                                                                  addQtyCtrl,
+                                                              keyboardType: const TextInputType
+                                                                  .numberWithOptions(
+                                                                  decimal:
+                                                                      true),
+                                                              decoration:
+                                                                  const InputDecoration(
+                                                                labelText:
+                                                                    'Qté',
+                                                                isDense: true,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                              width: 6),
+                                                          SizedBox(
+                                                            width: 72,
+                                                            child: TextField(
+                                                              controller:
+                                                                  addPuCtrl,
+                                                              keyboardType: const TextInputType
+                                                                  .numberWithOptions(
+                                                                  decimal:
+                                                                      true),
+                                                              decoration:
+                                                                  const InputDecoration(
+                                                                labelText:
+                                                                    'P.U',
+                                                                isDense: true,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          IconButton(
+                                                            tooltip:
+                                                                'Ajouter ligne',
+                                                            icon: Icon(
+                                                                Icons
+                                                                    .add_circle_rounded,
+                                                                color:
+                                                                    p.primary),
+                                                            onPressed: () {
+                                                              final a = _mkt
+                                                                  .articles
+                                                                  .where((x) =>
+                                                                      x.id ==
+                                                                      addArtId)
+                                                                  .firstOrNull;
+                                                              final q = double.tryParse(addQtyCtrl
+                                                                      .text
+                                                                      .trim()
+                                                                      .replaceAll(
+                                                                          ',',
+                                                                          '.')) ??
+                                                                  0;
+                                                              final pu = double.tryParse(addPuCtrl
+                                                                      .text
+                                                                      .trim()
+                                                                      .replaceAll(
+                                                                          ',',
+                                                                          '.')) ??
+                                                                  (a?.retailPriceMru ??
+                                                                      0);
+                                                              if (a == null ||
+                                                                  q <= 0) {
+                                                                return;
+                                                              }
+                                                              setE(() {
+                                                                editLines.add(
+                                                                  MarketDraftOrderLine(
+                                                                    articleId:
+                                                                        a.id,
+                                                                    articleName:
+                                                                        a.nameFr,
+                                                                    sku: a.sku,
+                                                                    qtyBase: q,
+                                                                    unitPriceMru:
+                                                                        pu,
+                                                                  ),
+                                                                );
+                                                                addQtyCtrl
+                                                                    .text = '1';
+                                                              });
+                                                            },
+                                                          ),
+                                                        ],
+                                                      ),
+                                                      const SizedBox(
+                                                          height: 10),
+                                                      Align(
+                                                        alignment: Alignment
+                                                            .centerRight,
+                                                        child: Text(
+                                                          'Nouveau Total : ${tot.toStringAsFixed(0)} MRU (${editLines.length} article(s))',
+                                                          style: TextStyle(
+                                                            fontWeight:
+                                                                FontWeight.w900,
+                                                            fontSize: 13.5,
+                                                            color: p.primary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () =>
+                                                      Navigator.of(cEdit).pop(),
+                                                  child: const Text('Annuler'),
+                                                ),
+                                                FilledButton.icon(
+                                                  icon: const Icon(
+                                                      Icons.save_rounded,
+                                                      size: 16),
+                                                  label: const Text(
+                                                      'Enregistrer'),
+                                                  onPressed: editLines.isEmpty
+                                                      ? null
+                                                      : () {
+                                                          _mkt.updateDraftOrder(
+                                                            d.id,
+                                                            lines: editLines,
+                                                            note: editNoteCtrl
+                                                                .text,
+                                                          );
+                                                          Navigator.of(cEdit)
+                                                              .pop();
+                                                          setDlg(() {});
+                                                          if (mounted) {
+                                                            setState(() {});
+                                                          }
+                                                          _toast(
+                                                              '✅ ${d.docNumber} mis à jour (${editLines.length} ligne(s)).');
+                                                        },
+                                                ),
+                                              ],
+                                            );
+                                          },
+                                        ),
+                                      );
+                                      editNoteCtrl.dispose();
+                                      addQtyCtrl.dispose();
+                                      addPuCtrl.dispose();
+                                    },
+                                  ),
+                                  IconButton(
                                     tooltip: blShowPrices
                                         ? 'Imprimer BL A4 (avec prix)'
                                         : 'Imprimer BL A4 (sans prix)',

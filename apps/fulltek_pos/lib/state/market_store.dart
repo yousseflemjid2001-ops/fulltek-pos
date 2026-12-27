@@ -3643,6 +3643,25 @@ class MarketStore extends ChangeNotifier {
     return draft;
   }
 
+  /// Modifie les lignes (ajout / suppression / changement Qté ou P.U) d'un BL / Facture Ouvert avant validation.
+  /// Met automatiquement à jour le stock réservé et synchronise Cloud + LAN.
+  MarketDraftOrder? updateDraftOrder(
+    String draftId, {
+    required List<MarketDraftOrderLine> lines,
+    String? note,
+  }) {
+    final idx = draftOrders.indexWhere((d) => d.id == draftId);
+    if (idx == -1 || !draftOrders[idx].isOpen || lines.isEmpty) return null;
+    final updated = draftOrders[idx].copyWith(
+      lines: lines,
+      note: note != null ? note.trim() : draftOrders[idx].note,
+    );
+    draftOrders[idx] = updated;
+    _save(immediateCloud: true);
+    notifyListeners();
+    return updated;
+  }
+
   MarketDraftOrder? validateDraftOrder(
     String draftId, {
     String staffName = 'Gérant',
