@@ -320,6 +320,50 @@ class DepotPosLinkService {
     save(tenantCode, st);
   }
 
+  /// Remet à zéro les quantités par dépôt lors d'une Mise à Zéro / Purge Stock.
+  static void zeroAllDepotStocks(String tenantCode, {required bool isMarket}) {
+    final st = load(tenantCode, isMarket: isMarket);
+    st.stockByDepot.clear();
+    save(tenantCode, st);
+  }
+
+  /// Réconcilie automatiquement les stocks par dépôt avec le stock réel du catalogue
+  /// (`Articles Pro` / `État de Stock`) afin que `∑(dépôts) == currentStock` soit TOUJOURS exact.
+  /// Tout écart (ex. synchro Cloud/LAN, inventaire, modification fiche article) est ajusté sur le Dépôt Central / Réception.
+  static bool reconcileWithCatalog(
+    String tenantCode, {
+    required bool isMarket,
+    required Map<String, double> catalogStockByItemId,
+  }) {
+    if (catalogStockByItemId.isEmpty) return false;
+    final st = load(tenantCode, isMarket: isMarket);
+    if (st.depots.isEmpty) return false;
+    final centralId = st.depots.any((d) => d.id == st.receiptDepotId)
+        ? st.receiptDepotId
+        : st.depots.first.id;
+    bool changed = false;
+
+    for (final entry in catalogStockByItemId.entries) {
+      final itemId = entry.key;
+      final realTotal = entry.value;
+      final sumDepots = st.depots.fold<double>(
+        0.0,
+        (s, d) => s + (st.stockByDepot[d.id]?[itemId] ?? 0.0),
+      );
+      final drift = realTotal - sumDepots;
+      if (drift.abs() > 0.0001) {
+        st.stockByDepot.putIfAbsent(centralId, () => <String, double>{});
+        final prevCentral = st.stockByDepot[centralId]![itemId] ?? 0.0;
+        st.stockByDepot[centralId]![itemId] = prevCentral + drift;
+        changed = true;
+      }
+    }
+    if (changed) {
+      save(tenantCode, st);
+    }
+    return changed;
+  }
+
   static Map<String, dynamic> exportJsonMap(
     String tenantCode, {
     required bool isMarket,

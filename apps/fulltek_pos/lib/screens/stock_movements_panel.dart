@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../models/market_models.dart';
 import '../models/pos_models.dart';
+import '../services/depot_pos_link_service.dart';
 import '../services/export_helper.dart';
 import '../services/local_storage.dart';
 import '../state/pos_store.dart';
@@ -53,7 +55,44 @@ class _SupplierReturnRecord {
       );
 }
 
-/// Consultation des Mouvements de Stock (Entrées, Retours Fournisseurs, Pertes) + Saisie Retour Fournisseur.
+class _UnifiedStockMove {
+  final String category; // ENTREE | VENTE_POS | VENTE_B2B | AVOIR_CLIENT | RETOUR_FOURN | PERTE | INVENTAIRE | TRANSFERT
+  final String badgeLabel;
+  final Color color;
+  final IconData icon;
+  final DateTime sortDate;
+  final String dateLabel;
+  final String docRef;
+  final String partyOrNote;
+  final String itemName;
+  final double qtyDelta;
+  final double? stockAfter;
+  final String unit;
+  final double valueMru;
+  final String staffName;
+
+  const _UnifiedStockMove({
+    required this.category,
+    required this.badgeLabel,
+    required this.color,
+    required this.icon,
+    required this.sortDate,
+    required this.dateLabel,
+    required this.docRef,
+    required this.partyOrNote,
+    required this.itemName,
+    required this.qtyDelta,
+    this.stockAfter,
+    required this.unit,
+    required this.valueMru,
+    this.staffName = '',
+  });
+}
+
+/// Journal complet "Mouvement de Stock" : regroupe TOUS les mouvements
+/// (Entrées/Réceptions, Ventes Caisse POS, Ventes B2B BL/Factures, Avoirs/Retours Clients,
+/// Retours Fournisseurs, Pertes/Casse, Inventaires/Ajustements, Transferts Dépôts)
+/// avec un code couleur distinct par type pour une traçabilité immédiate.
 class StockMovementsPanel extends StatefulWidget {
   final PosStore store;
   const StockMovementsPanel({super.key, required this.store});
@@ -64,7 +103,12 @@ class StockMovementsPanel extends StatefulWidget {
 
 class _StockMovementsPanelState extends State<StockMovementsPanel> {
   final List<_SupplierReturnRecord> _returns = [];
-  String _filterType = 'ALL'; // ALL | ENTREE | RETOUR
+  String _filterType = 'ALL';
+  String _searchQuery = '';
+
+  bool get _isMarketMode =>
+      widget.store.tenantModule == 'market' ||
+      Uri.base.host.toLowerCase().contains('market.');
 
   String get _storageKey {
     final code = widget.store.tenantCode.trim();
@@ -103,156 +147,240 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
     } catch (_) {}
   }
 
+  String _fmtDateTime(DateTime d) {
+    final l = d.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
+  }
+
+  DateTime _parseDateStr(String s) {
+    final parsed = DateTime.tryParse(s.trim());
+    if (parsed != null) return parsed;
+    return DateTime.now();
+  }
+
   Future<void> _openSupplierReturnDialog() async {
     final store = widget.store;
-    if (store.ingredients.isEmpty) return;
+    final isMkt = _isMarketMode && store.market.articles.isNotEmpty;
+    if (!isMkt && store.ingredients.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Aucun article disponible en stock.')),
+      );
+      return;
+    }
+
     String supplierName = store.restoSuppliers.isNotEmpty
         ? store.restoSuppliers.first.name
         : 'Fournisseur';
-    Ingredient selectedIng = store.ingredients.first;
+    MarketArticle? selectedArt = isMkt ? store.market.articles.first : null;
+    Ingredient? selectedIng = !isMkt ? store.ingredients.first : null;
+
     final qtyCtrl = TextEditingController(text: '1');
-    final costCtrl =
-        TextEditingController(text: selectedIng.pmpCostMru.toStringAsFixed(0));
-    final reasonCtrl = TextEditingController(text: 'Produit non conforme / Périmé');
+    final costCtrl = TextEditingController(
+      text: (isMkt
+              ? (selectedArt?.effectiveCostMru ?? 0)
+              : (selectedIng?.pmpCostMru ?? 0))
+          .toStringAsFixed(0),
+    );
+    final reasonCtrl =
+        TextEditingController(text: 'Produit non conforme / Périmé');
     String? err;
 
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('↩️ Nouveau Retour Fournisseur (Sortie Stock)'),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (err != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(err!,
-                          style: const TextStyle(color: Colors.redAccent)),
+        builder: (ctx, setD) {
+          final curUnit = isMkt
+              ? (selectedArt?.baseUnit ?? 'pcs')
+              : (selectedIng?.unit ?? 'u');
+          return AlertDialog(
+            title: const Text('↩️ Nouveau Retour Fournisseur (Sortie Stock)'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (err != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(err!,
+                            style: const TextStyle(color: Colors.redAccent)),
+                      ),
+                    if (store.restoSuppliers.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: supplierName,
+                        decoration:
+                            const InputDecoration(labelText: 'Fournisseur'),
+                        items: store.restoSuppliers
+                            .map((s) => DropdownMenuItem(
+                                value: s.name, child: Text(s.name)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setD(() => supplierName = v);
+                        },
+                      ),
+                    const SizedBox(height: 8),
+                    if (isMkt)
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedArt!.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                            labelText: 'Article retourné'),
+                        items: store.market.articles
+                            .map((a) => DropdownMenuItem(
+                                  value: a.id,
+                                  child: Text(
+                                    '${a.nameFr} (Stock: ${a.currentStockBaseUnit.toStringAsFixed(a.currentStockBaseUnit % 1 == 0 ? 0 : 2)} ${a.baseUnit})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ))
+                            .toList(),
+                        onChanged: (id) {
+                          final f = store.market.articles
+                              .where((a) => a.id == id)
+                              .firstOrNull;
+                          if (f != null) {
+                            setD(() {
+                              selectedArt = f;
+                              costCtrl.text =
+                                  f.effectiveCostMru.toStringAsFixed(0);
+                            });
+                          }
+                        },
+                      )
+                    else
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedIng!.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                            labelText: 'Marchandise retournée'),
+                        items: store.ingredients
+                            .map((i) => DropdownMenuItem(
+                                  value: i.id,
+                                  child: Text(
+                                      '${i.nameFr} (Stock: ${i.currentStock.toStringAsFixed(1)} ${i.unit})'),
+                                ))
+                            .toList(),
+                        onChanged: (id) {
+                          final f = store.ingredients
+                              .where((i) => i.id == id)
+                              .firstOrNull;
+                          if (f != null) {
+                            setD(() {
+                              selectedIng = f;
+                              costCtrl.text = f.pmpCostMru.toStringAsFixed(0);
+                            });
+                          }
+                        },
+                      ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: qtyCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: InputDecoration(
+                              labelText: 'Quantité ($curUnit) *',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: costCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Prix Unit. (MRU)',
+                              suffixText: 'MRU',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  if (store.restoSuppliers.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      initialValue: supplierName,
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: reasonCtrl,
                       decoration:
-                          const InputDecoration(labelText: 'Fournisseur'),
-                      items: store.restoSuppliers
-                          .map((s) => DropdownMenuItem(
-                              value: s.name, child: Text(s.name)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setD(() => supplierName = v);
-                      },
+                          const InputDecoration(labelText: 'Motif du retour'),
                     ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedIng.id,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                        labelText: 'Marchandise retournée'),
-                    items: store.ingredients
-                        .map((i) => DropdownMenuItem(
-                              value: i.id,
-                              child: Text(
-                                  '${i.nameFr} (Stock: ${i.currentStock.toStringAsFixed(1)} ${i.unit})'),
-                            ))
-                        .toList(),
-                    onChanged: (id) {
-                      final f =
-                          store.ingredients.where((i) => i.id == id).firstOrNull;
-                      if (f != null) {
-                        setD(() {
-                          selectedIng = f;
-                          costCtrl.text = f.pmpCostMru.toStringAsFixed(0);
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: qtyCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: 'Quantité (${selectedIng.unit}) *',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: costCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Prix Unit. (MRU)',
-                            suffixText: 'MRU',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: reasonCtrl,
-                    decoration:
-                        const InputDecoration(labelText: 'Motif du retour'),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Annuler')),
-            FilledButton.icon(
-              icon: const Icon(Icons.assignment_return_rounded, size: 16),
-              label: const Text('Valider Retour'),
-              onPressed: () async {
-                final q = double.tryParse(qtyCtrl.text.trim()) ?? 0;
-                final c = double.tryParse(costCtrl.text.trim()) ?? 0;
-                if (q <= 0) {
-                  setD(() => err = 'Quantité > 0 requise.');
-                  return;
-                }
-                final now = DateTime.now();
-                final dStr =
-                    '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-                final rec = _SupplierReturnRecord(
-                  id: 'RET-${now.millisecondsSinceEpoch % 1000000}',
-                  date: dStr,
-                  supplierName: supplierName,
-                  ingredientName: selectedIng.nameFr,
-                  unit: selectedIng.unit,
-                  qty: q,
-                  unitCostMru: c,
-                  reason: reasonCtrl.text.trim(),
-                );
-                // Deduct returned qty from stock cleanly
-                final nextStock =
-                    (selectedIng.currentStock - q).clamp(0.0, 9999999.0);
-                await store.updateIngredient(
-                  id: selectedIng.id,
-                  nameFr: selectedIng.nameFr,
-                  nameAr: selectedIng.nameAr,
-                  barcode: selectedIng.barcode,
-                  unit: selectedIng.unit,
-                  currentStock: nextStock,
-                  minThreshold: selectedIng.minStock,
-                  pmpCostMru: selectedIng.pmpCostMru,
-                );
-                setState(() => _returns.insert(0, rec));
-                _save();
-                if (ctx.mounted) Navigator.of(ctx).pop();
-              },
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Annuler')),
+              FilledButton.icon(
+                icon: const Icon(Icons.assignment_return_rounded, size: 16),
+                label: const Text('Valider Retour'),
+                onPressed: () async {
+                  final q = double.tryParse(
+                          qtyCtrl.text.trim().replaceAll(',', '.')) ??
+                      0;
+                  final c = double.tryParse(
+                          costCtrl.text.trim().replaceAll(',', '.')) ??
+                      0;
+                  if (q <= 0) {
+                    setD(() => err = 'Quantité > 0 requise.');
+                    return;
+                  }
+                  final now = DateTime.now();
+                  final refId = 'RET-${now.millisecondsSinceEpoch % 1000000}';
+                  if (isMkt && selectedArt != null) {
+                    store.market.reversePurchaseStock(
+                      lines: [
+                        (
+                          articleId: selectedArt!.id,
+                          articleName: selectedArt!.nameFr,
+                          qtyBase: q,
+                          unitCostHtMru: c,
+                        ),
+                      ],
+                      ref: refId,
+                      reason:
+                          'Retour $supplierName · ${reasonCtrl.text.trim()}',
+                      staffName: store.currentStaff?.name ?? 'Gérant',
+                    );
+                  } else if (selectedIng != null) {
+                    final dStr =
+                        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+                    final rec = _SupplierReturnRecord(
+                      id: refId,
+                      date: dStr,
+                      supplierName: supplierName,
+                      ingredientName: selectedIng!.nameFr,
+                      unit: selectedIng!.unit,
+                      qty: q,
+                      unitCostMru: c,
+                      reason: reasonCtrl.text.trim(),
+                    );
+                    final nextStock =
+                        (selectedIng!.currentStock - q).clamp(0.0, 9999999.0);
+                    await store.updateIngredient(
+                      id: selectedIng!.id,
+                      nameFr: selectedIng!.nameFr,
+                      nameAr: selectedIng!.nameAr,
+                      barcode: selectedIng!.barcode,
+                      unit: selectedIng!.unit,
+                      currentStock: nextStock,
+                      minThreshold: selectedIng!.minStock,
+                      pmpCostMru: selectedIng!.pmpCostMru,
+                    );
+                    setState(() => _returns.insert(0, rec));
+                    _save();
+                  }
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                },
+              ),
+            ],
+          );
+        },
       ),
     );
     qtyCtrl.dispose();
@@ -260,200 +388,554 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
     reasonCtrl.dispose();
   }
 
+  List<_UnifiedStockMove> _buildUnifiedMovements(PosStore store) {
+    final moves = <_UnifiedStockMove>[];
+    final artById = {for (final a in store.market.articles) a.id: a};
+    final seenReceiptDocs = <String>{};
+
+    // Palette distincte pour chaque type de mouvement :
+    const colEntree = Color(0xFF16A34A); // Vert émeraude
+    const colVentePos = Color(0xFF2563EB); // Bleu royal
+    const colVenteB2b = Color(0xFF7C3AED); // Violet
+    const colAvoirClient = Color(0xFF0891B2); // Cyan / Turquoise
+    const colRetourFourn = Color(0xFFEA580C); // Orange vif
+    const colPerte = Color(0xFFDC2626); // Rouge carmin
+    const colInventaire = Color(0xFFD97706); // Ambre doré
+    const colTransfert = Color(0xFF4F46E5); // Indigo
+
+    // 1. TOUS les mouvements temps réel de MarketStore (Entrées BR, Ventes Caisse, Ventes B2B, Avoirs Clients, Retours Fourn., Pertes, Inventaires)
+    for (final mv in store.market.movements) {
+      final t = mv.type.trim().toUpperCase();
+      final art = artById[mv.articleId];
+      final unit = art?.baseUnit ?? 'pcs';
+      final absVal = mv.qtyDeltaBase.abs() * mv.unitCostMru;
+
+      String cat;
+      String lbl;
+      Color col;
+      IconData ic;
+
+      switch (t) {
+        case 'RECEIPT':
+          cat = 'ENTREE';
+          lbl = 'ENTRÉE STOCK';
+          col = colEntree;
+          ic = Icons.move_to_inbox_rounded;
+          if (mv.refDoc.trim().isNotEmpty) {
+            seenReceiptDocs.add(
+                '${mv.refDoc.trim().toUpperCase()}|${mv.articleName.trim().toLowerCase()}');
+          }
+          break;
+        case 'SALE':
+          cat = 'VENTE_POS';
+          lbl = 'VENTE CAISSE';
+          col = colVentePos;
+          ic = Icons.point_of_sale_rounded;
+          break;
+        case 'SALE_B2B':
+          cat = 'VENTE_B2B';
+          lbl = 'VENTE BL / FAC';
+          col = colVenteB2b;
+          ic = Icons.receipt_long_rounded;
+          break;
+        case 'RETURN_CLIENT':
+          cat = 'AVOIR_CLIENT';
+          lbl = 'AVOIR / RETOUR CLIENT';
+          col = colAvoirClient;
+          ic = Icons.keyboard_return_rounded;
+          break;
+        case 'RETURN_SUPPLIER':
+          cat = 'RETOUR_FOURN';
+          lbl = 'RETOUR FOURNISSEUR';
+          col = colRetourFourn;
+          ic = Icons.assignment_return_rounded;
+          break;
+        case 'LOSS':
+          cat = 'PERTE';
+          lbl = 'PERTE / CASSE';
+          col = colPerte;
+          ic = Icons.report_problem_rounded;
+          break;
+        case 'INVENTORY':
+        case 'ADJUSTMENT':
+        default:
+          cat = 'INVENTAIRE';
+          lbl = t == 'INVENTORY' ? 'INVENTAIRE' : 'AJUSTEMENT';
+          col = colInventaire;
+          ic = Icons.fact_check_rounded;
+          break;
+      }
+
+      moves.add(_UnifiedStockMove(
+        category: cat,
+        badgeLabel: lbl,
+        color: col,
+        icon: ic,
+        sortDate: mv.createdAt,
+        dateLabel: _fmtDateTime(mv.createdAt),
+        docRef: mv.refDoc.isNotEmpty ? mv.refDoc : mv.id,
+        partyOrNote: mv.note.isNotEmpty ? mv.note : mv.staffName,
+        itemName: mv.articleName,
+        qtyDelta: mv.qtyDeltaBase,
+        stockAfter: mv.stockAfterBase,
+        unit: unit,
+        valueMru: absVal,
+        staffName: mv.staffName,
+      ));
+    }
+
+    // 2. Réceptions / Retours achats Back-Office (restoPurchases) non déjà présents dans market.movements
+    for (final pur in store.restoPurchases) {
+      final isRet = pur.status.toUpperCase() == 'RETURNED' && pur.totalTtcMru < 0;
+      final dt = _parseDateStr(pur.docDate);
+      if (pur.items.isEmpty) {
+        final key = '${pur.docNumber.trim().toUpperCase()}|réception globale';
+        if (seenReceiptDocs.contains(key)) continue;
+        moves.add(_UnifiedStockMove(
+          category: isRet ? 'RETOUR_FOURN' : 'ENTREE',
+          badgeLabel: isRet ? 'RETOUR FOURNISSEUR' : 'ENTRÉE STOCK',
+          color: isRet ? colRetourFourn : colEntree,
+          icon: isRet
+              ? Icons.assignment_return_rounded
+              : Icons.move_to_inbox_rounded,
+          sortDate: dt,
+          dateLabel: pur.docDate,
+          docRef: pur.docNumber,
+          partyOrNote: pur.supplierName,
+          itemName: 'Réception globale',
+          qtyDelta: isRet ? -1 : 1,
+          unit: 'lot',
+          valueMru: pur.totalTtcMru.abs(),
+        ));
+      } else {
+        for (final l in pur.items) {
+          final key =
+              '${pur.docNumber.trim().toUpperCase()}|${l.name.trim().toLowerCase()}';
+          if (!isRet && seenReceiptDocs.contains(key)) continue;
+          // Eviter doublon si market.movements a déjà un RECEIPT / RETURN_SUPPLIER avec même article et même date/qty
+          final dupInMarket = store.market.movements.any((m) =>
+              m.articleName.trim().toLowerCase() ==
+                  l.name.trim().toLowerCase() &&
+              ((isRet && m.type == 'RETURN_SUPPLIER') ||
+                  (!isRet && m.type == 'RECEIPT')) &&
+              (m.qtyDeltaBase.abs() - l.qty.abs()).abs() < 0.01 &&
+              m.createdAt.toIso8601String().substring(0, 10) == pur.docDate);
+          if (dupInMarket) continue;
+
+          moves.add(_UnifiedStockMove(
+            category: isRet ? 'RETOUR_FOURN' : 'ENTREE',
+            badgeLabel: isRet ? 'RETOUR FOURNISSEUR' : 'ENTRÉE STOCK',
+            color: isRet ? colRetourFourn : colEntree,
+            icon: isRet
+                ? Icons.assignment_return_rounded
+                : Icons.move_to_inbox_rounded,
+            sortDate: dt,
+            dateLabel: pur.docDate,
+            docRef: pur.docNumber,
+            partyOrNote: pur.supplierName,
+            itemName: l.name,
+            qtyDelta: isRet ? -l.qty.abs() : l.qty.abs(),
+            unit: l.unit,
+            valueMru: l.lineTotalMru.abs(),
+          ));
+        }
+      }
+    }
+
+    // 3. Retours fournisseurs manuels locaux (Resto / historique)
+    for (final r in _returns) {
+      moves.add(_UnifiedStockMove(
+        category: 'RETOUR_FOURN',
+        badgeLabel: 'RETOUR FOURNISSEUR',
+        color: colRetourFourn,
+        icon: Icons.assignment_return_rounded,
+        sortDate: _parseDateStr(r.date),
+        dateLabel: r.date,
+        docRef: r.id,
+        partyOrNote: '${r.supplierName} · ${r.reason}',
+        itemName: r.ingredientName,
+        qtyDelta: -r.qty.abs(),
+        unit: r.unit,
+        valueMru: r.totalMru.abs(),
+      ));
+    }
+
+    // 4. Transferts inter-dépôts (Multi-Dépôts)
+    final depotState =
+        DepotPosLinkService.load(store.tenantCode, isMarket: _isMarketMode);
+    for (final tr in depotState.transfers) {
+      moves.add(_UnifiedStockMove(
+        category: 'TRANSFERT',
+        badgeLabel: 'TRANSFERT DÉPÔT',
+        color: colTransfert,
+        icon: Icons.swap_horiz_rounded,
+        sortDate: _parseDateStr(tr.date),
+        dateLabel: tr.date,
+        docRef: tr.id,
+        partyOrNote:
+            '${tr.fromDepotName} → ${tr.toDepotName}${tr.note.isNotEmpty ? ' · ${tr.note}' : ''}',
+        itemName: tr.ingredientName,
+        qtyDelta: tr.qty,
+        unit: tr.unit,
+        valueMru: tr.totalValueMru,
+        staffName: tr.staffName,
+      ));
+    }
+
+    // 5. En mode Resto sans market.movements : inclure aussi les ventes POS (completedOrders) & B2B
+    if (!_isMarketMode && store.market.movements.isEmpty) {
+      for (final o in store.completedOrders.take(150)) {
+        if (o.isTraining) continue;
+        final dt = o.paidAt ?? o.createdAt;
+        for (final it in o.items) {
+          moves.add(_UnifiedStockMove(
+            category: 'VENTE_POS',
+            badgeLabel: 'VENTE CAISSE',
+            color: colVentePos,
+            icon: Icons.point_of_sale_rounded,
+            sortDate: dt,
+            dateLabel: _fmtDateTime(dt),
+            docRef: o.ticketNumber,
+            partyOrNote: o.cashierName ?? o.staffName,
+            itemName: it.item.nameFr,
+            qtyDelta: -it.quantity.toDouble(),
+            unit: 'u',
+            valueMru: it.lineTotal,
+          ));
+        }
+      }
+    }
+
+    moves.sort((a, b) => b.sortDate.compareTo(a.sortDate));
+    return moves;
+  }
+
+  Widget _filterChip({
+    required String code,
+    required String label,
+    required int count,
+    required Color color,
+    required PosPalette p,
+  }) {
+    final selected = _filterType == code;
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: () => setState(() => _filterType = code),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? color : color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? color : color.withValues(alpha: 0.45),
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Text(
+          '$label ($count)',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: selected ? Colors.white : color,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
 
-    final moves = <({
-      String type,
-      String date,
-      String doc,
-      String party,
-      String item,
-      double qty,
-      String unit,
-      double totalMru,
-    })>[];
+    return AnimatedBuilder(
+      animation: Listenable.merge([store, store.market]),
+      builder: (context, _) {
+        final moves = _buildUnifiedMovements(store);
+        final q = _searchQuery.trim().toLowerCase();
+        final visible = moves.where((m) {
+          if (_filterType != 'ALL' && m.category != _filterType) return false;
+          if (q.isEmpty) return true;
+          return m.itemName.toLowerCase().contains(q) ||
+              m.docRef.toLowerCase().contains(q) ||
+              m.partyOrNote.toLowerCase().contains(q) ||
+              m.badgeLabel.toLowerCase().contains(q);
+        }).toList();
 
-    for (final pur in store.restoPurchases) {
-      if (pur.items.isEmpty) {
-        moves.add((
-          type: 'ENTREE',
-          date: pur.docDate,
-          doc: pur.docNumber,
-          party: pur.supplierName,
-          item: 'Réception globale',
-          qty: 1,
-          unit: 'lot',
-          totalMru: pur.totalTtcMru,
-        ));
-      } else {
-        for (final l in pur.items) {
-          moves.add((
-            type: 'ENTREE',
-            date: pur.docDate,
-            doc: pur.docNumber,
-            party: pur.supplierName,
-            item: l.name,
-            qty: l.qty,
-            unit: l.unit,
-            totalMru: l.lineTotalMru,
-          ));
-        }
-      }
-    }
-    for (final r in _returns) {
-      moves.add((
-        type: 'RETOUR',
-        date: r.date,
-        doc: r.id,
-        party: r.supplierName,
-        item: '${r.ingredientName} (${r.reason})',
-        qty: r.qty,
-        unit: r.unit,
-        totalMru: r.totalMru,
-      ));
-    }
-    moves.sort((a, b) => b.date.compareTo(a.date));
+        int countOf(String cat) =>
+            moves.where((m) => m.category == cat).length;
 
-    final visible = _filterType == 'ALL'
-        ? moves
-        : moves.where((m) => m.type == _filterType).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Wrap(
               spacing: 6,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                ChoiceChip(
-                  label: Text('Tous (${moves.length})'),
-                  selected: _filterType == 'ALL',
-                  onSelected: (_) => setState(() => _filterType = 'ALL'),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _filterChip(
+                      code: 'ALL',
+                      label: 'Tous',
+                      count: moves.length,
+                      color: const Color(0xFF0F172A),
+                      p: p,
+                    ),
+                    _filterChip(
+                      code: 'ENTREE',
+                      label: '📥 Entrées',
+                      count: countOf('ENTREE'),
+                      color: const Color(0xFF16A34A),
+                      p: p,
+                    ),
+                    _filterChip(
+                      code: 'VENTE_POS',
+                      label: '🛒 Ventes Caisse',
+                      count: countOf('VENTE_POS'),
+                      color: const Color(0xFF2563EB),
+                      p: p,
+                    ),
+                    _filterChip(
+                      code: 'VENTE_B2B',
+                      label: '🧾 BL / Factures',
+                      count: countOf('VENTE_B2B'),
+                      color: const Color(0xFF7C3AED),
+                      p: p,
+                    ),
+                    _filterChip(
+                      code: 'AVOIR_CLIENT',
+                      label: '↩️ Avoirs Clients',
+                      count: countOf('AVOIR_CLIENT'),
+                      color: const Color(0xFF0891B2),
+                      p: p,
+                    ),
+                    _filterChip(
+                      code: 'RETOUR_FOURN',
+                      label: '🚚 Retours Fourn.',
+                      count: countOf('RETOUR_FOURN'),
+                      color: const Color(0xFFEA580C),
+                      p: p,
+                    ),
+                    _filterChip(
+                      code: 'PERTE',
+                      label: '⚠️ Pertes / Casse',
+                      count: countOf('PERTE'),
+                      color: const Color(0xFFDC2626),
+                      p: p,
+                    ),
+                    _filterChip(
+                      code: 'INVENTAIRE',
+                      label: '📋 Inventaires',
+                      count: countOf('INVENTAIRE'),
+                      color: const Color(0xFFD97706),
+                      p: p,
+                    ),
+                    _filterChip(
+                      code: 'TRANSFERT',
+                      label: '🔁 Transferts',
+                      count: countOf('TRANSFERT'),
+                      color: const Color(0xFF4F46E5),
+                      p: p,
+                    ),
+                  ],
                 ),
-                ChoiceChip(
-                  label: Text(
-                      '📥 Entrées Stock (${moves.where((m) => m.type == 'ENTREE').length})'),
-                  selected: _filterType == 'ENTREE',
-                  onSelected: (_) => setState(() => _filterType = 'ENTREE'),
-                ),
-                ChoiceChip(
-                  label: Text('↩️ Retours Fournisseurs (${_returns.length})'),
-                  selected: _filterType == 'RETOUR',
-                  onSelected: (_) => setState(() => _filterType = 'RETOUR'),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    FilledButton.icon(
+                      icon:
+                          const Icon(Icons.assignment_return_rounded, size: 16),
+                      label: const Text('↩️ Nouveau Retour Fournisseur',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w800)),
+                      onPressed: _openSupplierReturnDialog,
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.table_chart_rounded, size: 15),
+                      label: const Text('Excel/CSV',
+                          style: TextStyle(
+                              fontSize: 11.5, fontWeight: FontWeight.w800)),
+                      onPressed: () {
+                        final sb = StringBuffer()
+                          ..writeln(
+                              '\uFEFFType;Date;Piece;Article;Quantite;Unite;Stock Apres;Valeur (MRU);Tiers / Detail');
+                        for (final m in visible) {
+                          sb.writeln(
+                              '"${m.badgeLabel}";"${m.dateLabel}";"${m.docRef}";"${m.itemName.replaceAll('"', '""')}";${m.qtyDelta.toStringAsFixed(2)};"${m.unit}";"${m.stockAfter != null ? m.stockAfter!.toStringAsFixed(2) : ''}";${m.valueMru.toStringAsFixed(0)};"${m.partyOrNote.replaceAll('"', '""')}"');
+                        }
+                        downloadTextFile(
+                            'mouvement_stock_${store.tenantCode}.csv',
+                            sb.toString());
+                      },
+                    ),
+                  ],
                 ),
               ],
             ),
-            Wrap(
-              spacing: 6,
-              children: [
-                FilledButton.icon(
-                  icon: const Icon(Icons.assignment_return_rounded, size: 16),
-                  label: const Text('↩️ Nouveau Retour Fournisseur',
-                      style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                  onPressed: _openSupplierReturnDialog,
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 38,
+              child: TextField(
+                onChanged: (v) => setState(() => _searchQuery = v),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  prefixIcon: Icon(Icons.search_rounded, size: 18),
+                  hintText:
+                      'Rechercher un article, n° ticket/BL/facture/avoir, fournisseur ou opérateur...',
+                  border: OutlineInputBorder(),
                 ),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.table_chart_rounded, size: 15),
-                  label: const Text('Excel/CSV',
-                      style:
-                          TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
-                  onPressed: () {
-                    final sb = StringBuffer()
-                      ..writeln(
-                          '\uFEFFType;Date;Piece;Fournisseur;Marchandise;Quantite;Unite;Montant (MRU)');
-                    for (final m in visible) {
-                      sb.writeln(
-                          '"${m.type}";"${m.date}";"${m.doc}";"${m.party}";"${m.item.replaceAll('"', '""')}";${m.qty};"${m.unit}";${m.totalMru.toStringAsFixed(0)}');
-                    }
-                    downloadTextFile(
-                        'mouvements_stock_${store.tenantCode}.csv',
-                        sb.toString());
-                  },
-                ),
-              ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: visible.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Aucun mouvement de stock pour ce filtre.',
+                        style: TextStyle(color: p.textMuted),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: visible.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      itemBuilder: (_, i) {
+                        final m = visible[i];
+                        final qtyStr = m.category == 'TRANSFERT'
+                            ? '⇄ ${m.qtyDelta.abs().toStringAsFixed(m.qtyDelta % 1 == 0 ? 0 : 2)} ${m.unit}'
+                            : '${m.qtyDelta >= 0 ? '+' : ''}${m.qtyDelta.toStringAsFixed(m.qtyDelta % 1 == 0 ? 0 : 2)} ${m.unit}';
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: m.color.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 5,
+                                height: 60,
+                                color: m.color,
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: m.color.withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(7),
+                                          border: Border.all(
+                                              color: m.color
+                                                  .withValues(alpha: 0.45)),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(m.icon,
+                                                size: 14, color: m.color),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              m.badgeLabel,
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w900,
+                                                color: m.color,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              m.itemName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 13,
+                                                color: p.textPrimary,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${m.dateLabel} · ${m.docRef}${m.partyOrNote.isNotEmpty ? ' · ${m.partyOrNote}' : ''}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: p.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            qtyStr,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 13,
+                                              color: m.color,
+                                            ),
+                                          ),
+                                          if (m.stockAfter != null)
+                                            Text(
+                                              'Stock après : ${m.stockAfter!.toStringAsFixed(m.stockAfter! % 1 == 0 ? 0 : 2)} ${m.unit}',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: p.textMuted,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(width: 14),
+                                      SizedBox(
+                                        width: 92,
+                                        child: Text(
+                                          '${m.valueMru.toStringAsFixed(0)} MRU',
+                                          textAlign: TextAlign.right,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 12.5,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
-        ),
-        const SizedBox(height: 10),
-        Expanded(
-          child: visible.isEmpty
-              ? Center(
-                  child: Text('Aucun mouvement de stock enregistré.',
-                      style: TextStyle(color: p.textMuted)),
-                )
-              : ListView.separated(
-                  itemCount: visible.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 6),
-                  itemBuilder: (_, i) {
-                    final m = visible[i];
-                    final isRet = m.type == 'RETOUR';
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: p.surface,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                            color: isRet
-                                ? p.warning.withValues(alpha: 0.45)
-                                : p.border),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            isRet
-                                ? Icons.assignment_return_rounded
-                                : Icons.move_to_inbox_rounded,
-                            color: isRet ? p.warning : p.success,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${isRet ? 'RETOUR' : 'ENTRÉE'} · ${m.item}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13),
-                                ),
-                                Text(
-                                  '${m.date} · ${m.doc} · ${m.party}',
-                                  style: TextStyle(
-                                      fontSize: 11.5, color: p.textMuted),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            '${isRet ? '-' : '+'}${m.qty.toStringAsFixed(1)} ${m.unit}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: isRet ? p.warning : p.success,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Text(
-                            '${m.totalMru.toStringAsFixed(0)} MRU',
-                            style: const TextStyle(fontWeight: FontWeight.w900),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
+        );
+      },
     );
   }
 }

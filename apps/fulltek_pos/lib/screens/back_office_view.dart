@@ -1694,7 +1694,9 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                   ChoiceChip(
                     selected: _supplierSubTab == 3,
                     onSelected: (_) => setState(() => _supplierSubTab = 3),
-                    label: const Text('📊 Mouvements & Retours Stock'),
+                    label: Text(store.lang == 'ar'
+                        ? '📊 حركة المخزون'
+                        : '📊 Mouvement de Stock'),
                   ),
                   ChoiceChip(
                     selected: _supplierSubTab == 4,

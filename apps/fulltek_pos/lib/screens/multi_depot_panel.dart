@@ -88,6 +88,35 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
   }
 
   void _load() {
+    final items = _catalogItems;
+    if (items.isNotEmpty) {
+      DepotPosLinkService.reconcileWithCatalog(
+        widget.store.tenantCode,
+        isMarket: _isMarketMode,
+        catalogStockByItemId: {for (final it in items) it.id: it.currentStock},
+      );
+    }
+    final st = DepotPosLinkService.load(
+      widget.store.tenantCode,
+      isMarket: _isMarketMode,
+    );
+    _depots
+      ..clear()
+      ..addAll(st.depots);
+    _stockByDepot
+      ..clear()
+      ..addAll(st.stockByDepot);
+    _transfers
+      ..clear()
+      ..addAll(st.transfers);
+    _posDepotLinks
+      ..clear()
+      ..addAll(st.posDepotLinks);
+    _receiptDepotId = st.receiptDepotId;
+  }
+
+  void _syncLiveFromCatalogIfDrifted(List<_UnifiedDepotItem> items) {
+    if (_depots.isEmpty || items.isEmpty) return;
     final st = DepotPosLinkService.load(
       widget.store.tenantCode,
       isMarket: _isMarketMode,
@@ -106,21 +135,22 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
       ..addAll(st.posDepotLinks);
     _receiptDepotId = st.receiptDepotId;
 
-    final items = _catalogItems;
-    if (_depots.isNotEmpty && items.isNotEmpty) {
-      final centralId = _depots.first.id;
-      bool seeded = false;
-      for (final it in items) {
-        final totalInDepots = _depots.fold<double>(
-            0.0, (s, d) => s + (_stockByDepot[d.id]?[it.id] ?? 0.0));
-        if (totalInDepots.abs() <= 0.0001 && it.currentStock > 0) {
-          _stockByDepot.putIfAbsent(centralId, () => <String, double>{});
-          _stockByDepot[centralId]![it.id] = it.currentStock;
-          seeded = true;
-        }
+    final centralId = _depots.any((d) => d.id == _receiptDepotId)
+        ? _receiptDepotId
+        : _depots.first.id;
+    bool changed = false;
+    for (final it in items) {
+      final totalInDepots = _depots.fold<double>(
+          0.0, (s, d) => s + (_stockByDepot[d.id]?[it.id] ?? 0.0));
+      final drift = it.currentStock - totalInDepots;
+      if (drift.abs() > 0.0001) {
+        _stockByDepot.putIfAbsent(centralId, () => <String, double>{});
+        _stockByDepot[centralId]![it.id] =
+            (_stockByDepot[centralId]![it.id] ?? 0.0) + drift;
+        changed = true;
       }
-      if (seeded) _save();
     }
+    if (changed) _save();
   }
 
   void _save() {
@@ -148,7 +178,15 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
     double sum = 0;
     for (final it in _catalogItems) {
       final q = _qtyInDepot(depotId, it.id);
-      if (q > 0) sum += q * it.pmpCostMru;
+      sum += q * it.pmpCostMru;
+    }
+    return sum;
+  }
+
+  double _allDepotsValuation(List<_UnifiedDepotItem> items) {
+    double sum = 0;
+    for (final it in items) {
+      sum += it.currentStock * it.pmpCostMru;
     }
     return sum;
   }
@@ -832,16 +870,20 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
     final isAr = store.lang == 'ar';
-    final q = _search.trim().toLowerCase();
-    final allItems = _catalogItems;
-    final filteredItems = allItems.where((i) {
-      if (q.isEmpty) return true;
-      return i.nameFr.toLowerCase().contains(q) ||
-          i.nameAr.toLowerCase().contains(q) ||
-          i.sku.toLowerCase().contains(q);
-    }).toList();
+    return AnimatedBuilder(
+      animation: Listenable.merge([store, store.market]),
+      builder: (context, _) {
+        final q = _search.trim().toLowerCase();
+        final allItems = _catalogItems;
+        _syncLiveFromCatalogIfDrifted(allItems);
+        final filteredItems = allItems.where((i) {
+          if (q.isEmpty) return true;
+          return i.nameFr.toLowerCase().contains(q) ||
+              i.nameAr.toLowerCase().contains(q) ||
+              i.sku.toLowerCase().contains(q);
+        }).toList();
 
-    return Column(
+        return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
@@ -906,7 +948,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                 emoji: '🌐',
                 title: isAr ? 'كل المخازن' : 'Tous les Dépôts',
                 subtitle:
-                    '${_depots.length} dépôts · ${_transfers.length} transferts',
+                    'Total PMP : ${_allDepotsValuation(allItems).toStringAsFixed(0)} MRU · ${_depots.length} dépôts',
                 onTap: () => setState(() => _selectedDepotFilter = 'ALL'),
               ),
               ..._depots.map((d) => _depotCard(
@@ -951,20 +993,26 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 icon: const Icon(Icons.sync_rounded, size: 16),
-                label: const Text('Sync Stock → Central'),
+                label: const Text('Tout regrouper sur Central'),
                 onPressed: () {
-                  final centralId = _depots.first.id;
+                  final centralId = _depots.any((d) => d.id == _receiptDepotId)
+                      ? _receiptDepotId
+                      : _depots.first.id;
                   setState(() {
                     for (final it in allItems) {
-                      final others = _depots
-                          .where((d) => d.id != centralId)
-                          .fold<double>(
-                              0, (s, d) => s + _qtyInDepot(d.id, it.id));
-                      _setQtyInDepot(centralId, it.id,
-                          (it.currentStock - others).clamp(0, 999999));
+                      for (final d in _depots) {
+                        _setQtyInDepot(
+                            d.id, it.id, d.id == centralId ? it.currentStock : 0.0);
+                      }
                     }
                   });
                   _save();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                          '✅ Stock réel (Articles Pro) regroupé à 100 % sur le Dépôt Central (autres dépôts à 0).'),
+                    ),
+                  );
                 },
               ),
             ],
@@ -1048,9 +1096,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                   final it = filteredItems[idx];
                                   final sumDepots = _depots.fold<double>(0,
                                       (s, d) => s + _qtyInDepot(d.id, it.id));
-                                  final valMru =
-                                      (sumDepots > 0 ? sumDepots : 0) *
-                                          it.pmpCostMru;
+                                  final valMru = sumDepots * it.pmpCostMru;
                                   return Container(
                                     color: idx.isOdd
                                         ? p.surfaceAlt.withValues(alpha: 0.35)
@@ -1242,6 +1288,8 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
           ),
         ],
       ],
+    );
+      },
     );
   }
 

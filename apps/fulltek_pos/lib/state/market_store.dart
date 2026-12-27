@@ -3782,6 +3782,7 @@ class MarketStore extends ChangeNotifier {
       for (int i = 0; i < articles.length; i++) {
         articles[i] = articles[i].copyWith(currentStockBaseUnit: 0);
       }
+      DepotPosLinkService.zeroAllDepotStocks(_tenantKey, isMarket: true);
     }
     if (purgePurchasesExpenses) {
       receipts.clear();
