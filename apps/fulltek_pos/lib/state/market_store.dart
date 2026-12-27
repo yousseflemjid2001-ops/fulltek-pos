@@ -797,7 +797,7 @@ class MarketStore extends ChangeNotifier {
   /// Fusionne sans jamais écraser les journaux multi-caisses (Ventes C1/C2, Mouvements, BR, Inventaires, Annulations).
   /// Immunisé contre les décalages d'horloge Windows entre PC 1 et PC 2 !
   bool mergeTransactionalLedgers(Map<String, dynamic> cloudMap,
-      {bool notify = true}) {
+      {bool notify = true, bool applyStockDeltas = true}) {
     bool changed = false;
     _suppressCloudNotify = true;
     try {
@@ -829,10 +829,29 @@ class MarketStore extends ChangeNotifier {
           if (existingIds.add(item.id)) {
             movements.add(item);
             mvAdded = true;
+            // Appliquer le delta de stock de tout mouvement distant (ex: vente B2B ou caisse faite sur PC3)
+            if (applyStockDeltas && item.qtyDeltaBase.abs() > 0.00001) {
+              final aIdx = articles.indexWhere((a) => a.id == item.articleId);
+              if (aIdx != -1 && articles[aIdx].trackStock) {
+                articles[aIdx] = articles[aIdx].copyWith(
+                  currentStockBaseUnit:
+                      articles[aIdx].currentStockBaseUnit + item.qtyDeltaBase,
+                );
+              }
+            }
           }
         }
         if (mvAdded) {
           movements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          if (applyStockDeltas) {
+            DepotPosLinkService.reconcileWithCatalog(
+              _tenantKey,
+              isMarket: true,
+              catalogStockByItemId: {
+                for (final a in articles) a.id: a.currentStockBaseUnit,
+              },
+            );
+          }
           changed = true;
         }
       }
@@ -997,7 +1016,7 @@ class MarketStore extends ChangeNotifier {
   bool mergeLanPeerSnapshot(Map<String, dynamic> peer, {bool notify = true}) {
     final prevMoveIds = movements.map((m) => m.id).toSet();
     final curLocalTs = localUpdatedAtMs;
-    bool changed = mergeTransactionalLedgers(peer, notify: false);
+    bool changed = mergeTransactionalLedgers(peer, notify: false, applyStockDeltas: false);
 
     _suppressCloudNotify = true;
     try {
@@ -1076,6 +1095,7 @@ class MarketStore extends ChangeNotifier {
       }
 
       // 2. Appliquer les deltas de stock des NOUVEAUX mouvements reçus d'une autre caisse LAN
+      bool lanStockChanged = false;
       for (final mv in movements) {
         if (prevMoveIds.contains(mv.id)) continue;
         if (newlyImportedArticleIds.contains(mv.articleId)) continue;
@@ -1085,8 +1105,18 @@ class MarketStore extends ChangeNotifier {
             currentStockBaseUnit:
                 articles[aIdx].currentStockBaseUnit + mv.qtyDeltaBase,
           );
+          lanStockChanged = true;
           changed = true;
         }
+      }
+      if (lanStockChanged) {
+        DepotPosLinkService.reconcileWithCatalog(
+          _tenantKey,
+          isMarket: true,
+          catalogStockByItemId: {
+            for (final a in articles) a.id: a.currentStockBaseUnit,
+          },
+        );
       }
 
       // 2b. Fusionner les lots DLC, sessions d'inventaire, brouillons/commandes et tickets en attente
@@ -1254,10 +1284,32 @@ class MarketStore extends ChangeNotifier {
       }
 
       final mIds = movements.map((e) => e.id).toSet();
+      bool restoredLocalMoves = false;
       for (final m in prevMoves) {
-        if (mIds.add(m.id)) movements.add(m);
+        if (mIds.add(m.id)) {
+          movements.add(m);
+          restoredLocalMoves = true;
+          if (m.qtyDeltaBase.abs() > 0.00001) {
+            final aIdx = articles.indexWhere((a) => a.id == m.articleId);
+            if (aIdx != -1 && articles[aIdx].trackStock) {
+              articles[aIdx] = articles[aIdx].copyWith(
+                currentStockBaseUnit:
+                    articles[aIdx].currentStockBaseUnit + m.qtyDeltaBase,
+              );
+            }
+          }
+        }
       }
       movements.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      if (restoredLocalMoves) {
+        DepotPosLinkService.reconcileWithCatalog(
+          _tenantKey,
+          isMarket: true,
+          catalogStockByItemId: {
+            for (final a in articles) a.id: a.currentStockBaseUnit,
+          },
+        );
+      }
 
       final rIds = receipts.map((e) => e.id).toSet();
       for (final r in prevReceipts) {

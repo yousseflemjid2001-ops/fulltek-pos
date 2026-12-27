@@ -5,6 +5,7 @@ import '../models/pos_models.dart';
 import '../services/depot_pos_link_service.dart';
 import '../services/export_helper.dart';
 import '../services/local_storage.dart';
+import '../services/web_printer.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 
@@ -159,6 +160,75 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
     return DateTime.now();
   }
 
+  void _printSupplierReturnVoucherA4(
+    PosStore store, {
+    required String docNumber,
+    required String supplierName,
+    required String itemName,
+    required String unit,
+    required double qty,
+    required double unitCostMru,
+    required String reason,
+  }) {
+    final total = qty * unitCostMru;
+    final nowStr = _fmtDateTime(DateTime.now());
+    final staff = store.currentStaff?.name ?? 'Gérant';
+    final html = '''
+      <style>@page { size: A4 portrait; margin: 14mm; }</style>
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;max-width:740px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #ea580c;padding-bottom:10px;margin-bottom:14px;">
+          <div>
+            <div style="font-size:18px;font-weight:900;color:#0f172a;">${store.tenantName}</div>
+            ${store.storePhone.isNotEmpty ? '<div style="font-size:11px;color:#475569;">Tél : ${store.storePhone}</div>' : ''}
+            ${store.storeAddress.isNotEmpty ? '<div style="font-size:11px;color:#475569;">${store.storeAddress}</div>' : ''}
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:16px;font-weight:900;color:#c2410c;">BON DE RETOUR / AVOIR FOURNISSEUR</div>
+            <div style="font-size:12px;font-weight:800;color:#0f172a;">N° Pièce : $docNumber</div>
+            <div style="font-size:11px;color:#475569;">Date : $nowStr</div>
+          </div>
+        </div>
+        <div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12px;">
+          <b>Fournisseur :</b> $supplierName<br/>
+          <b>Motif du retour :</b> ${reason.isNotEmpty ? reason : 'Produit non conforme / Retour stock'}<br/>
+          <b>Établi par :</b> $staff
+        </div>
+        <table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;">
+          <thead>
+            <tr style="background:#f8fafc;">
+              <th style="text-align:left;">Article / Désignation</th>
+              <th style="text-align:right;">Quantité Retournée</th>
+              <th style="text-align:right;">P.U Achat (MRU)</th>
+              <th style="text-align:right;">Total Avoir (MRU)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>$itemName</b></td>
+              <td style="text-align:right;">-${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 2)} $unit</td>
+              <td style="text-align:right;">${unitCostMru.toStringAsFixed(2)} MRU</td>
+              <td style="text-align:right;font-weight:900;color:#c2410c;">-${total.toStringAsFixed(0)} MRU</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="text-align:right;font-size:15px;font-weight:900;color:#c2410c;margin-bottom:22px;">
+          TOTAL À DÉDUIRE DU COMPTE FOURNISSEUR (401) : -${total.toStringAsFixed(0)} MRU
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:18px;font-size:11px;">
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:82px;border-radius:6px;">
+            <b>Cachet &amp; Signature Magasin / Expéditeur :</b><br/>
+            <span style="color:#64748b;">Opérateur : $staff</span>
+          </div>
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:82px;border-radius:6px;">
+            <b>Accusé de Réception Fournisseur / Livreur :</b><br/>
+            <span style="color:#64748b;">Marchandise reprise conforme · Nom, CNI/Tél &amp; Signature</span>
+          </div>
+        </div>
+      </div>
+    ''';
+    printReportA4Html('$docNumber - Retour Fournisseur $supplierName', html);
+  }
+
   Future<void> _openSupplierReturnDialog() async {
     final store = widget.store;
     final isMkt = _isMarketMode && store.market.articles.isNotEmpty;
@@ -169,6 +239,8 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
       return;
     }
 
+    int? selectedSupId =
+        store.restoSuppliers.isNotEmpty ? store.restoSuppliers.first.id : null;
     String supplierName = store.restoSuppliers.isNotEmpty
         ? store.restoSuppliers.first.name
         : 'Fournisseur';
@@ -218,7 +290,15 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
                                 value: s.name, child: Text(s.name)))
                             .toList(),
                         onChanged: (v) {
-                          if (v != null) setD(() => supplierName = v);
+                          if (v != null) {
+                            final hit = store.restoSuppliers
+                                .where((s) => s.name == v)
+                                .firstOrNull;
+                            setD(() {
+                              supplierName = v;
+                              selectedSupId = hit?.id;
+                            });
+                          }
                         },
                       ),
                     const SizedBox(height: 8),
@@ -332,7 +412,21 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
                   }
                   final now = DateTime.now();
                   final refId = 'RET-${now.millisecondsSinceEpoch % 1000000}';
+                  final cleanReason = reasonCtrl.text.trim();
                   if (isMkt && selectedArt != null) {
+                    // 1. Créer la pièce officielle RET-xxxx dans Factures & Réceptions + déduire la dette Fournisseur 401 (Cloud + LAN)
+                    final retDoc = await store.createStandaloneSupplierReturn(
+                      supplierId: selectedSupId,
+                      supplierName: supplierName,
+                      itemId: selectedArt!.id,
+                      itemName: selectedArt!.nameFr,
+                      unit: selectedArt!.baseUnit,
+                      qty: q,
+                      unitCostMru: c,
+                      reason: cleanReason,
+                      docNumber: refId,
+                    );
+                    // 2. Déduire le stock + mouvement RETURN_SUPPLIER avec la même référence RET-xxxx (sans doublon)
                     store.market.reversePurchaseStock(
                       lines: [
                         (
@@ -342,23 +436,34 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
                           unitCostHtMru: c,
                         ),
                       ],
-                      ref: refId,
-                      reason:
-                          'Retour $supplierName · ${reasonCtrl.text.trim()}',
+                      ref: retDoc.docNumber,
+                      reason: 'Retour $supplierName · $cleanReason',
                       staffName: store.currentStaff?.name ?? 'Gérant',
                     );
-                  } else if (selectedIng != null) {
-                    final dStr =
-                        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-                    final rec = _SupplierReturnRecord(
-                      id: refId,
-                      date: dStr,
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    // 3. Ouvrir automatiquement le Bon de Retour / Avoir Fournisseur A4 imprimable
+                    _printSupplierReturnVoucherA4(
+                      store,
+                      docNumber: retDoc.docNumber,
                       supplierName: supplierName,
-                      ingredientName: selectedIng!.nameFr,
+                      itemName: selectedArt!.nameFr,
+                      unit: selectedArt!.baseUnit,
+                      qty: q,
+                      unitCostMru: c,
+                      reason: cleanReason,
+                    );
+                    return;
+                  } else if (selectedIng != null) {
+                    final retDoc = await store.createStandaloneSupplierReturn(
+                      supplierId: selectedSupId,
+                      supplierName: supplierName,
+                      itemId: selectedIng!.id,
+                      itemName: selectedIng!.nameFr,
                       unit: selectedIng!.unit,
                       qty: q,
                       unitCostMru: c,
-                      reason: reasonCtrl.text.trim(),
+                      reason: cleanReason,
+                      docNumber: refId,
                     );
                     final nextStock =
                         (selectedIng!.currentStock - q).clamp(0.0, 9999999.0);
@@ -372,8 +477,18 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
                       minThreshold: selectedIng!.minStock,
                       pmpCostMru: selectedIng!.pmpCostMru,
                     );
-                    setState(() => _returns.insert(0, rec));
-                    _save();
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    _printSupplierReturnVoucherA4(
+                      store,
+                      docNumber: retDoc.docNumber,
+                      supplierName: supplierName,
+                      itemName: selectedIng!.nameFr,
+                      unit: selectedIng!.unit,
+                      qty: q,
+                      unitCostMru: c,
+                      reason: cleanReason,
+                    );
+                    return;
                   }
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 },

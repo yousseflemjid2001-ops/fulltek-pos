@@ -2585,6 +2585,24 @@ function createApp(options = {}) {
             mergedPayload.promotions = mergeCatalogById(prevPayload.promotions, payload.promotions, delPr, incomingCatalogWins);
             // For articles: preserve newer catalog metadata (name, family, prices, barcodes) while keeping latest stock
             if (Array.isArray(prevPayload.articles) || Array.isArray(payload.articles)) {
+              // Compute stock deltas of movements that existed on Cloud (e.g. from PC3)
+              // but were NOT yet known to the pushing terminal (e.g. PC1) so its stock never overwrites them!
+              const inMoveIds = new Set(
+                (Array.isArray(payload.movements) ? payload.movements : [])
+                  .filter((m) => m && m.id)
+                  .map((m) => String(m.id)),
+              );
+              const missingPrevDeltaByArt = new Map();
+              for (const pm of Array.isArray(prevPayload.movements) ? prevPayload.movements : []) {
+                if (!pm || !pm.id || !pm.articleId) continue;
+                if (inMoveIds.has(String(pm.id))) continue;
+                const d = Number(pm.qtyDeltaBase || 0);
+                if (Number.isFinite(d) && Math.abs(d) > 0.00001) {
+                  const aid = String(pm.articleId);
+                  missingPrevDeltaByArt.set(aid, (missingPrevDeltaByArt.get(aid) || 0) + d);
+                }
+              }
+
               const prevArtById = new Map();
               for (const a of Array.isArray(prevPayload.articles) ? prevPayload.articles : []) {
                 if (a && a.id && !delArt.has(String(a.id))) prevArtById.set(String(a.id), a);
@@ -2598,17 +2616,22 @@ function createApp(options = {}) {
               for (const aid of allArtIds) {
                 const pa = prevArtById.get(aid);
                 const ia = inArtById.get(aid);
+                const missingDelta = missingPrevDeltaByArt.get(aid) || 0;
                 if (pa && !ia) {
                   mergedArts.push(pa);
                 } else if (!pa && ia) {
                   mergedArts.push(ia);
                 } else if (incomingCatalogWins) {
-                  mergedArts.push(ia);
+                  const baseStock = Number(ia.currentStockBaseUnit ?? pa.currentStockBaseUnit ?? 0);
+                  mergedArts.push({
+                    ...ia,
+                    currentStockBaseUnit: ia.trackStock === false ? baseStock : (baseStock + missingDelta),
+                  });
                 } else {
-                  // Server catalog metadata wins, keep incoming live stock delta if cashier just sold
+                  const baseStock = Number(ia.currentStockBaseUnit ?? pa.currentStockBaseUnit ?? 0);
                   mergedArts.push({
                     ...pa,
-                    currentStockBaseUnit: ia.currentStockBaseUnit ?? pa.currentStockBaseUnit,
+                    currentStockBaseUnit: pa.trackStock === false ? baseStock : (baseStock + missingDelta),
                   });
                 }
               }
@@ -4777,16 +4800,23 @@ function createApp(options = {}) {
           const u = Number(it.unitCostMru || 0);
           if (q > 0 && u >= 0) computedItemsTotal += q * u;
         }
-        const totalTtc = Number(b.totalTtcMru || 0) > 0
-          ? Number(b.totalTtcMru)
+        const isReturn = b.isReturn === true || String(b.status || '').toUpperCase() === 'RETURNED';
+        const rawTotalAbs = Math.abs(Number(b.totalTtcMru || 0)) > 0
+          ? Math.abs(Number(b.totalTtcMru))
           : (computedItemsTotal + freightMru);
-        if (!Number.isFinite(totalTtc) || totalTtc <= 0) return sendJson(res, 400, { error: 'Montant invalide' });
-        const includeTva = b.includeTva !== false;
-        const tvaMru = includeTva ? Math.round((totalTtc * 16) / 116) : 0;
-        const subtotalHt = totalTtc - tvaMru;
-        const paidMru = Math.min(totalTtc, Math.max(0, Number(b.paidMru || 0)));
-        const status = paidMru >= totalTtc ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID');
-        const docNumber = String(b.docNumber || '').trim() || `ACH-${Date.now().toString().slice(-6)}`;
+        if (!Number.isFinite(rawTotalAbs) || rawTotalAbs <= 0) return sendJson(res, 400, { error: 'Montant invalide' });
+        const includeTva = b.includeTva === true;
+        const absTva = includeTva ? Math.round((rawTotalAbs * 16) / 116) : 0;
+        const absHt = rawTotalAbs - absTva;
+        const totalTtc = isReturn ? -rawTotalAbs : rawTotalAbs;
+        const tvaMru = isReturn ? -absTva : absTva;
+        const subtotalHt = isReturn ? -absHt : absHt;
+        const paidMru = isReturn ? 0 : Math.min(rawTotalAbs, Math.max(0, Number(b.paidMru || 0)));
+        const status = isReturn
+          ? 'RETURNED'
+          : (paidMru >= rawTotalAbs ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID'));
+        const docNumber = String(b.docNumber || '').trim() ||
+          `${isReturn ? 'RET' : 'ACH'}-${Date.now().toString().slice(-6)}`;
         const docDate = String(b.docDate || '').trim() || new Date().toISOString().slice(0, 10);
         const itemsJson = JSON.stringify(rawItems);
         const ins = database.prepare(`
@@ -4796,8 +4826,13 @@ function createApp(options = {}) {
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           currentTenant.id, docNumber, supplierId, supplierName, docDate, status,
-          subtotalHt, tvaMru, totalTtc, paidMru, String(b.payMethod || 'Cash'), itemsJson, String(b.notes || '').trim(),
+          subtotalHt, tvaMru, totalTtc, paidMru, String(b.payMethod || (isReturn ? 'Avoir Fournisseur' : 'Cash')), itemsJson, String(b.notes || '').trim(),
         );
+        if (isReturn && supplierId) {
+          database
+            .prepare('UPDATE resto_suppliers SET balance_due_mru = MAX(0, balance_due_mru - ?) WHERE id = ? AND tenant_id = ?')
+            .run(rawTotalAbs, supplierId, currentTenant.id);
+        }
         // Auto-restock linked ingredients with weighted PMP (including proportional freight)
         for (const it of rawItems) {
           const ingKey = String(it.ingredientId ?? '').trim();

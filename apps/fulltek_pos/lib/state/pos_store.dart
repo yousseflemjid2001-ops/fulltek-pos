@@ -7406,6 +7406,121 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  /// Crée une pièce officielle de Retour Fournisseur (RET-xxxx, montant négatif, statut RETURNED)
+  /// qui apparaît dans Factures & Réceptions, réduit la dette Fournisseur (401) et se synchronise Cloud + LAN.
+  Future<RestoPurchase> createStandaloneSupplierReturn({
+    int? supplierId,
+    required String supplierName,
+    required String itemId,
+    required String itemName,
+    required String unit,
+    required double qty,
+    required double unitCostMru,
+    required String reason,
+    String? docNumber,
+  }) async {
+    final now = DateTime.now();
+    final retNum = (docNumber != null && docNumber.trim().isNotEmpty)
+        ? docNumber.trim()
+        : 'RET-${now.millisecondsSinceEpoch % 1000000}';
+    final today =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final absTotal = (qty * unitCostMru).abs();
+    final line = RestoPurchaseLine(
+      ingredientId: itemId,
+      name: itemName,
+      unit: unit,
+      qty: qty,
+      unitCostMru: unitCostMru,
+    );
+    final cleanSup = supplierName.trim().isNotEmpty
+        ? supplierName.trim()
+        : 'Fournisseur Divers';
+    final cleanReason = reason.trim().isNotEmpty
+        ? reason.trim()
+        : 'Retour marchandise fournisseur';
+
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/backoffice/purchases',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({
+            'isReturn': true,
+            'status': 'RETURNED',
+            'docNumber': retNum,
+            'docDate': today,
+            'supplierId': supplierId,
+            'supplierName': cleanSup,
+            'totalTtcMru': absTotal,
+            'paidMru': 0,
+            'includeTva': false,
+            'payMethod': 'Avoir Fournisseur',
+            'notes': 'Retour Fournisseur · $cleanReason',
+            'items': [
+              {
+                'ingredientId': itemId,
+                'name': itemName,
+                'unit': unit,
+                'qty': qty,
+                'unitCostMru': unitCostMru,
+              },
+            ],
+          }),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          await fetchBackOfficeData();
+          final found = restoPurchases
+              .where((p) => p.docNumber.trim().toUpperCase() == retNum.toUpperCase())
+              .firstOrNull;
+          if (found != null) return found;
+        }
+      } catch (_) {}
+    }
+
+    final localRet = RestoPurchase(
+      id: -(now.millisecondsSinceEpoch % 100000000),
+      supplierId: supplierId,
+      supplierName: cleanSup,
+      docNumber: retNum,
+      docDate: today,
+      status: 'RETURNED',
+      subtotalHtMru: -absTotal,
+      tvaMru: 0,
+      totalTtcMru: -absTotal,
+      paidMru: 0,
+      payMethod: 'Avoir Fournisseur',
+      notes: 'Retour Fournisseur · $cleanReason',
+      items: [line],
+    );
+    restoPurchases.insert(0, localRet);
+    if (supplierId != null) {
+      final sIdx = restoSuppliers.indexWhere((s) => s.id == supplierId);
+      if (sIdx != -1) {
+        final s = restoSuppliers[sIdx];
+        restoSuppliers[sIdx] = RestoSupplier(
+          id: s.id,
+          name: s.name,
+          phone: s.phone,
+          category: s.category,
+          nif: s.nif,
+          address: s.address,
+          balanceDueMru: (s.balanceDueMru - absTotal).clamp(0.0, 999999999.0),
+          notes: s.notes,
+        );
+        _saveRestoSuppliers();
+      }
+    }
+    _saveBackOfficeLedgers();
+    unawaited(pushLanRelayState());
+    notifyListeners();
+    return localRet;
+  }
+
   Future<String?> payRestoPurchase(int purchaseId, double amountMru,
       {String payMethod = 'Cash'}) async {
     if (amountMru <= 0) return 'Montant invalide.';

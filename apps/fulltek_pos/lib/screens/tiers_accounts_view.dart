@@ -494,6 +494,62 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     ''';
   }
 
+  /// Convertit un montant entier en toutes lettres en français (ex: 1 740 000 -> "Un million sept cent quarante mille Ouguiyas").
+  String _amountToFrenchWords(double amount) {
+    final n = amount.round().abs();
+    if (n == 0) return 'Zéro Ouguiya';
+    const units = [
+      '', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf',
+      'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize',
+      'dix-sept', 'dix-huit', 'dix-neuf'
+    ];
+    const tens = [
+      '', '', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante',
+      'soixante', 'quatre-vingt', 'quatre-vingt'
+    ];
+    String under100(int v) {
+      if (v < 20) return units[v];
+      final t = v ~/ 10;
+      final u = v % 10;
+      if (t == 7 || t == 9) {
+        final rem = 10 + u;
+        if (t == 7 && u == 1) return 'soixante et onze';
+        return '${tens[t]}-${units[rem]}';
+      }
+      if (u == 0) return t == 8 ? 'quatre-vingts' : tens[t];
+      if (u == 1 && t != 8) return '${tens[t]} et un';
+      return '${tens[t]}-${units[u]}';
+    }
+
+    String under1000(int v) {
+      final h = v ~/ 100;
+      final r = v % 100;
+      if (h == 0) return under100(r);
+      final hStr = h == 1 ? 'cent' : '${units[h]} cent${r == 0 ? 's' : ''}';
+      return r == 0 ? hStr : '$hStr ${under100(r)}';
+    }
+
+    final parts = <String>[];
+    final billions = n ~/ 1000000000;
+    final millions = (n % 1000000000) ~/ 1000000;
+    final thousands = (n % 1000000) ~/ 1000;
+    final rest = n % 1000;
+    if (billions > 0) {
+      parts.add('${under1000(billions)} milliard${billions > 1 ? 's' : ''}');
+    }
+    if (millions > 0) {
+      parts.add('${under1000(millions)} million${millions > 1 ? 's' : ''}');
+    }
+    if (thousands > 0) {
+      parts.add(thousands == 1 ? 'mille' : '${under1000(thousands)} mille');
+    }
+    if (rest > 0) parts.add(under1000(rest));
+    final raw = parts.join(' ').trim();
+    if (raw.isEmpty) return 'Zéro Ouguiya';
+    final cap = raw[0].toUpperCase() + raw.substring(1);
+    return '$cap Ouguiya${n > 1 ? 's' : ''} (MRU)';
+  }
+
   void _printSettlementReceiptA4OrA5(
     PosStore store,
     ThirdPartySettlement rec, {
@@ -503,7 +559,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
   }) {
     final isSup = rec.tierType == 'SUPPLIER_401';
     final title = isSup
-        ? 'BON DE DÉCAISSEMENT FOURNISSEUR (401)'
+        ? 'BON DE DÉCAISSEMENT — RÈGLEMENT FOURNISSEUR (401)'
         : 'REÇU DE RÈGLEMENT CLIENT (411)';
     final formatLabel = isA5 ? 'Format A5' : 'Format A4';
     String fmtSigned(double v) {
@@ -517,6 +573,19 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
       return '0 MRU (Soldé)';
     }
 
+    final supObj = isSup
+        ? store.restoSuppliers
+            .where((x) =>
+                x.name.trim().toLowerCase() ==
+                rec.tierName.trim().toLowerCase())
+            .firstOrNull
+        : null;
+    final words = _amountToFrenchWords(rec.amountMru);
+    final headerBg = isSup ? '#fff7ed' : '#f0fdfa';
+    final headerBorder = isSup ? '#fb923c' : '#99f6e4';
+    final headerTitleCol = isSup ? '#9a3412' : '#065f46';
+    final headerSubCol = isSup ? '#c2410c' : '#047857';
+
     final pageCss = isA5
         ? '<style>@page { size: A5 portrait; margin: 10mm; }</style>'
         : '<style>@page { size: A4 portrait; margin: 14mm; }</style>';
@@ -524,30 +593,36 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
       $pageCss
       <div style="font-family:Arial,sans-serif;color:#0f172a;padding:${isA5 ? '6px' : '12px'};max-width:${isA5 ? '520px' : '740px'};">
         ${_companyHeaderHtml(store)}
-        <div style="display:flex;justify-content:space-between;align-items:center;background:#f0fdfa;border:1px solid #99f6e4;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;background:$headerBg;border:1.5px solid $headerBorder;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
           <div>
-            <div style="font-size:${isA5 ? '14px' : '17px'};font-weight:900;color:#065f46;">$title</div>
-            <div style="font-size:11px;color:#047857;">N° Pièce : <b>${rec.id}</b> · $formatLabel · Source : ${rec.source}</div>
+            <div style="font-size:${isA5 ? '13px' : '16px'};font-weight:900;color:$headerTitleCol;">$title</div>
+            <div style="font-size:11px;color:$headerSubCol;">N° Pièce : <b>${rec.id}</b> · $formatLabel · ${isSup ? 'Pièce comptable à classer' : 'Source : ${rec.source}'}</div>
           </div>
           <div style="text-align:right;font-size:${isA5 ? '17px' : '21px'};font-weight:900;color:${isSup ? '#dc2626' : '#059669'};">
             ${isSup ? '-' : '+'}${rec.amountMru.toStringAsFixed(0)} MRU
           </div>
         </div>
+        <div style="background:#f8fafc;border-left:4px solid ${isSup ? '#ea580c' : '#059669'};padding:8px 12px;margin-bottom:12px;font-size:12px;">
+          <b>Arrêté la présente pièce à la somme de :</b> <i>$words</i>
+        </div>
         <table border="1" cellspacing="0" cellpadding="7" style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">
-          <tr><td style="width:36%;background:#f8fafc;"><b>Tiers Comptable</b></td><td><b>${rec.tierRef}</b> — ${rec.tierName}</td></tr>
+          <tr><td style="width:36%;background:#f8fafc;"><b>${isSup ? 'Fournisseur Bénéficiaire (401)' : 'Client (411)'}</b></td><td><b>${rec.tierRef}</b> — ${rec.tierName}${supObj != null && supObj.phone.isNotEmpty ? ' · Tél : ${supObj.phone}' : ''}${supObj != null && supObj.nif.isNotEmpty ? ' · NIF : ${supObj.nif}' : ''}</td></tr>
           <tr><td style="background:#f8fafc;"><b>Date &amp; Heure</b></td><td>${_fmtDate(rec.createdAt.toLocal())}</td></tr>
-          <tr><td style="background:#f8fafc;"><b>Compte Trésorerie / Mode</b></td><td><b>${rec.paymentMethod}</b></td></tr>
-          <tr><td style="background:#f8fafc;"><b>Opérateur / Caissier</b></td><td>${rec.staffName}</td></tr>
-          ${rec.note.isNotEmpty ? '<tr><td style="background:#f8fafc;"><b>Référence / Motif</b></td><td>${rec.note}</td></tr>' : ''}
-          ${oldBalanceMru != null ? '<tr><td style="background:#f8fafc;"><b>Solde avant opération</b></td><td>${fmtSigned(oldBalanceMru)}</td></tr>' : ''}
-          ${newBalanceMru != null ? '<tr><td style="background:#f8fafc;"><b>Nouveau Solde après opération</b></td><td><b>${fmtSigned(newBalanceMru)}</b></td></tr>' : ''}
+          <tr><td style="background:#f8fafc;"><b>Mode / Compte Trésorerie</b></td><td><b>${rec.paymentMethod}</b></td></tr>
+          <tr><td style="background:#f8fafc;"><b>Payeur / Caissier</b></td><td>${rec.staffName}</td></tr>
+          ${rec.note.isNotEmpty ? '<tr><td style="background:#f8fafc;"><b>Référence Facture / BL / Motif</b></td><td>${rec.note}</td></tr>' : ''}
+          ${oldBalanceMru != null ? '<tr><td style="background:#f8fafc;"><b>Ancien Solde dû avant règlement</b></td><td>${fmtSigned(oldBalanceMru)}</td></tr>' : ''}
+          <tr><td style="background:#f8fafc;"><b>Montant réglé ce jour</b></td><td><b>${rec.amountMru.toStringAsFixed(0)} MRU</b></td></tr>
+          ${newBalanceMru != null ? '<tr><td style="background:#f8fafc;"><b>Nouveau Reste à Payer</b></td><td><b>${fmtSigned(newBalanceMru)}</b></td></tr>' : ''}
         </table>
-        <div style="display:flex;justify-content:space-between;gap:18px;margin-top:24px;font-size:11px;">
-          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:66px;border-radius:6px;">
-            <b>Signature ${isSup ? 'Fournisseur / Bénéficiaire' : 'Client'} :</b>
+        <div style="display:flex;justify-content:space-between;gap:18px;margin-top:20px;font-size:11px;">
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:88px;border-radius:6px;">
+            <b>Le Payeur (Cachet &amp; Signature Direction / Caisse) :</b><br/>
+            <span style="color:#64748b;">Établi par : ${rec.staffName}</span>
           </div>
-          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:66px;border-radius:6px;">
-            <b>Cachet &amp; Signature Direction / Caisse :</b>
+          <div style="flex:1;border:1.5px solid ${isSup ? '#ea580c' : '#94a3b8'};padding:10px;height:88px;border-radius:6px;background:${isSup ? '#fffbf7' : '#ffffff'};">
+            <b>${isSup ? 'Bon pour acquit — Le Fournisseur / Bénéficiaire :' : 'Signature Client :'}</b><br/>
+            <span style="color:#64748b;">${isSup ? 'Je certifie avoir reçu la somme ci-dessus.<br/>Nom &amp; Prénom, CNI / Tél, Date &amp; Signature :' : 'Nom &amp; Signature :'}</span>
           </div>
         </div>
       </div>
@@ -911,6 +986,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     );
     final noteCtrl = TextEditingController();
     String method = 'Caisse Centrale';
+    bool autoPrintVoucher = true;
 
     await showDialog<void>(
       context: context,
@@ -936,7 +1012,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
             Navigator.of(ctx).pop();
             _toast(
                 '✅ Paiement ${s.name} (-${amt.toStringAsFixed(0)} MRU · $method) enregistré.');
-            if (printA4 || printA5) {
+            if (printA4 || printA5 || autoPrintVoucher) {
               _printSettlementReceiptA4OrA5(
                 store,
                 res.record!,
@@ -1003,6 +1079,20 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                       decoration: const InputDecoration(
                         labelText: 'N° Facture / BL / Réf Virement',
                         isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      value: autoPrintVoucher,
+                      onChanged: (v) =>
+                          setD(() => autoPrintVoucher = v ?? true),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text(
+                        'Imprimer le Bon de Décaissement (pour signature fournisseur)',
+                        style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
@@ -1658,6 +1748,11 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                 DataCell(Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    IconButton(
+                      tooltip: 'Relevé Fournisseur (401)',
+                      icon: const Icon(Icons.description_outlined, size: 19),
+                      onPressed: () => _showSupplierStatementDialog(store, s),
+                    ),
                     FilledButton.tonalIcon(
                       onPressed: () => setState(() {
                         _selectedSupplierId = s.id;
@@ -1687,6 +1782,263 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
       ),
     );
   }
+
+  Future<void> _showSupplierStatementDialog(
+      PosStore store, RestoSupplier s) async {
+    final p = FullTekThemes.paletteOf(context);
+    final ref = store.supplierAccountRef(s);
+    String period = 'ALL'; // ALL | MONTH | 30D | 7D
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final allEntries = _buildSupplierLedger(store, s);
+          final now = DateTime.now();
+          final entries = allEntries.where((e) {
+            if (period == 'MONTH') {
+              return e.date.year == now.year && e.date.month == now.month;
+            }
+            if (period == '30D') {
+              return now.difference(e.date).inDays <= 30;
+            }
+            if (period == '7D') {
+              return now.difference(e.date).inDays <= 7;
+            }
+            return true;
+          }).toList();
+
+          final purchases = _purchasesForSupplier(store, s);
+          final totalAchats = purchases
+              .where((x) => x.totalTtcMru >= 0)
+              .fold<double>(0.0, (sum, x) => sum + x.totalTtcMru);
+          final totalRetours = purchases
+              .where((x) => x.totalTtcMru < 0)
+              .fold<double>(0.0, (sum, x) => sum + x.totalTtcMru.abs());
+          final totalPaid = entries
+              .where((e) => e.debit > 0 && e.settlement != null)
+              .fold<double>(0.0, (sum, e) => sum + e.debit);
+          final due = store.effectiveSupplierBalanceDueMru(s);
+          final runningBalances = <double>[];
+          double accBal = 0.0;
+          for (final e in entries) {
+            accBal += e.credit - e.debit;
+            runningBalances.add(accBal);
+          }
+
+          return AlertDialog(
+            backgroundColor: p.surface,
+            title: Row(
+              children: [
+                Icon(Icons.description_rounded, color: p.primary, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Relevé Fournisseur — ${s.name} ($ref)',
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 860,
+              height: 540,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final opt in [
+                        ('ALL', 'Tout'),
+                        ('MONTH', 'Ce mois'),
+                        ('30D', '30 jours'),
+                        ('7D', '7 jours'),
+                      ])
+                        ChoiceChip(
+                          label: Text(opt.$2,
+                              style: const TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w700)),
+                          selected: period == opt.$1,
+                          onSelected: (_) => setD(() => period = opt.$1),
+                        ),
+                      const SizedBox(width: 10),
+                      _miniBadge('Achats : ${_fmtMoney(totalAchats)}',
+                          Colors.blueGrey),
+                      if (totalRetours > 0)
+                        _miniBadge('Retours : -${_fmtMoney(totalRetours)}',
+                            Colors.deepOrange),
+                      _miniBadge(
+                          'Payé : ${_fmtMoney(totalPaid)}', Colors.green),
+                      _miniBadge(
+                        due < 0
+                            ? 'Avance : ${_fmtMoney(-due)}'
+                            : 'Reste à Payer : ${_fmtMoney(due)}',
+                        due > 0 ? Colors.redAccent : Colors.teal,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: entries.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Aucune écriture sur cette période.',
+                              style: TextStyle(color: p.textMuted),
+                            ),
+                          )
+                        : Container(
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                  color: p.border.withValues(alpha: 0.45)),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: SingleChildScrollView(
+                              child: DataTable(
+                                headingRowHeight: 36,
+                                dataRowMinHeight: 38,
+                                dataRowMaxHeight: 46,
+                                columnSpacing: 14,
+                                columns: const [
+                                  DataColumn(label: Text('Date')),
+                                  DataColumn(label: Text('Pièce / Réf')),
+                                  DataColumn(label: Text('Libellé')),
+                                  DataColumn(
+                                      label: Text('Achats (+)'), numeric: true),
+                                  DataColumn(
+                                      label: Text('Paiements / Retours (-)'),
+                                      numeric: true),
+                                  DataColumn(
+                                      label: Text('Solde'), numeric: true),
+                                  DataColumn(label: Text('Reçu')),
+                                ],
+                                rows: List.generate(entries.length, (idx) {
+                                  final e = entries[idx];
+                                  final runBal = runningBalances[idx];
+                                  return DataRow(cells: [
+                                    DataCell(Text(_fmtDate(e.date),
+                                        style: const TextStyle(fontSize: 11))),
+                                    DataCell(Text(e.docRef,
+                                        style: const TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700))),
+                                    DataCell(SizedBox(
+                                      width: 220,
+                                      child: Text(e.label,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 11.5)),
+                                    )),
+                                    DataCell(Text(
+                                      e.credit > 0 ? _fmtMoney(e.credit) : '-',
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: e.credit > 0
+                                              ? FontWeight.w700
+                                              : FontWeight.normal),
+                                    )),
+                                    DataCell(Text(
+                                      e.debit > 0 ? _fmtMoney(e.debit) : '-',
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: Colors.green,
+                                          fontWeight: e.debit > 0
+                                              ? FontWeight.w800
+                                              : FontWeight.normal),
+                                    )),
+                                    DataCell(Text(
+                                      _fmtMoney(runBal),
+                                      style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800),
+                                    )),
+                                    DataCell(e.settlement != null
+                                        ? IconButton(
+                                            tooltip:
+                                                'Imprimer Bon de Décaissement A4',
+                                            icon: const Icon(
+                                                Icons.print_rounded,
+                                                size: 16),
+                                            onPressed: () =>
+                                                _printSettlementReceiptA4OrA5(
+                                              store,
+                                              e.settlement!,
+                                              newBalanceMru: runBal,
+                                            ),
+                                          )
+                                        : const Text('-',
+                                            style: TextStyle(fontSize: 11))),
+                                  ]);
+                                }),
+                              ),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              OutlinedButton.icon(
+                onPressed: () => _exportSingleLedgerCsv(
+                  tierRef: ref,
+                  tierName: s.name,
+                  lines: entries,
+                  filename: 'Releve_Fournisseur_${ref}_${s.name.replaceAll(' ', '_')}.csv',
+                  isSupplier: true,
+                ),
+                icon: const Icon(Icons.table_chart_outlined, size: 16),
+                label: const Text('Excel (CSV)'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _exportSingleLedgerPdf(
+                  store: store,
+                  tierRef: ref,
+                  tierName: s.name,
+                  tierSubtitle:
+                      '${s.category}${s.phone.isNotEmpty ? ' · Tél: ${s.phone}' : ''}${s.nif.isNotEmpty ? ' · NIF: ${s.nif}' : ''}',
+                  currentBalanceMru: due,
+                  lines: entries,
+                  isSupplier: true,
+                ),
+                icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                label: const Text('Imprimer Relevé PDF (A4)'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  _showSupplierPaymentDialog(store, s);
+                },
+                icon: const Icon(Icons.payments_rounded, size: 16),
+                label: const Text('💸 Payer + Bon'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _miniBadge(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withValues(alpha: 0.45)),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+              fontSize: 11.5, fontWeight: FontWeight.w800, color: color),
+        ),
+      );
 
   // ── Detail View : 1 Client (411) ────────────────────────────────────────────
 
