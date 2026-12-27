@@ -654,12 +654,17 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
   }
 
   Widget _buildPosLinkTab(PosPalette p) {
+    final activeDepots = _depots.where((d) => d.active).toList();
+    final selectableDepots = activeDepots.isNotEmpty ? activeDepots : _depots;
+    final centralId = selectableDepots.any((d) => d.id == _receiptDepotId)
+        ? _receiptDepotId
+        : selectableDepots.first.id;
+
+    // Inclut TOUS les postes (C1, C2, C3 Comptabilité, C4 Back-Office, TAB1, BRN1)
+    // afin qu'aucun poste ne reste lié par défaut à un dépôt non voulu !
     final terminals = _isMarketMode && widget.store.market.terminals.isNotEmpty
         ? widget.store.market.terminals
-            .where((t) =>
-                t.role == 'POS' ||
-                t.role == 'TABLET_POS' ||
-                t.role == 'SELF_CHECKOUT')
+            .where((t) => t.role != 'CUSTOMER_DISPLAY')
             .map((t) => (
                   code: t.code,
                   name: '${t.roleEmoji} ${t.code} — ${t.name}',
@@ -752,15 +757,13 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                 Expanded(
                   flex: 2,
                   child: DropdownButtonFormField<String>(
-                    initialValue: _depots.any((d) => d.id == _receiptDepotId)
-                        ? _receiptDepotId
-                        : _depots.first.id,
+                    initialValue: centralId,
                     isDense: true,
                     decoration: const InputDecoration(
                       labelText: 'Dépôt Réception BR',
                       border: OutlineInputBorder(),
                     ),
-                    items: _depots
+                    items: selectableDepots
                         .map((d) => DropdownMenuItem(
                               value: d.id,
                               child: Text('${d.iconEmoji} ${d.name}',
@@ -778,14 +781,48 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
             ),
           ),
           const SizedBox(height: 14),
-          Text(
-            '🏪 Points de Vente / Terminaux Caisse Connectés (${terminals.length})',
-            style: TextStyle(
-                fontWeight: FontWeight.w900, fontSize: 13, color: p.textPrimary),
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '🏪 Tous les Postes / Terminaux Connectés (${terminals.length})',
+                style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13,
+                    color: p.textPrimary),
+              ),
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.done_all_rounded, size: 16),
+                label: const Text('Lier TOUS les postes au Dépôt Central',
+                    style:
+                        TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                onPressed: () {
+                  setState(() {
+                    for (final term in terminals) {
+                      _posDepotLinks[term.code.trim().toUpperCase()] =
+                          centralId;
+                    }
+                  });
+                  _save();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                          '✅ Tous les postes (C1, C2, C3, C4, TAB1, BRN1) sont désormais liés au Dépôt Central.'),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           ...terminals.map((term) {
-            final linkedId = _linkedDepotIdForTerminal(term.code);
+            final rawLinked = _linkedDepotIdForTerminal(term.code);
+            final linkedId = selectableDepots.any((d) => d.id == rawLinked)
+                ? rawLinked
+                : centralId;
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(12),
@@ -826,10 +863,10 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                       isDense: true,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Dépôt lié à ce Point de Vente',
+                        labelText: 'Dépôt lié à ce Poste',
                         border: OutlineInputBorder(),
                       ),
-                      items: _depots
+                      items: selectableDepots
                           .map((d) => DropdownMenuItem(
                                 value: d.id,
                                 child: Text('${d.iconEmoji} ${d.name}',
@@ -955,10 +992,57 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                     p: p,
                     selected: _selectedDepotFilter == d.id,
                     emoji: d.iconEmoji,
-                    title: d.name,
-                    subtitle:
-                        'Val. PMP : ${_depotValuation(d.id).toStringAsFixed(0)} MRU',
+                    title: d.active ? d.name : '${d.name} (Suspendu)',
+                    subtitle: d.active
+                        ? 'Val. PMP : ${_depotValuation(d.id).toStringAsFixed(0)} MRU'
+                        : '⏸️ Dépôt suspendu (Mode Dépôt Unique)',
+                    isSuspended: !d.active,
                     onTap: () => setState(() => _selectedDepotFilter = d.id),
+                    onToggleActive: d.isDefault
+                        ? null
+                        : () {
+                            final nextActive = !d.active;
+                            final centralId = _depots
+                                    .where((x) => x.active && x.id != d.id)
+                                    .map((x) => x.id)
+                                    .firstOrNull ??
+                                _depots.first.id;
+                            setState(() {
+                              final idx =
+                                  _depots.indexWhere((x) => x.id == d.id);
+                              if (idx != -1) {
+                                _depots[idx] =
+                                    _depots[idx].copyWith(active: nextActive);
+                              }
+                              if (!nextActive) {
+                                // Regrouper tout stock de ce dépôt sur le Dépôt Central + réaffecter ses postes
+                                for (final it in allItems) {
+                                  final q = _qtyInDepot(d.id, it.id);
+                                  if (q.abs() > 0.0001) {
+                                    final cQ = _qtyInDepot(centralId, it.id);
+                                    _setQtyInDepot(centralId, it.id, cQ + q);
+                                    _setQtyInDepot(d.id, it.id, 0);
+                                  }
+                                }
+                                for (final k in _posDepotLinks.keys.toList()) {
+                                  if (_posDepotLinks[k] == d.id) {
+                                    _posDepotLinks[k] = centralId;
+                                  }
+                                }
+                                if (_receiptDepotId == d.id) {
+                                  _receiptDepotId = centralId;
+                                }
+                              }
+                            });
+                            _save();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(nextActive
+                                    ? '▶️ Dépôt « ${d.name} » réactivé.'
+                                    : '⏸️ Dépôt « ${d.name} » suspendu : son stock et ses postes ont été basculés sur le Dépôt Central.'),
+                              ),
+                            );
+                          },
                     onDelete: d.isDefault
                         ? null
                         : () {
@@ -1300,6 +1384,8 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    bool isSuspended = false,
+    VoidCallback? onToggleActive,
     VoidCallback? onDelete,
   }) {
     return Padding(
@@ -1310,17 +1396,22 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: selected ? p.primary.withValues(alpha: 0.14) : p.surface,
+            color: isSuspended
+                ? p.surfaceAlt.withValues(alpha: 0.6)
+                : (selected ? p.primary.withValues(alpha: 0.14) : p.surface),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: selected ? p.primary : p.border,
+              color: isSuspended
+                  ? Colors.orange.withValues(alpha: 0.65)
+                  : (selected ? p.primary : p.border),
               width: selected ? 1.6 : 1,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(emoji, style: const TextStyle(fontSize: 20)),
+              Text(isSuspended ? '⏸️' : emoji,
+                  style: const TextStyle(fontSize: 20)),
               const SizedBox(width: 8),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1330,11 +1421,44 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                       style: TextStyle(
                           fontWeight: FontWeight.w900,
                           fontSize: 12.5,
-                          color: selected ? p.primary : p.textPrimary)),
+                          color: isSuspended
+                              ? Colors.orange.shade700
+                              : (selected ? p.primary : p.textPrimary))),
                   Text(subtitle,
                       style: TextStyle(fontSize: 11, color: p.textMuted)),
                 ],
               ),
+              if (onToggleActive != null) ...[
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: isSuspended
+                      ? 'Réactiver ce dépôt'
+                      : 'Suspendre ce dépôt (Mode Dépôt Unique)',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: onToggleActive,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: (isSuspended ? Colors.green : Colors.orange)
+                            .withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        isSuspended ? '▶️ Activer' : '⏸️ Suspendre',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: isSuspended
+                              ? Colors.green.shade700
+                              : Colors.orange.shade800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               if (onDelete != null) ...[
                 const SizedBox(width: 4),
                 IconButton(

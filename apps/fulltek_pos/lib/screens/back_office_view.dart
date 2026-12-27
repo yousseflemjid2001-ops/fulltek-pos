@@ -1736,9 +1736,9 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     );
                   }),
                   OutlinedButton.icon(
-                    onPressed: () => _openSupplierOrderDialog(store),
-                    icon: const Icon(Icons.assignment_outlined, size: 17),
-                    label: const Text('Bon de Commande'),
+                    onPressed: () => _openSupplierDialog(store),
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                    label: const Text('Nouveau Fournisseur'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () async {
@@ -1753,14 +1753,25 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     label: const Text('Importer Fournisseurs CSV'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () => _openSupplierDialog(store),
-                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                    label: const Text('Nouveau Fournisseur'),
+                    onPressed: () => _openSupplierOrderDialog(store),
+                    icon: const Icon(Icons.assignment_outlined, size: 17),
+                    label: const Text('Bon de Commande'),
                   ),
                   ElevatedButton.icon(
                     onPressed: () => _openPurchaseDialog(store),
                     icon: const Icon(Icons.add_shopping_cart_rounded, size: 17),
                     label: const Text('Réception / Facture Achat (PMP)'),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.deepOrange,
+                      side: const BorderSide(color: Colors.deepOrange),
+                    ),
+                    onPressed: () =>
+                        showQuickSupplierReturnDialog(context, store),
+                    icon:
+                        const Icon(Icons.assignment_return_rounded, size: 17),
+                    label: const Text('Retour Fournisseur'),
                   ),
                 ],
               ),

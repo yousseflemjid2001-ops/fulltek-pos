@@ -2560,9 +2560,60 @@ class MarketStore extends ChangeNotifier {
     }
 
     receipts.insert(0, receipt);
-    _save();
+    _touchCatalog();
+    _save(immediateCloud: true);
     notifyListeners();
     return receipt;
+  }
+
+  /// Recalcule mathématiquement le stock réel (`currentStockBaseUnit`) de chaque article
+  /// à partir de la somme exacte de ses mouvements (`Σ qtyDeltaBase`) afin d'aligner à 100 %
+  /// tous les postes (C1, C2, C3) + Multi-Dépôts.
+  int reconcileStockFromMovements() {
+    if (movements.isEmpty) return 0;
+    final sumByArt = <String, double>{};
+    final lastCostByArt = <String, double>{};
+    for (final m in movements) {
+      sumByArt[m.articleId] = (sumByArt[m.articleId] ?? 0.0) + m.qtyDeltaBase;
+      if (m.type == 'RECEPTION' &&
+          m.unitCostMru > 0 &&
+          !lastCostByArt.containsKey(m.articleId)) {
+        lastCostByArt[m.articleId] = m.unitCostMru;
+      }
+    }
+    int updatedCount = 0;
+    for (int i = 0; i < articles.length; i++) {
+      final a = articles[i];
+      if (!a.trackStock || !sumByArt.containsKey(a.id)) continue;
+      final exactStock = sumByArt[a.id]!;
+      final recCost = lastCostByArt[a.id];
+      final stockDiff = (a.currentStockBaseUnit - exactStock).abs() > 0.001;
+      final costDiff = recCost != null &&
+          recCost > 0 &&
+          (a.pmpCostMru - recCost).abs() > 0.05 &&
+          movements.where((m) => m.articleId == a.id && m.type == 'RECEPTION').length == 1;
+      if (stockDiff || costDiff) {
+        articles[i] = a.copyWith(
+          currentStockBaseUnit: exactStock,
+          pmpCostMru: costDiff ? recCost : a.pmpCostMru,
+          purchasePriceHtMru: costDiff ? recCost : a.purchasePriceHtMru,
+        );
+        updatedCount++;
+      }
+    }
+    if (updatedCount > 0) {
+      DepotPosLinkService.reconcileWithCatalog(
+        _tenantKey,
+        isMarket: true,
+        catalogStockByItemId: {
+          for (final a in articles) a.id: a.currentStockBaseUnit,
+        },
+      );
+      _touchCatalog();
+      _save(immediateCloud: true);
+      notifyListeners();
+    }
+    return updatedCount;
   }
 
   /// M1 + M2: Deducts stock in FEFO order (earliest expiry lot first),

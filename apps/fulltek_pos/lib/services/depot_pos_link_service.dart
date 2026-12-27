@@ -6,13 +6,29 @@ class StockDepotInfo {
   final String name;
   final String type; // CENTRAL | CUISINE | BAR | FROID | VENTE
   final bool isDefault;
+  final bool active;
 
   const StockDepotInfo({
     required this.id,
     required this.name,
     required this.type,
     this.isDefault = false,
+    this.active = true,
   });
+
+  StockDepotInfo copyWith({
+    String? name,
+    String? type,
+    bool? isDefault,
+    bool? active,
+  }) =>
+      StockDepotInfo(
+        id: id,
+        name: name ?? this.name,
+        type: type ?? this.type,
+        isDefault: isDefault ?? this.isDefault,
+        active: active ?? this.active,
+      );
 
   String get iconEmoji => switch (type) {
         'CUISINE' => '🍳',
@@ -27,6 +43,7 @@ class StockDepotInfo {
         'name': name,
         'type': type,
         'isDefault': isDefault,
+        'active': active,
       };
 
   factory StockDepotInfo.fromJson(Map<String, dynamic> m) => StockDepotInfo(
@@ -34,6 +51,7 @@ class StockDepotInfo {
         name: '${m['name'] ?? ''}',
         type: '${m['type'] ?? 'CENTRAL'}',
         isDefault: m['isDefault'] == true,
+        active: m['active'] != false,
       );
 }
 
@@ -258,24 +276,34 @@ class DepotPosLinkService {
     required bool isMarket,
   }) {
     final st = load(tenantCode, isMarket: isMarket);
+    final activeList = st.depots.where((d) => d.active).toList();
+    final pool = activeList.isNotEmpty ? activeList : st.depots;
     final key = terminalCode.trim().toUpperCase();
     final linkedId = st.posDepotLinks[key];
     if (linkedId != null) {
-      for (final d in st.depots) {
+      for (final d in pool) {
         if (d.id == linkedId) return d;
       }
     }
-    // Par défaut : Point de Vente (Market) ou Cuisine (Resto), sinon 1er dépôt
+    // Par défaut : si seul 1 dépôt actif (Mode Dépôt Unique), tout va sur ce dépôt !
+    if (pool.length == 1) return pool.first;
+    // Sinon : C3 / C4 (Compta / Back-Office) -> Dépôt Réception / Central ; Caisses POS -> Point de Vente / Cuisine
+    if (key == 'C3' || key == 'C4' || key.startsWith('BO')) {
+      for (final d in pool) {
+        if (d.id == st.receiptDepotId) return d;
+      }
+      return pool.first;
+    }
     if (isMarket) {
-      for (final d in st.depots) {
+      for (final d in pool) {
         if (d.type == 'VENTE') return d;
       }
     } else {
-      for (final d in st.depots) {
+      for (final d in pool) {
         if (d.type == 'CUISINE') return d;
       }
     }
-    return st.depots.first;
+    return pool.first;
   }
 
   static StockDepotInfo receiptDepot(
@@ -283,10 +311,12 @@ class DepotPosLinkService {
     required bool isMarket,
   }) {
     final st = load(tenantCode, isMarket: isMarket);
-    for (final d in st.depots) {
+    final activeList = st.depots.where((d) => d.active).toList();
+    final pool = activeList.isNotEmpty ? activeList : st.depots;
+    for (final d in pool) {
       if (d.id == st.receiptDepotId) return d;
     }
-    return st.depots.first;
+    return pool.first;
   }
 
   /// Met à jour automatiquement le stock du dépôt lié lors d'une vente POS ou d'une réception BR.

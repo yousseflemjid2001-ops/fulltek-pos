@@ -90,6 +90,350 @@ class _UnifiedStockMove {
   });
 }
 
+/// Ouvre le dialogue officiel « Nouveau Retour Fournisseur » depuis n'importe quel onglet
+/// (barre d'actions Stock & Achats ou Mouvement de Stock) : crée la pièce RET-xxxx,
+/// diminue la dette 401 + déduit le stock + ouvre le Bon de Retour A4 imprimable.
+Future<void> showQuickSupplierReturnDialog(
+    BuildContext context, PosStore store) async {
+  final isMkt = (store.tenantModule == 'market' ||
+          Uri.base.host.toLowerCase().contains('market.')) &&
+      store.market.articles.isNotEmpty;
+  if (!isMkt && store.ingredients.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Aucun article disponible en stock.')),
+    );
+    return;
+  }
+
+  int? selectedSupId =
+      store.restoSuppliers.isNotEmpty ? store.restoSuppliers.first.id : null;
+  String supplierName = store.restoSuppliers.isNotEmpty
+      ? store.restoSuppliers.first.name
+      : 'Fournisseur';
+  MarketArticle? selectedArt = isMkt ? store.market.articles.first : null;
+  Ingredient? selectedIng = !isMkt ? store.ingredients.first : null;
+
+  final qtyCtrl = TextEditingController(text: '1');
+  final costCtrl = TextEditingController(
+    text: (isMkt
+            ? (selectedArt?.effectiveCostMru ?? 0)
+            : (selectedIng?.pmpCostMru ?? 0))
+        .toStringAsFixed(0),
+  );
+  final reasonCtrl =
+      TextEditingController(text: 'Produit non conforme / Périmé');
+  String? err;
+
+  String fmtNow() {
+    final l = DateTime.now().toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
+  }
+
+  void printVoucher({
+    required String docNumber,
+    required String itemName,
+    required String unit,
+    required double qty,
+    required double unitCostMru,
+    required String reason,
+  }) {
+    final total = qty * unitCostMru;
+    final staff = store.currentStaff?.name ?? 'Gérant';
+    final html = '''
+      <style>@page { size: A4 portrait; margin: 14mm; }</style>
+      <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;max-width:740px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #ea580c;padding-bottom:10px;margin-bottom:14px;">
+          <div>
+            <div style="font-size:18px;font-weight:900;color:#0f172a;">${store.tenantName}</div>
+            ${store.storePhone.isNotEmpty ? '<div style="font-size:11px;color:#475569;">Tél : ${store.storePhone}</div>' : ''}
+            ${store.storeAddress.isNotEmpty ? '<div style="font-size:11px;color:#475569;">${store.storeAddress}</div>' : ''}
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:16px;font-weight:900;color:#c2410c;">BON DE RETOUR / AVOIR FOURNISSEUR</div>
+            <div style="font-size:12px;font-weight:800;color:#0f172a;">N° Pièce : $docNumber</div>
+            <div style="font-size:11px;color:#475569;">Date : ${fmtNow()}</div>
+          </div>
+        </div>
+        <div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12px;">
+          <b>Fournisseur :</b> $supplierName<br/>
+          <b>Motif du retour :</b> ${reason.isNotEmpty ? reason : 'Produit non conforme / Retour stock'}<br/>
+          <b>Établi par :</b> $staff
+        </div>
+        <table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;">
+          <thead>
+            <tr style="background:#f8fafc;">
+              <th style="text-align:left;">Article / Désignation</th>
+              <th style="text-align:right;">Quantité Retournée</th>
+              <th style="text-align:right;">P.U Achat (MRU)</th>
+              <th style="text-align:right;">Total Avoir (MRU)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>$itemName</b></td>
+              <td style="text-align:right;">-${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 2)} $unit</td>
+              <td style="text-align:right;">${unitCostMru.toStringAsFixed(2)} MRU</td>
+              <td style="text-align:right;font-weight:900;color:#c2410c;">-${total.toStringAsFixed(0)} MRU</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="text-align:right;font-size:15px;font-weight:900;color:#c2410c;margin-bottom:22px;">
+          TOTAL À DÉDUIRE DU COMPTE FOURNISSEUR (401) : -${total.toStringAsFixed(0)} MRU
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:18px;font-size:11px;">
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:82px;border-radius:6px;">
+            <b>Cachet &amp; Signature Magasin / Expéditeur :</b><br/>
+            <span style="color:#64748b;">Opérateur : $staff</span>
+          </div>
+          <div style="flex:1;border:1px dashed #94a3b8;padding:10px;height:82px;border-radius:6px;">
+            <b>Accusé de Réception Fournisseur / Livreur :</b><br/>
+            <span style="color:#64748b;">Marchandise reprise conforme · Nom, CNI/Tél &amp; Signature</span>
+          </div>
+        </div>
+      </div>
+    ''';
+    printReportA4Html('$docNumber - Retour Fournisseur $supplierName', html);
+  }
+
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) {
+        final curUnit = isMkt
+            ? (selectedArt?.baseUnit ?? 'pcs')
+            : (selectedIng?.unit ?? 'u');
+        return AlertDialog(
+          title: const Text('↩️ Nouveau Retour Fournisseur (Sortie Stock)'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (err != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(err!,
+                          style: const TextStyle(color: Colors.redAccent)),
+                    ),
+                  if (store.restoSuppliers.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: supplierName,
+                      decoration:
+                          const InputDecoration(labelText: 'Fournisseur'),
+                      items: store.restoSuppliers
+                          .map((s) => DropdownMenuItem(
+                              value: s.name, child: Text(s.name)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          final hit = store.restoSuppliers
+                              .where((s) => s.name == v)
+                              .firstOrNull;
+                          setD(() {
+                            supplierName = v;
+                            selectedSupId = hit?.id;
+                          });
+                        }
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  if (isMkt)
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedArt!.id,
+                      isExpanded: true,
+                      decoration:
+                          const InputDecoration(labelText: 'Article retourné'),
+                      items: store.market.articles
+                          .map((a) => DropdownMenuItem(
+                                value: a.id,
+                                child: Text(
+                                  '${a.nameFr} (Stock: ${a.currentStockBaseUnit.toStringAsFixed(a.currentStockBaseUnit % 1 == 0 ? 0 : 2)} ${a.baseUnit})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ))
+                          .toList(),
+                      onChanged: (id) {
+                        final f = store.market.articles
+                            .where((a) => a.id == id)
+                            .firstOrNull;
+                        if (f != null) {
+                          setD(() {
+                            selectedArt = f;
+                            costCtrl.text =
+                                f.effectiveCostMru.toStringAsFixed(0);
+                          });
+                        }
+                      },
+                    )
+                  else
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedIng!.id,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Marchandise retournée'),
+                      items: store.ingredients
+                          .map((i) => DropdownMenuItem(
+                                value: i.id,
+                                child: Text(
+                                    '${i.nameFr} (Stock: ${i.currentStock.toStringAsFixed(1)} ${i.unit})'),
+                              ))
+                          .toList(),
+                      onChanged: (id) {
+                        final f = store.ingredients
+                            .where((i) => i.id == id)
+                            .firstOrNull;
+                        if (f != null) {
+                          setD(() {
+                            selectedIng = f;
+                            costCtrl.text = f.pmpCostMru.toStringAsFixed(0);
+                          });
+                        }
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: qtyCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: InputDecoration(
+                            labelText: 'Quantité ($curUnit) *',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: costCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Prix Unit. (MRU)',
+                            suffixText: 'MRU',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: reasonCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Motif du retour'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Annuler')),
+            FilledButton.icon(
+              icon: const Icon(Icons.assignment_return_rounded, size: 16),
+              label: const Text('Valider Retour + Bon A4'),
+              onPressed: () async {
+                final q = double.tryParse(
+                        qtyCtrl.text.trim().replaceAll(',', '.')) ??
+                    0;
+                final c = double.tryParse(
+                        costCtrl.text.trim().replaceAll(',', '.')) ??
+                    0;
+                if (q <= 0) {
+                  setD(() => err = 'Quantité > 0 requise.');
+                  return;
+                }
+                final now = DateTime.now();
+                final refId = 'RET-${now.millisecondsSinceEpoch % 1000000}';
+                final cleanReason = reasonCtrl.text.trim();
+                if (isMkt && selectedArt != null) {
+                  final retDoc = await store.createStandaloneSupplierReturn(
+                    supplierId: selectedSupId,
+                    supplierName: supplierName,
+                    itemId: selectedArt!.id,
+                    itemName: selectedArt!.nameFr,
+                    unit: selectedArt!.baseUnit,
+                    qty: q,
+                    unitCostMru: c,
+                    reason: cleanReason,
+                    docNumber: refId,
+                  );
+                  store.market.reversePurchaseStock(
+                    lines: [
+                      (
+                        articleId: selectedArt!.id,
+                        articleName: selectedArt!.nameFr,
+                        qtyBase: q,
+                        unitCostHtMru: c,
+                      ),
+                    ],
+                    ref: retDoc.docNumber,
+                    reason: 'Retour $supplierName · $cleanReason',
+                    staffName: store.currentStaff?.name ?? 'Gérant',
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  printVoucher(
+                    docNumber: retDoc.docNumber,
+                    itemName: selectedArt!.nameFr,
+                    unit: selectedArt!.baseUnit,
+                    qty: q,
+                    unitCostMru: c,
+                    reason: cleanReason,
+                  );
+                  return;
+                } else if (selectedIng != null) {
+                  final retDoc = await store.createStandaloneSupplierReturn(
+                    supplierId: selectedSupId,
+                    supplierName: supplierName,
+                    itemId: selectedIng!.id,
+                    itemName: selectedIng!.nameFr,
+                    unit: selectedIng!.unit,
+                    qty: q,
+                    unitCostMru: c,
+                    reason: cleanReason,
+                    docNumber: refId,
+                  );
+                  final nextStock =
+                      (selectedIng!.currentStock - q).clamp(0.0, 9999999.0);
+                  await store.updateIngredient(
+                    id: selectedIng!.id,
+                    nameFr: selectedIng!.nameFr,
+                    nameAr: selectedIng!.nameAr,
+                    barcode: selectedIng!.barcode,
+                    unit: selectedIng!.unit,
+                    currentStock: nextStock,
+                    minThreshold: selectedIng!.minStock,
+                    pmpCostMru: selectedIng!.pmpCostMru,
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  printVoucher(
+                    docNumber: retDoc.docNumber,
+                    itemName: selectedIng!.nameFr,
+                    unit: selectedIng!.unit,
+                    qty: q,
+                    unitCostMru: c,
+                    reason: cleanReason,
+                  );
+                  return;
+                }
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  qtyCtrl.dispose();
+  costCtrl.dispose();
+  reasonCtrl.dispose();
+}
+
 /// Journal complet "Mouvement de Stock" : regroupe TOUS les mouvements
 /// (Entrées/Réceptions, Ventes Caisse POS, Ventes B2B BL/Factures, Avoirs/Retours Clients,
 /// Retours Fournisseurs, Pertes/Casse, Inventaires/Ajustements, Transferts Dépôts)
@@ -890,6 +1234,23 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
                               fontSize: 12, fontWeight: FontWeight.w800)),
                       onPressed: _openSupplierReturnDialog,
                     ),
+                    if (_isMarketMode)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.sync_rounded, size: 15),
+                        label: const Text('Recalculer Stock',
+                            style: TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w800)),
+                        onPressed: () {
+                          final n = store.market.reconcileStockFromMovements();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(n > 0
+                                  ? '✅ Stock & PMP recalculés exactement depuis les mouvements ($n article(s) aligné(s)).'
+                                  : '✅ Tous les stocks correspondent déjà exactement à la somme des mouvements.'),
+                            ),
+                          );
+                        },
+                      ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.table_chart_rounded, size: 15),
                       label: const Text('Excel/CSV',
