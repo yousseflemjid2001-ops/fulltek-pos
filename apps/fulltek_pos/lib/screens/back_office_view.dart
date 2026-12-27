@@ -3787,6 +3787,35 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                           style: const TextStyle(fontWeight: FontWeight.w800)),
                     );
                   }),
+                  if (store.tenantModule == 'market' ||
+                      Uri.base.host.toLowerCase().contains('market.'))
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF0284C7),
+                        side: const BorderSide(color: Color(0xFF0EA5E9)),
+                      ),
+                      onPressed: () async {
+                        await showDialog<void>(
+                          context: context,
+                          barrierColor: Colors.transparent,
+                          builder: (_) => MarketCatalogView(
+                            store: store,
+                            launchDraftsModalOnly: true,
+                          ),
+                        );
+                        if (mounted) setState(() {});
+                      },
+                      icon: Icon(
+                        store.market.reserveStockOnDraftInvoices
+                            ? Icons.lock_clock_rounded
+                            : Icons.receipt_long_outlined,
+                        size: 17,
+                      ),
+                      label: Text(
+                        'BL / Factures Ouverts (${store.market.openDraftOrders.length})',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
                   OutlinedButton.icon(
                     onPressed: () =>
                         _openInvoiceDialog(store, docType: 'DEVIS'),

@@ -18,10 +18,12 @@ import 'menu_stock_view.dart';
 class MarketCatalogView extends StatefulWidget {
   final PosStore store;
   final int initialTab; // 1 = Familles/Rayons/Marques (en premier), 0 = Articles Pro
+  final bool launchDraftsModalOnly;
   const MarketCatalogView({
     super.key,
     required this.store,
     this.initialTab = 1,
+    this.launchDraftsModalOnly = false,
   });
 
   @override
@@ -52,6 +54,12 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
       final fams = _mkt.famillesOf(_selectedRayonId);
       if (fams.isNotEmpty) _selectedFamilleId = fams.first.id;
     }
+    if (widget.launchDraftsModalOnly) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _openDraftOrdersReserveDialog();
+        if (mounted) Navigator.of(context).pop();
+      });
+    }
   }
 
   @override
@@ -77,6 +85,9 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.launchDraftsModalOnly) {
+      return const SizedBox.shrink();
+    }
     final p = FullTekThemes.paletteOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1098,18 +1109,37 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.admin_panel_settings_rounded,
-                              size: 16, color: Color(0xFF0EA5E9)),
+                          Icon(
+                            _mkt.reserveStockOnDraftInvoices
+                                ? Icons.lock_rounded
+                                : Icons.lock_open_rounded,
+                            size: 16,
+                            color: _mkt.reserveStockOnDraftInvoices
+                                ? const Color(0xFF0EA5E9)
+                                : p.textMuted,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Réservation stock : ${_mkt.reserveStockOnDraftInvoices ? "ACTIVE" : "INACTIVE"} · Les réglages Stock, Marges & Gouvernance sont protégés dans Paramétrage Général.',
+                              _mkt.reserveStockOnDraftInvoices
+                                  ? '🔒 Réservation stock : ACTIVE — Le stock des BL/Factures ouverts est bloqué jusqu’à validation ou annulation.'
+                                  : '🔓 Réservation stock : INACTIVE — Activez ici pour réserver automatiquement le stock des BL/Factures ouverts.',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: p.textMuted,
+                                color: p.textPrimary,
                               ),
                             ),
+                          ),
+                          Switch.adaptive(
+                            value: _mkt.reserveStockOnDraftInvoices,
+                            onChanged: store.isCurrentStaffOwnerOrManager
+                                ? (v) {
+                                    _mkt.setReserveStockOnDraftInvoices(v);
+                                    setDlg(() {});
+                                    if (mounted) setState(() {});
+                                  }
+                                : null,
                           ),
                         ],
                       ),
@@ -1614,79 +1644,57 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                     onPressed: () async {
                                       final staff =
                                           store.currentStaff?.name ?? 'Gérant';
-                                      final validated = _mkt.validateDraftOrder(
-                                        d.id,
-                                        staffName: staff,
-                                        paymentMode: validatePayMode,
-                                      );
-                                      if (validated == null) return;
-
-                                      final summary = validated.lines
-                                          .map((l) =>
-                                              '${l.qtyBase.toStringAsFixed(0)}x ${l.articleName}')
-                                          .take(3)
-                                          .join(' + ');
-                                      final matchedClient = validated
-                                              .customerId.isNotEmpty
-                                          ? store.karniCustomers
-                                              .where((c) =>
-                                                  c.id == validated.customerId)
-                                              .firstOrNull
-                                          : store.karniCustomers
-                                              .where((c) =>
-                                                  c.name.toLowerCase() ==
-                                                  validated.customerName
-                                                      .toLowerCase())
-                                              .firstOrNull;
                                       final isCredit411 =
-                                          validatePayMode == 'CREDIT_411' &&
-                                              matchedClient != null;
-                                      if (isCredit411) {
-                                        // 1. Impute la créance sur le Compte Client 411 & Grand Livre
-                                        store.prepareSyntheticActiveOrder(
-                                          ticketNumber: validated.docNumber,
-                                          itemLabel: summary,
-                                          amountMru: validated.totalMru,
-                                        );
-                                        store.completeCheckout([
-                                          PaymentEntry(
-                                            method: PaymentMethod.karni,
-                                            amountMru: validated.totalMru,
-                                            karniCustomerId: matchedClient.id,
-                                          ),
-                                        ]);
-                                      }
-                                      // 2. Crée la vraie FACTURE dans Back-Office -> Ventes & Clients -> Facturation Ventes (Devis · BL · Facture)
-                                      await store.createRestoB2bInvoice(
+                                          validatePayMode == 'CREDIT_411';
+                                      // 1. Crée UNE SEULE vraie FACTURE officielle séquentielle dans Ventes & Clients -> Facturation Ventes
+                                      //    (qui déduit le stock UNE SEULE FOIS via SALE_B2B et impute le Crédit 411 UNE SEULE FOIS sous le vrai nom client !)
+                                      final invErr =
+                                          await store.createRestoB2bInvoice(
                                         docType: 'FACTURE',
-                                        clientName: validated.customerName,
-                                        clientPhone: validated.customerPhone,
-                                        totalTtcMru: validated.totalMru,
-                                        paidMru: isCredit411
-                                            ? 0
-                                            : validated.totalMru,
+                                        clientName: d.customerName,
+                                        clientPhone: d.customerPhone,
+                                        totalTtcMru: d.totalMru,
+                                        paidMru: isCredit411 ? 0 : d.totalMru,
                                         includeTva: false,
                                         payMethod: isCredit411
-                                            ? 'Crédit 411'
-                                            : (validatePayMode == 'CREDIT_411'
-                                                ? 'Espèces'
-                                                : validatePayMode),
+                                            ? 'À terme (Crédit Client)'
+                                            : validatePayMode,
                                         notes:
-                                            'Origine ${validated.docNumber}${validated.note.isNotEmpty ? ' · ${validated.note}' : ''}',
-                                        items: validated.lines
+                                            'Issu de ${d.docNumber}${d.note.isNotEmpty ? ' · ${d.note}' : ''}',
+                                        items: d.lines
                                             .map((l) => RestoInvoiceLine(
+                                                  articleId: l.articleId,
                                                   label: l.articleName,
                                                   qty: l.qtyBase,
                                                   unitPriceMru: l.unitPriceMru,
                                                 ))
                                             .toList(),
                                       );
+                                      if (invErr != null) {
+                                        _toast(invErr, isError: true);
+                                        return;
+                                      }
+                                      final assignedNum =
+                                          store.restoInvoices.isNotEmpty
+                                              ? store
+                                                  .restoInvoices.first.docNumber
+                                              : null;
+                                      // 2. Marque le BL ouvert comme VALIDÉ sans double-déduction stock ni double vente/crédit !
+                                      final validated = _mkt.validateDraftOrder(
+                                        d.id,
+                                        staffName: staff,
+                                        paymentMode: validatePayMode,
+                                        deductStockAndSales: false,
+                                        assignedDocNumber: assignedNum,
+                                      );
 
                                       setDlg(() {});
                                       if (mounted) setState(() {});
-                                      printDraftA4(validated);
-                                      _toast(
-                                          '✅ Facture ${validated.docNumber} validée (${validated.totalMru.toStringAsFixed(0)} MRU) → visible dans Facturation Ventes & Compte Client 411.');
+                                      if (validated != null) {
+                                        printDraftA4(validated);
+                                        _toast(
+                                            '✅ Facture ${validated.docNumber} validée (${validated.totalMru.toStringAsFixed(0)} MRU) → visible dans Facturation Ventes & Compte Client 411.');
+                                      }
                                     },
                                     child: const Text('Valider',
                                         style: TextStyle(fontSize: 11.5)),

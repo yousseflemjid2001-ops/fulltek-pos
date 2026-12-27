@@ -4211,6 +4211,28 @@ function createApp(options = {}) {
         });
       }
 
+      // Helper: strict sequential numbering (FAC-1001, FAC-1002, BL-1001, DEV-1001, AVO-1001, ACH-1001, RET-1001)
+      // Ignores legacy 6-digit timestamp suffixes (>= 100000) so the sequence stays clean & contiguous.
+      const nextSequentialDocNumber = (tableName, prefix, startAt = 1001) => {
+        let maxNum = startAt - 1;
+        try {
+          const rows = database
+            .prepare(`SELECT doc_number FROM ${tableName} WHERE tenant_id = ? AND doc_number LIKE ?`)
+            .all(currentTenant.id, `${prefix}-%`);
+          const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+          for (const r of rows) {
+            const m = re.exec(String((r && r.doc_number) || '').trim());
+            if (m) {
+              const n = parseInt(m[1], 10);
+              if (!Number.isNaN(n) && n < 100000 && n > maxNum) {
+                maxNum = n;
+              }
+            }
+          }
+        } catch (_) {}
+        return `${prefix}-${maxNum + 1}`;
+      };
+
       // 2h-bis. Resto Back-Office ERP Routes (/api/pos/backoffice/*) — Tenant-scoped
       if (req.method === 'GET' && p === '/api/pos/backoffice/summary') {
         const tenantId = currentTenant.id;
@@ -4816,7 +4838,7 @@ function createApp(options = {}) {
           ? 'RETURNED'
           : (paidMru >= rawTotalAbs ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID'));
         const docNumber = String(b.docNumber || '').trim() ||
-          `${isReturn ? 'RET' : 'ACH'}-${Date.now().toString().slice(-6)}`;
+          nextSequentialDocNumber('resto_purchases', isReturn ? 'RET' : 'ACH', 1001);
         const docDate = String(b.docDate || '').trim() || new Date().toISOString().slice(0, 10);
         const itemsJson = JSON.stringify(rawItems);
         const ins = database.prepare(`
@@ -4991,7 +5013,8 @@ function createApp(options = {}) {
         const paidMru = Math.min(totalTtc, Math.max(0, Number(b.paidMru || 0)));
         const status = docType === 'DEVIS' ? 'DRAFT' : (paidMru >= totalTtc ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID'));
         const prefix = docType === 'DEVIS' ? 'DEV' : (docType === 'BL' ? 'BL' : 'FAC');
-        const docNumber = String(b.docNumber || '').trim() || `${prefix}-${Date.now().toString().slice(-6)}`;
+        const docNumber = String(b.docNumber || '').trim() ||
+          nextSequentialDocNumber('resto_b2b_invoices', prefix, 1001);
         const docDate = String(b.docDate || '').trim() || new Date().toISOString().slice(0, 10);
         const sourceInvoiceId = Number(b.sourceInvoiceId || 0);
         let srcDoc = null;
@@ -5062,8 +5085,7 @@ function createApp(options = {}) {
           return sendJson(res, 400, { error: 'Ce document est déjà un Bon de Livraison.' });
         }
         const prefix = targetType === 'BL' ? 'BL' : 'FAC';
-        const suffix = Date.now().toString().slice(-6);
-        const nextNum = `${prefix}-${suffix}`;
+        const nextNum = nextSequentialDocNumber('resto_b2b_invoices', prefix, 1001);
         const today = new Date().toISOString().slice(0, 10);
         const newNotes = `Issu de ${cur.doc_number}${cur.notes ? ` · ${cur.notes}` : ''}`;
         const carriedPaid = Math.min(Math.max(0, Number(cur.total_ttc_mru || 0)), Math.max(0, Number(cur.paid_mru || 0)));
@@ -5107,7 +5129,7 @@ function createApp(options = {}) {
         const avoPayMethod = refundPayment && origPaid > 0
           ? String(b.refundMethod || cur.pay_method || 'Cash').trim()
           : (origPaid > 0 ? 'Avoir Compte Client 411' : (cur.pay_method || 'À terme (Crédit Client)'));
-        const avoNum = `AVO-${Date.now().toString().slice(-6)}`;
+        const avoNum = nextSequentialDocNumber('resto_b2b_invoices', 'AVO', 1001);
         const today = new Date().toISOString().slice(0, 10);
         const avoNotes = `Avoir sur ${cur.doc_number} · ${reason}${!refundPayment && origPaid > 0 ? ' · [Crédit conservé Compte Client 411]' : ''}`;
         const ins = database.prepare(`
@@ -5161,7 +5183,7 @@ function createApp(options = {}) {
           database.prepare('UPDATE resto_suppliers SET balance_due_mru = MAX(0, balance_due_mru - ?) WHERE id = ? AND tenant_id = ?')
             .run(remaining, cur.supplier_id, currentTenant.id);
         }
-        const retNum = `RET-${Date.now().toString().slice(-6)}`;
+        const retNum = nextSequentialDocNumber('resto_purchases', 'RET', 1001);
         const today = new Date().toISOString().slice(0, 10);
         const retNotes = `Retour/Annulation sur ${cur.doc_number} · ${reason}`;
         const ins = database.prepare(`

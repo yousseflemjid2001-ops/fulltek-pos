@@ -3647,29 +3647,46 @@ class MarketStore extends ChangeNotifier {
     String draftId, {
     String staffName = 'Gérant',
     String paymentMode = 'CREDIT_411',
+    bool deductStockAndSales = true,
+    String? assignedDocNumber,
   }) {
     final idx = draftOrders.indexWhere((d) => d.id == draftId);
     if (idx == -1 || !draftOrders[idx].isOpen) return null;
     final draft = draftOrders[idx];
-    deductStockForSaleLines(
-      ticketNumber: draft.docNumber,
-      paymentMethod:
-          paymentMode == 'CREDIT_411' ? 'Compte Client (${draft.customerName})' : paymentMode,
-      staffName: staffName,
-      lines: draft.lines
-          .map((l) => (
-                articleId: l.articleId,
-                qtySold: l.qtyBase,
-                baseUnitsQty: l.qtyBase,
-                unitPriceTtcMru: l.unitPriceMru,
-                lineTotalTtcMru: l.lineTotalMru,
-              ))
-          .toList(),
-    );
-    // Attribution d'un vrai numéro de Facture (FAC-XXXX) lors de la validation d'un BL
-    String finalDocNumber = draft.docNumber;
+    if (deductStockAndSales) {
+      deductStockForSaleLines(
+        ticketNumber: assignedDocNumber?.trim().isNotEmpty == true
+            ? assignedDocNumber!.trim()
+            : draft.docNumber,
+        paymentMethod: paymentMode == 'CREDIT_411'
+            ? 'Compte Client (${draft.customerName})'
+            : paymentMode,
+        staffName: staffName,
+        lines: draft.lines
+            .map((l) => (
+                  articleId: l.articleId,
+                  qtySold: l.qtyBase,
+                  baseUnitsQty: l.qtyBase,
+                  unitPriceTtcMru: l.unitPriceMru,
+                  lineTotalTtcMru: l.lineTotalMru,
+                ))
+            .toList(),
+      );
+    }
+    // Attribution d'un vrai numéro de Facture séquentiel (FAC-XXXX) lors de la validation d'un BL
+    String finalDocNumber = (assignedDocNumber != null &&
+            assignedDocNumber.trim().isNotEmpty)
+        ? assignedDocNumber.trim()
+        : draft.docNumber;
     String finalNote = draft.note;
-    if (!finalDocNumber.toUpperCase().startsWith('FAC-') &&
+    if (assignedDocNumber != null &&
+        assignedDocNumber.trim().isNotEmpty &&
+        assignedDocNumber.trim() != draft.docNumber) {
+      final origBl = draft.docNumber;
+      finalNote = finalNote.trim().isEmpty
+          ? 'Réf. BL d\'origine : $origBl'
+          : '$finalNote · Réf. BL : $origBl';
+    } else if (!finalDocNumber.toUpperCase().startsWith('FAC-') &&
         !finalDocNumber.toUpperCase().startsWith('FA-')) {
       int nextInv = initialInvoiceNumber;
       for (final d in draftOrders) {
@@ -3677,7 +3694,7 @@ class MarketStore extends ChangeNotifier {
             .firstMatch(d.docNumber.trim());
         if (m != null) {
           final n = int.tryParse(m.group(1)!) ?? 0;
-          if (n >= nextInv) nextInv = n + 1;
+          if (n < 100000 && n >= nextInv) nextInv = n + 1;
         }
       }
       final origBl = finalDocNumber;

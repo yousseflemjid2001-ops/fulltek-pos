@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v193';
+const String kFullTekWebVersion = 'v194';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -7913,6 +7913,31 @@ class PosStore extends ChangeNotifier {
     }
   }
 
+  /// Numérotation strictement séquentielle (DEV-1001, BL-1001, FAC-1001, AVO-1001) en ignorant les anciens suffixes timestamp >= 100000.
+  String nextSequentialB2bDocNumber(String docType) {
+    final dt = docType.trim().toUpperCase();
+    final prefix = dt == 'DEVIS'
+        ? 'DEV'
+        : (dt == 'BL' ? 'BL' : (dt == 'AVOIR' ? 'AVO' : 'FAC'));
+    final startAt = dt == 'DEVIS'
+        ? (market.initialQuoteNumber > 0 ? market.initialQuoteNumber : 1001)
+        : (dt == 'BL'
+            ? (market.initialBlNumber > 0 ? market.initialBlNumber : 1001)
+            : (market.initialInvoiceNumber > 0
+                ? market.initialInvoiceNumber
+                : 1001));
+    int maxNum = startAt - 1;
+    final re = RegExp('^$prefix-(\\d+)\$', caseSensitive: false);
+    for (final inv in restoInvoices) {
+      final m = re.firstMatch(inv.docNumber.trim());
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n < 100000 && n > maxNum) maxNum = n;
+      }
+    }
+    return '$prefix-${maxNum + 1}';
+  }
+
   Future<String?> createRestoB2bInvoice({
     String docType = 'FACTURE',
     required String clientName,
@@ -8006,8 +8031,7 @@ class PosStore extends ChangeNotifier {
       }
     }
     final tva = includeTva ? (effectiveTotal * 16 / 116).roundToDouble() : 0.0;
-    final prefix = docType == 'DEVIS' ? 'DEV' : (docType == 'BL' ? 'BL' : 'FAC');
-    final newDocNum = '$prefix-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    final newDocNum = nextSequentialB2bDocNumber(docType);
     if (sourceInvoiceId != null) {
       final idx = restoInvoices.indexWhere((i) => i.id == sourceInvoiceId);
       if (idx >= 0) {
@@ -8139,8 +8163,7 @@ class PosStore extends ChangeNotifier {
     }
     if (srcIdx >= 0) {
       final src = restoInvoices[srcIdx];
-      final prefix = target == 'BL' ? 'BL' : 'FAC';
-      final nextNum = '$prefix-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+      final nextNum = nextSequentialB2bDocNumber(target);
       final today = DateTime.now().toIso8601String().substring(0, 10);
       final carriedPaid = src.paidMru.clamp(0.0, src.totalTtcMru);
       final nextSt = carriedPaid >= src.totalTtcMru - 0.01
@@ -8297,7 +8320,7 @@ class PosStore extends ChangeNotifier {
     }
     if (idx >= 0) {
       final src = restoInvoices[idx];
-      final avoNum = 'AVO-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+      final avoNum = nextSequentialB2bDocNumber('AVOIR');
       final today = DateTime.now().toIso8601String().substring(0, 10);
       final origPaid = src.paidMru.abs();
       final avoPaidMru = refundPayment && origPaid > 0 ? -origPaid : 0.0;
