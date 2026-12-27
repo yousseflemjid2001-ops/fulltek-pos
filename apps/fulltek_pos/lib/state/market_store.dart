@@ -3787,7 +3787,11 @@ class MarketStore extends ChangeNotifier {
     if (purgePurchasesExpenses) {
       receipts.clear();
       inventorySessions.clear();
-      movements.removeWhere((m) => m.type == 'RECEIPT' || m.type == 'INVENTORY');
+      movements.removeWhere((m) =>
+          m.type == 'RECEPTION' ||
+          m.type == 'RECEIPT' ||
+          m.type == 'INVENTORY' ||
+          m.type == 'RETURN_SUPPLIER');
     }
     if (purgeCatalog) {
       articles.clear();

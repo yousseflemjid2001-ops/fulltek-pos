@@ -416,7 +416,10 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
       IconData ic;
 
       switch (t) {
+        case 'RECEPTION':
         case 'RECEIPT':
+        case 'PURCHASE':
+        case 'IN':
           cat = 'ENTREE';
           lbl = 'ENTRÉE STOCK';
           col = colEntree;
@@ -439,6 +442,7 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
           ic = Icons.receipt_long_rounded;
           break;
         case 'RETURN_CLIENT':
+        case 'RETURN':
           cat = 'AVOIR_CLIENT';
           lbl = 'AVOIR / RETOUR CLIENT';
           col = colAvoirClient;
@@ -451,6 +455,8 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
           ic = Icons.assignment_return_rounded;
           break;
         case 'LOSS':
+        case 'WASTE':
+        case 'DAMAGE':
           cat = 'PERTE';
           lbl = 'PERTE / CASSE';
           col = colPerte;
@@ -512,14 +518,28 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
           final key =
               '${pur.docNumber.trim().toUpperCase()}|${l.name.trim().toLowerCase()}';
           if (!isRet && seenReceiptDocs.contains(key)) continue;
-          // Eviter doublon si market.movements a déjà un RECEIPT / RETURN_SUPPLIER avec même article et même date/qty
-          final dupInMarket = store.market.movements.any((m) =>
-              m.articleName.trim().toLowerCase() ==
-                  l.name.trim().toLowerCase() &&
-              ((isRet && m.type == 'RETURN_SUPPLIER') ||
-                  (!isRet && m.type == 'RECEIPT')) &&
-              (m.qtyDeltaBase.abs() - l.qty.abs()).abs() < 0.01 &&
-              m.createdAt.toIso8601String().substring(0, 10) == pur.docDate);
+          // Eviter doublon si market.movements a déjà un RECEPTION / RECEIPT / RETURN_SUPPLIER correspondant
+          final dupInMarket = store.market.movements.any((m) {
+            final mt = m.type.trim().toUpperCase();
+            final typeMatches = isRet
+                ? mt == 'RETURN_SUPPLIER'
+                : (mt == 'RECEPTION' || mt == 'RECEIPT' || mt == 'PURCHASE' || mt == 'IN');
+            if (!typeMatches) return false;
+            if (m.articleName.trim().toLowerCase() != l.name.trim().toLowerCase()) {
+              return false;
+            }
+            if ((m.qtyDeltaBase.abs() - l.qty.abs()).abs() >= 0.01) return false;
+            final ml = m.createdAt.toLocal();
+            final mDateLocal =
+                '${ml.year}-${ml.month.toString().padLeft(2, '0')}-${ml.day.toString().padLeft(2, '0')}';
+            final mDateUtc = m.createdAt.toIso8601String().substring(0, 10);
+            final pDate = pur.docDate.trim().length >= 10
+                ? pur.docDate.trim().substring(0, 10)
+                : pur.docDate.trim();
+            return mDateLocal == pDate ||
+                mDateUtc == pDate ||
+                m.note.contains(pur.docNumber);
+          });
           if (dupInMarket) continue;
 
           moves.add(_UnifiedStockMove(

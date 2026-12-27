@@ -10928,6 +10928,12 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     final lineCostFocus = FocusNode();
     final lineTotalFocus = FocusNode();
     bool userOverrodeTotal = dp?['userOverrodeTotal'] == true;
+    // true uniquement quand l'utilisateur saisit explicitement "Total Ligne" (mode carton/pack) ;
+    // sinon modifier Qté recalcule Total Ligne = Qté × P.U sans jamais écraser le P.U saisi.
+    bool lineTotalEditedByUser = false;
+    double parseNum(String raw) =>
+        double.tryParse(raw.trim().replaceAll(',', '.').replaceAll(' ', '')) ??
+        0;
     final purScanCtrl = TextEditingController();
     final purScanFocus = FocusNode();
     final purSearchCtrl = TextEditingController();
@@ -11262,6 +11268,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               selectedIngId = ing.id;
                               lineQtyCtrl.text = '1';
                               lineTotalCtrl.clear();
+                              lineTotalEditedByUser = false;
                               lineCostCtrl.text =
                                   (pu > 0 ? pu : 100).toStringAsFixed(0);
                               purScanMsg =
@@ -11327,6 +11334,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             selectedIngId = ing.id;
                             lineQtyCtrl.text = '1';
                             lineTotalCtrl.clear();
+                            lineTotalEditedByUser = false;
                             if (pu > 0) {
                               lineCostCtrl.text = pu.toStringAsFixed(0);
                             }
@@ -11469,6 +11477,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                     .firstOrNull;
                                 setD(() {
                                   selectedIngId = v;
+                                  lineTotalEditedByUser = false;
+                                  lineTotalCtrl.clear();
                                   if (hit != null && hit.defaultCostMru > 0) {
                                     lineCostCtrl.text =
                                         hit.defaultCostMru.toStringAsFixed(0);
@@ -11497,13 +11507,21 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 );
                               },
                               onChanged: (v) {
-                                final q = double.tryParse(v.trim()) ?? 0;
-                                final lt = double.tryParse(
-                                        lineTotalCtrl.text.trim()) ??
-                                    0;
-                                if (q > 0 && lt > 0) {
-                                  lineCostCtrl.text =
-                                      (lt / q).toStringAsFixed(4);
+                                final q = parseNum(v);
+                                if (lineTotalEditedByUser) {
+                                  final lt = parseNum(lineTotalCtrl.text);
+                                  if (q > 0 && lt > 0) {
+                                    lineCostCtrl.text =
+                                        (lt / q).toStringAsFixed(4);
+                                  }
+                                } else {
+                                  final pu = parseNum(lineCostCtrl.text);
+                                  if (q > 0 && pu > 0) {
+                                    lineTotalCtrl.text =
+                                        (q * pu).round().toString();
+                                  } else {
+                                    lineTotalCtrl.clear();
+                                  }
                                 }
                               },
                             ),
@@ -11524,23 +11542,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 final ing = catalogPool
                                     .where((i) => i.id == selectedIngId)
                                     .firstOrNull;
-                                final q = double.tryParse(lineQtyCtrl.text
-                                        .trim()
-                                        .replaceAll(',', '.')) ??
-                                    0;
-                                final lt = double.tryParse(lineTotalCtrl.text
-                                        .trim()
-                                        .replaceAll(',', '.')) ??
-                                    0;
-                                final c = (lt > 0 && q > 0)
+                                final q = parseNum(lineQtyCtrl.text);
+                                final lt = parseNum(lineTotalCtrl.text);
+                                final pu = parseNum(lineCostCtrl.text);
+                                final c = (lineTotalEditedByUser && lt > 0 && q > 0)
                                     ? (lt / q)
-                                    : (double.tryParse(lineCostCtrl.text
-                                            .trim()
-                                            .replaceAll(',', '.')) ??
-                                        0);
+                                    : (pu > 0 ? pu : (lt > 0 && q > 0 ? lt / q : 0.0));
                                 if (ing == null || q <= 0 || c <= 0) return;
                                 setD(() {
                                   userOverrodeTotal = false;
+                                  lineTotalEditedByUser = false;
                                   lines.add(RestoPurchaseLine(
                                     ingredientId: ing.id,
                                     name: ing.nameFr,
@@ -11565,13 +11576,14 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 purScanFocus.requestFocus();
                               },
                               onChanged: (v) {
-                                final pu = double.tryParse(v.trim()) ?? 0;
-                                final q = double.tryParse(
-                                        lineQtyCtrl.text.trim()) ??
-                                    0;
+                                lineTotalEditedByUser = false;
+                                final pu = parseNum(v);
+                                final q = parseNum(lineQtyCtrl.text);
                                 if (q > 0 && pu > 0) {
                                   lineTotalCtrl.text =
                                       (q * pu).round().toString();
+                                } else {
+                                  lineTotalCtrl.clear();
                                 }
                               },
                             ),
@@ -11594,23 +11606,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 final ing = catalogPool
                                     .where((i) => i.id == selectedIngId)
                                     .firstOrNull;
-                                final q = double.tryParse(lineQtyCtrl.text
-                                        .trim()
-                                        .replaceAll(',', '.')) ??
-                                    0;
-                                final lt = double.tryParse(lineTotalCtrl.text
-                                        .trim()
-                                        .replaceAll(',', '.')) ??
-                                    0;
-                                final c = (lt > 0 && q > 0)
+                                final q = parseNum(lineQtyCtrl.text);
+                                final lt = parseNum(lineTotalCtrl.text);
+                                final pu = parseNum(lineCostCtrl.text);
+                                final c = (lineTotalEditedByUser && lt > 0 && q > 0)
                                     ? (lt / q)
-                                    : (double.tryParse(lineCostCtrl.text
-                                            .trim()
-                                            .replaceAll(',', '.')) ??
-                                        0);
+                                    : (pu > 0 ? pu : (lt > 0 && q > 0 ? lt / q : 0.0));
                                 if (ing == null || q <= 0 || c <= 0) return;
                                 setD(() {
                                   userOverrodeTotal = false;
+                                  lineTotalEditedByUser = false;
                                   lines.add(RestoPurchaseLine(
                                     ingredientId: ing.id,
                                     name: ing.nameFr,
@@ -11635,10 +11640,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 purScanFocus.requestFocus();
                               },
                               onChanged: (v) {
-                                final lt = double.tryParse(v.trim()) ?? 0;
-                                final q = double.tryParse(
-                                        lineQtyCtrl.text.trim()) ??
-                                    0;
+                                lineTotalEditedByUser = v.trim().isNotEmpty;
+                                final lt = parseNum(v);
+                                final q = parseNum(lineQtyCtrl.text);
                                 if (q > 0 && lt > 0) {
                                   lineCostCtrl.text =
                                       (lt / q).toStringAsFixed(4);
@@ -11652,20 +11656,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               final ing = catalogPool
                                   .where((i) => i.id == selectedIngId)
                                   .firstOrNull;
-                              final q =
-                                  double.tryParse(lineQtyCtrl.text.trim()) ??
-                                      0;
-                              final lt = double.tryParse(
-                                      lineTotalCtrl.text.trim()) ??
-                                  0;
-                              final c = (lt > 0 && q > 0)
+                              final q = parseNum(lineQtyCtrl.text);
+                              final lt = parseNum(lineTotalCtrl.text);
+                              final pu = parseNum(lineCostCtrl.text);
+                              final c = (lineTotalEditedByUser && lt > 0 && q > 0)
                                   ? (lt / q)
-                                  : (double.tryParse(
-                                          lineCostCtrl.text.trim()) ??
-                                      0);
+                                  : (pu > 0 ? pu : (lt > 0 && q > 0 ? lt / q : 0.0));
                               if (ing == null || q <= 0 || c <= 0) return;
                               setD(() {
                                 userOverrodeTotal = false;
+                                lineTotalEditedByUser = false;
                                 lines.add(RestoPurchaseLine(
                                   ingredientId: ing.id,
                                   name: ing.nameFr,
@@ -11678,7 +11678,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                 }
                                 lineLotMeta.add((
                                   lotNumber: lineLotCtrl.text.trim(),
-                                  expiryDate: DateTime.tryParse(lineExpiryCtrl.text.trim()),
+                                  expiryDate: parseFlexDlc(lineExpiryCtrl.text),
                                 ));
                                 lineTotalCtrl.clear();
                                 lineLotCtrl.clear();
@@ -11774,6 +11774,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                     text: l.unitCostMru.toStringAsFixed(2));
                                 final tCtrl = TextEditingController(
                                     text: l.lineTotalMru.round().toString());
+                                bool editTotalByUser = false;
                                 final updated =
                                     await showDialog<RestoPurchaseLine>(
                                   context: ctx,
@@ -11793,14 +11794,20 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                               border: OutlineInputBorder(),
                                             ),
                                             onChanged: (v) {
-                                              final nq =
-                                                  double.tryParse(v.trim()) ?? 0;
-                                              final nt = double.tryParse(
-                                                      tCtrl.text.trim()) ??
-                                                  0;
-                                              if (nq > 0 && nt > 0) {
-                                                pCtrl.text = (nt / nq)
-                                                    .toStringAsFixed(4);
+                                              final nq = parseNum(v);
+                                              if (editTotalByUser) {
+                                                final nt = parseNum(tCtrl.text);
+                                                if (nq > 0 && nt > 0) {
+                                                  pCtrl.text = (nt / nq)
+                                                      .toStringAsFixed(4);
+                                                }
+                                              } else {
+                                                final np = parseNum(pCtrl.text);
+                                                if (nq > 0 && np > 0) {
+                                                  tCtrl.text = (nq * np)
+                                                      .round()
+                                                      .toString();
+                                                }
                                               }
                                             },
                                           ),
@@ -11816,11 +11823,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                               border: OutlineInputBorder(),
                                             ),
                                             onChanged: (v) {
-                                              final np =
-                                                  double.tryParse(v.trim()) ?? 0;
-                                              final nq = double.tryParse(
-                                                      qCtrl.text.trim()) ??
-                                                  0;
+                                              editTotalByUser = false;
+                                              final np = parseNum(v);
+                                              final nq = parseNum(qCtrl.text);
                                               if (nq > 0 && np > 0) {
                                                 tCtrl.text =
                                                     (nq * np).round().toString();
@@ -11839,11 +11844,10 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                               border: OutlineInputBorder(),
                                             ),
                                             onChanged: (v) {
-                                              final nt =
-                                                  double.tryParse(v.trim()) ?? 0;
-                                              final nq = double.tryParse(
-                                                      qCtrl.text.trim()) ??
-                                                  0;
+                                              editTotalByUser =
+                                                  v.trim().isNotEmpty;
+                                              final nt = parseNum(v);
+                                              final nq = parseNum(qCtrl.text);
                                               if (nq > 0 && nt > 0) {
                                                 pCtrl.text = (nt / nq)
                                                     .toStringAsFixed(4);
@@ -11860,17 +11864,18 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                       ),
                                       FilledButton(
                                         onPressed: () {
-                                          final nq = double.tryParse(
-                                                  qCtrl.text.trim()) ??
-                                              0;
-                                          final nt = double.tryParse(
-                                                  tCtrl.text.trim()) ??
-                                              0;
-                                          final np = (nt > 0 && nq > 0)
+                                          final nq = parseNum(qCtrl.text);
+                                          final nt = parseNum(tCtrl.text);
+                                          final pu = parseNum(pCtrl.text);
+                                          final np = (editTotalByUser &&
+                                                  nt > 0 &&
+                                                  nq > 0)
                                               ? (nt / nq)
-                                              : (double.tryParse(
-                                                      pCtrl.text.trim()) ??
-                                                  0);
+                                              : (pu > 0
+                                                  ? pu
+                                                  : (nt > 0 && nq > 0
+                                                      ? nt / nq
+                                                      : 0.0));
                                           if (nq > 0 && np > 0) {
                                             Navigator.of(c2).pop(
                                               RestoPurchaseLine(
@@ -12131,14 +12136,12 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           final ing = catalogPool
                               .where((i) => i.id == selectedIngId)
                               .firstOrNull;
-                          final q =
-                              double.tryParse(lineQtyCtrl.text.trim()) ?? 0;
-                          final lt =
-                              double.tryParse(lineTotalCtrl.text.trim()) ?? 0;
-                          final c = (lt > 0 && q > 0)
+                          final q = parseNum(lineQtyCtrl.text);
+                          final lt = parseNum(lineTotalCtrl.text);
+                          final pu = parseNum(lineCostCtrl.text);
+                          final c = (lineTotalEditedByUser && lt > 0 && q > 0)
                               ? (lt / q)
-                              : (double.tryParse(lineCostCtrl.text.trim()) ??
-                                  0);
+                              : (pu > 0 ? pu : (lt > 0 && q > 0 ? lt / q : 0.0));
                           if (ing != null && q > 0 && c > 0) {
                             lines.add(RestoPurchaseLine(
                               ingredientId: ing.id,
@@ -12148,15 +12151,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               unitCostMru: c,
                             ));
                             if (!userOverrodeTotal) {
-                              final exactAmt = lt > 0 ? lt : (q * c);
+                              final exactAmt = (lineTotalEditedByUser && lt > 0)
+                                  ? lt
+                                  : (q * c);
                               totalCtrl.text =
                                   (exactAmt + fr).round().toString();
                             }
                           }
                         }
-                        final total =
-                            double.tryParse(totalCtrl.text.trim()) ?? 0;
-                        final paid = double.tryParse(paidCtrl.text.trim()) ?? 0;
+                        final total = parseNum(totalCtrl.text);
+                        final paid = parseNum(paidCtrl.text);
                         final err = await store.createRestoPurchase(
                           supplierId: supId,
                           supplierName: supNameCtrl.text,
@@ -12176,10 +12180,18 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         if (isMarketMode && lines.isNotEmpty) {
                           final fallbackLot = lineLotCtrl.text.trim();
                           final fallbackDlc = parseFlexDlc(lineExpiryCtrl.text);
+                          final createdDocRef = store.restoPurchases.isNotEmpty
+                              ? store.restoPurchases.first.docNumber
+                              : '';
+                          final invRef = notesCtrl.text.trim().isNotEmpty
+                              ? (createdDocRef.isNotEmpty
+                                  ? '$createdDocRef · ${notesCtrl.text.trim()}'
+                                  : notesCtrl.text.trim())
+                              : createdDocRef;
                           store.market.recordGoodsReceipt(
                             supplierId: '${supId ?? ''}',
                             supplierName: supNameCtrl.text.trim(),
-                            invoiceRef: notesCtrl.text.trim(),
+                            invoiceRef: invRef,
                             paymentMode: payMethod == creditTermLabel
                                 ? 'CREDIT_401'
                                 : payMethod,

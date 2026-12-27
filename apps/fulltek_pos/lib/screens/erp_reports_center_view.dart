@@ -794,11 +794,12 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
           final isOut = m.qtyDeltaBase < 0;
           return switch (_selectedId) {
             'stock_in_all' => isIn,
-            'stock_in_purchases' => isIn && t == 'RECEPTION',
-            'stock_in_other' => isIn && t != 'RECEPTION',
+            'stock_in_purchases' =>
+                isIn && (t == 'RECEPTION' || t == 'RECEIPT'),
+            'stock_in_other' => isIn && t != 'RECEPTION' && t != 'RECEIPT',
             'stock_out_all' => isOut,
-            'stock_out_sales' => isOut && t == 'SALE',
-            'stock_out_other' => isOut && t != 'SALE',
+            'stock_out_sales' => isOut && (t == 'SALE' || t == 'SALE_B2B'),
+            'stock_out_other' => isOut && t != 'SALE' && t != 'SALE_B2B',
             _ => true,
           };
         }).toList()
