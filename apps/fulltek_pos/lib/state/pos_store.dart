@@ -126,6 +126,102 @@ class PosStore extends ChangeNotifier {
   int _lanRelayRev = -1;
   DateTime? lanRelayLastSyncAt;
   String? lanRelayLastError;
+
+  // Journal distribué des Mises à zéro (Purge Epoch) — Online (Cloud) + Offline (LAN)
+  List<Map<String, dynamic>> _purgeEvents = [];
+  final Set<String> _appliedPurgeIds = <String>{};
+
+  String get _scopedPurgeEventsKey {
+    final tc = tenantCode.trim();
+    return tc.isNotEmpty
+        ? 'fulltek_purge_events_v1_$tc'
+        : 'fulltek_purge_events_v1';
+  }
+
+  String get _scopedAppliedPurgesKey {
+    final tc = tenantCode.trim();
+    return tc.isNotEmpty
+        ? 'fulltek_applied_purges_v1_$tc'
+        : 'fulltek_applied_purges_v1';
+  }
+
+  void _restorePurgeEvents() {
+    if (!_enablePersistence) return;
+    try {
+      final rawEv = localStorageRead(_scopedPurgeEventsKey);
+      if (rawEv != null && rawEv.trim().isNotEmpty) {
+        final list = jsonDecode(rawEv);
+        if (list is List) {
+          _purgeEvents = list
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .take(30)
+              .toList();
+        }
+      }
+      final rawAck = localStorageRead(_scopedAppliedPurgesKey);
+      if (rawAck != null && rawAck.trim().isNotEmpty) {
+        final list = jsonDecode(rawAck);
+        if (list is List) {
+          _appliedPurgeIds
+            ..clear()
+            ..addAll(list.map((e) => '$e').where((s) => s.isNotEmpty));
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _savePurgeEvents() {
+    if (!_enablePersistence) return;
+    try {
+      localStorageWrite(
+        _scopedPurgeEventsKey,
+        jsonEncode(_purgeEvents.take(30).toList()),
+      );
+      localStorageWrite(
+        _scopedAppliedPurgesKey,
+        jsonEncode(_appliedPurgeIds.toList()),
+      );
+    } catch (_) {}
+  }
+
+  /// Rejoue sur le Cloud une Mise à zéro effectuée hors-ligne dès le retour d'Internet.
+  Future<void> _flushPendingCloudPurges() async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return;
+    }
+    bool changed = false;
+    for (int i = 0; i < _purgeEvents.length; i++) {
+      final ev = _purgeEvents[i];
+      if (ev['cloudSynced'] == true) continue;
+      if ('${ev['byDeviceId'] ?? ''}' != lanDeviceId) continue;
+      final opts = ev['options'] is Map
+          ? Map<String, dynamic>.from(ev['options'] as Map)
+          : <String, dynamic>{};
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/backoffice/purge',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({
+            'purgeId': '${ev['id'] ?? ''}',
+            'atMs': ev['atMs'] ?? DateTime.now().millisecondsSinceEpoch,
+            'byDeviceId': lanDeviceId,
+            'byTerminal': '${ev['byTerminal'] ?? posTerminalName}',
+            ...opts,
+          }),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          _purgeEvents[i] = {...ev, 'cloudSynced': true};
+          changed = true;
+        }
+      } catch (_) {}
+    }
+    if (changed) _savePurgeEvents();
+  }
   String lanDeviceId =
       'DEV-${DateTime.now().millisecondsSinceEpoch % 100000}-${math.Random().nextInt(0xFFFF).toRadixString(16).padLeft(4, '0')}';
   final Set<String> _lanClosedOrderIds = {};
@@ -460,6 +556,7 @@ class PosStore extends ChangeNotifier {
       final encodedBody = jsonEncode({
         'deviceId': sessionDeviceId,
         'terminalName': posTerminalName,
+        'appliedPurgeIds': _appliedPurgeIds.toList(),
         'payload': market.exportSnapshot(),
       });
       await Future<void>.delayed(Duration.zero);
@@ -487,12 +584,24 @@ class PosStore extends ChangeNotifier {
           if (respData is Map) {
             final rev = (respData['rev'] as num?)?.toInt();
             if (rev != null && rev > 0) _lastSeenMarketRev = rev;
+            final purgedNow = _ingestRemotePurgeEvents(
+              respData['purgeEvents'] ??
+                  (respData['payload'] is Map
+                      ? (respData['payload'] as Map)['purgeEvents']
+                      : null),
+            );
             if (respData['payload'] is Map) {
-              final merged = market.mergeTransactionalLedgers(
-                Map<String, dynamic>.from(respData['payload'] as Map),
-                notify: true,
-              );
-              if (merged) notifyListeners();
+              final pMap = Map<String, dynamic>.from(respData['payload'] as Map);
+              if (respData['staleRejected'] == true || purgedNow) {
+                market.importSnapshot(pMap, notify: true);
+                notifyListeners();
+              } else {
+                final merged = market.mergeTransactionalLedgers(
+                  pMap,
+                  notify: true,
+                );
+                if (merged) notifyListeners();
+              }
             }
           }
         } catch (_) {}
@@ -548,9 +657,19 @@ class PosStore extends ChangeNotifier {
       _marketCloudVerifiedOnce = true;
       if (d['hasData'] == true && d['payload'] is Map) {
         final cloudMap = Map<String, dynamic>.from(d['payload'] as Map);
+        // Appliquer d'abord toute Mise à zéro Cloud AVANT de vérifier localHasUnsynced !
+        final purgedFromCloud = _ingestRemotePurgeEvents(
+          d['purgeEvents'] ?? cloudMap['purgeEvents'],
+        );
         final cloudTs = (cloudMap['updatedAtMs'] as num?)?.toInt() ?? 0;
         final localTs = market.localUpdatedAtMs;
         if (rev > 0) _lastSeenMarketRev = rev;
+
+        if (purgedFromCloud) {
+          market.importSnapshot(cloudMap, notify: true);
+          notifyListeners();
+          return;
+        }
 
         // Vérifier si le poste local possède des ventes/réceptions/mouvements/articles
         // créés hors-ligne qui ne sont pas encore dans le snapshot Cloud !
@@ -763,6 +882,7 @@ class PosStore extends ChangeNotifier {
       // and load strictly from Cloud API (PostgreSQL/SQLite) or local DB.
       _resetTenantOperationalState();
       _restoreFromStorage();
+      _restorePurgeEvents();
       _restoreOfflineCatalogCache();
       _restorePrinterConfigDedicated();
       _restoreLanRelayConfigDedicated();
@@ -6971,6 +7091,7 @@ class PosStore extends ChangeNotifier {
     isLoadingBackOffice = true;
     notifyListeners();
     try {
+      await _flushPendingCloudPurges();
       final res = await _httpRequest(
         'GET',
         '$apiBaseUrl/api/pos/backoffice/summary',
@@ -6981,6 +7102,9 @@ class PosStore extends ChangeNotifier {
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
+        // 0. Appliquer d'abord tout événement de Mise à zéro reçu du Cloud avant de fusionner !
+        _ingestRemotePurgeEvents(data['purgeEvents'], pushLanAfter: false);
+
         final cloudSuppliers = ((data['suppliers'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoSupplier.fromJson(m.cast<String, dynamic>()))
@@ -6991,24 +7115,70 @@ class PosStore extends ChangeNotifier {
             .map((m) => KarniCustomer.fromJson(m.cast<String, dynamic>()))
             .toList();
         _mergeCloudKarniCustomers(cloudKarni);
+
         final cloudPurchases = ((data['purchases'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoPurchase.fromJson(m.cast<String, dynamic>()))
             .toList();
         _mergeRestoPurchases(cloudPurchases, preferIncoming: true);
+        if (cloudPurchases.length < 200) {
+          final cIds = cloudPurchases.map((x) => x.id).toSet();
+          final cDocs = cloudPurchases
+              .map((x) => x.docNumber.trim().toUpperCase())
+              .where((s) => s.isNotEmpty)
+              .toSet();
+          restoPurchases.removeWhere((p) =>
+              p.id > 0 &&
+              !cIds.contains(p.id) &&
+              !cDocs.contains(p.docNumber.trim().toUpperCase()));
+        }
+
         final cloudExpenses = ((data['expenses'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoExpense.fromJson(m.cast<String, dynamic>()))
             .toList();
         _mergeRestoExpenses(cloudExpenses, preferIncoming: true);
+        if (cloudExpenses.length < 200) {
+          final cIds = cloudExpenses.map((x) => x.id).toSet();
+          restoExpenses.removeWhere((e) => e.id > 0 && !cIds.contains(e.id));
+        }
+
         final cloudInvoices = ((data['invoices'] as List?) ?? const [])
             .whereType<Map>()
             .map((m) => RestoB2bInvoice.fromJson(m.cast<String, dynamic>()))
             .toList();
         _mergeRestoInvoices(cloudInvoices, preferIncoming: true);
+        // Réconciliation autoritaire : retire toute facture/BL/Avoir Cloud (id > 0) supprimée ou purgée sur le serveur !
+        if (cloudInvoices.length < 200) {
+          final cIds = cloudInvoices.map((x) => x.id).toSet();
+          final cDocs = cloudInvoices
+              .map((x) => x.docNumber.trim().toUpperCase())
+              .where((s) => s.isNotEmpty)
+              .toSet();
+          restoInvoices.removeWhere((inv) =>
+              inv.id > 0 &&
+              !cIds.contains(inv.id) &&
+              !cDocs.contains(inv.docNumber.trim().toUpperCase()));
+        }
+
+        // Si le serveur Cloud n'a plus aucune commande (ex: Mise à zéro faite avant SW v189) et aucun ticket en attente d'envoi
+        final rawCloudOrders = data['orders'];
+        if (rawCloudOrders is List &&
+            rawCloudOrders.isEmpty &&
+            !_syncQueue.any((q) =>
+                q.status == 'pending' &&
+                (q.entityType == 'order' || q.entityType == 'remake'))) {
+          final nowDt = DateTime.now();
+          _completedOrders.removeWhere(
+              (o) => nowDt.difference(o.paidAt ?? o.createdAt).inMinutes >= 2);
+          _remakeRecords.removeWhere(
+              (r) => nowDt.difference(r.createdAt).inMinutes >= 2);
+        }
+
         _mergeCloudOrdersAndRemakes(data);
         _saveRestoSuppliers();
         _saveBackOfficeLedgers();
+        _saveOfflineCatalogCacheFromState();
         await _fetchErpFinancialStateFromCloud();
         unawaited(pushLanRelayState());
       }
@@ -7215,7 +7385,7 @@ class PosStore extends ChangeNotifier {
     restoPurchases.insert(
       0,
       RestoPurchase(
-        id: DateTime.now().millisecondsSinceEpoch % 100000,
+        id: -(DateTime.now().millisecondsSinceEpoch % 100000000),
         docNumber: 'ACH-${DateTime.now().millisecondsSinceEpoch % 100000}',
         supplierId: supplierId,
         supplierName: supplierName.trim(),
@@ -7337,7 +7507,7 @@ class PosStore extends ChangeNotifier {
     restoExpenses.insert(
       0,
       RestoExpense(
-        id: DateTime.now().millisecondsSinceEpoch % 100000,
+        id: -(DateTime.now().millisecondsSinceEpoch % 100000000),
         category: category,
         label: label.trim(),
         amountMru: amountMru,
@@ -7745,7 +7915,7 @@ class PosStore extends ChangeNotifier {
     restoInvoices.insert(
       0,
       RestoB2bInvoice(
-        id: DateTime.now().millisecondsSinceEpoch % 100000,
+        id: -(DateTime.now().millisecondsSinceEpoch % 100000000),
         docType: docType,
         docNumber: newDocNum,
         clientName: clientName.trim(),
@@ -7877,7 +8047,7 @@ class PosStore extends ChangeNotifier {
       restoInvoices.insert(
         0,
         RestoB2bInvoice(
-          id: DateTime.now().millisecondsSinceEpoch % 1000000,
+          id: -(DateTime.now().millisecondsSinceEpoch % 100000000),
           docType: target,
           docNumber: nextNum,
           clientName: src.clientName,
@@ -8037,7 +8207,7 @@ class PosStore extends ChangeNotifier {
       restoInvoices.insert(
         0,
         RestoB2bInvoice(
-          id: DateTime.now().millisecondsSinceEpoch % 1000000,
+          id: -(DateTime.now().millisecondsSinceEpoch % 100000000),
           docType: 'AVOIR',
           docNumber: avoNum,
           clientName: src.clientName,
@@ -8173,7 +8343,7 @@ class PosStore extends ChangeNotifier {
       restoPurchases.insert(
         0,
         RestoPurchase(
-          id: DateTime.now().millisecondsSinceEpoch % 1000000,
+          id: -(DateTime.now().millisecondsSinceEpoch % 100000000),
           supplierId: src.supplierId,
           supplierName: src.supplierName,
           docNumber: retNum,
@@ -10941,6 +11111,9 @@ class PosStore extends ChangeNotifier {
     bool notify = true,
   }) {
     bool updated = false;
+    if (_ingestRemotePurgeEvents(data['purgeEvents'], pushLanAfter: false)) {
+      updated = true;
+    }
     // Merge settlements by id
     final rawSettl = (data['thirdPartySettlements'] as List?) ?? const [];
     final existingSIds = thirdPartySettlements.map((s) => s.id).toSet();
@@ -11169,6 +11342,7 @@ class PosStore extends ChangeNotifier {
               waiterOrdersRequireCashierApproval,
           if (waiterApprovalUpdatedAt != null)
             'waiterApprovalUpdatedAt': waiterApprovalUpdatedAt,
+          'appliedPurgeIds': _appliedPurgeIds.toList(),
         }),
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -11209,6 +11383,23 @@ class PosStore extends ChangeNotifier {
       }
       final data = jsonDecode(res.body);
       if (data is! Map) return;
+      // Si le poste n'a aucune modif locale ERP en attente et que le Cloud a été vidé (ex: purge pré-v189), nettoyer localement
+      if (!_erpFinancialDirty) {
+        final rawSettl = data['thirdPartySettlements'];
+        if (rawSettl is List &&
+            rawSettl.isEmpty &&
+            thirdPartySettlements.isNotEmpty) {
+          thirdPartySettlements.clear();
+          _saveThirdPartySettlements();
+        }
+        final rawMov = data['treasuryMovements'];
+        if (rawMov is List &&
+            rawMov.isEmpty &&
+            treasuryMovements.isNotEmpty) {
+          treasuryMovements.clear();
+          _saveTreasuryMovements();
+        }
+      }
       _applyErpFinancialStateMap(data);
     } catch (_) {}
   }
@@ -16913,73 +17104,22 @@ TOTAL TEST :                     250 MRU
     return purgeDatabaseWithOptions(zeroStock: true);
   }
 
-  /// Purge totale ou sélective (avec options) de la base de données locale & Cloud.
-  Future<String?> purgeDatabaseWithOptions({
-    bool purgeSales = false,
-    bool zeroStock = false,
-    bool purgePurchasesExpenses = false,
-    bool purgeTreasury = false,
-    bool purgePayroll = false,
-    bool purgeEmployees = false,
-    bool purgeAccounting = false,
-    bool purgeParkingKids = false,
-    bool purgeClients = false,
-    bool purgeSuppliers = false,
-    bool purgeCatalog = false,
-  }) async {
-    if (!purgeSales &&
-        !zeroStock &&
-        !purgePurchasesExpenses &&
-        !purgeTreasury &&
-        !purgePayroll &&
-        !purgeEmployees &&
-        !purgeAccounting &&
-        !purgeParkingKids &&
-        !purgeClients &&
-        !purgeSuppliers &&
-        !purgeCatalog) {
-      return 'Sélectionnez au moins une option à purger.';
-    }
-
-    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
-      try {
-        final res = await _httpRequest(
-          'POST',
-          '$apiBaseUrl/api/pos/backoffice/purge',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $cloudJwtToken',
-          },
-          body: jsonEncode({
-            'purgeSales': purgeSales,
-            'zeroStock': zeroStock,
-            'purgePurchasesExpenses': purgePurchasesExpenses,
-            'purgeTreasury': purgeTreasury,
-            'purgePayroll': purgePayroll,
-            'purgeEmployees': purgeEmployees,
-            'purgeAccounting': purgeAccounting,
-            'purgeClients': purgeClients,
-            'purgeSuppliers': purgeSuppliers,
-            'purgeCatalog': purgeCatalog,
-          }),
-        );
-        if (res.statusCode >= 400) {
-          return 'Erreur serveur lors de la purge (HTTP ${res.statusCode}).';
-        }
-      } catch (_) {}
-    }
-
-    if (lanRelayEnabled && _cleanLanRelayBase.isNotEmpty && purgeSales) {
-      try {
-        await _lanHttpRequest(
-          'POST',
-          '$_cleanLanRelayBase/lan/reset',
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({'tenantCode': tenantCode}),
-        );
-        _lanRelayRev = -1;
-      } catch (_) {}
-    }
+  /// Applique localement un ensemble d'options de Mise à zéro (exécuté sur PC1 ET sur tout PC2/PC3 recevant un PurgeEvent).
+  void _applyLocalPurgeOptions(
+    Map<String, dynamic> opts, {
+    int? cutoffAtMs,
+  }) {
+    final purgeSales = opts['purgeSales'] == true;
+    final zeroStock = opts['zeroStock'] == true;
+    final purgePurchasesExpenses = opts['purgePurchasesExpenses'] == true;
+    final purgeTreasury = opts['purgeTreasury'] == true;
+    final purgePayroll = opts['purgePayroll'] == true;
+    final purgeEmployees = opts['purgeEmployees'] == true;
+    final purgeAccounting = opts['purgeAccounting'] == true;
+    final purgeParkingKids = opts['purgeParkingKids'] == true;
+    final purgeClients = opts['purgeClients'] == true;
+    final purgeSuppliers = opts['purgeSuppliers'] == true;
+    final purgeCatalog = opts['purgeCatalog'] == true;
 
     if (purgeSales) {
       _openOrdersById.clear();
@@ -16988,10 +17128,15 @@ TOTAL TEST :                     250 MRU
       _remakeRecords.clear();
       _closingsZ.clear();
       _kdsTickets.clear();
-      _syncQueue.removeWhere((q) =>
-          q.entityType == 'order' ||
-          q.entityType == 'remake' ||
-          q.entityType == 'closing_z');
+      _lanClosedOrderIds.clear();
+      _syncQueue.removeWhere((q) {
+        final isSaleQ = q.entityType == 'order' ||
+            q.entityType == 'remake' ||
+            q.entityType == 'closing_z';
+        if (!isSaleQ) return false;
+        if (cutoffAtMs == null) return true;
+        return q.createdAt.millisecondsSinceEpoch <= cutoffAtMs + 15000;
+      });
       auditEvents.clear();
       invoicedTicketsByOrderId.clear();
       onlinePaymentProofsByKey.clear();
@@ -17042,7 +17187,9 @@ TOTAL TEST :                     250 MRU
                   notes: s.notes,
                 ))
             .toList();
+        _saveRestoSuppliers();
       }
+      _saveBackOfficeLedgers();
     }
     if (purgeClients) {
       karniCustomers.clear();
@@ -17111,15 +17258,181 @@ TOTAL TEST :                     250 MRU
       categories.clear();
       recipesBom.clear();
     }
-    // Synchronize purge with dedicated Full·Tek Market MDM & Stock store
     market.purgeMarketData(
       purgeSales: purgeSales,
       zeroStock: zeroStock,
       purgePurchasesExpenses: purgePurchasesExpenses,
       purgeCatalog: purgeCatalog,
     );
-    // Persist updated state immediately so purged records never resurrect from local cache
     _saveOfflineCatalogCacheFromState();
+    _saveToStorage();
+  }
+
+  /// Reçoit et applique immédiatement tout événement de Mise à zéro provenant du Cloud ou d'un autre poste sur le LAN.
+  bool _ingestRemotePurgeEvents(
+    dynamic rawList, {
+    bool pushLanAfter = true,
+  }) {
+    if (rawList is! List || rawList.isEmpty) return false;
+    final parsed = <Map<String, dynamic>>[];
+    for (final item in rawList.whereType<Map>()) {
+      final m = Map<String, dynamic>.from(item);
+      final id = '${m['id'] ?? ''}'.trim();
+      if (id.isEmpty) continue;
+      parsed.add(m);
+    }
+    if (parsed.isEmpty) return false;
+    parsed.sort((a, b) =>
+        ((a['atMs'] as num?)?.toInt() ?? 0)
+            .compareTo((b['atMs'] as num?)?.toInt() ?? 0));
+
+    bool appliedAny = false;
+    bool listChanged = false;
+    final knownIds = _purgeEvents.map((e) => '${e['id'] ?? ''}').toSet();
+
+    for (final ev in parsed) {
+      final id = '${ev['id']}'.trim();
+      if (knownIds.add(id)) {
+        _purgeEvents.insert(0, ev);
+        listChanged = true;
+      }
+      if (!_appliedPurgeIds.contains(id)) {
+        final opts = ev['options'] is Map
+            ? Map<String, dynamic>.from(ev['options'] as Map)
+            : <String, dynamic>{};
+        final atMs = (ev['atMs'] as num?)?.toInt();
+        _applyLocalPurgeOptions(opts, cutoffAtMs: atMs);
+        _appliedPurgeIds.add(id);
+        appliedAny = true;
+        listChanged = true;
+      }
+    }
+
+    if (listChanged) {
+      _purgeEvents.sort((a, b) =>
+          ((b['atMs'] as num?)?.toInt() ?? 0)
+              .compareTo((a['atMs'] as num?)?.toInt() ?? 0));
+      if (_purgeEvents.length > 30) {
+        _purgeEvents = _purgeEvents.take(30).toList();
+      }
+      _savePurgeEvents();
+    }
+    if (appliedAny) {
+      _marketCloudDirty = false;
+      _erpFinancialDirty = false;
+      if (pushLanAfter && lanRelayEnabled) {
+        unawaited(pushLanRelayState());
+      }
+    }
+    return appliedAny;
+  }
+
+  /// Purge totale ou sélective (avec options) de la base de données locale, LAN & Cloud.
+  Future<String?> purgeDatabaseWithOptions({
+    bool purgeSales = false,
+    bool zeroStock = false,
+    bool purgePurchasesExpenses = false,
+    bool purgeTreasury = false,
+    bool purgePayroll = false,
+    bool purgeEmployees = false,
+    bool purgeAccounting = false,
+    bool purgeParkingKids = false,
+    bool purgeClients = false,
+    bool purgeSuppliers = false,
+    bool purgeCatalog = false,
+  }) async {
+    if (!purgeSales &&
+        !zeroStock &&
+        !purgePurchasesExpenses &&
+        !purgeTreasury &&
+        !purgePayroll &&
+        !purgeEmployees &&
+        !purgeAccounting &&
+        !purgeParkingKids &&
+        !purgeClients &&
+        !purgeSuppliers &&
+        !purgeCatalog) {
+      return 'Sélectionnez au moins une option à purger.';
+    }
+
+    final purgeAtMs = DateTime.now().millisecondsSinceEpoch;
+    final purgeId = 'PURGE-$purgeAtMs-$lanDeviceId';
+    final opts = <String, dynamic>{
+      'purgeSales': purgeSales,
+      'zeroStock': zeroStock,
+      'purgePurchasesExpenses': purgePurchasesExpenses,
+      'purgeTreasury': purgeTreasury,
+      'purgePayroll': purgePayroll,
+      'purgeEmployees': purgeEmployees,
+      'purgeAccounting': purgeAccounting,
+      'purgeParkingKids': purgeParkingKids,
+      'purgeClients': purgeClients,
+      'purgeSuppliers': purgeSuppliers,
+      'purgeCatalog': purgeCatalog,
+    };
+
+    bool cloudSynced = false;
+    if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
+      try {
+        final res = await _httpRequest(
+          'POST',
+          '$apiBaseUrl/api/pos/backoffice/purge',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $cloudJwtToken',
+          },
+          body: jsonEncode({
+            'purgeId': purgeId,
+            'atMs': purgeAtMs,
+            'byDeviceId': lanDeviceId,
+            'byTerminal': posTerminalName,
+            ...opts,
+          }),
+        );
+        if (res.statusCode >= 400) {
+          return 'Erreur serveur lors de la purge (HTTP ${res.statusCode}).';
+        }
+        cloudSynced = res.statusCode >= 200 && res.statusCode < 300;
+      } catch (_) {}
+    }
+
+    // Enregistrer l'événement de Mise à zéro (Purge Epoch) pour propagation Cloud + LAN vers tous les autres postes
+    final purgeEvent = <String, dynamic>{
+      'id': purgeId,
+      'atMs': purgeAtMs,
+      'atIso': DateTime.fromMillisecondsSinceEpoch(purgeAtMs).toIso8601String(),
+      'byDeviceId': lanDeviceId,
+      'byTerminal': posTerminalName,
+      'cloudSynced': cloudSynced,
+      'options': opts,
+    };
+    _purgeEvents.removeWhere((e) => '${e['id']}' == purgeId);
+    _purgeEvents.insert(0, purgeEvent);
+    if (_purgeEvents.length > 30) {
+      _purgeEvents = _purgeEvents.take(30).toList();
+    }
+    _appliedPurgeIds.add(purgeId);
+    _savePurgeEvents();
+
+    // Appliquer localement toutes les options sélectionnées
+    _applyLocalPurgeOptions(opts);
+    _marketCloudDirty = false;
+    _erpFinancialDirty = false;
+
+    // Réinitialiser le Relais LAN (efface les anciennes enveloppes des autres postes) PUIS diffuser immédiatement notre état propre + purgeEvents !
+    if (lanRelayEnabled && _cleanLanRelayBase.isNotEmpty) {
+      try {
+        await _lanHttpRequest(
+          'POST',
+          '$_cleanLanRelayBase/lan/reset',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({'tenantCode': tenantCode}),
+        );
+        _lanRelayRev = -1;
+      } catch (_) {}
+      unawaited(pushLanRelayState());
+    }
+
     logAuditEvent(
       action: 'PURGE BASE',
       comment: [
@@ -17779,11 +18092,15 @@ TOTAL TEST :                     250 MRU
     }
 
     // ── Full·Tek Offline LAN Ledger Merge (Market + Resto + Trésorerie + 411/401/421) ──
+    bool lanPurgeApplied = false;
     if (!fromCloud) {
       final rawTables = data['tables'];
       if (rawTables is List) {
         final isMarket = tenantModule == 'market' ||
             Uri.base.host.toLowerCase().contains('market.');
+
+        // Passe 1 : Collecter tous les pairs et appliquer d'ABORD tout événement de Mise à zéro (Purge Epoch) !
+        final peerEnvelopes = <Map<String, dynamic>>[];
         for (final rawT in rawTables) {
           if (rawT is! Map) continue;
           final tid = '${rawT['id'] ?? ''}';
@@ -17793,11 +18110,50 @@ TOTAL TEST :                     250 MRU
           try {
             final peer = jsonDecode(pJson);
             if (peer is! Map) continue;
-            final peerDev = '${peer['deviceId'] ?? ''}';
+            final peerMap = Map<String, dynamic>.from(peer);
+            final peerDev = '${peerMap['deviceId'] ?? ''}';
             if (peerDev == lanDeviceId) continue;
+            if (_ingestRemotePurgeEvents(peerMap['purgeEvents'],
+                pushLanAfter: false)) {
+              lanPurgeApplied = true;
+              changed = true;
+            }
+            peerEnvelopes.add(peerMap);
+          } catch (_) {}
+        }
+
+        // Passe 2 : Fusionner chaque pair en ignorant strictement tout domaine non encore purgé par ce pair !
+        for (final peer in peerEnvelopes) {
+          try {
+            final peerAck = ((peer['appliedPurgeIds'] as List?) ?? const [])
+                .map((e) => '$e')
+                .toSet();
+            final unackedPurges = _purgeEvents
+                .where((ev) =>
+                    '${ev['id'] ?? ''}'.isNotEmpty &&
+                    !peerAck.contains('${ev['id']}'))
+                .toList();
+            bool hasUnacked(String key) => unackedPurges.any((ev) =>
+                ev['options'] is Map && (ev['options'] as Map)[key] == true);
+            final blockSales = hasUnacked('purgeSales');
+            final blockStock = hasUnacked('zeroStock');
+            final blockBackoffice = hasUnacked('purgePurchasesExpenses');
+            final blockTreasury = hasUnacked('purgeTreasury');
+            final blockPayroll =
+                hasUnacked('purgePayroll') || hasUnacked('purgeEmployees');
+            final blockAccounting = hasUnacked('purgeAccounting');
+            final blockClients =
+                hasUnacked('purgeClients') || blockSales || blockTreasury;
+            final blockSuppliers = hasUnacked('purgeSuppliers');
+            final blockCatalog = hasUnacked('purgeCatalog');
 
             // 1. Merge Market transactions, stock deltas, counters & offline catalog
-            if (isMarket && peer['market'] is Map) {
+            if (isMarket &&
+                peer['market'] is Map &&
+                !blockSales &&
+                !blockStock &&
+                !blockBackoffice &&
+                !blockCatalog) {
               final mktChanged = market.mergeLanPeerSnapshot(
                 Map<String, dynamic>.from(peer['market'] as Map),
                 notify: false,
@@ -17810,7 +18166,9 @@ TOTAL TEST :                     250 MRU
 
             // 2. Merge paid completedOrders (Resto & Market + exact wallet payments)
             final peerCompleted = peer['completedOrders'];
-            if (peerCompleted is List && peerCompleted.isNotEmpty) {
+            if (!blockSales &&
+                peerCompleted is List &&
+                peerCompleted.isNotEmpty) {
               final existingIds = _completedOrders.map((o) => o.id).toSet();
               bool ordAdded = false;
               for (final rawOrd in peerCompleted) {
@@ -17834,7 +18192,10 @@ TOTAL TEST :                     250 MRU
             }
 
             // 3. Merge ERP Financial State (Virements 580, Inventaires, Règlements 411/401, Paie 421)
-            if (peer['erp'] is Map) {
+            if (peer['erp'] is Map &&
+                !blockTreasury &&
+                !blockPayroll &&
+                !blockAccounting) {
               final erpChanged = _applyErpFinancialStateMap(
                 peer['erp'] as Map,
                 persistLocal: true,
@@ -17848,7 +18209,9 @@ TOTAL TEST :                     250 MRU
 
             // 4. Merge Karni / Client 411 profiles created offline
             final peerClients = peer['karniCustomers'];
-            if (peerClients is List && peerClients.isNotEmpty) {
+            if (!blockClients &&
+                peerClients is List &&
+                peerClients.isNotEmpty) {
               final existingClientIds =
                   karniCustomers.map((c) => c.id).toSet();
               bool cliAdded = false;
@@ -17872,7 +18235,7 @@ TOTAL TEST :                     250 MRU
               final bo = peer['backoffice'] as Map;
               bool boChanged = false;
               final rawSup = bo['suppliers'];
-              if (rawSup is List && rawSup.isNotEmpty) {
+              if (!blockSuppliers && rawSup is List && rawSup.isNotEmpty) {
                 final existingSup = restoSuppliers
                     .map((s) => s.name.trim().toLowerCase())
                     .toSet();
@@ -17887,46 +18250,48 @@ TOTAL TEST :                     250 MRU
                 }
                 if (boChanged) _saveRestoSuppliers();
               }
-              final rawPur = bo['purchases'];
-              if (rawPur is List && rawPur.isNotEmpty) {
-                if (_mergeRestoPurchases(rawPur
-                    .whereType<Map>()
-                    .map((r) =>
-                        RestoPurchase.fromJson(Map<String, dynamic>.from(r)))
-                    .toList())) {
-                  boChanged = true;
-                }
-              }
-              final rawExp = bo['expenses'];
-              if (rawExp is List && rawExp.isNotEmpty) {
-                if (_mergeRestoExpenses(rawExp
-                    .whereType<Map>()
-                    .map((r) =>
-                        RestoExpense.fromJson(Map<String, dynamic>.from(r)))
-                    .toList())) {
-                  boChanged = true;
-                }
-              }
-              final rawInv = bo['invoices'];
-              if (rawInv is List && rawInv.isNotEmpty) {
-                if (_mergeRestoInvoices(rawInv
-                    .whereType<Map>()
-                    .map((r) =>
-                        RestoB2bInvoice.fromJson(Map<String, dynamic>.from(r)))
-                    .toList())) {
-                  boChanged = true;
-                }
-              }
-              final rawInvMap = bo['invoicedTicketsByOrderId'];
-              if (rawInvMap is Map) {
-                for (final entry in rawInvMap.entries) {
-                  final k = '${entry.key}';
-                  final v = '${entry.value}';
-                  if (k.isNotEmpty &&
-                      v.isNotEmpty &&
-                      invoicedTicketsByOrderId[k] != v) {
-                    invoicedTicketsByOrderId[k] = v;
+              if (!blockBackoffice) {
+                final rawPur = bo['purchases'];
+                if (rawPur is List && rawPur.isNotEmpty) {
+                  if (_mergeRestoPurchases(rawPur
+                      .whereType<Map>()
+                      .map((r) =>
+                          RestoPurchase.fromJson(Map<String, dynamic>.from(r)))
+                      .toList())) {
                     boChanged = true;
+                  }
+                }
+                final rawExp = bo['expenses'];
+                if (rawExp is List && rawExp.isNotEmpty) {
+                  if (_mergeRestoExpenses(rawExp
+                      .whereType<Map>()
+                      .map((r) =>
+                          RestoExpense.fromJson(Map<String, dynamic>.from(r)))
+                      .toList())) {
+                    boChanged = true;
+                  }
+                }
+                final rawInv = bo['invoices'];
+                if (rawInv is List && rawInv.isNotEmpty) {
+                  if (_mergeRestoInvoices(rawInv
+                      .whereType<Map>()
+                      .map((r) => RestoB2bInvoice.fromJson(
+                          Map<String, dynamic>.from(r)))
+                      .toList())) {
+                    boChanged = true;
+                  }
+                }
+                final rawInvMap = bo['invoicedTicketsByOrderId'];
+                if (rawInvMap is Map) {
+                  for (final entry in rawInvMap.entries) {
+                    final k = '${entry.key}';
+                    final v = '${entry.value}';
+                    if (k.isNotEmpty &&
+                        v.isNotEmpty &&
+                        invoicedTicketsByOrderId[k] != v) {
+                      invoicedTicketsByOrderId[k] = v;
+                      boChanged = true;
+                    }
                   }
                 }
               }
@@ -17938,7 +18303,7 @@ TOTAL TEST :                     250 MRU
 
             // 6. Merge Resto Stock Ingrédients (niveaux de stock & PMP)
             final rawIngStock = peer['ingredientsStock'];
-            if (rawIngStock is List && rawIngStock.isNotEmpty) {
+            if (!blockStock && rawIngStock is List && rawIngStock.isNotEmpty) {
               for (final r in rawIngStock.whereType<Map>()) {
                 final id = '${r['id'] ?? ''}';
                 final iIdx = ingredients.indexWhere((g) => g.id == id);
@@ -17989,7 +18354,8 @@ TOTAL TEST :                     250 MRU
                 cloudJwtToken!.isNotEmpty &&
                 !accountOffline;
             final peerPending = peer['pendingSyncItems'];
-            if (canRelayToCloud &&
+            if (!blockSales &&
+                canRelayToCloud &&
                 peerPending is List &&
                 peerPending.isNotEmpty) {
               final knownIds = _syncQueue.map((q) => q.id).toSet();
@@ -18037,6 +18403,9 @@ TOTAL TEST :                     250 MRU
       lanRelayConnected = true;
       lanRelayLastSyncAt = DateTime.now();
       lanRelayLastError = null;
+      if (lanPurgeApplied) {
+        unawaited(pushLanRelayState());
+      }
     }
     if (changed) notifyListeners();
   }
@@ -18204,6 +18573,8 @@ TOTAL TEST :                     250 MRU
         'deviceId': lanDeviceId,
         'terminalCode': isMarket ? market.activeTerminal.code : posTerminalName,
         'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+        'purgeEvents': _purgeEvents.take(30).toList(),
+        'appliedPurgeIds': _appliedPurgeIds.toList(),
         if (isMarket)
           'market': {
             'catalogUpdatedAtMs': market.localUpdatedAtMs,

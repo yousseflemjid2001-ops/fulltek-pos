@@ -2436,17 +2436,33 @@ function createApp(options = {}) {
         }
 
         // 2b-market-sync. Full·Tek Market Cloud MDM & Stock Sync (Articles, Familles, Lots, BR, Stock)
+        const loadTenantPurgeEvents = () => {
+          try {
+            const tRow = database
+              .prepare('SELECT erp_financial_state_json FROM tenants WHERE id = ? LIMIT 1')
+              .get(currentTenant.id);
+            const erp = JSON.parse((tRow && tRow.erp_financial_state_json) || '{}') || {};
+            return Array.isArray(erp.purgeEvents) ? erp.purgeEvents : [];
+          } catch (_) {
+            return [];
+          }
+        };
+
         if (req.method === 'GET' && p === '/api/pos/market/state') {
           ensureMarketMdmStateTable(database);
+          const purgeEvents = loadTenantPurgeEvents();
           const row = database
             .prepare('SELECT payload_json, rev, updated_by, updated_at FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
             .get(currentTenant.id);
           if (!row || !row.payload_json) {
-            return sendJson(res, 200, { ok: true, hasData: false, rev: 0, payload: null });
+            return sendJson(res, 200, { ok: true, hasData: false, rev: 0, payload: null, purgeEvents });
           }
           let payload = null;
           try {
             payload = JSON.parse(row.payload_json);
+            if (payload && typeof payload === 'object') {
+              payload.purgeEvents = purgeEvents;
+            }
           } catch {
             payload = null;
           }
@@ -2456,6 +2472,7 @@ function createApp(options = {}) {
             rev: Number(row.rev || 1),
             updatedBy: row.updated_by || '',
             updatedAt: row.updated_at || '',
+            purgeEvents,
             payload,
           });
         }
@@ -2470,7 +2487,7 @@ function createApp(options = {}) {
           const updatedBy = String(b.terminalName || b.deviceId || 'POS Market').trim().slice(0, 120);
           const nowIso = new Date().toISOString();
           const existing = database
-            .prepare('SELECT payload_json, rev FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
+            .prepare('SELECT payload_json, rev, updated_at FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
             .get(currentTenant.id);
 
           // Multi-Caisse Safe Union Merge: NEVER let one terminal (C1) wipe another terminal's (C2) sales/movements/receipts!
@@ -2480,6 +2497,28 @@ function createApp(options = {}) {
               const pObj = JSON.parse(existing.payload_json);
               if (pObj && typeof pObj === 'object') prevPayload = pObj;
             } catch (_) {}
+          }
+
+          // Purge Epoch Guard: refuse stale pre-purge Market pushes from terminals that haven't applied the latest purge yet!
+          const curPurgeEvents = loadTenantPurgeEvents();
+          const appliedIds = new Set(
+            Array.isArray(b.appliedPurgeIds) ? b.appliedPurgeIds.map((x) => String(x)) : [],
+          );
+          const unackedMarketPurge = curPurgeEvents.some((ev) => {
+            if (!ev || !ev.id || appliedIds.has(String(ev.id))) return false;
+            const o = ev.options || {};
+            return Boolean(o.purgeSales || o.zeroStock || o.purgePurchasesExpenses || o.purgeCatalog);
+          });
+          if (unackedMarketPurge && prevPayload) {
+            prevPayload.purgeEvents = curPurgeEvents;
+            return sendJson(res, 200, {
+              ok: true,
+              staleRejected: true,
+              rev: Number(existing.rev || 1),
+              updatedAt: existing.updated_at || nowIso,
+              purgeEvents: curPurgeEvents,
+              payload: prevPayload,
+            });
           }
           const unionById = (prevArr, nextArr, maxLen, dateField) => {
             const byId = new Map();
@@ -2550,6 +2589,7 @@ function createApp(options = {}) {
               mergedPayload.terminals = Array.from(termById.values());
             }
           }
+          mergedPayload.purgeEvents = curPurgeEvents;
           mergedPayload.serverUpdatedAtMs = Date.now();
           const serialized = JSON.stringify(mergedPayload);
           const nextRev = existing ? Number(existing.rev || 1) + 1 : 1;
@@ -2574,6 +2614,7 @@ function createApp(options = {}) {
             rev: nextRev,
             updatedAt: nowIso,
             bytes: serialized.length,
+            purgeEvents: curPurgeEvents,
             payload: mergedPayload,
           });
         }
@@ -4097,6 +4138,14 @@ function createApp(options = {}) {
         const karniCustomers = database
           .prepare("SELECT * FROM customer_credits_karni WHERE tenant_id = ? AND status != 'archived' ORDER BY id DESC")
           .all(tenantId);
+        let purgeEvents = [];
+        try {
+          const tRow = database
+            .prepare('SELECT erp_financial_state_json FROM tenants WHERE id = ? LIMIT 1')
+            .get(tenantId);
+          const erp = JSON.parse((tRow && tRow.erp_financial_state_json) || '{}') || {};
+          if (Array.isArray(erp.purgeEvents)) purgeEvents = erp.purgeEvents;
+        } catch (_) {}
         return sendJson(res, 200, {
           ok: true,
           suppliers,
@@ -4106,6 +4155,7 @@ function createApp(options = {}) {
           karniCustomers,
           orders,
           remakes,
+          purgeEvents,
         });
       }
 
@@ -4196,6 +4246,7 @@ function createApp(options = {}) {
           customAssetCategories: Array.isArray(parsed.customAssetCategories) ? parsed.customAssetCategories : [],
           waiterOrdersRequireCashierApproval: parsed.waiterOrdersRequireCashierApproval === true,
           waiterApprovalUpdatedAt: parsed.waiterApprovalUpdatedAt || null,
+          purgeEvents: Array.isArray(parsed.purgeEvents) ? parsed.purgeEvents : [],
           updatedAt: parsed.updatedAt || null,
         });
       }
@@ -4307,28 +4358,54 @@ function createApp(options = {}) {
           nextWaiterApprovalUpdatedAt = b.waiterApprovalUpdatedAt;
         }
 
+        // Purge Epoch Guard: ignore stale arrays from terminals that haven't applied server purges yet
+        const curPurgeEvents = Array.isArray(cur.purgeEvents) ? cur.purgeEvents : [];
+        const senderApplied = new Set(
+          Array.isArray(b.appliedPurgeIds) ? b.appliedPurgeIds.map((x) => String(x)) : [],
+        );
+        const unacked = curPurgeEvents.filter((ev) => ev && ev.id && !senderApplied.has(String(ev.id)));
+        const blockTreasury = unacked.some((ev) => ev.options && ev.options.purgeTreasury);
+        const blockPayroll = unacked.some((ev) => ev.options && (ev.options.purgePayroll || ev.options.purgeEmployees));
+        const blockEmployees = unacked.some((ev) => ev.options && ev.options.purgeEmployees);
+        const blockAccounting = unacked.some((ev) => ev.options && ev.options.purgeAccounting);
+
         const nextState = {
-          thirdPartySettlements: mergeById(cur.thirdPartySettlements, b.thirdPartySettlements, {
-            maxItems: 500,
-            sortByDate: true,
-          }),
-          treasuryMovements: mergeById(cur.treasuryMovements, b.treasuryMovements, {
-            preferResolved: true,
-            maxItems: 500,
-            sortByDate: true,
-          }),
-          payrollEmployees: mergedEmployees,
-          payrollTransactions: mergeById(cur.payrollTransactions, b.payrollTransactions, {
-            maxItems: 600,
-            sortByDate: true,
-          }),
+          thirdPartySettlements: blockTreasury
+            ? (Array.isArray(cur.thirdPartySettlements) ? cur.thirdPartySettlements : [])
+            : mergeById(cur.thirdPartySettlements, b.thirdPartySettlements, {
+                maxItems: 500,
+                sortByDate: true,
+              }),
+          treasuryMovements: blockTreasury
+            ? (Array.isArray(cur.treasuryMovements) ? cur.treasuryMovements : [])
+            : mergeById(cur.treasuryMovements, b.treasuryMovements, {
+                preferResolved: true,
+                maxItems: 500,
+                sortByDate: true,
+              }),
+          payrollEmployees: blockEmployees
+            ? (Array.isArray(cur.payrollEmployees) ? cur.payrollEmployees : [])
+            : mergedEmployees,
+          payrollTransactions: blockPayroll
+            ? (Array.isArray(cur.payrollTransactions) ? cur.payrollTransactions : [])
+            : mergeById(cur.payrollTransactions, b.payrollTransactions, {
+                maxItems: 600,
+                sortByDate: true,
+              }),
           deliveryDrivers: mergedDrivers,
-          capitalSocialMru: nextCapitalSocialMru,
-          capitalSocialUpdatedAt: nextCapitalSocialUpdatedAt,
-          fixedAssets: mergedFixedAssets,
-          customAssetCategories: mergedAssetCats,
+          capitalSocialMru: blockAccounting ? Number(cur.capitalSocialMru || 0) : nextCapitalSocialMru,
+          capitalSocialUpdatedAt: blockAccounting
+            ? (cur.capitalSocialUpdatedAt || null)
+            : nextCapitalSocialUpdatedAt,
+          fixedAssets: blockAccounting
+            ? (Array.isArray(cur.fixedAssets) ? cur.fixedAssets : [])
+            : mergedFixedAssets,
+          customAssetCategories: blockAccounting
+            ? (Array.isArray(cur.customAssetCategories) ? cur.customAssetCategories : [])
+            : mergedAssetCats,
           waiterOrdersRequireCashierApproval: nextWaiterApproval,
           waiterApprovalUpdatedAt: nextWaiterApprovalUpdatedAt,
+          purgeEvents: curPurgeEvents,
           updatedAt: new Date().toISOString(),
         };
         database
@@ -4353,12 +4430,52 @@ function createApp(options = {}) {
         const purgePayroll = b.purgePayroll === true;
         const purgeEmployees = b.purgeEmployees === true;
         const purgeAccounting = b.purgeAccounting === true;
+        const purgeParkingKids = b.purgeParkingKids === true;
         const purgeClients = b.purgeClients === true;
         const purgeSuppliers = b.purgeSuppliers === true;
         const purgeCatalog = b.purgeCatalog === true;
+        const purgeAtMs = Number(b.atMs) > 0 ? Number(b.atMs) : Date.now();
+        const purgeId = String(b.purgeId || `PURGE-${purgeAtMs}-${Math.random().toString(36).slice(2, 6)}`).trim();
+        const purgeEvent = {
+          id: purgeId,
+          atMs: purgeAtMs,
+          atIso: new Date(purgeAtMs).toISOString(),
+          byDeviceId: String(b.byDeviceId || '').trim(),
+          byTerminal: String(b.byTerminal || 'POS').trim(),
+          options: {
+            purgeSales,
+            zeroStock,
+            purgePurchasesExpenses,
+            purgeTreasury,
+            purgePayroll,
+            purgeEmployees,
+            purgeAccounting,
+            purgeParkingKids,
+            purgeClients,
+            purgeSuppliers,
+            purgeCatalog,
+          },
+        };
 
+        let nextPurgeEvents = [];
         database.exec('BEGIN IMMEDIATE');
         try {
+          // Check idempotency if an offline purge is replayed later
+          const tRowPre = database
+            .prepare('SELECT erp_financial_state_json FROM tenants WHERE id = ?')
+            .get(tenantId);
+          let erp = {};
+          try {
+            erp = JSON.parse((tRowPre && tRowPre.erp_financial_state_json) || '{}') || {};
+          } catch (_) {
+            erp = {};
+          }
+          const existingPurges = Array.isArray(erp.purgeEvents) ? erp.purgeEvents : [];
+          if (existingPurges.some((ev) => ev && String(ev.id) === purgeId)) {
+            database.exec('COMMIT');
+            return sendJson(res, 200, { ok: true, alreadyApplied: true, purgeEvents: existingPurges });
+          }
+
           if (purgeSales) {
             database.prepare('DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE tenant_id = ?)').run(tenantId);
             database.prepare('DELETE FROM qr_payment_receipts WHERE tenant_id = ?').run(tenantId);
@@ -4385,6 +4502,9 @@ function createApp(options = {}) {
             database.prepare('DELETE FROM karni_transactions WHERE tenant_id = ?').run(tenantId);
             database.prepare('DELETE FROM customer_credits_karni WHERE tenant_id = ?').run(tenantId);
             database.prepare('DELETE FROM reservations_vip WHERE tenant_id = ?').run(tenantId);
+          } else if (purgeSales || purgeTreasury) {
+            database.prepare('DELETE FROM karni_transactions WHERE tenant_id = ?').run(tenantId);
+            database.prepare('UPDATE customer_credits_karni SET current_debt_mru = 0, prepaid_balance_mru = 0 WHERE tenant_id = ?').run(tenantId);
           }
           if (purgeSuppliers) {
             database.prepare('DELETE FROM resto_suppliers WHERE tenant_id = ?').run(tenantId);
@@ -4395,49 +4515,41 @@ function createApp(options = {}) {
             database.prepare('DELETE FROM products WHERE tenant_id = ?').run(tenantId);
             database.prepare('DELETE FROM categories WHERE tenant_id = ?').run(tenantId);
           }
-          if (purgeTreasury || purgePayroll || purgeEmployees || purgeAccounting) {
-            const tRow = database
-              .prepare('SELECT erp_financial_state_json FROM tenants WHERE id = ?')
-              .get(tenantId);
-            let erp = {};
-            try {
-              erp = JSON.parse((tRow && tRow.erp_financial_state_json) || '{}') || {};
-            } catch (_) {
-              erp = {};
-            }
-            if (purgeTreasury) {
-              erp.treasuryMovements = [];
-              erp.thirdPartySettlements = [];
-            }
-            if (purgeEmployees) {
-              erp.payrollEmployees = [];
-              erp.payrollTransactions = [];
-            } else if (purgePayroll) {
-              erp.payrollTransactions = [];
-              if (Array.isArray(erp.payrollEmployees)) {
-                erp.payrollEmployees = erp.payrollEmployees.map((emp) => ({
-                  ...emp,
-                  monthlyBonusMru: 0,
-                  monthlyDeductionMru: 0,
-                  currentMonthAdvancesMru: 0,
-                  activeLoanBalanceMru: 0,
-                  monthlyLoanInstallmentMru: 0,
-                  parallelLoans: [],
-                  lastPaidMonth: '',
-                }));
-              }
-            }
-            if (purgeAccounting) {
-              erp.capitalSocialMru = 0;
-              erp.capitalSocialUpdatedAt = new Date().toISOString();
-              erp.fixedAssets = [];
-              erp.customAssetCategories = [];
-            }
-            erp.updatedAt = new Date().toISOString();
-            database
-              .prepare('UPDATE tenants SET erp_financial_state_json = ? WHERE id = ?')
-              .run(JSON.stringify(erp), tenantId);
+          if (purgeTreasury) {
+            erp.treasuryMovements = [];
+            erp.thirdPartySettlements = [];
           }
+          if (purgeEmployees) {
+            erp.payrollEmployees = [];
+            erp.payrollTransactions = [];
+          } else if (purgePayroll) {
+            erp.payrollTransactions = [];
+            if (Array.isArray(erp.payrollEmployees)) {
+              erp.payrollEmployees = erp.payrollEmployees.map((emp) => ({
+                ...emp,
+                monthlyBonusMru: 0,
+                monthlyDeductionMru: 0,
+                currentMonthAdvancesMru: 0,
+                activeLoanBalanceMru: 0,
+                monthlyLoanInstallmentMru: 0,
+                parallelLoans: [],
+                lastPaidMonth: '',
+              }));
+            }
+          }
+          if (purgeAccounting) {
+            erp.capitalSocialMru = 0;
+            erp.capitalSocialUpdatedAt = new Date().toISOString();
+            erp.fixedAssets = [];
+            erp.customAssetCategories = [];
+          }
+          nextPurgeEvents = [purgeEvent, ...existingPurges.filter((ev) => ev && String(ev.id) !== purgeId)].slice(0, 30);
+          erp.purgeEvents = nextPurgeEvents;
+          erp.updatedAt = new Date().toISOString();
+          database
+            .prepare('UPDATE tenants SET erp_financial_state_json = ? WHERE id = ?')
+            .run(JSON.stringify(erp), tenantId);
+
           if (purgeSales || zeroStock || purgePurchasesExpenses || purgeCatalog) {
             ensureMarketMdmStateTable(database);
             const mRow = database
@@ -4473,7 +4585,12 @@ function createApp(options = {}) {
                   mPayload.inventorySessions = [];
                   if (Array.isArray(mPayload.movements)) {
                     mPayload.movements = mPayload.movements.filter(
-                      (mv) => mv && mv.type !== 'RECEIPT' && mv.type !== 'INVENTORY',
+                      (mv) =>
+                        mv &&
+                        mv.type !== 'RECEPTION' &&
+                        mv.type !== 'RECEIPT' &&
+                        mv.type !== 'INVENTORY' &&
+                        mv.type !== 'RETURN_SUPPLIER',
                     );
                   }
                 }
@@ -4488,7 +4605,9 @@ function createApp(options = {}) {
                   mPayload.inventorySessions = [];
                 }
                 const nowIso = new Date().toISOString();
+                mPayload.purgeEvents = nextPurgeEvents;
                 mPayload.updatedAt = nowIso;
+                mPayload.updatedAtMs = purgeAtMs;
                 const nextRev = Number(mRow.rev || 0) + 1;
                 database
                   .prepare(
@@ -4503,7 +4622,7 @@ function createApp(options = {}) {
           try { database.exec('ROLLBACK'); } catch {}
           throw err;
         }
-        return sendJson(res, 200, { ok: true });
+        return sendJson(res, 200, { ok: true, purgeEvent, purgeEvents: nextPurgeEvents });
       }
 
       if (req.method === 'POST' && p === '/api/pos/backoffice/suppliers') {
