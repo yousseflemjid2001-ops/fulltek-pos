@@ -742,10 +742,58 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
       }
     }
 
-    // 2. Factures B2B (VT)
-    for (final inv in store.restoInvoices.where((i) => i.docType == 'FACTURE')) {
+    // 2. Factures, BL actifs & Avoirs B2B (VT) — hors Devis & documents Convertis
+    for (final inv in store.restoInvoices
+        .where((i) => !i.isDevis && !i.isConverted)) {
       final ymd = inv.docDate.isNotEmpty ? inv.docDate : _fmtDate(DateTime.now());
       if (!_matchesPeriod(ymd)) continue;
+      if (inv.isAvoir || inv.totalTtcMru < 0) {
+        final ttcAbs = inv.totalTtcMru.abs();
+        if (ttcAbs <= 0.01) continue;
+        final tvaAbs = inv.tvaMru.abs().clamp(0.0, ttcAbs).toDouble();
+        final htAbs = (ttcAbs - tvaAbs).clamp(0.0, ttcAbs).toDouble();
+        final refundedAbs = inv.paidMru < 0 ? inv.paidMru.abs().clamp(0.0, ttcAbs).toDouble() : 0.0;
+        final creditClientAbs = (ttcAbs - refundedAbs).clamp(0.0, ttcAbs).toDouble();
+        addLine(
+          date: ymd,
+          journal: 'VT',
+          ref: inv.docNumber,
+          account: std.ventesB2b,
+          desc: 'Avoir Client HT ${inv.docNumber} (${inv.clientName})',
+          debit: htAbs,
+        );
+        if (tvaAbs > 0.01) {
+          addLine(
+            date: ymd,
+            journal: 'VT',
+            ref: inv.docNumber,
+            account: std.tvaColl,
+            desc: 'TVA Collectée annulée (Avoir ${inv.docNumber})',
+            debit: tvaAbs,
+          );
+        }
+        if (refundedAbs > 0.01) {
+          addLine(
+            date: ymd,
+            journal: 'VT',
+            ref: inv.docNumber,
+            account: _isCashMethod(inv.payMethod) ? std.caisse : std.banque,
+            desc: 'Remboursement Avoir ${inv.docNumber} (${inv.clientName})',
+            credit: refundedAbs,
+          );
+        }
+        if (creditClientAbs > 0.01) {
+          addLine(
+            date: ymd,
+            journal: 'VT',
+            ref: inv.docNumber,
+            account: std.client,
+            desc: 'Crédit Compte Client 411 (${inv.docNumber})',
+            credit: creditClientAbs,
+          );
+        }
+        continue;
+      }
       final ttc = inv.totalTtcMru;
       if (ttc <= 0) continue;
       final tva = inv.tvaMru.clamp(0.0, ttc).toDouble();
@@ -1568,15 +1616,24 @@ class _AccountingSuitePanelState extends State<AccountingSuitePanel> {
     final stockPmp = store.ingredients.fold<double>(
         0, (s, ing) => s + (ing.currentStock > 0 ? ing.currentStock * ing.pmpCostMru : 0));
 
-    final creancesKarni = store.karniCustomers
-        .fold<double>(0, (s, c) => s + (c.balanceDueMru > 0 ? c.balanceDueMru : 0));
-    final creancesB2b = store.restoInvoices
-        .where((i) => i.docType == 'FACTURE' && i.totalTtcMru > 0)
+    final creancesKarni = store.karniCustomers.fold<double>(
+        0, (s, c) => s + store.effectiveClientBalanceDueMru(c));
+    final registeredClientNames = store.karniCustomers
+        .map((c) => c.name.trim().toLowerCase())
+        .toSet();
+    final creancesB2bWalkIn = store.restoInvoices
+        .where((i) =>
+            !i.isDevis &&
+            !i.isAvoir &&
+            !i.isConverted &&
+            !i.isCredited &&
+            i.totalTtcMru > 0 &&
+            !registeredClientNames.contains(i.clientName.trim().toLowerCase()))
         .fold<double>(
             0,
             (s, i) =>
                 s + (i.totalTtcMru - i.paidMru).clamp(0.0, i.totalTtcMru).toDouble());
-    final totalCreances = creancesKarni + creancesB2b;
+    final totalCreances = creancesKarni + creancesB2bWalkIn;
 
     final dettesFournisseurs = store.restoPurchases
         .where((pur) => pur.totalTtcMru > 0)

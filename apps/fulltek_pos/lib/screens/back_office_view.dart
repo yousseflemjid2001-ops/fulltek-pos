@@ -4329,9 +4329,9 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                                             FontWeight.w700),
                                                   ),
                                                 ),
-                                              if (inv.docType.toUpperCase() ==
-                                                      'FACTURE' &&
-                                                  !isCredited) ...[
+                                              if ((inv.isFacture || inv.isBl) &&
+                                                  !isCredited &&
+                                                  !isConverted) ...[
                                                 const SizedBox(width: 4),
                                                 OutlinedButton(
                                                   style:
@@ -4352,69 +4352,139 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                                         TextEditingController(
                                                             text:
                                                                 'Annulation / Retour client');
+                                                    bool returnToStock = true;
+                                                    bool refundPayment = true;
                                                     final ok =
                                                         await showDialog<bool>(
                                                       context: context,
                                                       builder: (c2) =>
-                                                          AlertDialog(
-                                                        title: Text(
-                                                            '↩️ Créer une Facture d\'Avoir · ${inv.docNumber}'),
-                                                        content: SizedBox(
-                                                          width: 420,
-                                                          child: Column(
-                                                            mainAxisSize:
-                                                                MainAxisSize
-                                                                    .min,
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            children: [
-                                                              const Text(
-                                                                'Une facture validée ne se supprime pas : cette action génère une Facture d\'Avoir officielle (AVO-xxx) qui annule le montant dans le compte client et conserve la trace fiscale.',
-                                                                style: TextStyle(
-                                                                    fontSize:
-                                                                        12,
-                                                                    color: Colors
-                                                                        .blueGrey),
-                                                              ),
-                                                              const SizedBox(
-                                                                  height: 10),
-                                                              TextField(
-                                                                controller:
-                                                                    reasonCtrl,
-                                                                decoration:
-                                                                    const InputDecoration(
-                                                                  labelText:
-                                                                      'Motif de l\'avoir',
-                                                                  border:
-                                                                      OutlineInputBorder(),
+                                                          StatefulBuilder(
+                                                        builder: (c2, setAvo) =>
+                                                            AlertDialog(
+                                                          title: Text(
+                                                              '↩️ Créer une Facture d\'Avoir · ${inv.docNumber}'),
+                                                          content: SizedBox(
+                                                            width: 440,
+                                                            child: Column(
+                                                              mainAxisSize:
+                                                                  MainAxisSize
+                                                                      .min,
+                                                              crossAxisAlignment:
+                                                                  CrossAxisAlignment
+                                                                      .start,
+                                                              children: [
+                                                                const Text(
+                                                                  'Une facture/BL validé ne se supprime pas : cette action génère un Avoir officiel (AVO-xxx) qui annule le montant dans le compte client (411), la trésorerie et les rapports.',
+                                                                  style: TextStyle(
+                                                                      fontSize:
+                                                                          12,
+                                                                      color: Colors
+                                                                          .blueGrey),
                                                                 ),
-                                                              ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                        actions: [
-                                                          TextButton(
-                                                            onPressed: () =>
-                                                                Navigator.of(c2)
-                                                                    .pop(false),
-                                                            child: const Text(
-                                                                'Annuler'),
-                                                          ),
-                                                          FilledButton(
-                                                            style: FilledButton
-                                                                .styleFrom(
-                                                              backgroundColor:
-                                                                  Colors
-                                                                      .redAccent,
+                                                                const SizedBox(
+                                                                    height: 10),
+                                                                TextField(
+                                                                  controller:
+                                                                      reasonCtrl,
+                                                                  decoration:
+                                                                      const InputDecoration(
+                                                                    labelText:
+                                                                        'Motif de l\'avoir',
+                                                                    border:
+                                                                        OutlineInputBorder(),
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                    height: 8),
+                                                                CheckboxListTile(
+                                                                  dense: true,
+                                                                  contentPadding:
+                                                                      EdgeInsets
+                                                                          .zero,
+                                                                  value:
+                                                                      returnToStock,
+                                                                  onChanged: (v) =>
+                                                                      setAvo(() =>
+                                                                          returnToStock =
+                                                                              v ?? true),
+                                                                  title: const Text(
+                                                                    '📦 Réintégrer les articles retournés en Stock',
+                                                                    style: TextStyle(
+                                                                        fontSize:
+                                                                            12.5,
+                                                                        fontWeight:
+                                                                            FontWeight
+                                                                                .w700),
+                                                                  ),
+                                                                ),
+                                                                if (inv.paidMru >
+                                                                    0.01) ...[
+                                                                  const Divider(
+                                                                      height:
+                                                                          12),
+                                                                  Text(
+                                                                    'Montant déjà encaissé (${inv.paidMru.toStringAsFixed(0)} MRU · ${inv.payMethod}) :',
+                                                                    style: const TextStyle(
+                                                                        fontSize:
+                                                                            12,
+                                                                        fontWeight:
+                                                                            FontWeight
+                                                                                .w800),
+                                                                  ),
+                                                                  CheckboxListTile(
+                                                                    dense: true,
+                                                                    contentPadding:
+                                                                        EdgeInsets
+                                                                            .zero,
+                                                                    value:
+                                                                        refundPayment,
+                                                                    onChanged: (v) =>
+                                                                        setAvo(() =>
+                                                                            refundPayment =
+                                                                                v ?? true),
+                                                                    title: Text(
+                                                                      refundPayment
+                                                                          ? '💸 Rembourser immédiatement (${inv.paidMru.toStringAsFixed(0)} MRU déduit de ${inv.payMethod})'
+                                                                          : '🏦 Conserver en Avoir sur Compte Client 411 (+${inv.paidMru.toStringAsFixed(0)} MRU d\'avance)',
+                                                                      style: const TextStyle(
+                                                                          fontSize:
+                                                                              12,
+                                                                          fontWeight:
+                                                                              FontWeight
+                                                                                  .w700),
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ],
                                                             ),
-                                                            onPressed: () =>
-                                                                Navigator.of(c2)
-                                                                    .pop(true),
-                                                            child: const Text(
-                                                                'Émettre Facture d\'Avoir'),
                                                           ),
-                                                        ],
+                                                          actions: [
+                                                            TextButton(
+                                                              onPressed: () =>
+                                                                  Navigator.of(
+                                                                          c2)
+                                                                      .pop(
+                                                                          false),
+                                                              child: const Text(
+                                                                  'Annuler'),
+                                                            ),
+                                                            FilledButton(
+                                                              style: FilledButton
+                                                                  .styleFrom(
+                                                                backgroundColor:
+                                                                    Colors
+                                                                        .redAccent,
+                                                              ),
+                                                              onPressed: () =>
+                                                                  Navigator.of(
+                                                                          c2)
+                                                                      .pop(
+                                                                          true),
+                                                              child: const Text(
+                                                                  'Émettre Facture d\'Avoir'),
+                                                            ),
+                                                          ],
+                                                        ),
                                                       ),
                                                     );
                                                     final reason =
@@ -4427,13 +4497,17 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                                       reason: reason.isNotEmpty
                                                           ? reason
                                                           : 'Avoir client',
+                                                      returnToStock:
+                                                          returnToStock,
+                                                      refundPayment:
+                                                          refundPayment,
                                                     );
                                                     if (err != null) {
                                                       _toast(err,
                                                           isError: true);
                                                     } else {
                                                       _toast(
-                                                          '↩️ Facture d\'Avoir officielle émise !');
+                                                          '↩️ Facture d\'Avoir officielle émise${returnToStock ? ' · Stock réintégré' : ''} !');
                                                       if (mounted &&
                                                           store.restoInvoices
                                                               .isNotEmpty) {
@@ -6805,10 +6879,10 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
     final posTvaCollected =
         store.completedOrders.fold<double>(0, (s, o) => s + o.tvaAmountMru);
     final b2bSalesTtc = store.restoInvoices
-        .where((i) => i.docType == 'FACTURE')
+        .where((i) => !i.isDevis && !i.isConverted)
         .fold<double>(0, (s, i) => s + i.totalTtcMru);
     final b2bTvaCollected = store.restoInvoices
-        .where((i) => i.docType == 'FACTURE')
+        .where((i) => !i.isDevis && !i.isConverted)
         .fold<double>(0, (s, i) => s + i.tvaMru);
 
     final totalCaTtc = posSalesTtc + b2bSalesTtc;
@@ -7406,14 +7480,18 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
             : 'CASH',
       ));
     }
-    for (final inv in store.restoInvoices.where((i) => i.docType == 'FACTURE')) {
+    for (final inv in store.restoInvoices
+        .where((i) => !i.isDevis && !i.isConverted)) {
+      final isAvoir = inv.isAvoir || inv.totalTtcMru < 0;
       entries.add((
         date: inv.docDate,
-        type: 'FACTURE_B2B',
+        type: isAvoir ? 'AVOIR_CLIENT' : 'FACTURE_B2B',
         ref: inv.docNumber,
-        label: 'Facture Client ${inv.clientName}',
-        debit: 0,
-        credit: inv.totalTtcMru,
+        label: isAvoir
+            ? '↩️ Avoir Client ${inv.clientName}'
+            : '${inv.docType} Client ${inv.clientName}',
+        debit: isAvoir ? inv.totalTtcMru.abs() : 0,
+        credit: isAvoir ? 0 : inv.totalTtcMru,
         method: inv.payMethod,
       ));
     }
@@ -12473,8 +12551,14 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
             : (initialInvoice != null
                 ? initialInvoice.totalTtcMru.toStringAsFixed(0)
                 : ''));
-    final paidCtrl =
-        TextEditingController(text: dp != null ? '${dp['paid'] ?? '0'}' : '0');
+    final paidCtrl = TextEditingController(
+        text: dp != null
+            ? '${dp['paid'] ?? '0'}'
+            : ((convertSourceId != null &&
+                    initialInvoice != null &&
+                    initialInvoice.paidMru > 0)
+                ? initialInvoice.paidMru.toStringAsFixed(0)
+                : '0'));
     final notesCtrl = TextEditingController(
         text: dp != null
             ? '${dp['notes'] ?? ''}'
@@ -12492,6 +12576,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     int invSearchMatchIdx = 0;
     String? invScanMsg;
     MarketArticle? selectedMarketArt;
+    double selectedConversionFactor = 1.0;
     String? activeTierBadge;
 
     void applyTierPricingForQty(double q) {
@@ -12524,11 +12609,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     final lines = <RestoInvoiceLine>[
       if (dp != null && dp['lines'] is List)
         ...(dp['lines'] as List).whereType<Map>().map(
-              (m) => RestoInvoiceLine(
-                label: '${m['label'] ?? ''}',
-                qty: (m['qty'] as num?)?.toDouble() ?? 1.0,
-                unitPriceMru: (m['unitPriceMru'] as num?)?.toDouble() ?? 0.0,
-              ),
+              (m) => RestoInvoiceLine.fromJson(Map<String, dynamic>.from(m)),
             )
       else if (initialInvoice != null)
         ...initialInvoice.items.map(
@@ -12536,6 +12617,10 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
             label: l.label,
             qty: l.qty,
             unitPriceMru: l.unitPriceMru,
+            articleId: l.articleId,
+            sku: l.sku,
+            conversionFactor: l.conversionFactor,
+            depotId: l.depotId,
           ),
         ),
     ];
@@ -12763,6 +12848,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         final hit = invMatches[idx];
                         setD(() {
                           selectedMarketArt = hit.mktArt;
+                          selectedConversionFactor = 1.0;
                           lineLabelCtrl.text = hit.label;
                           linePriceCtrl.text = hit.price.toStringAsFixed(0);
                           lineQtyCtrl.text = '1';
@@ -12931,6 +13017,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               .firstWhere((x) => x.id == id);
                           setD(() {
                             selectedMarketArt = a;
+                            selectedConversionFactor = 1.0;
                             lineLabelCtrl.text = a.nameFr;
                             final curQ = double.tryParse(lineQtyCtrl.text
                                     .trim()
@@ -13003,6 +13090,10 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                   onPressed: () => setD(() {
                                     lineLabelCtrl.text =
                                         '${selectedMarketArt!.nameFr} (${pk.label})';
+                                    selectedConversionFactor =
+                                        pk.conversionFactor > 0
+                                            ? pk.conversionFactor
+                                            : 1.0;
                                     lineQtyCtrl.text = '1';
                                     linePriceCtrl.text =
                                         pk.sellingPriceMru.toStringAsFixed(0);
@@ -13133,7 +13224,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                               if (lbl.isEmpty || q <= 0 || pr <= 0) return;
                               setD(() {
                                 lines.add(RestoInvoiceLine(
-                                    label: lbl, qty: q, unitPriceMru: pr));
+                                  label: lbl,
+                                  qty: q,
+                                  unitPriceMru: pr,
+                                  articleId: selectedMarketArt?.id ?? '',
+                                  sku: selectedMarketArt?.sku ?? '',
+                                  conversionFactor: selectedConversionFactor,
+                                  depotId: selectedSaleDepotId,
+                                ));
+                                selectedMarketArt = null;
+                                selectedConversionFactor = 1.0;
                                 lineLabelCtrl.clear();
                                 lineQtyCtrl.text = '1';
                                 invScanMsg =
@@ -13160,7 +13260,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             if (lbl.isEmpty || q <= 0 || pr <= 0) return;
                             setD(() {
                               lines.add(RestoInvoiceLine(
-                                  label: lbl, qty: q, unitPriceMru: pr));
+                                label: lbl,
+                                qty: q,
+                                unitPriceMru: pr,
+                                articleId: selectedMarketArt?.id ?? '',
+                                sku: selectedMarketArt?.sku ?? '',
+                                conversionFactor: selectedConversionFactor,
+                                depotId: selectedSaleDepotId,
+                              ));
+                              selectedMarketArt = null;
+                              selectedConversionFactor = 1.0;
                               lineLabelCtrl.clear();
                               lineQtyCtrl.text = '1';
                               invScanMsg =
@@ -13243,6 +13352,10 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                             label: l.label,
                                             qty: nq,
                                             unitPriceMru: np,
+                                            articleId: l.articleId,
+                                            sku: l.sku,
+                                            conversionFactor: l.conversionFactor,
+                                            depotId: l.depotId,
                                           ));
                                         }
                                       },
@@ -13458,51 +13571,12 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           notes: combinedNotes,
                           items: lines,
                           sourceInvoiceId: convertSourceId,
+                          depotId: chosenDepot.id,
                         );
                         if (err != null) {
                           if (ctx.mounted) setD(() => isSaving = false);
                           _toast(err, isError: true);
                           return;
-                        }
-                        if (docType != 'DEVIS') {
-                          for (final ln in lines) {
-                            final norm = ln.label.trim().toLowerCase();
-                            if (isMarketTenant) {
-                              final art = store.market.articles
-                                  .where((a) =>
-                                      a.nameFr.trim().toLowerCase() == norm ||
-                                      norm.contains(a.nameFr.trim().toLowerCase()))
-                                  .firstOrNull;
-                              if (art != null) {
-                                DepotPosLinkService.recordAutoDepotDelta(
-                                  store.tenantCode,
-                                  isMarket: true,
-                                  depotId: chosenDepot.id,
-                                  itemId: art.id,
-                                  qtyDelta: -ln.qty,
-                                  currentTotalBeforeDelta:
-                                      art.currentStockBaseUnit,
-                                  allowNegative:
-                                      !store.market.blockZeroNegativeStockSale,
-                                );
-                              }
-                            } else {
-                              final ing = store.ingredients
-                                  .where((g) =>
-                                      g.nameFr.trim().toLowerCase() == norm)
-                                  .firstOrNull;
-                              if (ing != null) {
-                                DepotPosLinkService.recordAutoDepotDelta(
-                                  store.tenantCode,
-                                  isMarket: false,
-                                  depotId: chosenDepot.id,
-                                  itemId: ing.id,
-                                  qtyDelta: -ln.qty,
-                                  currentTotalBeforeDelta: ing.currentStock,
-                                );
-                              }
-                            }
-                          }
                         }
                         if (resumeDraft != null) {
                           BackOfficeDraftStore.remove(

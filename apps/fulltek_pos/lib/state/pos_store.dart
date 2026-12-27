@@ -7509,6 +7509,121 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  void _applyB2bStockDeduction({
+    required String refDoc,
+    required String docType,
+    required String clientName,
+    required List<RestoInvoiceLine> items,
+    RestoB2bInvoice? sourceDoc,
+    String defaultDepotId = '',
+  }) {
+    final dt = docType.trim().toUpperCase();
+    // Règle ERP stricte :
+    // - DEVIS & AVOIR : jamais de sortie stock
+    // - FACTURE convertie depuis un BL : zéro double sortie (le stock est déjà sorti sur le BL !)
+    if (dt == 'DEVIS' || dt == 'AVOIR' || items.isEmpty) return;
+    if (sourceDoc != null && sourceDoc.isBl) return;
+
+    final isMkt = tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    if (isMkt) {
+      market.deductB2bDocumentStock(
+        refDoc: refDoc,
+        docType: dt,
+        clientName: clientName,
+        defaultDepotId: defaultDepotId,
+        staffName: _currentStaff?.name ?? 'Back-Office',
+        lines: items
+            .map((l) => (
+                  articleId: l.articleId,
+                  sku: l.sku,
+                  label: l.label,
+                  qty: l.qty,
+                  conversionFactor: l.effectiveConversionFactor,
+                  depotId: l.depotId,
+                ))
+            .toList(),
+      );
+    } else {
+      bool ingChanged = false;
+      for (final ln in items) {
+        if (ln.qty <= 0) continue;
+        final norm = ln.label.trim().toLowerCase();
+        final idx = ingredients.indexWhere((g) =>
+            (ln.articleId.isNotEmpty &&
+                (g.id == ln.articleId || g.sku == ln.articleId)) ||
+            g.nameFr.trim().toLowerCase() == norm);
+        if (idx >= 0) {
+          final ing = ingredients[idx];
+          final nextStock =
+              (ing.currentStock - ln.baseUnitsQty).clamp(0.0, double.infinity);
+          ingredients[idx] = ing.copyWith(currentStock: nextStock);
+          if (defaultDepotId.isNotEmpty) {
+            DepotPosLinkService.recordAutoDepotDelta(
+              tenantCode,
+              isMarket: false,
+              depotId: defaultDepotId,
+              itemId: ing.id,
+              qtyDelta: -ln.baseUnitsQty,
+              currentTotalBeforeDelta: ing.currentStock,
+            );
+          }
+          ingChanged = true;
+        }
+      }
+      if (ingChanged) _saveToStorage();
+    }
+  }
+
+  void _applyB2bStockRestoration({
+    required String refDoc,
+    required String sourceDocNumber,
+    required String clientName,
+    required List<RestoInvoiceLine> items,
+    String reason = 'Retour marchandise client (Avoir)',
+  }) {
+    if (items.isEmpty) return;
+    final isMkt = tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    if (isMkt) {
+      market.restoreB2bClientReturnStock(
+        refDoc: refDoc,
+        sourceDocNumber: sourceDocNumber,
+        clientName: clientName,
+        reason: reason,
+        staffName: _currentStaff?.name ?? 'Back-Office',
+        lines: items
+            .map((l) => (
+                  articleId: l.articleId,
+                  sku: l.sku,
+                  label: l.label,
+                  qty: l.qty,
+                  conversionFactor: l.effectiveConversionFactor,
+                  depotId: l.depotId,
+                ))
+            .toList(),
+      );
+    } else {
+      bool ingChanged = false;
+      for (final ln in items) {
+        final absQty = ln.baseUnitsQty.abs();
+        if (absQty <= 0) continue;
+        final norm = ln.label.trim().toLowerCase();
+        final idx = ingredients.indexWhere((g) =>
+            (ln.articleId.isNotEmpty &&
+                (g.id == ln.articleId || g.sku == ln.articleId)) ||
+            g.nameFr.trim().toLowerCase() == norm);
+        if (idx >= 0) {
+          final ing = ingredients[idx];
+          ingredients[idx] =
+              ing.copyWith(currentStock: ing.currentStock + absQty);
+          ingChanged = true;
+        }
+      }
+      if (ingChanged) _saveToStorage();
+    }
+  }
+
   Future<String?> createRestoB2bInvoice({
     String docType = 'FACTURE',
     required String clientName,
@@ -7521,16 +7636,20 @@ class PosStore extends ChangeNotifier {
     String notes = '',
     List<RestoInvoiceLine> items = const [],
     int? sourceInvoiceId,
+    String depotId = '',
   }) async {
     if (clientName.trim().isEmpty) return 'Nom du client requis.';
     final computedLines = items.fold<double>(0, (s, l) => s + l.lineTotalMru);
     final effectiveTotal = totalTtcMru > 0 ? totalTtcMru : computedLines;
     if (effectiveTotal <= 0) return 'Montant invalide.';
-    if (sourceInvoiceId != null) {
-      final src = restoInvoices.where((i) => i.id == sourceInvoiceId).firstOrNull;
-      if (src != null && src.status.toUpperCase() == 'CONVERTED') {
-        return 'Ce document a déjà été converti et ne peut pas être reconverti.';
-      }
+    final RestoB2bInvoice? sourceDoc = sourceInvoiceId != null
+        ? restoInvoices.where((i) => i.id == sourceInvoiceId).firstOrNull
+        : null;
+    if (sourceDoc != null && sourceDoc.isConverted) {
+      return 'Ce document a déjà été converti et ne peut pas être reconverti.';
+    }
+    if (docType.toUpperCase() != 'DEVIS') {
+      ensureKarniCustomerForB2b(clientName, clientPhone);
     }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
@@ -7563,7 +7682,34 @@ class PosStore extends ChangeNotifier {
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         if (res.statusCode >= 200 && res.statusCode < 300) {
+          String createdDocNum = '';
+          try {
+            final body = jsonDecode(res.body);
+            if (body is Map && body['invoice'] is Map) {
+              createdDocNum =
+                  '${body['invoice']['doc_number'] ?? body['invoice']['docNumber'] ?? ''}';
+            }
+          } catch (_) {}
           await fetchBackOfficeData();
+          if (createdDocNum.isEmpty && restoInvoices.isNotEmpty) {
+            createdDocNum = restoInvoices.first.docNumber;
+          }
+          _applyB2bStockDeduction(
+            refDoc: createdDocNum.isNotEmpty
+                ? createdDocNum
+                : '$docType-${DateTime.now().millisecondsSinceEpoch % 100000}',
+            docType: docType,
+            clientName: clientName.trim(),
+            items: items,
+            sourceDoc: sourceDoc,
+            defaultDepotId: depotId,
+          );
+          if (docType.toUpperCase() != 'DEVIS') {
+            _syncClientCachedBalanceFromLedger(clientName,
+                clientPhone: clientPhone);
+          }
+          unawaited(pushLanRelayState());
+          notifyListeners();
           return null;
         }
       } catch (_) {
@@ -7606,7 +7752,11 @@ class PosStore extends ChangeNotifier {
         clientPhone: clientPhone.trim(),
         clientNif: clientNif.trim(),
         docDate: DateTime.now().toIso8601String().substring(0, 10),
-        status: docType == 'DEVIS' ? 'DRAFT' : (paidMru >= effectiveTotal ? 'PAID' : 'UNPAID'),
+        status: docType == 'DEVIS'
+            ? 'DRAFT'
+            : (paidMru >= effectiveTotal - 0.01
+                ? 'PAID'
+                : (paidMru > 0 ? 'PARTIAL' : 'UNPAID')),
         subtotalHtMru: effectiveTotal - tva,
         tvaMru: tva,
         totalTtcMru: effectiveTotal,
@@ -7616,6 +7766,17 @@ class PosStore extends ChangeNotifier {
         notes: notes.trim(),
       ),
     );
+    _applyB2bStockDeduction(
+      refDoc: newDocNum,
+      docType: docType,
+      clientName: clientName.trim(),
+      items: items,
+      sourceDoc: sourceDoc,
+      defaultDepotId: depotId,
+    );
+    if (docType.toUpperCase() != 'DEVIS') {
+      _syncClientCachedBalanceFromLedger(clientName, clientPhone: clientPhone);
+    }
     _saveBackOfficeLedgers();
     unawaited(pushLanRelayState());
     notifyListeners();
@@ -7628,15 +7789,15 @@ class PosStore extends ChangeNotifier {
   }) async {
     final target = targetDocType.toUpperCase() == 'BL' ? 'BL' : 'FACTURE';
     final srcIdx = restoInvoices.indexWhere((i) => i.id == invoiceId);
-    if (srcIdx >= 0) {
-      final src = restoInvoices[srcIdx];
-      if (src.status.toUpperCase() == 'CONVERTED' ||
-          src.docType.toUpperCase() == 'FACTURE') {
-        return 'Ce document a déjà été converti et ne peut pas être reconverti.';
+    final srcDoc = srcIdx >= 0 ? restoInvoices[srcIdx] : null;
+    if (srcDoc != null) {
+      if (srcDoc.isConverted || srcDoc.isFacture || srcDoc.isAvoir || srcDoc.isCredited) {
+        return 'Ce document a déjà été converti ou annulé et ne peut pas être reconverti.';
       }
-      if (src.docType.toUpperCase() == 'BL' && target == 'BL') {
+      if (srcDoc.isBl && target == 'BL') {
         return 'Ce document est déjà un Bon de Livraison.';
       }
+      ensureKarniCustomerForB2b(srcDoc.clientName, srcDoc.clientPhone);
     }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
@@ -7657,7 +7818,30 @@ class PosStore extends ChangeNotifier {
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         if (res.statusCode >= 200 && res.statusCode < 300) {
+          String createdDocNum = '';
+          try {
+            final body = jsonDecode(res.body);
+            if (body is Map && body['invoice'] is Map) {
+              createdDocNum =
+                  '${body['invoice']['doc_number'] ?? body['invoice']['docNumber'] ?? ''}';
+            }
+          } catch (_) {}
           await fetchBackOfficeData();
+          if (srcDoc != null) {
+            _applyB2bStockDeduction(
+              refDoc: createdDocNum.isNotEmpty
+                  ? createdDocNum
+                  : (restoInvoices.isNotEmpty ? restoInvoices.first.docNumber : '$target-$invoiceId'),
+              docType: target,
+              clientName: srcDoc.clientName,
+              items: srcDoc.items,
+              sourceDoc: srcDoc,
+            );
+            _syncClientCachedBalanceFromLedger(srcDoc.clientName,
+                clientPhone: srcDoc.clientPhone);
+          }
+          unawaited(pushLanRelayState());
+          notifyListeners();
           return null;
         }
       } catch (_) {
@@ -7669,6 +7853,10 @@ class PosStore extends ChangeNotifier {
       final prefix = target == 'BL' ? 'BL' : 'FAC';
       final nextNum = '$prefix-${DateTime.now().millisecondsSinceEpoch % 1000000}';
       final today = DateTime.now().toIso8601String().substring(0, 10);
+      final carriedPaid = src.paidMru.clamp(0.0, src.totalTtcMru);
+      final nextSt = carriedPaid >= src.totalTtcMru - 0.01
+          ? 'PAID'
+          : (carriedPaid > 0 ? 'PARTIAL' : 'UNPAID');
       restoInvoices[srcIdx] = RestoB2bInvoice(
         id: src.id,
         docType: src.docType,
@@ -7696,16 +7884,25 @@ class PosStore extends ChangeNotifier {
           clientPhone: src.clientPhone,
           clientNif: src.clientNif,
           docDate: today,
-          status: 'UNPAID',
+          status: nextSt,
           subtotalHtMru: src.subtotalHtMru,
           tvaMru: src.tvaMru,
           totalTtcMru: src.totalTtcMru,
-          paidMru: 0,
-          payMethod: 'À terme (Crédit Client)',
+          paidMru: carriedPaid,
+          payMethod: carriedPaid > 0 ? src.payMethod : 'À terme (Crédit Client)',
           notes: 'Issu de ${src.docNumber}${src.notes.isNotEmpty ? ' · ${src.notes}' : ''}',
           items: src.items,
         ),
       );
+      _applyB2bStockDeduction(
+        refDoc: nextNum,
+        docType: target,
+        clientName: src.clientName,
+        items: src.items,
+        sourceDoc: src,
+      );
+      _syncClientCachedBalanceFromLedger(src.clientName,
+          clientPhone: src.clientPhone);
       _saveBackOfficeLedgers();
       unawaited(pushLanRelayState());
       notifyListeners();
@@ -7731,13 +7928,18 @@ class PosStore extends ChangeNotifier {
   Future<String?> createCreditNoteForInvoice(
     int invoiceId, {
     String reason = 'Annulation / Retour client',
+    bool returnToStock = true,
+    bool refundPayment = true,
+    String? refundMethod,
   }) async {
     final idx = restoInvoices.indexWhere((i) => i.id == invoiceId);
-    if (idx >= 0) {
-      final src = restoInvoices[idx];
-      if (src.docType.toUpperCase() == 'AVOIR' ||
-          src.status.toUpperCase() == 'CREDITED') {
-        return 'Un avoir a déjà été émis pour cette facture.';
+    final srcDoc = idx >= 0 ? restoInvoices[idx] : null;
+    if (srcDoc != null) {
+      if (srcDoc.isDevis || srcDoc.isConverted) {
+        return 'Un Devis ou document déjà converti ne peut pas recevoir d\'avoir.';
+      }
+      if (srcDoc.isAvoir || srcDoc.isCredited) {
+        return 'Un avoir a déjà été émis pour ce document.';
       }
     }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
@@ -7749,24 +7951,55 @@ class PosStore extends ChangeNotifier {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $cloudJwtToken',
           },
-          body: jsonEncode({'reason': reason}),
+          body: jsonEncode({
+            'reason': reason,
+            'refundPayment': refundPayment,
+            if (refundMethod != null && refundMethod.trim().isNotEmpty)
+              'refundMethod': refundMethod.trim(),
+          }),
         );
         if (res.statusCode == 401) {
           return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous.';
         }
         if (res.statusCode == 409) {
-          return 'Un avoir a déjà été émis pour cette facture.';
+          return 'Un avoir a déjà été émis pour ce document.';
         }
         if (res.statusCode >= 400) {
           return 'Erreur serveur (HTTP ${res.statusCode})';
         }
         if (res.statusCode >= 200 && res.statusCode < 300) {
+          String createdAvoNum = '';
+          try {
+            final body = jsonDecode(res.body);
+            if (body is Map && body['creditNote'] is Map) {
+              createdAvoNum =
+                  '${body['creditNote']['doc_number'] ?? body['creditNote']['docNumber'] ?? ''}';
+            }
+          } catch (_) {}
           await fetchBackOfficeData();
+          if (srcDoc != null) {
+            if (returnToStock) {
+              _applyB2bStockRestoration(
+                refDoc: createdAvoNum.isNotEmpty
+                    ? createdAvoNum
+                    : 'AVO-${srcDoc.docNumber}',
+                sourceDocNumber: srcDoc.docNumber,
+                clientName: srcDoc.clientName,
+                items: srcDoc.items,
+                reason: reason,
+              );
+            }
+            _syncClientCachedBalanceFromLedger(srcDoc.clientName,
+                clientPhone: srcDoc.clientPhone);
+          }
           logAuditEvent(
             action: 'AVOIR_CLIENT',
-            ticketNumber: idx >= 0 ? restoInvoices[idx].docNumber : 'FAC-$invoiceId',
-            comment: 'Facture d\'avoir émise · $reason',
+            ticketNumber: srcDoc?.docNumber ?? 'FAC-$invoiceId',
+            comment:
+                'Facture d\'avoir émise${returnToStock ? ' · Stock réintégré' : ''} · $reason',
           );
+          unawaited(pushLanRelayState());
+          notifyListeners();
           return null;
         }
       } catch (_) {
@@ -7777,6 +8010,13 @@ class PosStore extends ChangeNotifier {
       final src = restoInvoices[idx];
       final avoNum = 'AVO-${DateTime.now().millisecondsSinceEpoch % 1000000}';
       final today = DateTime.now().toIso8601String().substring(0, 10);
+      final origPaid = src.paidMru.abs();
+      final avoPaidMru = refundPayment && origPaid > 0 ? -origPaid : 0.0;
+      final avoPayMethod = refundPayment && origPaid > 0
+          ? ((refundMethod != null && refundMethod.trim().isNotEmpty)
+              ? refundMethod.trim()
+              : src.payMethod)
+          : (origPaid > 0 ? 'Avoir Compte Client 411' : src.payMethod);
       restoInvoices[idx] = RestoB2bInvoice(
         id: src.id,
         docType: src.docType,
@@ -7808,16 +8048,29 @@ class PosStore extends ChangeNotifier {
           subtotalHtMru: -src.subtotalHtMru.abs(),
           tvaMru: -src.tvaMru.abs(),
           totalTtcMru: -src.totalTtcMru.abs(),
-          paidMru: -src.paidMru.abs(),
-          payMethod: src.payMethod,
-          notes: 'Avoir sur ${src.docNumber} · $reason',
+          paidMru: avoPaidMru,
+          payMethod: avoPayMethod,
+          notes:
+              'Avoir sur ${src.docNumber} · $reason${!refundPayment && origPaid > 0 ? ' · [Crédit conservé Compte Client 411]' : ''}',
           items: src.items,
         ),
       );
+      if (returnToStock) {
+        _applyB2bStockRestoration(
+          refDoc: avoNum,
+          sourceDocNumber: src.docNumber,
+          clientName: src.clientName,
+          items: src.items,
+          reason: reason,
+        );
+      }
+      _syncClientCachedBalanceFromLedger(src.clientName,
+          clientPhone: src.clientPhone);
       logAuditEvent(
         action: 'AVOIR_CLIENT',
         ticketNumber: avoNum,
-        comment: 'Avoir sur ${src.docNumber} · $reason',
+        comment:
+            'Avoir sur ${src.docNumber}${returnToStock ? ' · Stock réintégré' : ''} · $reason',
       );
       _saveBackOfficeLedgers();
       unawaited(pushLanRelayState());
@@ -7975,14 +8228,41 @@ class PosStore extends ChangeNotifier {
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         if (res.statusCode >= 200 && res.statusCode < 300) {
+          if (cur != null && cur.isBl && !cur.isConverted && !cur.isCredited) {
+            _applyB2bStockRestoration(
+              refDoc: 'DEL-${cur.docNumber}',
+              sourceDocNumber: cur.docNumber,
+              clientName: cur.clientName,
+              items: cur.items,
+              reason: 'Suppression BL ${cur.docNumber}',
+            );
+          }
           await fetchBackOfficeData();
+          if (cur != null && !cur.isDevis) {
+            _syncClientCachedBalanceFromLedger(cur.clientName,
+                clientPhone: cur.clientPhone);
+          }
+          unawaited(pushLanRelayState());
           return null;
         }
       } catch (_) {
         // Hors-ligne : suppression locale + synchro LAN
       }
     }
+    if (cur != null && cur.isBl && !cur.isConverted && !cur.isCredited) {
+      _applyB2bStockRestoration(
+        refDoc: 'DEL-${cur.docNumber}',
+        sourceDocNumber: cur.docNumber,
+        clientName: cur.clientName,
+        items: cur.items,
+        reason: 'Suppression BL ${cur.docNumber}',
+      );
+    }
     restoInvoices.removeWhere((i) => i.id == invoiceId);
+    if (cur != null && !cur.isDevis) {
+      _syncClientCachedBalanceFromLedger(cur.clientName,
+          clientPhone: cur.clientPhone);
+    }
     _saveBackOfficeLedgers();
     unawaited(pushLanRelayState());
     notifyListeners();
@@ -8783,6 +9063,25 @@ class PosStore extends ChangeNotifier {
       lastActivity: now,
     );
     karniCustomers.insert(0, created);
+    final openingNetDue = created.balanceDueMru - created.prepaidBalanceMru;
+    if (openingNetDue.abs() > 0.01) {
+      thirdPartySettlements.insert(
+        0,
+        ThirdPartySettlement(
+          id: 'OPEN-C-${now.millisecondsSinceEpoch % 100000}',
+          tierType: 'CLIENT_411',
+          tierRef: created.accountRef.isNotEmpty ? created.accountRef : '411',
+          tierName: created.name,
+          amountMru: openingNetDue,
+          paymentMethod: 'Solde d\'ouverture',
+          source: 'ADJUSTMENT',
+          staffName: _currentStaff?.name ?? 'Gérant',
+          note: 'Solde initial à l\'ouverture',
+          createdAt: now,
+        ),
+      );
+      _saveThirdPartySettlements();
+    }
     _saveKarniCustomers();
     _syncKarniCustomerToCloud(created);
     notifyListeners();
@@ -9540,6 +9839,234 @@ class PosStore extends ChangeNotifier {
       }
     }
     return baseDue;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 📊 SOURCE UNIQUE DE VÉRITÉ — COMPTE CLIENT (411) : POS + FACTURES/BL/AVOIRS + RÈGLEMENTS
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  KarniCustomer? findKarniCustomerForB2b(String clientName, [String clientPhone = '']) {
+    final nameLower = clientName.trim().toLowerCase();
+    final phoneDigits = clientPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (nameLower.isEmpty && phoneDigits.length < 6) return null;
+    for (final c in karniCustomers) {
+      if (nameLower.isNotEmpty && c.name.trim().toLowerCase() == nameLower) {
+        return c;
+      }
+      final cPhone = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
+      if (phoneDigits.length >= 6 && cPhone == phoneDigits) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  /// Garantit que tout client B2B facturé ou livré (hors Devis) dispose bien de son Compte 411.
+  KarniCustomer ensureKarniCustomerForB2b(String clientName, [String clientPhone = '']) {
+    final existing = findKarniCustomerForB2b(clientName, clientPhone);
+    if (existing != null) return existing;
+    return addQuickKarniCustomer(
+      name: clientName.trim(),
+      phone: clientPhone.trim(),
+      accountType: 'POSTPAID',
+      creditLimitMru: 0, // Sans plafond bloquant par défaut pour clients B2B créés à la volée
+      balanceDueMru: 0,
+    );
+  }
+
+  bool _invoiceMatchesClient(RestoB2bInvoice inv, KarniCustomer c) {
+    final nameLower = c.name.trim().toLowerCase();
+    final phoneDigits = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (nameLower.isNotEmpty && inv.clientName.trim().toLowerCase() == nameLower) {
+      return true;
+    }
+    final iPhone = inv.clientPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    return phoneDigits.length >= 6 && iPhone == phoneDigits;
+  }
+
+  bool _settlementMatchesClient(ThirdPartySettlement t, KarniCustomer c) {
+    if (t.tierType != 'CLIENT_411') return false;
+    final refLower = c.accountRef.trim().toLowerCase();
+    final nameLower = c.name.trim().toLowerCase();
+    if (refLower.isNotEmpty && t.tierRef.trim().toLowerCase() == refLower) {
+      return true;
+    }
+    return nameLower.isNotEmpty && t.tierName.trim().toLowerCase() == nameLower;
+  }
+
+  /// Solde signé unifié du Compte Client (411) — identique dans Comptes Tiers, Grand Livre,
+  /// Relevé Client, Tableau de Bord Financier, Clients Échus et Bilan :
+  ///  • > 0 : Avance / Avoir disponible en faveur du client (+)
+  ///  • < 0 : Dette client / Reste à recouvrer (-)
+  ///  • = 0 : Compte soldé
+  double effectiveClientSignedBalanceMru(KarniCustomer c) {
+    final nameLower = c.name.trim().toLowerCase();
+    final phoneDigits = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
+    bool hasAnyLedgerEntry = false;
+
+    double posCreditDue = 0.0;
+    for (final o in completedOrders) {
+      if (o.isTraining) continue;
+      final byKarni = o.payments.any((pay) => pay.karniCustomerId == c.id);
+      final oName = (o.customerName ?? '').trim().toLowerCase();
+      final oPhone = (o.customerPhone ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+      final matches = byKarni ||
+          (nameLower.isNotEmpty && oName == nameLower) ||
+          (phoneDigits.length >= 6 && oPhone == phoneDigits);
+      if (!matches) continue;
+      hasAnyLedgerEntry = true;
+      final karniAmt = o.payments
+          .where((p) =>
+              p.karniCustomerId == c.id || p.method == PaymentMethod.karni)
+          .fold<double>(0.0, (s, p) => s + p.amountMru);
+      posCreditDue += karniAmt;
+    }
+
+    double b2bNetDue = 0.0;
+    for (final inv in restoInvoices) {
+      if (inv.isDevis || inv.isConverted) continue;
+      if (!_invoiceMatchesClient(inv, c)) continue;
+      hasAnyLedgerEntry = true;
+      b2bNetDue += (inv.totalTtcMru - inv.paidMru);
+    }
+
+    double settlementsPaid = 0.0;
+    double adjustmentsDue = 0.0;
+    for (final t in thirdPartySettlements) {
+      if (!_settlementMatchesClient(t, c)) continue;
+      hasAnyLedgerEntry = true;
+      if (t.source.toUpperCase() == 'ADJUSTMENT') {
+        adjustmentsDue += t.amountMru;
+      } else {
+        settlementsPaid += t.amountMru;
+      }
+    }
+
+    if (!hasAnyLedgerEntry) {
+      return c.netSignedBalanceMru;
+    }
+    return settlementsPaid - (posCreditDue + b2bNetDue + adjustmentsDue);
+  }
+
+  double effectiveClientBalanceDueMru(KarniCustomer c) {
+    final s = effectiveClientSignedBalanceMru(c);
+    return s < -0.01 ? -s : 0.0;
+  }
+
+  double effectiveClientAdvanceMru(KarniCustomer c) {
+    final s = effectiveClientSignedBalanceMru(c);
+    return s > 0.01 ? s : 0.0;
+  }
+
+  String effectiveClientFormattedBalance(KarniCustomer c) {
+    final net = effectiveClientSignedBalanceMru(c);
+    if (net > 0.01) return '+${net.toStringAsFixed(0)} MRU (Avance)';
+    if (net < -0.01) return '-${(-net).toStringAsFixed(0)} MRU (Dette)';
+    return '0 MRU (Soldé)';
+  }
+
+  void _syncClientCachedBalanceFromLedger(String clientName,
+      {String clientPhone = ''}) {
+    final found = findKarniCustomerForB2b(clientName, clientPhone);
+    if (found == null) return;
+    final idx = karniCustomers.indexWhere((c) => c.id == found.id);
+    if (idx < 0) return;
+    final signed = effectiveClientSignedBalanceMru(karniCustomers[idx]);
+    karniCustomers[idx] = karniCustomers[idx].copyWith(
+      prepaidBalanceMru: signed > 0.01 ? signed : 0.0,
+      balanceDueMru: signed < -0.01 ? -signed : 0.0,
+      lastActivity: DateTime.now(),
+    );
+    _saveKarniCustomers();
+    unawaited(_syncKarniCustomerToCloud(karniCustomers[idx]));
+  }
+
+  /// Règlement intelligent Compte Client (411) depuis le Back-Office :
+  /// 1) Lettre d'abord par ordre chronologique (FIFO) les Factures/BL B2B impayés du client (sans doublon Trésorerie !)
+  /// 2) Affecte le reliquat (dette POS / avance) via [recordClientSettlement].
+  Future<
+      ({
+        int invoicesPaidCount,
+        double appliedToInvoicesMru,
+        ThirdPartySettlement? surplusRecord,
+        String? error,
+      })> settleClientAccountSmart({
+    required KarniCustomer client,
+    required double amountMru,
+    required String paymentMethod,
+    String note = '',
+  }) async {
+    if (amountMru <= 0) {
+      return (
+        invoicesPaidCount: 0,
+        appliedToInvoicesMru: 0.0,
+        surplusRecord: null,
+        error: 'Montant invalide.',
+      );
+    }
+    double remainingToAllocate = amountMru;
+    int invoicesPaidCount = 0;
+    double appliedToInvoices = 0.0;
+
+    final unpaidB2b = restoInvoices
+        .where((inv) =>
+            !inv.isDevis &&
+            !inv.isAvoir &&
+            !inv.isConverted &&
+            !inv.isCredited &&
+            inv.remainingMru > 0.01 &&
+            _invoiceMatchesClient(inv, client))
+        .toList()
+      ..sort((a, b) {
+        final d = a.docDate.compareTo(b.docDate);
+        return d != 0 ? d : a.id.compareTo(b.id);
+      });
+
+    for (final inv in unpaidB2b) {
+      if (remainingToAllocate <= 0.01) break;
+      final payNow = remainingToAllocate >= inv.remainingMru
+          ? inv.remainingMru
+          : remainingToAllocate;
+      final err = await payRestoB2bInvoice(
+        inv.id,
+        payNow,
+        payMethod: paymentMethod,
+      );
+      if (err != null) {
+        return (
+          invoicesPaidCount: invoicesPaidCount,
+          appliedToInvoicesMru: appliedToInvoices,
+          surplusRecord: null,
+          error: err,
+        );
+      }
+      remainingToAllocate -= payNow;
+      appliedToInvoices += payNow;
+      invoicesPaidCount++;
+    }
+
+    ThirdPartySettlement? surplusRec;
+    if (remainingToAllocate > 0.01) {
+      surplusRec = recordClientSettlement(
+        customerId: client.id,
+        amountMru: remainingToAllocate,
+        paymentMethod: paymentMethod,
+        source: 'BACKOFFICE',
+        isPrepaidRecharge: client.isPrepaid,
+        note: note,
+      );
+    } else {
+      _syncClientCachedBalanceFromLedger(client.name,
+          clientPhone: client.phone);
+      notifyListeners();
+    }
+
+    return (
+      invoicesPaidCount: invoicesPaidCount,
+      appliedToInvoicesMru: appliedToInvoices,
+      surplusRecord: surplusRec,
+      error: null,
+    );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -10894,15 +11421,17 @@ class PosStore extends ChangeNotifier {
       }
     }
 
-    // 3. Factures B2B encaissées, Achats payés & Dépenses Back-Office
+    // 3. Factures & BL B2B encaissés (hors Devis & Convertis ; inclut les remboursements Avoirs négatifs),
+    //    Achats payés (inclut les remboursements Retours Fournisseurs négatifs) & Dépenses Back-Office
     for (final inv in restoInvoices) {
-      if (inv.paidMru > 0) {
+      if (inv.isDevis || inv.isConverted) continue;
+      if (inv.paidMru.abs() > 0.001) {
         final k = normalizeTreasuryAccount(inv.payMethod);
         balances[k] = (balances[k] ?? 0) + inv.paidMru;
       }
     }
     for (final pur in restoPurchases) {
-      if (pur.paidMru > 0) {
+      if (pur.paidMru.abs() > 0.001) {
         final k = normalizeTreasuryAccount(pur.payMethod);
         balances[k] = (balances[k] ?? 0) - pur.paidMru;
       }
@@ -11865,6 +12394,15 @@ TOTAL TEST :                     250 MRU
   Future<String?> payRestoB2bInvoice(int invoiceId, double amountMru,
       {String payMethod = 'Bankily'}) async {
     if (amountMru <= 0) return 'Montant invalide.';
+    final existingInv =
+        restoInvoices.where((i) => i.id == invoiceId).firstOrNull;
+    if (existingInv != null &&
+        (existingInv.isDevis ||
+            existingInv.isAvoir ||
+            existingInv.isConverted ||
+            existingInv.isCredited)) {
+      return 'Ce document ne peut pas être encaissé.';
+    }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
         final res = await _httpRequest(
@@ -11881,19 +12419,26 @@ TOTAL TEST :                     250 MRU
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         await fetchBackOfficeData();
+        if (existingInv != null) {
+          _syncClientCachedBalanceFromLedger(existingInv.clientName,
+              clientPhone: existingInv.clientPhone);
+        }
+        unawaited(pushLanRelayState());
+        notifyListeners();
         return null;
       } catch (_) {
-        return 'Serveur injoignable.';
+        // Hors-ligne : encaissement local + synchro LAN
       }
     }
     final idx = restoInvoices.indexWhere((i) => i.id == invoiceId);
     if (idx >= 0) {
       final cur = restoInvoices[idx];
       final nextPaid = (cur.paidMru + amountMru).clamp(0.0, cur.totalTtcMru);
-      final nextStatus = nextPaid >= cur.totalTtcMru ? 'PAID' : 'PARTIAL';
+      final nextStatus =
+          nextPaid >= cur.totalTtcMru - 0.01 ? 'PAID' : 'PARTIAL';
       restoInvoices[idx] = RestoB2bInvoice(
         id: cur.id,
-        docType: 'FACTURE',
+        docType: cur.isBl ? 'BL' : 'FACTURE',
         docNumber: cur.docNumber,
         clientName: cur.clientName,
         clientPhone: cur.clientPhone,
@@ -11908,6 +12453,10 @@ TOTAL TEST :                     250 MRU
         notes: cur.notes,
         items: cur.items,
       );
+      _syncClientCachedBalanceFromLedger(cur.clientName,
+          clientPhone: cur.clientPhone);
+      _saveBackOfficeLedgers();
+      unawaited(pushLanRelayState());
       notifyListeners();
     }
     return null;

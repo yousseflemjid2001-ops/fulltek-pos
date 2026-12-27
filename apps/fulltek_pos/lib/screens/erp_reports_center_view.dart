@@ -188,7 +188,8 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
         .toList();
     final invoices = store.restoInvoices
         .where((inv) =>
-            inv.docType.toUpperCase() != 'DEVIS' &&
+            !inv.isDevis &&
+            !inv.isConverted &&
             _inPeriod(_parseIsoDate(inv.docDate)))
         .toList();
     final purchases = store.restoPurchases
@@ -325,11 +326,13 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
       }
     }
 
-    // Add B2B Invoices not already duplicated
+    // Add B2B Invoices, active BLs & Avoirs (Avoir = signe négatif pour déduire du CA / Qté / Coût)
     for (final inv in invoices) {
       final dt = _parseIsoDate(inv.docDate);
       final cname =
           inv.clientName.trim().isEmpty ? 'Client B2B' : inv.clientName.trim();
+      final isAvoir = inv.isAvoir || inv.totalTtcMru < 0;
+      final sign = isAvoir ? -1.0 : 1.0;
       if (inv.items.isEmpty) {
         unifiedLines.add((
           family: 'Facturation B2B A4',
@@ -337,23 +340,27 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
           client: cname,
           clientGroup: 'Clients B2B / Gros (411)',
           terminal: 'BACK-OFFICE',
-          qty: 1,
+          qty: sign,
           caMru: inv.totalTtcMru,
           costMru: 0,
           date: dt,
         ));
       } else {
         for (final l in inv.items) {
-          final matchedArt = articleByName[l.label.trim().toLowerCase()];
+          final matchedArt = (l.articleId.isNotEmpty
+                  ? articleById[l.articleId]
+                  : null) ??
+              articleByName[l.label.trim().toLowerCase()];
+          final baseQty = l.baseUnitsQty;
           unifiedLines.add((
-            family: resolveFamily(label: l.label),
+            family: resolveFamily(articleId: l.articleId.isNotEmpty ? l.articleId : null, label: l.label),
             article: l.label,
             client: cname,
             clientGroup: 'Clients B2B / Gros (411)',
             terminal: 'BACK-OFFICE',
-            qty: l.qty,
-            caMru: l.lineTotalMru,
-            costMru: matchedArt != null ? matchedArt.pmpCostMru * l.qty : 0,
+            qty: sign * baseQty,
+            caMru: sign * l.lineTotalMru.abs(),
+            costMru: matchedArt != null ? sign * matchedArt.pmpCostMru * baseQty : 0,
             date: dt,
           ));
         }

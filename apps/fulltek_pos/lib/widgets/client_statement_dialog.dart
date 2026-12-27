@@ -74,9 +74,9 @@ void showClientStatementDialog(
     ));
   }
 
-  // 2. Factures & BL B2B (hors Devis)
+  // 2. Factures, BL actifs & Avoirs B2B (hors Devis & documents déjà Convertis)
   for (final inv in store.restoInvoices) {
-    if (inv.docType.toUpperCase() == 'DEVIS') continue;
+    if (inv.isDevis || inv.isConverted) continue;
     final invPhone = inv.clientPhone.replaceAll(RegExp(r'[^0-9]'), '');
     final matches =
         (nameLower.isNotEmpty &&
@@ -85,13 +85,16 @@ void showClientStatementDialog(
     if (!matches) continue;
 
     final dt = DateTime.tryParse(inv.docDate) ?? DateTime.now();
+    final isAvoir = inv.isAvoir || inv.totalTtcMru < 0;
     rawMoves.add((
       sortDate: dt,
       date: inv.docDate.isNotEmpty ? inv.docDate : fmtDate(dt),
       ref: inv.docNumber.isNotEmpty ? inv.docNumber : 'FAC-${inv.id}',
-      label: '${inv.docType} B2B (${inv.items.length} lignes) · ${inv.status}',
-      debit: inv.totalTtcMru,
-      credit: inv.paidMru,
+      label: isAvoir
+          ? '↩️ Avoir Client (${inv.items.length} lignes)${inv.paidMru < -0.01 ? ' · Remboursé ${inv.payMethod}' : ' · Crédit 411'}'
+          : '${inv.docType} B2B (${inv.items.length} lignes) · ${inv.status}',
+      debit: isAvoir ? inv.paidMru.abs() : inv.totalTtcMru,
+      credit: isAvoir ? inv.totalTtcMru.abs() : inv.paidMru,
     ));
   }
 

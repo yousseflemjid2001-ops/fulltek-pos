@@ -492,11 +492,11 @@ class _MarketFinancialDashboardViewState
           }
         }
 
-        // Back-Office B2B / Gros Invoices not already mirrored in completedOrders
+        // Back-Office B2B / Gros Invoices & Avoirs (hors Devis & documents Convertis)
         final b2bInvoices = store.restoInvoices
             .where((inv) =>
-                inv.docType.toUpperCase() != 'DEVIS' &&
-                inv.docType.toUpperCase() != 'AVOIR' &&
+                !inv.isDevis &&
+                !inv.isConverted &&
                 !seenInvoiceDocs.contains(inv.docNumber.trim().toUpperCase()) &&
                 _inPeriod(_parseIso(inv.docDate)))
             .toList();
@@ -511,24 +511,45 @@ class _MarketFinancialDashboardViewState
             ),
           );
           for (final inv in b2bInvoices) {
-            termTicketCount['BACK-OFFICE'] =
-                (termTicketCount['BACK-OFFICE'] ?? 0) + 1;
-            final maxInv = inv.totalTtcMru > 0 ? inv.totalTtcMru : 0.0;
-            final paid = maxInv > 0 ? inv.paidMru.clamp(0.0, maxInv) : 0.0;
-            final rem = maxInv > 0 ? (maxInv - paid).clamp(0.0, maxInv) : 0.0;
-            if (paid > 0) {
-              _addToRow(boRow, _channelKeyFromString(inv.payMethod), paid);
-            }
-            if (rem > 0) {
-              boRow.credit += rem;
-              clientCredits.add(_ClientCreditRow(
-                clientName: inv.clientName.trim().isNotEmpty
-                    ? inv.clientName.trim()
-                    : 'Client B2B',
-                docRef: inv.docNumber,
-                source: 'Facturation B2B',
-                amountMru: rem,
-              ));
+            final isAvoir = inv.isAvoir || inv.totalTtcMru < 0;
+            if (!isAvoir) {
+              termTicketCount['BACK-OFFICE'] =
+                  (termTicketCount['BACK-OFFICE'] ?? 0) + 1;
+              final maxInv = inv.totalTtcMru > 0 ? inv.totalTtcMru : 0.0;
+              final paid = maxInv > 0 ? inv.paidMru.clamp(0.0, maxInv) : 0.0;
+              final rem = maxInv > 0 ? (maxInv - paid).clamp(0.0, maxInv) : 0.0;
+              if (paid > 0) {
+                _addToRow(boRow, _channelKeyFromString(inv.payMethod), paid);
+              }
+              if (rem > 0) {
+                boRow.credit += rem;
+                clientCredits.add(_ClientCreditRow(
+                  clientName: inv.clientName.trim().isNotEmpty
+                      ? inv.clientName.trim()
+                      : 'Client B2B',
+                  docRef: inv.docNumber,
+                  source: inv.isBl ? 'BL B2B' : 'Facturation B2B',
+                  amountMru: rem,
+                ));
+              }
+            } else {
+              // Facture d'Avoir : déduit le remboursement du canal encaissé et/ou réduit le Crédit 411
+              final refunded = inv.paidMru < 0 ? inv.paidMru : 0.0;
+              final creditReduction = inv.totalTtcMru - refunded;
+              if (refunded.abs() > 0.01) {
+                _addToRow(boRow, _channelKeyFromString(inv.payMethod), refunded);
+              }
+              if (creditReduction.abs() > 0.01) {
+                boRow.credit += creditReduction;
+                clientCredits.add(_ClientCreditRow(
+                  clientName: inv.clientName.trim().isNotEmpty
+                      ? inv.clientName.trim()
+                      : 'Client B2B',
+                  docRef: inv.docNumber,
+                  source: '↩️ Avoir Client',
+                  amountMru: creditReduction,
+                ));
+              }
             }
           }
         }
@@ -580,16 +601,22 @@ class _MarketFinancialDashboardViewState
         final overdueClients = <_OverdueClientRow>[];
         final overdueClientNames = <String>{};
         for (final inv in store.restoInvoices) {
-          final dtUpper = inv.docType.toUpperCase();
-          if (dtUpper == 'DEVIS' || dtUpper == 'AVOIR') continue;
-          final rem = inv.remainingMru;
-          if (rem <= 0.01) continue;
-          final docDt = _parseIso(inv.docDate);
+          if (inv.isDevis || inv.isAvoir || inv.isConverted || inv.isCredited) {
+            continue;
+          }
           final matchedCust = store.karniCustomers
               .where((c) =>
                   c.name.trim().toLowerCase() ==
                   inv.clientName.trim().toLowerCase())
               .firstOrNull;
+          double rem = inv.remainingMru;
+          if (matchedCust != null) {
+            final custDue = store.effectiveClientBalanceDueMru(matchedCust);
+            if (custDue <= 0.01) continue;
+            if (rem > custDue) rem = custDue;
+          }
+          if (rem <= 0.01) continue;
+          final docDt = _parseIso(inv.docDate);
           final termDays = matchedCust?.paymentTermDays ?? 30;
           final dueDt = DateTime(docDt.year, docDt.month, docDt.day)
               .add(Duration(days: termDays));
@@ -611,7 +638,8 @@ class _MarketFinancialDashboardViewState
           }
         }
         for (final cust in store.karniCustomers) {
-          if (cust.balanceDueMru <= 0.01) continue;
+          final effDue = store.effectiveClientBalanceDueMru(cust);
+          if (effDue <= 0.01) continue;
           if (overdueClientNames.contains(cust.name.trim().toLowerCase())) {
             continue;
           }
@@ -630,7 +658,7 @@ class _MarketFinancialDashboardViewState
               docRef: cust.accountRef.isNotEmpty ? cust.accountRef : 'Compte 411',
               dueDateLabel: _fmtDate(dueDt),
               overdueDays: overdueDays,
-              remainingMru: cust.balanceDueMru,
+              remainingMru: effDue,
             ));
           }
         }

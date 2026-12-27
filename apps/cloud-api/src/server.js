@@ -4800,6 +4800,11 @@ function createApp(options = {}) {
         const iid = Number(m[1]);
         const cur = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ? AND tenant_id = ?').get(iid, currentTenant.id);
         if (!cur) return sendJson(res, 404, { error: 'Facture introuvable' });
+        const curType = String(cur.doc_type || '').toUpperCase();
+        const curStatus = String(cur.status || '').toUpperCase();
+        if (curType === 'DEVIS' || curType === 'AVOIR' || curStatus === 'CONVERTED' || curStatus === 'CREDITED') {
+          return sendJson(res, 409, { error: 'Ce document ne peut pas être encaissé (Devis, Avoir, Converti ou Annulé).' });
+        }
         const parsed = await readJsonBody(req, standardLimit);
         const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
         const amount = Number(b.amountMru || 0);
@@ -4807,9 +4812,10 @@ function createApp(options = {}) {
         const remaining = Math.max(0, Number(cur.total_ttc_mru) - Number(cur.paid_mru));
         const applied = Math.min(remaining, amount);
         const nextPaid = Number(cur.paid_mru) + applied;
-        const nextStatus = nextPaid >= Number(cur.total_ttc_mru) ? 'PAID' : 'PARTIAL';
-        database.prepare("UPDATE resto_b2b_invoices SET doc_type = 'FACTURE', paid_mru = ?, status = ?, pay_method = ? WHERE id = ? AND tenant_id = ?")
-          .run(nextPaid, nextStatus, String(b.payMethod || cur.pay_method || 'Bankily'), iid, currentTenant.id);
+        const nextStatus = nextPaid >= Number(cur.total_ttc_mru) - 0.01 ? 'PAID' : 'PARTIAL';
+        const nextDocType = curType === 'BL' ? 'BL' : 'FACTURE';
+        database.prepare('UPDATE resto_b2b_invoices SET doc_type = ?, paid_mru = ?, status = ?, pay_method = ? WHERE id = ? AND tenant_id = ?')
+          .run(nextDocType, nextPaid, nextStatus, String(b.payMethod || cur.pay_method || 'Bankily'), iid, currentTenant.id);
         const updated = database.prepare('SELECT * FROM resto_b2b_invoices WHERE id = ?').get(iid);
         return sendJson(res, 200, { ok: true, invoice: { ...updated, items: parseJson(updated.items_json, []) } });
       }
@@ -4820,8 +4826,8 @@ function createApp(options = {}) {
         if (!cur) return sendJson(res, 404, { error: 'Document introuvable' });
         const curType = String(cur.doc_type || '').toUpperCase();
         const curStatus = String(cur.status || '').toUpperCase();
-        if (curStatus === 'CONVERTED' || curType === 'FACTURE') {
-          return sendJson(res, 409, { error: 'Ce document a déjà été converti et ne peut pas être reconverti.' });
+        if (curStatus === 'CONVERTED' || curType === 'FACTURE' || curType === 'AVOIR' || curStatus === 'CREDITED') {
+          return sendJson(res, 409, { error: 'Ce document a déjà été converti ou annulé et ne peut pas être reconverti.' });
         }
         const parsed = await readJsonBody(req, standardLimit);
         const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
@@ -4834,6 +4840,9 @@ function createApp(options = {}) {
         const nextNum = `${prefix}-${suffix}`;
         const today = new Date().toISOString().slice(0, 10);
         const newNotes = `Issu de ${cur.doc_number}${cur.notes ? ` · ${cur.notes}` : ''}`;
+        const carriedPaid = Math.min(Math.max(0, Number(cur.total_ttc_mru || 0)), Math.max(0, Number(cur.paid_mru || 0)));
+        const nextStatus = carriedPaid >= Number(cur.total_ttc_mru || 0) - 0.01 ? 'PAID' : (carriedPaid > 0 ? 'PARTIAL' : 'UNPAID');
+        const nextPayMethod = carriedPaid > 0 ? (cur.pay_method || 'À terme (Crédit Client)') : 'À terme (Crédit Client)';
         const ins = database.prepare(`
           INSERT INTO resto_b2b_invoices (
             tenant_id, doc_type, doc_number, client_name, client_phone, client_nif, doc_date,
@@ -4841,8 +4850,8 @@ function createApp(options = {}) {
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           currentTenant.id, targetType, nextNum, cur.client_name, cur.client_phone, cur.client_nif,
-          today, 'UNPAID', cur.subtotal_ht_mru, cur.tva_mru, cur.total_ttc_mru, 0,
-          'À terme (Crédit Client)', cur.items_json, newNotes,
+          today, nextStatus, cur.subtotal_ht_mru, cur.tva_mru, cur.total_ttc_mru, carriedPaid,
+          nextPayMethod, cur.items_json, newNotes,
         );
         const updatedSrcNotes = `${cur.notes ? `${cur.notes} · ` : ''}[Converti → ${nextNum}]`;
         database.prepare("UPDATE resto_b2b_invoices SET status = 'CONVERTED', notes = ? WHERE id = ? AND tenant_id = ?")
@@ -4857,15 +4866,24 @@ function createApp(options = {}) {
         if (!cur) return sendJson(res, 404, { error: 'Facture introuvable' });
         const curType = String(cur.doc_type || '').toUpperCase();
         const curStatus = String(cur.status || '').toUpperCase();
+        if (curType === 'DEVIS' || curStatus === 'CONVERTED') {
+          return sendJson(res, 409, { error: 'Un Devis ou un document déjà converti ne peut pas recevoir d\'avoir : émettez l\'avoir sur la Facture finale.' });
+        }
         if (curType === 'AVOIR' || curStatus === 'CREDITED') {
-          return sendJson(res, 409, { error: 'Un avoir a déjà été émis pour cette facture.' });
+          return sendJson(res, 409, { error: 'Un avoir a déjà été émis pour ce document.' });
         }
         const parsed = await readJsonBody(req, standardLimit);
         const b = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
         const reason = String(b.reason || 'Annulation / Retour client').trim();
+        const refundPayment = b.refundPayment !== false;
+        const origPaid = Math.abs(Number(cur.paid_mru || 0));
+        const avoPaidMru = refundPayment && origPaid > 0 ? -origPaid : 0;
+        const avoPayMethod = refundPayment && origPaid > 0
+          ? String(b.refundMethod || cur.pay_method || 'Cash').trim()
+          : (origPaid > 0 ? 'Avoir Compte Client 411' : (cur.pay_method || 'À terme (Crédit Client)'));
         const avoNum = `AVO-${Date.now().toString().slice(-6)}`;
         const today = new Date().toISOString().slice(0, 10);
-        const avoNotes = `Avoir sur ${cur.doc_number} · ${reason}`;
+        const avoNotes = `Avoir sur ${cur.doc_number} · ${reason}${!refundPayment && origPaid > 0 ? ' · [Crédit conservé Compte Client 411]' : ''}`;
         const ins = database.prepare(`
           INSERT INTO resto_b2b_invoices (
             tenant_id, doc_type, doc_number, client_name, client_phone, client_nif, doc_date,
@@ -4876,8 +4894,8 @@ function createApp(options = {}) {
           -Math.abs(Number(cur.subtotal_ht_mru || 0)),
           -Math.abs(Number(cur.tva_mru || 0)),
           -Math.abs(Number(cur.total_ttc_mru || 0)),
-          -Math.abs(Number(cur.paid_mru || 0)),
-          cur.pay_method || 'À terme (Crédit Client)',
+          avoPaidMru,
+          avoPayMethod,
           cur.items_json,
           avoNotes,
         );

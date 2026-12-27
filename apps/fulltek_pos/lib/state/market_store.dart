@@ -1973,6 +1973,286 @@ class MarketStore extends ChangeNotifier {
     }
   }
 
+  /// Résout l'article Market exact (et son éventuel facteur de conditionnement)
+  /// à partir d'une ligne de Facture / BL / Avoir Back-Office.
+  ({int index, double inferredFactor}) _resolveArticleForB2bLine({
+    String articleId = '',
+    String sku = '',
+    required String label,
+    double explicitFactor = 1.0,
+  }) {
+    final cleanId = articleId.trim();
+    final cleanSku = sku.trim().toLowerCase();
+    final cleanLbl = label.trim().toLowerCase();
+
+    int idx = -1;
+    if (cleanId.isNotEmpty) {
+      idx = articles.indexWhere(
+          (a) => a.id == cleanId || a.sku.toLowerCase() == cleanId.toLowerCase());
+    }
+    if (idx == -1 && cleanSku.isNotEmpty) {
+      idx = articles.indexWhere((a) =>
+          a.sku.trim().toLowerCase() == cleanSku ||
+          a.primaryBarcode.trim().toLowerCase() == cleanSku);
+    }
+    if (idx == -1 && cleanLbl.isNotEmpty) {
+      idx = articles.indexWhere((a) =>
+          a.nameFr.trim().toLowerCase() == cleanLbl ||
+          a.sku.trim().toLowerCase() == cleanLbl ||
+          a.wholesaleLabel.trim().toLowerCase() == cleanLbl ||
+          a.semiWholesaleLabel.trim().toLowerCase() == cleanLbl);
+    }
+    // Check if label matches "<Article Name> (<Packaging Label>)"
+    double factor = explicitFactor > 0 ? explicitFactor : 1.0;
+    if (idx == -1 && cleanLbl.contains('(') && cleanLbl.endsWith(')')) {
+      final openIdx = cleanLbl.lastIndexOf('(');
+      final baseName = cleanLbl.substring(0, openIdx).trim();
+      final packLbl = cleanLbl.substring(openIdx + 1, cleanLbl.length - 1).trim();
+      idx = articles.indexWhere((a) => a.nameFr.trim().toLowerCase() == baseName);
+      if (idx >= 0 && factor == 1.0) {
+        final pk = articles[idx]
+            .packagings
+            .where((p) => p.label.trim().toLowerCase() == packLbl)
+            .firstOrNull;
+        if (pk != null && pk.conversionFactor > 0) {
+          factor = pk.conversionFactor;
+        }
+      }
+    } else if (idx >= 0 && factor == 1.0 && cleanLbl.contains('(') && cleanLbl.endsWith(')')) {
+      final openIdx = cleanLbl.lastIndexOf('(');
+      final packLbl = cleanLbl.substring(openIdx + 1, cleanLbl.length - 1).trim();
+      final pk = articles[idx]
+          .packagings
+          .where((p) => p.label.trim().toLowerCase() == packLbl)
+          .firstOrNull;
+      if (pk != null && pk.conversionFactor > 0) {
+        factor = pk.conversionFactor;
+      }
+    }
+    return (index: idx, inferredFactor: factor);
+  }
+
+  /// Sortie de stock officielle pour un BL ou une Facture B2B directe (jamais pour un Devis ni une Facture issue d'un BL).
+  /// Idempotente par [refDoc] pour empêcher toute double décrémentation.
+  void deductB2bDocumentStock({
+    required String refDoc,
+    required String docType,
+    required String clientName,
+    required List<
+            ({
+              String articleId,
+              String sku,
+              String label,
+              double qty,
+              double conversionFactor,
+              String depotId,
+            })>
+        lines,
+    String defaultDepotId = '',
+    String staffName = 'Back-Office',
+  }) {
+    final cleanRef = refDoc.trim();
+    if (lines.isEmpty || cleanRef.isEmpty) return;
+    if (movements.any((m) =>
+        m.refDoc.trim().toUpperCase() == cleanRef.toUpperCase() &&
+        m.type == 'SALE_B2B')) {
+      return;
+    }
+    final now = DateTime.now();
+    final ledger = DepotPosLinkService.load(_tenantKey, isMarket: true);
+    final fallbackDepot = ledger.depots.isNotEmpty
+        ? ledger.depots.firstWhere(
+            (d) => d.id == defaultDepotId,
+            orElse: () => ledger.depots.first,
+          )
+        : DepotPosLinkService.linkedDepotForTerminal(_tenantKey, 'C1', isMarket: true);
+    bool changed = false;
+
+    for (int i = 0; i < lines.length; i++) {
+      final ln = lines[i];
+      if (ln.qty <= 0) continue;
+      final res = _resolveArticleForB2bLine(
+        articleId: ln.articleId,
+        sku: ln.sku,
+        label: ln.label,
+        explicitFactor: ln.conversionFactor,
+      );
+      if (res.index < 0) continue;
+      final art = articles[res.index];
+      if (!art.trackStock) continue;
+      final baseQty = ln.qty * res.inferredFactor;
+      if (baseQty <= 0) continue;
+
+      final targetDepotId = ln.depotId.trim().isNotEmpty
+          ? ln.depotId.trim()
+          : fallbackDepot.id;
+
+      // 1. FEFO lot deduction
+      double rem = baseQty;
+      String consumedLotRef = '';
+      final lotIndices = <int>[];
+      for (int li = 0; li < lots.length; li++) {
+        if (lots[li].articleId == art.id && lots[li].remainingQtyBase > 0.0001) {
+          lotIndices.add(li);
+        }
+      }
+      lotIndices.sort((a, b) {
+        final ea = lots[a].expiryDate;
+        final eb = lots[b].expiryDate;
+        if (ea == null && eb == null) {
+          return lots[a].receivedAt.compareTo(lots[b].receivedAt);
+        }
+        if (ea == null) return 1;
+        if (eb == null) return -1;
+        return ea.compareTo(eb);
+      });
+      for (final li in lotIndices) {
+        if (rem <= 0.0001) break;
+        final l = lots[li];
+        final take = rem <= l.remainingQtyBase ? rem : l.remainingQtyBase;
+        lots[li] = l.copyWith(remainingQtyBase: l.remainingQtyBase - take);
+        if (consumedLotRef.isEmpty && l.lotNumber.isNotEmpty) {
+          consumedLotRef = l.lotNumber;
+        }
+        rem -= take;
+      }
+
+      // 2. Article stock & Multi-Depot stock
+      final oldStock = art.currentStockBaseUnit;
+      final newStock = oldStock - baseQty;
+      articles[res.index] = art.copyWith(currentStockBaseUnit: newStock);
+      DepotPosLinkService.recordAutoDepotDelta(
+        _tenantKey,
+        isMarket: true,
+        depotId: targetDepotId,
+        itemId: art.id,
+        qtyDelta: -baseQty,
+        currentTotalBeforeDelta: oldStock,
+        allowNegative: !blockZeroNegativeStockSale,
+      );
+
+      // 3. Stock Card movement
+      movements.insert(
+        0,
+        MarketStockMovement(
+          id: 'mv-b2b-${now.microsecondsSinceEpoch}-$i',
+          articleId: art.id,
+          articleName: art.nameFr,
+          type: 'SALE_B2B',
+          qtyDeltaBase: -baseQty,
+          stockAfterBase: newStock,
+          unitCostMru: art.effectiveCostMru,
+          refDoc: cleanRef,
+          lotNumber: consumedLotRef,
+          note: '$docType $cleanRef · Client $clientName',
+          staffName: staffName,
+          createdAt: now,
+        ),
+      );
+      changed = true;
+    }
+
+    if (changed) {
+      _save(immediateCloud: true);
+      notifyListeners();
+    }
+  }
+
+  /// Réintégration de stock officielle lors d'une Facture d'Avoir Client (AVO-xxx) ou annulation d'un BL non converti.
+  /// Idempotente par [refDoc] pour empêcher toute double réintégration.
+  void restoreB2bClientReturnStock({
+    required String refDoc,
+    required String sourceDocNumber,
+    required String clientName,
+    required List<
+            ({
+              String articleId,
+              String sku,
+              String label,
+              double qty,
+              double conversionFactor,
+              String depotId,
+            })>
+        lines,
+    String defaultDepotId = '',
+    String reason = 'Retour marchandise client (Avoir)',
+    String staffName = 'Back-Office',
+  }) {
+    final cleanRef = refDoc.trim();
+    if (lines.isEmpty || cleanRef.isEmpty) return;
+    if (movements.any((m) =>
+        m.refDoc.trim().toUpperCase() == cleanRef.toUpperCase() &&
+        m.type == 'RETURN_CLIENT')) {
+      return;
+    }
+    final now = DateTime.now();
+    final ledger = DepotPosLinkService.load(_tenantKey, isMarket: true);
+    final fallbackDepot = ledger.depots.isNotEmpty
+        ? ledger.depots.firstWhere(
+            (d) => d.id == defaultDepotId,
+            orElse: () => ledger.depots.first,
+          )
+        : DepotPosLinkService.linkedDepotForTerminal(_tenantKey, 'C1', isMarket: true);
+    bool changed = false;
+
+    for (int i = 0; i < lines.length; i++) {
+      final ln = lines[i];
+      final absQty = ln.qty.abs();
+      if (absQty <= 0) continue;
+      final res = _resolveArticleForB2bLine(
+        articleId: ln.articleId,
+        sku: ln.sku,
+        label: ln.label,
+        explicitFactor: ln.conversionFactor,
+      );
+      if (res.index < 0) continue;
+      final art = articles[res.index];
+      if (!art.trackStock) continue;
+      final baseQty = absQty * res.inferredFactor;
+      if (baseQty <= 0) continue;
+
+      final targetDepotId = ln.depotId.trim().isNotEmpty
+          ? ln.depotId.trim()
+          : fallbackDepot.id;
+
+      final oldStock = art.currentStockBaseUnit;
+      final newStock = oldStock + baseQty;
+      articles[res.index] = art.copyWith(currentStockBaseUnit: newStock);
+      DepotPosLinkService.recordAutoDepotDelta(
+        _tenantKey,
+        isMarket: true,
+        depotId: targetDepotId,
+        itemId: art.id,
+        qtyDelta: baseQty,
+        currentTotalBeforeDelta: oldStock,
+        allowNegative: true,
+      );
+
+      movements.insert(
+        0,
+        MarketStockMovement(
+          id: 'mv-avo-${now.microsecondsSinceEpoch}-$i',
+          articleId: art.id,
+          articleName: art.nameFr,
+          type: 'RETURN_CLIENT',
+          qtyDeltaBase: baseQty,
+          stockAfterBase: newStock,
+          unitCostMru: art.effectiveCostMru,
+          refDoc: cleanRef,
+          note: 'Retour Client $cleanRef (sur $sourceDocNumber · $clientName) · $reason',
+          staffName: staffName,
+          createdAt: now,
+        ),
+      );
+      changed = true;
+    }
+
+    if (changed) {
+      _save(immediateCloud: true);
+      notifyListeners();
+    }
+  }
+
   MarketGoodsReceipt recordGoodsReceipt({
     String supplierId = '',
     required String supplierName,

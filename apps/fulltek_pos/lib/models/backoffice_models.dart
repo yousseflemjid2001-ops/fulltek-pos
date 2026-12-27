@@ -206,19 +206,35 @@ class RestoInvoiceLine {
   final String label;
   final double qty;
   final double unitPriceMru;
+  final String articleId;
+  final String sku;
+  final double conversionFactor;
+  final String depotId;
 
   const RestoInvoiceLine({
     required this.label,
     required this.qty,
     required this.unitPriceMru,
+    this.articleId = '',
+    this.sku = '',
+    this.conversionFactor = 1.0,
+    this.depotId = '',
   });
 
   double get lineTotalMru => qty * unitPriceMru;
+  double get effectiveConversionFactor =>
+      conversionFactor > 0 ? conversionFactor : 1.0;
+  double get baseUnitsQty => qty * effectiveConversionFactor;
 
   Map<String, dynamic> toJson() => {
         'label': label,
         'qty': qty,
         'unitPriceMru': unitPriceMru,
+        if (articleId.isNotEmpty) 'articleId': articleId,
+        if (sku.isNotEmpty) 'sku': sku,
+        if (conversionFactor != 1.0 && conversionFactor > 0)
+          'conversionFactor': conversionFactor,
+        if (depotId.isNotEmpty) 'depotId': depotId,
       };
 
   factory RestoInvoiceLine.fromJson(Map<String, dynamic> j) =>
@@ -226,6 +242,12 @@ class RestoInvoiceLine {
         label: '${j['label'] ?? j['name'] ?? ''}',
         qty: ((j['qty'] ?? 1) as num).toDouble(),
         unitPriceMru: ((j['unitPriceMru'] ?? j['price'] ?? 0) as num).toDouble(),
+        articleId: '${j['articleId'] ?? j['article_id'] ?? ''}',
+        sku: '${j['sku'] ?? ''}',
+        conversionFactor:
+            ((j['conversionFactor'] ?? j['conversion_factor'] ?? 1.0) as num)
+                .toDouble(),
+        depotId: '${j['depotId'] ?? j['depot_id'] ?? ''}',
       );
 }
 
@@ -266,6 +288,13 @@ class RestoB2bInvoice {
 
   double get remainingMru =>
       (totalTtcMru - paidMru) > 0 ? (totalTtcMru - paidMru) : 0;
+
+  bool get isDevis => docType.toUpperCase() == 'DEVIS';
+  bool get isBl => docType.toUpperCase() == 'BL';
+  bool get isFacture => docType.toUpperCase() == 'FACTURE';
+  bool get isAvoir => docType.toUpperCase() == 'AVOIR';
+  bool get isConverted => status.toUpperCase() == 'CONVERTED';
+  bool get isCredited => status.toUpperCase() == 'CREDITED';
 
   factory RestoB2bInvoice.fromJson(Map<String, dynamic> j) {
     final rawItems = (j['items'] as List?) ?? const [];

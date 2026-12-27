@@ -101,7 +101,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final nameLower = c.name.trim().toLowerCase();
     final phoneDigits = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
     return store.restoInvoices.where((inv) {
-      if (inv.docType.toUpperCase() == 'DEVIS') return false;
+      if (inv.isDevis || inv.isConverted) return false;
       if (nameLower.isNotEmpty &&
           inv.clientName.trim().toLowerCase() == nameLower) {
         return true;
@@ -170,14 +170,17 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     }
     for (final inv in _invoicesForClient(store, c)) {
       final dt = DateTime.tryParse(inv.docDate) ?? DateTime.now();
+      final isAvoir = inv.isAvoir || inv.totalTtcMru < 0;
       lines.add(_LedgerLine(
         date: dt,
         docRef: inv.docNumber,
-        type: 'FACTURE_B2B',
-        label: 'Facture B2B (${inv.items.length} lignes) · ${inv.status}',
+        type: isAvoir ? 'AVOIR' : 'FACTURE_B2B',
+        label: isAvoir
+            ? '↩️ Avoir Client (${inv.items.length} lignes)${inv.paidMru < -0.01 ? ' · Remboursé' : ' · Crédit 411'}'
+            : '${inv.docType} B2B (${inv.items.length} lignes) · ${inv.status}',
         method: inv.payMethod,
-        debit: inv.totalTtcMru,
-        credit: inv.paidMru,
+        debit: isAvoir ? inv.paidMru.abs() : inv.totalTtcMru,
+        credit: isAvoir ? inv.totalTtcMru.abs() : inv.paidMru,
       ));
     }
     for (final t in _settlementsForClient(store, c)) {
@@ -759,40 +762,50 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
       PosStore store, KarniCustomer c) async {
     final p = FullTekThemes.paletteOf(context);
     final balances = store.computeTreasuryBalances();
+    final effDue = store.effectiveClientBalanceDueMru(c);
     final amtCtrl = TextEditingController(
-      text: c.balanceDueMru > 0 ? c.balanceDueMru.toStringAsFixed(0) : '',
+      text: effDue > 0 ? effDue.toStringAsFixed(0) : '',
     );
     final noteCtrl = TextEditingController();
     String method = 'Caisse Centrale';
+    bool saving = false;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
-          void submit({bool printA4 = false, bool printA5 = false}) {
+          Future<void> submit({bool printA4 = false, bool printA5 = false}) async {
+            if (saving) return;
             final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
             if (amt <= 0) return;
-            final oldBal = c.netSignedBalanceMru;
-            final rec = store.recordClientSettlement(
-              customerId: c.id,
+            setD(() => saving = true);
+            final oldBal = store.effectiveClientSignedBalanceMru(c);
+            final res = await store.settleClientAccountSmart(
+              client: c,
               amountMru: amt,
               paymentMethod: method,
-              source: 'BACKOFFICE',
-              isPrepaidRecharge: c.isPrepaid,
               note: noteCtrl.text.trim(),
             );
-            if (rec == null) return;
+            if (res.error != null) {
+              if (ctx.mounted) setD(() => saving = false);
+              _toast('❌ ${res.error}');
+              return;
+            }
             final updated =
-                store.karniCustomers.firstWhere((x) => x.id == c.id);
-            Navigator.of(ctx).pop();
+                store.karniCustomers.firstWhere((x) => x.id == c.id, orElse: () => c);
+            final newBal = store.effectiveClientSignedBalanceMru(updated);
+            if (ctx.mounted) Navigator.of(ctx).pop();
+            final detail = res.invoicesPaidCount > 0
+                ? ' (${res.invoicesPaidCount} facture(s)/BL lettrée(s))'
+                : '';
             _toast(
-                '✅ Règlement ${c.name} (+${amt.toStringAsFixed(0)} MRU · $method) enregistré.');
-            if (printA4 || printA5) {
+                '✅ Règlement ${c.name} (+${amt.toStringAsFixed(0)} MRU · $method)$detail enregistré.');
+            if ((printA4 || printA5) && res.surplusRecord != null) {
               _printSettlementReceiptA4OrA5(
                 store,
-                rec,
+                res.surplusRecord!,
                 oldBalanceMru: oldBal,
-                newBalanceMru: updated.netSignedBalanceMru,
+                newBalanceMru: newBal,
                 isA5: printA5,
               );
             }
@@ -810,7 +823,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Solde actuel : ${c.formattedSignedBalance}',
+                      'Solde actuel : ${store.effectiveClientFormattedBalance(c)}',
                       style: TextStyle(
                           color: p.textMuted, fontWeight: FontWeight.w700),
                     ),
@@ -1484,8 +1497,8 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           ],
           rows: list.map((c) {
             final isPre = c.isPrepaid;
-            final net = c.netSignedBalanceMru;
-            final balTxt = c.formattedSignedBalance;
+            final net = store.effectiveClientSignedBalanceMru(c);
+            final balTxt = store.effectiveClientFormattedBalance(c);
             final balColor = net > 0.01
                 ? Colors.teal
                 : (net < -0.01 ? Colors.redAccent : Colors.green);
