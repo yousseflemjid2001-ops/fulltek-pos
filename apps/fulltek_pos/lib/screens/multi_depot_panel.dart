@@ -1273,26 +1273,52 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                         }),
                                         Expanded(
                                           flex: 2,
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.end,
-                                            children: [
-                                              Text(
-                                                '${sumDepots.toStringAsFixed(sumDepots % 1 == 0 ? 0 : 2)} ${it.unit}',
-                                                style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: p.textPrimary),
-                                              ),
-                                              Text(
-                                                '${valMru.toStringAsFixed(0)} MRU',
-                                                style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w800,
-                                                    color: p.primary),
-                                              ),
-                                            ],
-                                          ),
+                                          child: Builder(builder: (_) {
+                                            final resQty = _isMarketMode
+                                                ? widget.store.market
+                                                    .reservedQtyForArticle(it.id)
+                                                : 0.0;
+                                            final dispQty = sumDepots - resQty;
+                                            String fmtQ(double v) =>
+                                                v.toStringAsFixed(
+                                                    v % 1 == 0 ? 0 : 2);
+                                            return Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.end,
+                                              children: [
+                                                Text(
+                                                  resQty > 0.0001
+                                                      ? 'Dispo ${fmtQ(dispQty)} ${it.unit}'
+                                                      : '${fmtQ(sumDepots)} ${it.unit}',
+                                                  style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: resQty > 0.0001
+                                                          ? Colors.deepOrange
+                                                          : p.textPrimary),
+                                                ),
+                                                if (resQty > 0.0001)
+                                                  Text(
+                                                    '🔒 Rés. ${fmtQ(resQty)} · Brut ${fmtQ(sumDepots)}',
+                                                    style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: Colors
+                                                            .orange.shade800),
+                                                  ),
+                                                Text(
+                                                  '${valMru.toStringAsFixed(0)} MRU',
+                                                  style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: p.primary),
+                                                ),
+                                              ],
+                                            );
+                                          }),
                                         ),
                                         SizedBox(
                                           width: 44,

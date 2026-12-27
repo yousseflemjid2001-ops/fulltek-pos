@@ -740,7 +740,14 @@ $dateLabel · ${rows.length} article(s)
                           ],
                         ],
                         rows: rows.map((r) {
-                          final isLow = r.qtyAtDate <= r.ing.minStock;
+                          final resQty = (isNow && _isMarketMode(widget.store))
+                              ? widget.store.market
+                                  .reservedQtyForArticle(r.ing.id)
+                              : 0.0;
+                          final dispQty = r.qtyAtDate - resQty;
+                          final isLow = dispQty <= r.ing.minStock;
+                          String fmtQ(double v) => v.toStringAsFixed(
+                              v == v.roundToDouble() ? 0 : 2);
                           return DataRow(cells: [
                             DataCell(Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -756,13 +763,38 @@ $dateLabel · ${rows.length} article(s)
                                         fontSize: 10.5, color: p.textMuted)),
                               ],
                             )),
-                            DataCell(Text(
-                              '${r.qtyAtDate.toStringAsFixed(r.qtyAtDate == r.qtyAtDate.roundToDouble() ? 0 : 2)} ${r.ing.unit}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                color: isLow ? p.danger : p.textPrimary,
-                              ),
-                            )),
+                            DataCell(resQty > 0.0001
+                                ? Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        'Dispo ${fmtQ(dispQty)} ${r.ing.unit}',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 12,
+                                          color: isLow
+                                              ? p.danger
+                                              : Colors.deepOrange,
+                                        ),
+                                      ),
+                                      Text(
+                                        '🔒 Rés. ${fmtQ(resQty)} · Brut ${fmtQ(r.qtyAtDate)}',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.orange.shade800,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Text(
+                                    '${fmtQ(r.qtyAtDate)} ${r.ing.unit}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      color: isLow ? p.danger : p.textPrimary,
+                                    ),
+                                  )),
                             if (!isNow)
                               DataCell(Text(
                                 '${r.ing.currentStock.toStringAsFixed(r.ing.currentStock == r.ing.currentStock.roundToDouble() ? 0 : 2)} ${r.ing.unit}',
