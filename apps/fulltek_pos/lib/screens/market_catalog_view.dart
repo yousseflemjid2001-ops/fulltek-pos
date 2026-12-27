@@ -1133,13 +1133,11 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                           ),
                           Switch.adaptive(
                             value: _mkt.reserveStockOnDraftInvoices,
-                            onChanged: store.isCurrentStaffOwnerOrManager
-                                ? (v) {
-                                    _mkt.setReserveStockOnDraftInvoices(v);
-                                    setDlg(() {});
-                                    if (mounted) setState(() {});
-                                  }
-                                : null,
+                            onChanged: (v) {
+                              _mkt.setReserveStockOnDraftInvoices(v);
+                              setDlg(() {});
+                              if (mounted) setState(() {});
+                            },
                           ),
                         ],
                       ),
