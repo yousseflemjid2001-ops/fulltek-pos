@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v209';
+const String kFullTekWebVersion = 'v210';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -5464,9 +5464,15 @@ class PosStore extends ChangeNotifier {
   /// All open orders that are waiting (sent to kitchen or attached to an occupied table)
   /// and belong to a channel handled by this register.
   List<PosOrder> get waitingOrders {
+    final completedNums = _completedOrders
+        .map((c) => c.ticketNumber.trim().toUpperCase())
+        .where((s) => s.isNotEmpty)
+        .toSet();
     return _openOrdersById.values
         .where((o) =>
             o.items.isNotEmpty &&
+            !o.id.startsWith('MKT-') &&
+            !completedNums.contains(o.ticketNumber.trim().toUpperCase()) &&
             registerAllowsServiceMode(o.serviceMode) &&
             (o.status == 'waiting_kitchen' ||
                 o.status == 'ready' ||
@@ -14314,8 +14320,12 @@ TOTAL TEST :                     250 MRU
       lineId: 'mkt-line-${now.millisecondsSinceEpoch}',
       item: syntheticItem,
       quantity: 1,
-      sentToKitchen: true,
+      sentToKitchen: false,
     );
+    _openOrdersById.removeWhere((_, o) =>
+        o.id.startsWith('MKT-') &&
+        o.ticketNumber.trim().toUpperCase() ==
+            ticketNumber.trim().toUpperCase());
     final order = PosOrder(
       id: 'MKT-${now.millisecondsSinceEpoch}',
       ticketNumber: ticketNumber,
