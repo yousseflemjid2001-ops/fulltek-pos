@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v207';
+const String kFullTekWebVersion = 'v208';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -10959,6 +10959,85 @@ class PosStore extends ChangeNotifier {
     unawaited(pushLanRelayState());
     notifyListeners();
     return (order: closed, payrollTx: pTx, error: null);
+  }
+
+  /// Transfère un ticket Caisse (Market/Resto) directement sur le compte d'un Fournisseur (401).
+  /// Crée une écriture OD `COMPENSATION` (`SUPPLIER_401`) qui déduit le montant du ticket de ce que
+  /// le magasin doit au fournisseur (sans faux mouvement de trésorerie dans le tiroir-caisse).
+  ({PosOrder? order, ThirdPartySettlement? settlement, String? error})
+      checkoutOrderOnSupplierAccount({
+    required int supplierId,
+  }) {
+    final sup = restoSuppliers.where((s) => s.id == supplierId).firstOrNull;
+    if (sup == null) {
+      return (order: null, settlement: null, error: 'Fournisseur introuvable.');
+    }
+    if (activeOrder == null || activeOrder!.items.isEmpty) {
+      return (order: null, settlement: null, error: 'Panier vide.');
+    }
+    final amount = activeOrder!.netTotal;
+    if (amount <= 0) {
+      return (order: null, settlement: null, error: 'Montant ticket invalide.');
+    }
+    final client = ensureKarniCustomerForB2b(sup.name, sup.phone);
+    final closed = completeCheckout([
+      PaymentEntry(
+        method: PaymentMethod.karni,
+        amountMru: amount,
+        karniCustomerId: client.id,
+        reference: 'Compensation 411/401',
+      ),
+    ]);
+    if (closed == null) {
+      return (
+        order: null,
+        settlement: null,
+        error: lastCheckoutError ?? 'Impossible de clôturer le ticket.',
+      );
+    }
+    final now = DateTime.now();
+    final ref = supplierAccountRef(sup);
+    final cRef = client.accountRef.isNotEmpty ? client.accountRef : '411';
+    final charged = closed.netTotal;
+
+    // OD miroir : solde la dette client 411 créée par le ticket ET réduit la dette fournisseur 401 du même montant
+    final clientOd = ThirdPartySettlement(
+      id: 'TRF-C-${now.millisecondsSinceEpoch % 100000}',
+      tierType: 'CLIENT_411',
+      tierRef: cRef,
+      tierName: client.name,
+      amountMru: charged,
+      paymentMethod: 'Compensation 411/401',
+      source: 'COMPENSATION',
+      staffName: _currentStaff?.name ?? 'Caisse',
+      note: 'Transfert ticket ${closed.ticketNumber} vers Fournisseur $ref (${sup.name})',
+      createdAt: now,
+    );
+    final suppOd = ThirdPartySettlement(
+      id: 'TRF-F-${now.millisecondsSinceEpoch % 100000}',
+      tierType: 'SUPPLIER_401',
+      tierRef: ref,
+      tierName: sup.name,
+      amountMru: charged,
+      paymentMethod: 'Compensation 411/401',
+      source: 'COMPENSATION',
+      staffName: _currentStaff?.name ?? 'Caisse',
+      note: 'Achat Caisse ${closed.ticketNumber} (Déduit du compte Fournisseur 401)',
+      createdAt: now,
+    );
+    thirdPartySettlements.insert(0, suppOd);
+    thirdPartySettlements.insert(0, clientOd);
+    _saveThirdPartySettlements();
+    _syncClientCachedBalanceFromLedger(client.name, clientPhone: client.phone);
+    logAuditEvent(
+      action: 'TRANSFERT_FOURNISSEUR_401',
+      ticketNumber: closed.ticketNumber,
+      comment:
+          '[$ref] ${sup.name} · -${charged.toStringAsFixed(0)} MRU déduit du compte fournisseur 401 (OD 411↔401)',
+    );
+    unawaited(pushLanRelayState());
+    notifyListeners();
+    return (order: closed, settlement: suppOd, error: null);
   }
 
   /// Lie un Client (411) et un Fournisseur (401) en tant que Tiers Hybride pour compensation.

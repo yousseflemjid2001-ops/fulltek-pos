@@ -1969,12 +1969,14 @@ class _MarketPosViewState extends State<MarketPosView> {
     }
     final store = widget.store;
     final p = FullTekThemes.paletteOf(context);
-    int modeTab = 0; // 0: Compte Client (411), 1: Compte Employé (421 <-> 411)
+    int modeTab = 0; // 0: Compte Client (411), 1: Compte Employé (421 <-> 411), 2: Compte Fournisseur (401)
     String? selectedClientId =
         store.karniCustomers.isNotEmpty ? store.karniCustomers.first.id : null;
     String? selectedEmpId = store.payrollEmployees.isNotEmpty
         ? store.payrollEmployees.first.id
         : null;
+    int? selectedSupplierId =
+        store.restoSuppliers.isNotEmpty ? store.restoSuppliers.first.id : null;
     final searchCtrl = TextEditingController();
     final pinCtrl = TextEditingController();
     bool installmentMode = false;
@@ -2097,6 +2099,13 @@ class _MarketPosViewState extends State<MarketPosView> {
             return e.name.toLowerCase().contains(q) ||
                 e.roleLabel.toLowerCase().contains(q);
           }).toList();
+          final suppliers = store.restoSuppliers.where((s) {
+            if (q.isEmpty) return true;
+            return s.name.toLowerCase().contains(q) ||
+                s.phone.toLowerCase().contains(q) ||
+                s.category.toLowerCase().contains(q) ||
+                store.supplierAccountRef(s).toLowerCase().contains(q);
+          }).toList();
 
           final selClient = selectedClientId != null
               ? store.karniCustomers
@@ -2106,6 +2115,11 @@ class _MarketPosViewState extends State<MarketPosView> {
           final selEmp = selectedEmpId != null
               ? store.payrollEmployees
                   .where((e) => e.id == selectedEmpId)
+                  .firstOrNull
+              : null;
+          final selSupplier = selectedSupplierId != null
+              ? store.restoSuppliers
+                  .where((s) => s.id == selectedSupplierId)
                   .firstOrNull
               : null;
 
@@ -2186,7 +2200,7 @@ class _MarketPosViewState extends State<MarketPosView> {
               _toast(
                 '✅ $ticketNo (${finalNet.toStringAsFixed(0)} MRU) transféré sur compte ${selClient.name}${clientVipPct > 0 ? ' (-${clientVipPct.toStringAsFixed(0)}%)' : ''}.',
               );
-            } else {
+            } else if (modeTab == 1) {
               if (selEmp == null) return;
               final ticketNo = _mkt.nextTicketNumberForActiveTerminal();
               final summary = _cart.map((l) {
@@ -2218,6 +2232,34 @@ class _MarketPosViewState extends State<MarketPosView> {
               _toast(
                 '✅ $ticketNo (${r.order!.netTotal.toStringAsFixed(0)} MRU) imputé sur salaire ${selEmp.name}${empVipPct > 0 ? ' (-${empVipPct.toStringAsFixed(0)}%)' : ''}.',
               );
+            } else {
+              if (selSupplier == null) return;
+              final ticketNo = _mkt.nextTicketNumberForActiveTerminal();
+              final summary = _cart.map((l) {
+                final b = l.displayBreakdown(forTicket: true);
+                return '${b.qtyLabel} ${b.designation}';
+              }).take(3).join(' + ');
+              store.prepareSyntheticActiveOrder(
+                ticketNumber: ticketNo,
+                itemLabel: summary,
+                amountMru: _netTotal,
+              );
+              final r = store.checkoutOrderOnSupplierAccount(
+                supplierId: selSupplier.id,
+              );
+              if (r.error != null || r.order == null) {
+                setDlg(() => err = r.error ?? 'Erreur transfert fournisseur.');
+                return;
+              }
+              finalizeMarketStockAndClear(
+                ticketNo,
+                'Fournisseur ${selSupplier.name} (401)',
+                r.order!.netTotal,
+              );
+              Navigator.of(ctx).pop();
+              _toast(
+                '✅ $ticketNo (${r.order!.netTotal.toStringAsFixed(0)} MRU) déduit du compte Fournisseur ${selSupplier.name} (401).',
+              );
             }
           }
 
@@ -2237,13 +2279,19 @@ class _MarketPosViewState extends State<MarketPosView> {
                       lk == LogicalKeyboardKey.arrowLeft ||
                       pk == PhysicalKeyboardKey.arrowLeft) &&
                   (searchCtrl.text.isEmpty || alt)) {
+                final delta = (lk == LogicalKeyboardKey.arrowRight ||
+                        pk == PhysicalKeyboardKey.arrowRight)
+                    ? 1
+                    : -1;
                 setDlg(() {
-                  modeTab = modeTab == 0 ? 1 : 0;
+                  modeTab = (modeTab + delta + 3) % 3;
                   err = null;
                   if (modeTab == 0 && clients.isNotEmpty) {
                     selectedClientId ??= clients.first.id;
                   } else if (modeTab == 1 && emps.isNotEmpty) {
                     selectedEmpId ??= emps.first.id;
+                  } else if (modeTab == 2 && suppliers.isNotEmpty) {
+                    selectedSupplierId ??= suppliers.first.id;
                   }
                 });
                 return KeyEventResult.handled;
@@ -2265,6 +2313,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                     selectedEmpId = emps[next].id;
                     err = null;
                   });
+                } else if (modeTab == 2 && suppliers.isNotEmpty) {
+                  final idx =
+                      suppliers.indexWhere((s) => s.id == selectedSupplierId);
+                  final next = (idx < 0 ? 0 : (idx + 1) % suppliers.length);
+                  setDlg(() {
+                    selectedSupplierId = suppliers[next].id;
+                    err = null;
+                  });
                 }
                 return KeyEventResult.handled;
               }
@@ -2283,6 +2339,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                   final prev = idx <= 0 ? emps.length - 1 : idx - 1;
                   setDlg(() {
                     selectedEmpId = emps[prev].id;
+                    err = null;
+                  });
+                } else if (modeTab == 2 && suppliers.isNotEmpty) {
+                  final idx =
+                      suppliers.indexWhere((s) => s.id == selectedSupplierId);
+                  final prev = idx <= 0 ? suppliers.length - 1 : idx - 1;
+                  setDlg(() {
+                    selectedSupplierId = suppliers[prev].id;
                     err = null;
                   });
                 }
@@ -2318,7 +2382,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Transfert Compte Client (411) & Employé (421 ↔ 411)',
+                                'Transfert Compte Client (411) · Employé (421) · Fournisseur (401)',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w900,
                                   fontSize: 15.5,
@@ -2340,7 +2404,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    // Switch Tabs: Client (411) vs Employé (421)
+                    // Switch Tabs: Client (411) vs Employé (421) vs Fournisseur (401)
                     Row(
                       children: [
                         Expanded(
@@ -2349,9 +2413,9 @@ class _MarketPosViewState extends State<MarketPosView> {
                             selected: modeTab == 0,
                             label: Center(
                               child: Text(
-                                '👤 Compte Client (${store.karniCustomers.length})',
+                                '👤 Client 411 (${store.karniCustomers.length})',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w800),
+                                    fontWeight: FontWeight.w800, fontSize: 12),
                               ),
                             ),
                             onSelected: (_) => setDlg(() {
@@ -2360,20 +2424,38 @@ class _MarketPosViewState extends State<MarketPosView> {
                             }),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: ChoiceChip(
                             showCheckmark: false,
                             selected: modeTab == 1,
                             label: Center(
                               child: Text(
-                                '👷 Compte Employé (${store.payrollEmployees.length})',
+                                '👷 Employé 421 (${store.payrollEmployees.length})',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w800),
+                                    fontWeight: FontWeight.w800, fontSize: 12),
                               ),
                             ),
                             onSelected: (_) => setDlg(() {
                               modeTab = 1;
+                              err = null;
+                            }),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            selected: modeTab == 2,
+                            label: Center(
+                              child: Text(
+                                '🏭 Fourn. 401 (${store.restoSuppliers.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800, fontSize: 12),
+                              ),
+                            ),
+                            onSelected: (_) => setDlg(() {
+                              modeTab = 2;
                               err = null;
                             }),
                           ),
@@ -2395,13 +2477,23 @@ class _MarketPosViewState extends State<MarketPosView> {
                           if (filtered.isNotEmpty) {
                             selectedClientId = filtered.first.id;
                           }
-                        } else {
+                        } else if (modeTab == 1) {
                           final filtered = store.payrollEmployees.where((e) =>
                               nq.isEmpty ||
                               e.name.toLowerCase().contains(nq) ||
                               e.roleLabel.toLowerCase().contains(nq));
                           if (filtered.isNotEmpty) {
                             selectedEmpId = filtered.first.id;
+                          }
+                        } else {
+                          final filtered = store.restoSuppliers.where((s) =>
+                              nq.isEmpty ||
+                              s.name.toLowerCase().contains(nq) ||
+                              s.phone.toLowerCase().contains(nq) ||
+                              s.category.toLowerCase().contains(nq) ||
+                              store.supplierAccountRef(s).toLowerCase().contains(nq));
+                          if (filtered.isNotEmpty) {
+                            selectedSupplierId = filtered.first.id;
                           }
                         }
                       }),
@@ -2489,15 +2581,16 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     );
                                   },
                                 ))
-                          : (emps.isEmpty
-                              ? Center(
-                                  child: Text(
-                                    'Aucun employé configuré dans Back-Office ERP → Finance (Paie).',
-                                    style: TextStyle(
-                                        color: p.textMuted, fontSize: 12),
-                                  ),
-                                )
-                              : Column(
+                          : (modeTab == 1
+                              ? (emps.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'Aucun employé configuré dans Back-Office ERP → Finance (Paie).',
+                                        style: TextStyle(
+                                            color: p.textMuted, fontSize: 12),
+                                      ),
+                                    )
+                                  : Column(
                                   children: [
                                     Expanded(
                                       child: ListView.separated(
@@ -2630,7 +2723,64 @@ class _MarketPosViewState extends State<MarketPosView> {
                                       ],
                                     ),
                                   ],
-                                )),
+                                ))
+                              : (suppliers.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'Aucun fournisseur (401). Créez-en dans Back-Office ERP → Fournisseurs & Achats.',
+                                        style: TextStyle(
+                                            color: p.textMuted, fontSize: 12),
+                                      ),
+                                    )
+                                  : ListView.separated(
+                                      itemCount: suppliers.length,
+                                      separatorBuilder: (_, __) =>
+                                          Divider(height: 1, color: p.border),
+                                      itemBuilder: (_, i) {
+                                        final s = suppliers[i];
+                                        final isSel =
+                                            selectedSupplierId == s.id;
+                                        final due = store
+                                            .effectiveSupplierBalanceDueMru(s);
+                                        final dueTxt = due > 0.01
+                                            ? 'Dû : ${due.toStringAsFixed(0)} MRU'
+                                            : (due < -0.01
+                                                ? 'Avance : ${(-due).toStringAsFixed(0)} MRU'
+                                                : 'Soldé (0 MRU)');
+                                        return ListTile(
+                                          dense: true,
+                                          selected: isSel,
+                                          selectedTileColor:
+                                              const Color(0xFF0D9488)
+                                                  .withValues(alpha: 0.14),
+                                          onTap: () => setDlg(() {
+                                            selectedSupplierId = s.id;
+                                            err = null;
+                                          }),
+                                          leading: Icon(
+                                            isSel
+                                                ? Icons
+                                                    .radio_button_checked_rounded
+                                                : Icons
+                                                    .radio_button_off_rounded,
+                                            color: isSel
+                                                ? const Color(0xFF0D9488)
+                                                : p.textMuted,
+                                          ),
+                                          title: Text(
+                                            '${store.supplierAccountRef(s)} · ${s.name}',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800),
+                                          ),
+                                          subtitle: Text(
+                                            '${s.category}${s.phone.isNotEmpty ? ' · ${s.phone}' : ''} · $dueTxt',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: p.textMuted),
+                                          ),
+                                        );
+                                      },
+                                    ))),
                     ),
                     if (err != null) ...[
                       const SizedBox(height: 6),
@@ -2709,7 +2859,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                   : 'Imputer sur Compte (${clientNetPreview.toStringAsFixed(0)} MRU)',
                             ),
                           )
-                        else
+                        else if (modeTab == 1)
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFF7C3AED),
@@ -2757,6 +2907,51 @@ class _MarketPosViewState extends State<MarketPosView> {
                               empVipPct > 0
                                   ? 'Imputer Salaire (${empNetPreview.toStringAsFixed(0)} MRU · -${empVipPct.toStringAsFixed(0)}%)'
                                   : 'Imputer Salaire (${empNetPreview.toStringAsFixed(0)} MRU)',
+                            ),
+                          )
+                        else
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF0D9488),
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: selSupplier == null
+                                ? null
+                                : () {
+                                    final ticketNo =
+                                        _mkt.nextTicketNumberForActiveTerminal();
+                                    final summary = _cart.map((l) {
+                                      final b =
+                                          l.displayBreakdown(forTicket: true);
+                                      return '${b.qtyLabel} ${b.designation}';
+                                    }).take(3).join(' + ');
+                                    store.prepareSyntheticActiveOrder(
+                                      ticketNumber: ticketNo,
+                                      itemLabel: summary,
+                                      amountMru: _netTotal,
+                                    );
+                                    final r =
+                                        store.checkoutOrderOnSupplierAccount(
+                                      supplierId: selSupplier.id,
+                                    );
+                                    if (r.error != null || r.order == null) {
+                                      setDlg(() => err = r.error ??
+                                          'Erreur transfert fournisseur.');
+                                      return;
+                                    }
+                                    finalizeMarketStockAndClear(
+                                      ticketNo,
+                                      'Fournisseur ${selSupplier.name} (401)',
+                                      r.order!.netTotal,
+                                    );
+                                    Navigator.of(ctx).pop();
+                                    _toast(
+                                      '✅ $ticketNo (${r.order!.netTotal.toStringAsFixed(0)} MRU) déduit du compte Fournisseur ${selSupplier.name} (401).',
+                                    );
+                                  },
+                            icon: const Icon(Icons.check_rounded, size: 18),
+                            label: Text(
+                              'Déduire Fourn. 401 (${_netTotal.toStringAsFixed(0)} MRU)',
                             ),
                           ),
                       ],
