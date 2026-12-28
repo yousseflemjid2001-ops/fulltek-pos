@@ -4685,6 +4685,7 @@ function createApp(options = {}) {
                   mPayload.saleRecords = [];
                   mPayload.kioskTickets = [];
                   mPayload.parkedTickets = [];
+                  mPayload.draftOrders = [];
                   mPayload.voidLogs = [];
                 }
                 if (zeroStock) {

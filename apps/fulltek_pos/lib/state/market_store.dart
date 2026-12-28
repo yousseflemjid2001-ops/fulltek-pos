@@ -4122,6 +4122,7 @@ class MarketStore extends ChangeNotifier {
       saleRecords.clear();
       kioskTickets.clear();
       parkedTickets.clear();
+      draftOrders.clear();
       voidLogs.clear();
       _kioskSeq = 1001;
       _parkedSeq = 1;
