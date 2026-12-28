@@ -1910,7 +1910,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
               ],
             ),
             content: SizedBox(
-              width: 860,
+              width: (MediaQuery.of(ctx).size.width * 0.92).clamp(860.0, 1140.0),
               height: 540,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1965,83 +1965,123 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: SingleChildScrollView(
-                              child: DataTable(
-                                headingRowHeight: 36,
-                                dataRowMinHeight: 38,
-                                dataRowMaxHeight: 46,
-                                columnSpacing: 14,
-                                columns: const [
-                                  DataColumn(label: Text('Date')),
-                                  DataColumn(label: Text('Pièce / Réf')),
-                                  DataColumn(label: Text('Libellé')),
-                                  DataColumn(
-                                      label: Text('Achats (+)'), numeric: true),
-                                  DataColumn(
-                                      label: Text('Paiements / Retours (-)'),
-                                      numeric: true),
-                                  DataColumn(
-                                      label: Text('Solde'), numeric: true),
-                                  DataColumn(label: Text('Reçu')),
-                                ],
-                                rows: List.generate(entries.length, (idx) {
-                                  final e = entries[idx];
-                                  final runBal = runningBalances[idx];
-                                  return DataRow(cells: [
-                                    DataCell(Text(_fmtDate(e.date),
-                                        style: const TextStyle(fontSize: 11))),
-                                    DataCell(Text(e.docRef,
+                              scrollDirection: Axis.vertical,
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: DataTable(
+                                  headingRowHeight: 38,
+                                  dataRowMinHeight: 40,
+                                  dataRowMaxHeight: 48,
+                                  horizontalMargin: 16,
+                                  columnSpacing: 20,
+                                  columns: const [
+                                    DataColumn(label: Text('Date')),
+                                    DataColumn(label: Text('Pièce / Réf')),
+                                    DataColumn(label: Text('Libellé')),
+                                    DataColumn(
+                                        label: Text('Achats (+)'),
+                                        numeric: true),
+                                    DataColumn(
+                                        label: Text('Paiements / Retours (-)'),
+                                        numeric: true),
+                                    DataColumn(
+                                        label: Text('Solde'), numeric: true),
+                                    DataColumn(label: Text('Reçu')),
+                                  ],
+                                  rows: List.generate(entries.length, (idx) {
+                                    final e = entries[idx];
+                                    final runBal = runningBalances[idx];
+                                    return DataRow(cells: [
+                                      DataCell(Text(
+                                        _fmtDate(e.date),
+                                        softWrap: false,
+                                        maxLines: 1,
+                                        style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ]),
+                                      )),
+                                      DataCell(Text(
+                                        e.docRef,
+                                        softWrap: false,
+                                        maxLines: 1,
                                         style: const TextStyle(
                                             fontFamily: 'monospace',
                                             fontSize: 11.5,
-                                            fontWeight: FontWeight.w700))),
-                                    DataCell(SizedBox(
-                                      width: 220,
-                                      child: Text(e.label,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 11.5)),
-                                    )),
-                                    DataCell(Text(
-                                      e.credit > 0 ? _fmtMoney(e.credit) : '-',
-                                      style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: e.credit > 0
-                                              ? FontWeight.w700
-                                              : FontWeight.normal),
-                                    )),
-                                    DataCell(Text(
-                                      e.debit > 0 ? _fmtMoney(e.debit) : '-',
-                                      style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: Colors.green,
-                                          fontWeight: e.debit > 0
-                                              ? FontWeight.w800
-                                              : FontWeight.normal),
-                                    )),
-                                    DataCell(Text(
-                                      _fmtMoney(runBal),
-                                      style: const TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w800),
-                                    )),
-                                    DataCell(e.settlement != null
-                                        ? IconButton(
-                                            tooltip:
-                                                'Imprimer Bon de Décaissement A4',
-                                            icon: const Icon(
-                                                Icons.print_rounded,
-                                                size: 16),
-                                            onPressed: () =>
-                                                _printSettlementReceiptA4OrA5(
-                                              store,
-                                              e.settlement!,
-                                              newBalanceMru: runBal,
-                                            ),
-                                          )
+                                            fontWeight: FontWeight.w700),
+                                      )),
+                                      DataCell(ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                            minWidth: 220, maxWidth: 340),
+                                        child: Text(e.label,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontSize: 11.5)),
+                                      )),
+                                      DataCell(Text(
+                                        e.credit > 0
+                                            ? _fmtMoney(e.credit)
+                                            : '-',
+                                        softWrap: false,
+                                        maxLines: 1,
+                                        textAlign: TextAlign.right,
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                            fontWeight: e.credit > 0
+                                                ? FontWeight.w700
+                                                : FontWeight.normal),
+                                      )),
+                                      DataCell(Text(
+                                        e.debit > 0 ? _fmtMoney(e.debit) : '-',
+                                        softWrap: false,
+                                        maxLines: 1,
+                                        textAlign: TextAlign.right,
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                            color: Colors.green,
+                                            fontWeight: e.debit > 0
+                                                ? FontWeight.w800
+                                                : FontWeight.normal),
+                                      )),
+                                      DataCell(Text(
+                                        _fmtMoney(runBal),
+                                        softWrap: false,
+                                        maxLines: 1,
+                                        textAlign: TextAlign.right,
+                                        style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                            fontWeight: FontWeight.w800),
+                                      )),
+                                      DataCell(e.settlement != null
+                                          ? IconButton(
+                                              tooltip:
+                                                  'Imprimer Bon de Décaissement A4',
+                                              icon: const Icon(
+                                                  Icons.print_rounded,
+                                                  size: 16),
+                                              onPressed: () =>
+                                                  _printSettlementReceiptA4OrA5(
+                                                store,
+                                                e.settlement!,
+                                                newBalanceMru: runBal,
+                                              ),
+                                            )
                                         : const Text('-',
                                             style: TextStyle(fontSize: 11))),
                                   ]);
                                 }),
+                                ),
                               ),
                             ),
                           ),
