@@ -7,7 +7,7 @@
 //   never hang on dead WAN TCP sockets when LAN switch/router has no Internet
 // - Uses Cache-First (Stale-While-Revalidate) for heavy WASM/fonts/shaders for instant boot
 
-const CACHE_NAME = 'fulltek-pos-offline-v202';
+const CACHE_NAME = 'fulltek-pos-offline-v203';
 
 const PRECACHE_URLS = [
   '/',
@@ -225,26 +225,21 @@ self.addEventListener('fetch', (event) => {
         }
       }
 
-      // 2. Heavy immutable assets (CanvasKit WASM, Fonts, Shaders, Icons):
-      //    Serve IMMEDIATELY from cache (0 ms) and refresh silently in background!
-      if (cachedResp && isImmutableStaticAsset(urlObj)) {
-        if (!isCircuitOffline()) {
-          fetchWithAbort(req, 3000)
-            .then((netResp) => {
-              if (netResp && (netResp.ok || netResp.type === 'opaque')) {
-                clearOfflineCircuit();
-                cache.put(req, netResp.clone()).catch(() => {});
-              }
-            })
-            .catch(() => {});
-        }
+      // 2. Heavy version-locked assets (CanvasKit WASM, Fonts, Shaders, Icons, main.dart.js):
+      //    Once cached inside this version's CACHE_NAME, serve IMMEDIATELY (0 ms) so:
+      //    - Rebooting the PC NEVER reverts to an older version (old caches are deleted on activate)
+      //    - main.dart.js and tree-shaken MaterialIcons-Regular.otf ALWAYS come from the exact same build (no [ ] icons)
+      //    - Offline LAN startup is instant (< 0.5s)
+      const isMainBundle = urlObj.pathname === '/main.dart.js';
+      if (cachedResp && (isImmutableStaticAsset(urlObj) || isMainBundle)) {
         return cachedResp;
       }
 
-      // 3. App Shell Entrypoints (index.html, flutter_bootstrap.js, main.dart.js):
-      //    Fast 1.2s Network-First when cached exists (so online updates apply immediately,
-      //    and offline LAN without Internet falls back to cache in 1.2s total and trips circuit!).
-      const timeoutMs = cachedResp ? 1200 : (isExternalFontOrCdn ? 1500 : 6000);
+      // 3. Tiny App Shell Entrypoints (index.html, flutter_bootstrap.js) & uncached assets:
+      //    Fast 2.5s Network-First when cached exists; 15s for heavy uncached main.dart.js.
+      const timeoutMs = isMainBundle
+        ? 15000
+        : (cachedResp ? 2500 : (isExternalFontOrCdn ? 2000 : 8000));
       try {
         const netResp = await fetchWithAbort(req, timeoutMs);
         if (netResp && (netResp.ok || netResp.type === 'opaque')) {

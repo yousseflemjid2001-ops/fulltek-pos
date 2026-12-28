@@ -201,7 +201,9 @@
           }
         });
       }).catch(function () {});
-      navigator.serviceWorker.register('/ft-offline-sw.js').catch(function () {});
+      navigator.serviceWorker.register('/ft-offline-sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        try { reg.update(); } catch (_) {}
+      }).catch(function () {});
     }
     window.addEventListener('error', function (ev) {
       var sub = document.querySelector('.ft-sub');
