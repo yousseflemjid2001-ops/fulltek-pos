@@ -412,15 +412,50 @@ class _MarketFinancialDashboardViewState
             ),
           );
 
-          if (matchedOrd != null && matchedOrd.payments.isNotEmpty) {
+        String resolveCreditClientName(
+          PosOrder? ord,
+          PaymentEntry pay, [
+          String fallbackPayMethod = '',
+        ]) {
+          final kid = (pay.karniCustomerId ?? '').trim();
+          if (kid.isNotEmpty) {
+            final kc =
+                store.karniCustomers.where((c) => c.id == kid).firstOrNull;
+            if (kc != null && kc.name.trim().isNotEmpty) {
+              return kc.name.trim();
+            }
+          }
+          final cn = (ord?.customerName ?? '').trim();
+          if (cn.isNotEmpty && cn.toLowerCase() != 'client compte 411') {
+            return cn;
+          }
+          final fb = fallbackPayMethod.trim();
+          if (fb.isNotEmpty) {
+            final cleaned = fb
+                .replaceFirst(
+                    RegExp(r'^(Compte|Client)\s+', caseSensitive: false), '')
+                .trim();
+            if (cleaned.isNotEmpty &&
+                cleaned.toLowerCase() != 'karni' &&
+                cleaned.toLowerCase() != 'crédit' &&
+                cleaned.toLowerCase() != 'credit') {
+              return cleaned;
+            }
+          }
+          return 'Client Compte 411';
+        }
+
+        if (matchedOrd != null && matchedOrd.payments.isNotEmpty) {
             for (final pay in matchedOrd.payments) {
               final ch = _channelKeyFromPaymentMethod(pay.method);
               _addToRow(row, ch, pay.amountMru);
               if (ch == 'credit' && pay.amountMru > 0) {
                 clientCredits.add(_ClientCreditRow(
-                  clientName: (matchedOrd.customerName ?? '').trim().isNotEmpty
-                      ? matchedOrd.customerName!.trim()
-                      : 'Client Compte 411',
+                  clientName: resolveCreditClientName(
+                    matchedOrd,
+                    pay,
+                    '${first.paymentMethod}',
+                  ),
                   docRef: matchedOrd.ticketNumber,
                   source: isBoCode ? 'Back-Office' : 'Caisse $normCode',
                   amountMru: pay.amountMru,
@@ -479,9 +514,19 @@ class _MarketFinancialDashboardViewState
               final ch = _channelKeyFromPaymentMethod(pay.method);
               _addToRow(row, ch, pay.amountMru);
               if (ch == 'credit' && pay.amountMru > 0) {
+                String resolvedName = (o.customerName ?? '').trim();
+                final kid = (pay.karniCustomerId ?? '').trim();
+                if (kid.isNotEmpty) {
+                  final kc = store.karniCustomers
+                      .where((c) => c.id == kid)
+                      .firstOrNull;
+                  if (kc != null && kc.name.trim().isNotEmpty) {
+                    resolvedName = kc.name.trim();
+                  }
+                }
                 clientCredits.add(_ClientCreditRow(
-                  clientName: (o.customerName ?? '').trim().isNotEmpty
-                      ? o.customerName!.trim()
+                  clientName: resolvedName.isNotEmpty
+                      ? resolvedName
                       : 'Client Compte 411',
                   docRef: o.ticketNumber,
                   source: isBoCode ? 'Back-Office' : 'Caisse $code',
@@ -815,16 +860,28 @@ class _MarketFinancialDashboardViewState
             }
           }
         }
-        // Also include Market Goods Receipts (réceptions stock) if not already in restoPurchases
+        // Also include Market Goods Receipts (réceptions stock) ONLY if not already in restoPurchases
+        // (avoids double-counting BR-1001 (ACH-1001) alongside ACH-1001 in both 3A and 3B!)
         final seenPurDocs =
-            supplierSupplies.map((s) => s.docRef.toUpperCase()).toSet();
+            supplierSupplies.map((s) => s.docRef.trim().toUpperCase()).toSet();
         for (final br in store.market.receipts) {
-          if (_inPeriod(br.receivedAt) &&
-              !seenPurDocs.contains(br.id.toUpperCase())) {
-            final tot = br.lines.fold<double>(
-              0,
-              (s, l) => s + (l.qtyUom * l.unitCostUomHtMru),
-            );
+          if (!_inPeriod(br.receivedAt)) continue;
+          final brIdUp = br.id.trim().toUpperCase();
+          final brInvUp = br.invoiceRef.trim().toUpperCase();
+          if (seenPurDocs.contains(brIdUp) ||
+              (brInvUp.isNotEmpty && seenPurDocs.contains(brInvUp))) {
+            continue;
+          }
+          final tot = br.lines.fold<double>(
+            0,
+            (s, l) => s + (l.qtyUom * l.unitCostUomHtMru),
+          );
+          final brSupLow = br.supplierName.trim().toLowerCase();
+          final dupBySupAndTotal = supplierSupplies.any((s) =>
+              s.supplierName.trim().toLowerCase() == brSupLow &&
+              (s.totalTtcMru - tot).abs() < 1.0);
+          if (dupBySupAndTotal) continue;
+          if (true) {
             final isPaidNow = br.paymentMode.toUpperCase() != 'CREDIT_401';
             final paidNow = isPaidNow ? tot : 0.0;
             supBoughtTotal += tot;
