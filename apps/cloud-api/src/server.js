@@ -2547,6 +2547,18 @@ function createApp(options = {}) {
             mergedPayload.receipts = unionById(prevPayload.receipts, payload.receipts, 300, 'receivedAt');
             mergedPayload.inventorySessions = unionById(prevPayload.inventorySessions, payload.inventorySessions, 250, 'countedAt');
             mergedPayload.voidLogs = unionById(prevPayload.voidLogs, payload.voidLogs, 400, 'createdAt');
+            // Anti-resurrection: a ticket present in voidLogs (SALE_REFUND) must NEVER reappear in saleRecords
+            const refundedTickets = new Set(
+              (Array.isArray(mergedPayload.voidLogs) ? mergedPayload.voidLogs : [])
+                .filter((v) => v && String(v.type || '').toUpperCase() === 'SALE_REFUND')
+                .map((v) => String(v.refDoc || '').trim().toUpperCase())
+                .filter(Boolean),
+            );
+            if (refundedTickets.size > 0 && Array.isArray(mergedPayload.saleRecords)) {
+              mergedPayload.saleRecords = mergedPayload.saleRecords.filter(
+                (sr) => !refundedTickets.has(String((sr && sr.ticketNumber) || '').trim().toUpperCase()),
+              );
+            }
 
             // Safe Multi-PC Catalog Merge (Taxonomy, Brands, Promotions, Articles):
             // A cashier PC that only made POS sales (older catalogUpdatedAtMs) can NEVER revert

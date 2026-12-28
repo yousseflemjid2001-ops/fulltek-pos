@@ -907,6 +907,14 @@ class MarketStore extends ChangeNotifier {
           changed = true;
         }
       }
+      // Anti-résurrection : tout ticket déjà annulé (SALE_REFUND dans voidLogs) ne doit JAMAIS réapparaître dans saleRecords
+      final refundedSet = _refundedTicketNumbers;
+      if (refundedSet.isNotEmpty) {
+        final beforeSr = saleRecords.length;
+        saleRecords.removeWhere(
+            (r) => refundedSet.contains(r.ticketNumber.trim().toUpperCase()));
+        if (saleRecords.length != beforeSr) changed = true;
+      }
       // Fusion sécurisée du catalogue (Familles, Marques, Promos) basée sur catalogUpdatedAtMs
       final cloudCatTs = (cloudMap['catalogUpdatedAtMs'] as num?)?.toInt() ?? 0;
       final cloudDelTax = ((cloudMap['deletedTaxonomyIds'] as List?) ?? const [])
@@ -1386,6 +1394,13 @@ class MarketStore extends ChangeNotifier {
         if (vIds.add(v.id)) voidLogs.add(v);
       }
       voidLogs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+      // Anti-résurrection : tout ticket annulé (SALE_REFUND) est purgé de saleRecords
+      final refundedSet = _refundedTicketNumbers;
+      if (refundedSet.isNotEmpty) {
+        saleRecords.removeWhere(
+            (r) => refundedSet.contains(r.ticketNumber.trim().toUpperCase()));
+      }
 
       final snap = exportSnapshot();
       if (snapshot['updatedAtMs'] is num) {
@@ -3953,9 +3968,16 @@ class MarketStore extends ChangeNotifier {
     return log;
   }
 
+  Set<String> get _refundedTicketNumbers => voidLogs
+      .where((v) => v.type.toUpperCase() == 'SALE_REFUND')
+      .map((v) => v.refDoc.trim().toUpperCase())
+      .where((s) => s.isNotEmpty)
+      .toSet();
+
   /// Returns recent sold tickets grouped by ticketNumber (for Refund / Cancellation).
   List<({String ticketNumber, DateTime soldAt, String paymentMethod, int lineCount, double totalMru})>
       get recentSoldTickets {
+    final refunded = _refundedTicketNumbers;
     final map = <String,
         ({
           String ticketNumber,
@@ -3965,6 +3987,7 @@ class MarketStore extends ChangeNotifier {
           double totalMru,
         })>{};
     for (final r in saleRecords) {
+      if (refunded.contains(r.ticketNumber.trim().toUpperCase())) continue;
       final cur = map[r.ticketNumber];
       if (cur == null) {
         map[r.ticketNumber] = (
@@ -3997,8 +4020,17 @@ class MarketStore extends ChangeNotifier {
     required String reason,
     String staffName = 'Gérant',
   }) {
-    final ticketLines =
-        saleRecords.where((r) => r.ticketNumber == ticketNumber).toList();
+    final normTk = ticketNumber.trim().toUpperCase();
+    // Verrou anti-double-annulation : impossible d'annuler/restocker 2 fois le même ticket
+    if (_refundedTicketNumbers.contains(normTk)) {
+      saleRecords.removeWhere((r) => r.ticketNumber.trim().toUpperCase() == normTk);
+      _save(immediateCloud: true);
+      notifyListeners();
+      return null;
+    }
+    final ticketLines = saleRecords
+        .where((r) => r.ticketNumber.trim().toUpperCase() == normTk)
+        .toList();
     if (ticketLines.isEmpty) return null;
 
     final now = DateTime.now();
@@ -4031,7 +4063,14 @@ class MarketStore extends ChangeNotifier {
       }
     }
 
-    saleRecords.removeWhere((r) => r.ticketNumber == ticketNumber);
+    saleRecords.removeWhere((r) => r.ticketNumber.trim().toUpperCase() == normTk);
+    DepotPosLinkService.reconcileWithCatalog(
+      _tenantKey,
+      isMarket: true,
+      catalogStockByItemId: {
+        for (final a in articles) a.id: a.currentStockBaseUnit,
+      },
+    );
     voidLogs.insert(
       0,
       MarketVoidLog(
@@ -4046,7 +4085,7 @@ class MarketStore extends ChangeNotifier {
         createdAt: now,
       ),
     );
-    _save();
+    _save(immediateCloud: true);
     notifyListeners();
     return (refundedMru: totalRefunded, restoredLines: ticketLines.length);
   }
