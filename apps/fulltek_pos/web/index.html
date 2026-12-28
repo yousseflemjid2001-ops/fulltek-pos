@@ -201,6 +201,19 @@
           }
         });
       }).catch(function () {});
+      var ftBootTs = Date.now();
+      var ftSwHadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        // Auto-reload UNIQUEMENT au démarrage (dans les 20 premières secondes) pour ne jamais
+        // interrompre une vente en cours, et 1 seule fois par session (anti-boucle).
+        if (!ftSwHadController) return;
+        if (Date.now() - ftBootTs > 20000) return;
+        try {
+          if (sessionStorage.getItem('ft_sw_auto_reloaded') === '1') return;
+          sessionStorage.setItem('ft_sw_auto_reloaded', '1');
+        } catch (_) {}
+        window.location.reload();
+      });
       navigator.serviceWorker.register('/ft-offline-sw.js', { updateViaCache: 'none' }).then(function (reg) {
         try { reg.update(); } catch (_) {}
       }).catch(function () {});
