@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v203';
+const String kFullTekWebVersion = 'v204';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -3373,6 +3373,7 @@ class PosStore extends ChangeNotifier {
             existingNums.add(ord.ticketNumber);
           }
         }
+        _dedupeAndPruneRefundedOrders();
         _completedOrders.sort((a, b) =>
             (b.paidAt ?? b.createdAt).compareTo(a.paidAt ?? a.createdAt));
       }
@@ -18606,6 +18607,10 @@ TOTAL TEST :                     250 MRU
               );
               if (mktChanged) {
                 _marketCloudDirty = true;
+                changed = true;
+              }
+              if (_dedupeAndPruneRefundedOrders()) {
+                _saveOfflineCatalogCacheFromState();
                 changed = true;
               }
             }
