@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v208';
+const String kFullTekWebVersion = 'v209';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -11762,6 +11762,32 @@ class PosStore extends ChangeNotifier {
         updated = true;
       } else {
         final cur = payrollEmployees[idx];
+        // Union-merge parallelLoans by id so an older Cloud/LAN snapshot can NEVER wipe out
+        // a newly created Échelonnement (installment) or parallel loan!
+        final mergedParallelById = <String, Map<String, dynamic>>{};
+        for (final pl in cur.parallelLoans) {
+          final pid = '${pl['id'] ?? ''}'.trim();
+          if (pid.isEmpty) continue;
+          mergedParallelById[pid] = Map<String, dynamic>.from(pl);
+        }
+        for (final pl in emp.parallelLoans) {
+          final pid = '${pl['id'] ?? ''}'.trim();
+          if (pid.isEmpty) continue;
+          final existing = mergedParallelById[pid];
+          if (existing == null) {
+            mergedParallelById[pid] = Map<String, dynamic>.from(pl);
+          } else {
+            final curRem = ((existing['remainingMru'] ?? 0) as num).toDouble();
+            final inRem = ((pl['remainingMru'] ?? 0) as num).toDouble();
+            if (inRem < curRem) {
+              mergedParallelById[pid] = Map<String, dynamic>.from(pl);
+            }
+          }
+        }
+        final mergedParallel = mergedParallelById.values.toList();
+        final parallelChanged =
+            mergedParallel.length != cur.parallelLoans.length ||
+                mergedParallel.length != emp.parallelLoans.length;
         final changed = cur.name != emp.name ||
             cur.baseSalaryMru != emp.baseSalaryMru ||
             cur.monthlyBonusMru != emp.monthlyBonusMru ||
@@ -11769,10 +11795,10 @@ class PosStore extends ChangeNotifier {
             cur.currentMonthAdvancesMru != emp.currentMonthAdvancesMru ||
             cur.activeLoanBalanceMru != emp.activeLoanBalanceMru ||
             cur.monthlyLoanInstallmentMru != emp.monthlyLoanInstallmentMru ||
-            cur.parallelLoans.length != emp.parallelLoans.length ||
+            parallelChanged ||
             cur.lastPaidMonth != emp.lastPaidMonth;
         if (changed) {
-          payrollEmployees[idx] = emp;
+          payrollEmployees[idx] = emp.copyWith(parallelLoans: mergedParallel);
           updated = true;
         }
       }
@@ -12793,6 +12819,7 @@ class PosStore extends ChangeNotifier {
       comment:
           '[${tx.employeeRef}] ${cur.name} · +${amountMru.toStringAsFixed(0)} MRU ($acc) · Nouvel encours prêts: ${payrollEmployees[idx].totalOutstandingLoansMru.toStringAsFixed(0)} MRU',
     );
+    unawaited(pushLanRelayState());
     notifyListeners();
     return tx;
   }
