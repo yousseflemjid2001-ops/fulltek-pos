@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v201';
+const String kFullTekWebVersion = 'v202';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -17842,15 +17842,69 @@ TOTAL TEST :                     250 MRU
     return null;
   }
 
+  /// Supprime les doublons de tickets dans _completedOrders (même ticketNumber reçu via Cloud + LAN)
+  /// et retire tout ticket Market déjà annulé (SALE_REFUND dans market.voidLogs).
+  bool _dedupeAndPruneRefundedOrders() {
+    final refunded = market.voidLogs
+        .where((v) => v.type.toUpperCase() == 'SALE_REFUND')
+        .map((v) => v.refDoc.trim().toUpperCase())
+        .where((s) => s.isNotEmpty)
+        .toSet();
+    final before = _completedOrders.length;
+    final seenIds = <String>{};
+    final seenTickets = <String>{};
+    final cleaned = <PosOrder>[];
+    for (final ord in _completedOrders) {
+      final tk = ord.ticketNumber.trim().toUpperCase();
+      if (tk.isNotEmpty && refunded.contains(tk)) continue;
+      if (!seenIds.add(ord.id)) continue;
+      if (tk.isNotEmpty && !seenTickets.add(tk)) continue;
+      cleaned.add(ord);
+    }
+    if (cleaned.length != before) {
+      _completedOrders
+        ..clear()
+        ..addAll(cleaned);
+      return true;
+    }
+    return false;
+  }
+
+  /// Synchronise l'annulation d'un ticket Market (Annul. [F9]) avec _completedOrders
+  /// pour qu'il disparaisse immédiatement d'Aperçu Ventes, Clôture Z et CA Caisse.
+  void markMarketTicketRefundedInOrders(String ticketNumber) {
+    final norm = ticketNumber.trim().toUpperCase();
+    if (norm.isEmpty) return;
+    final before = _completedOrders.length;
+    _completedOrders
+        .removeWhere((o) => o.ticketNumber.trim().toUpperCase() == norm);
+    final pruned = _dedupeAndPruneRefundedOrders();
+    if (_completedOrders.length != before || pruned) {
+      _saveOfflineCatalogCacheFromState();
+      unawaited(pushLanRelayState());
+      notifyListeners();
+    }
+  }
+
   void _mergeCloudOrdersAndRemakes(Map<String, dynamic> data) {
     final rawOrders = data['orders'];
     if (rawOrders is List && rawOrders.isNotEmpty) {
+      final refunded = market.voidLogs
+          .where((v) => v.type.toUpperCase() == 'SALE_REFUND')
+          .map((v) => v.refDoc.trim().toUpperCase())
+          .where((s) => s.isNotEmpty)
+          .toSet();
       for (final raw in rawOrders.whereType<Map>()) {
         final m = raw.cast<String, dynamic>();
         final ord = _parseOrderFromPayload(m);
         if (ord.items.isEmpty) continue;
+        final normTk = ord.ticketNumber.trim().toUpperCase();
+        if (normTk.isNotEmpty && refunded.contains(normTk)) continue;
         final existingIdx = _completedOrders.indexWhere(
-          (o) => o.ticketNumber == ord.ticketNumber || o.id == ord.id,
+          (o) =>
+              o.id == ord.id ||
+              (normTk.isNotEmpty &&
+                  o.ticketNumber.trim().toUpperCase() == normTk),
         );
         if (existingIdx == -1) {
           _completedOrders.add(ord);
@@ -17865,9 +17919,12 @@ TOTAL TEST :                     250 MRU
           }
         }
       }
+      _dedupeAndPruneRefundedOrders();
       _completedOrders.sort(
         (a, b) => (b.paidAt ?? b.createdAt).compareTo(a.paidAt ?? a.createdAt),
       );
+    } else {
+      _dedupeAndPruneRefundedOrders();
     }
 
     final rawRemakes = data['remakes'];
@@ -18559,19 +18616,32 @@ TOTAL TEST :                     250 MRU
                 peerCompleted is List &&
                 peerCompleted.isNotEmpty) {
               final existingIds = _completedOrders.map((o) => o.id).toSet();
+              final existingNums = _completedOrders
+                  .map((o) => o.ticketNumber.trim().toUpperCase())
+                  .where((s) => s.isNotEmpty)
+                  .toSet();
+              final refunded = market.voidLogs
+                  .where((v) => v.type.toUpperCase() == 'SALE_REFUND')
+                  .map((v) => v.refDoc.trim().toUpperCase())
+                  .where((s) => s.isNotEmpty)
+                  .toSet();
               bool ordAdded = false;
               for (final rawOrd in peerCompleted) {
                 if (rawOrd is! Map) continue;
                 final ord = _deserializeOrderFromLan(
                     Map<String, dynamic>.from(rawOrd));
-                if (ord != null &&
-                    ord.items.isNotEmpty &&
-                    existingIds.add(ord.id)) {
+                if (ord == null || ord.items.isEmpty) continue;
+                final normTk = ord.ticketNumber.trim().toUpperCase();
+                if (normTk.isNotEmpty && refunded.contains(normTk)) continue;
+                final isNewId = existingIds.add(ord.id);
+                final isNewNum = normTk.isEmpty || existingNums.add(normTk);
+                if (isNewId && isNewNum) {
                   _completedOrders.add(ord);
                   ordAdded = true;
                 }
               }
-              if (ordAdded) {
+              final pruned = _dedupeAndPruneRefundedOrders();
+              if (ordAdded || pruned) {
                 _completedOrders.sort((a, b) =>
                     (b.paidAt ?? b.createdAt)
                         .compareTo(a.paidAt ?? a.createdAt));

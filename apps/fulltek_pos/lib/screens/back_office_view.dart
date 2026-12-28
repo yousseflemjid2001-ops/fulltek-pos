@@ -9843,11 +9843,13 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     String? err;
 
     String supPhone = '';
+    String supRef = '';
     for (final s in store.restoSuppliers) {
       if ((pur.supplierId != null && s.id == pur.supplierId) ||
           s.name.trim().toLowerCase() ==
               pur.supplierName.trim().toLowerCase()) {
         supPhone = s.phone;
+        supRef = store.supplierAccountRef(s);
         break;
       }
     }
@@ -9876,11 +9878,40 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                   controller: amtCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => setD(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Montant versé (total ou partiel) *',
                     suffixText: 'MRU',
                     border: OutlineInputBorder(),
                   ),
+                ),
+                Builder(
+                  builder: (_) {
+                    final typed = double.tryParse(
+                            amtCtrl.text.trim().replaceAll(',', '.')) ??
+                        0;
+                    final surplus = typed - rem;
+                    if (surplus <= 0.01) return const SizedBox.shrink();
+                    return Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFF0D9488).withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        '💡 Excédent de +${surplus.toStringAsFixed(0)} MRU → enregistré automatiquement en Avance Fournisseur (401) pour ${pur.supplierName}.',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F766E),
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -9928,7 +9959,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
               onPressed: saving
                   ? null
                   : () async {
-                      final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                      final amt = double.tryParse(
+                              amtCtrl.text.trim().replaceAll(',', '.')) ??
+                          0;
                       if (amt <= 0) {
                         setD(() => err = 'Montant invalide (> 0).');
                         return;
@@ -9937,9 +9970,11 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         saving = true;
                         err = null;
                       });
+                      final appliedToPur = amt > rem ? rem : amt;
+                      final surplus = (amt - rem) > 0.01 ? (amt - rem) : 0.0;
                       final e = await store.payRestoPurchase(
                         pur.id,
-                        amt,
+                        appliedToPur,
                         payMethod: method,
                       );
                       if (e != null) {
@@ -9952,9 +9987,23 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         return;
                       }
                       final refText = refCtrl.text.trim();
+                      if (surplus > 0.01) {
+                        store.recordSupplierPayment(
+                          supplierName: pur.supplierName,
+                          supplierRef: supRef,
+                          amountMru: surplus,
+                          paymentMethod: method,
+                          source: 'BACKOFFICE',
+                          note:
+                              'Excédent / Avance sur règlement ${pur.docNumber}${refText.isNotEmpty ? ' · Réf: $refText' : ''}',
+                        );
+                      }
                       if (ctx.mounted) Navigator.of(ctx).pop();
                       _toast(
-                          '✅ Règlement fournisseur ${amt.toStringAsFixed(0)} MRU ($method) enregistré !');
+                        surplus > 0.01
+                            ? '✅ ${appliedToPur.toStringAsFixed(0)} MRU sur ${pur.docNumber} + ${surplus.toStringAsFixed(0)} MRU enregistré en Avance Fournisseur (401) !'
+                            : '✅ Règlement fournisseur ${amt.toStringAsFixed(0)} MRU ($method) enregistré !',
+                      );
                       if (mounted) {
                         showPaymentReceiptDialog(
                           context,
@@ -9967,7 +10016,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           totalDocMru: pur.totalTtcMru,
                           previousPaidMru: pur.paidMru,
                           payMethod: method,
-                          reference: refText,
+                          reference: surplus > 0.01
+                              ? '${refText.isNotEmpty ? '$refText · ' : ''}Excédent +${surplus.toStringAsFixed(0)} MRU en Avance Fournisseur (401)'
+                              : refText,
                         );
                       }
                     },

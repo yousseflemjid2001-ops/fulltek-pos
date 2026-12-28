@@ -1013,7 +1013,9 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) {
           void submit({bool printA4 = false, bool printA5 = false}) {
-            final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+            final amt = double.tryParse(
+                    amtCtrl.text.trim().replaceAll(',', '.')) ??
+                0;
             if (amt <= 0) return;
             final oldDue = store.effectiveSupplierBalanceDueMru(s);
             final res = store.recordSupplierPayment(
@@ -1046,7 +1048,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
           return AlertDialog(
             backgroundColor: p.surface,
             title: Text(
-                '💸 Payer Fournisseur ${s.name} (${store.supplierAccountRef(s)})'),
+                '${due > 0.01 ? '💸 Payer Fournisseur' : '💳 Avance Fournisseur'} ${s.name} (${store.supplierAccountRef(s)})'),
             content: SizedBox(
               width: 480,
               child: SingleChildScrollView(
@@ -1055,10 +1057,32 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Reste à payer actuel : ${_fmtMoney(due)}',
+                      due < -0.01
+                          ? 'Solde actuel : Avance ${_fmtMoney(-due)}'
+                          : 'Reste à payer actuel : ${_fmtMoney(due)}',
                       style: TextStyle(
                           color: p.textMuted, fontWeight: FontWeight.w700),
                     ),
+                    if (due <= 0.01) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.teal.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: Colors.teal.withValues(alpha: 0.35)),
+                        ),
+                        child: const Text(
+                          '💡 Aucune dette fournisseur en cours : le montant versé sera enregistré en Avance Fournisseur (401) et déduit automatiquement de ses prochaines livraisons.',
+                          style: TextStyle(
+                            color: Colors.teal,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextField(
                       controller: amtCtrl,
@@ -1793,8 +1817,18 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                     ),
                     const SizedBox(width: 6),
                     OutlinedButton(
+                      style: due <= 0.01
+                          ? OutlinedButton.styleFrom(
+                              foregroundColor: Colors.teal,
+                              side: BorderSide(
+                                  color: Colors.teal.withValues(alpha: 0.5)),
+                            )
+                          : null,
                       onPressed: () => _showSupplierPaymentDialog(store, s),
-                      child: const Text('💸 Payer', style: TextStyle(fontSize: 12)),
+                      child: Text(
+                        due > 0.01 ? '💸 Payer' : '💳 Avance',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                     const SizedBox(width: 6),
                     IconButton(

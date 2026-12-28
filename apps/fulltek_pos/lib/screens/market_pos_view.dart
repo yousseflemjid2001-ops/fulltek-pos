@@ -5720,6 +5720,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                   '${widget.store.currentStaff?.name ?? 'Caisse'} (Validé: ${mgr.name})',
             );
             if (res != null) {
+              widget.store.markMarketTicketRefundedInOrders(t.ticketNumber);
               widget.store.logAuditEvent(
                 action: 'ANNULATION TICKET MARKET',
                 comment:
