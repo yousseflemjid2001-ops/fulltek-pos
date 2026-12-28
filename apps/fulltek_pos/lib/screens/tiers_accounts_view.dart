@@ -902,6 +902,26 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                       style: TextStyle(
                           color: p.textMuted, fontWeight: FontWeight.w700),
                     ),
+                    if (effDue <= 0.01) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: Colors.teal.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: Colors.teal.withValues(alpha: 0.35)),
+                        ),
+                        child: const Text(
+                          '💡 Aucune dette en cours : le montant saisi sera crédité en Acompte / Avance Client (411) disponible sur ses prochains achats.',
+                          style: TextStyle(
+                            color: Colors.teal,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextField(
                       controller: amtCtrl,
@@ -1662,8 +1682,18 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                     ),
                     const SizedBox(width: 6),
                     OutlinedButton(
+                      style: net >= -0.01
+                          ? OutlinedButton.styleFrom(
+                              foregroundColor: Colors.teal,
+                              side: BorderSide(
+                                  color: Colors.teal.withValues(alpha: 0.5)),
+                            )
+                          : null,
                       onPressed: () => _showClientSettlementDialog(store, c),
-                      child: const Text('💸 Régler', style: TextStyle(fontSize: 12)),
+                      child: Text(
+                        net < -0.01 ? '💸 Régler' : '💳 Acompte',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                     const SizedBox(width: 6),
                     IconButton(

@@ -9684,10 +9684,39 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                 TextField(
                   controller: amtCtrl,
                   keyboardType: TextInputType.number,
+                  onChanged: (_) => setD(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Montant encaissé (MRU) — Total ou Partiel *',
                     suffixText: 'MRU',
                   ),
+                ),
+                Builder(
+                  builder: (_) {
+                    final typed = double.tryParse(
+                            amtCtrl.text.trim().replaceAll(',', '.')) ??
+                        0;
+                    final surplus = typed - inv.remainingMru;
+                    if (surplus <= 0.01) return const SizedBox.shrink();
+                    return Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFF0D9488).withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        '💡 Excédent de +${surplus.toStringAsFixed(0)} MRU → crédité automatiquement en Acompte / Avance sur le compte Client 411 (${inv.clientName}).',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F766E),
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -9722,7 +9751,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
               onPressed: saving
                   ? null
                   : () async {
-                      final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                      final amt = double.tryParse(
+                              amtCtrl.text.trim().replaceAll(',', '.')) ??
+                          0;
                       if (amt <= 0) {
                         setD(() => err = 'Montant invalide (> 0).');
                         return;
@@ -9731,9 +9762,15 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         saving = true;
                         err = null;
                       });
+                      final appliedToInv = amt > inv.remainingMru
+                          ? inv.remainingMru
+                          : amt;
+                      final surplus = (amt - inv.remainingMru) > 0.01
+                          ? (amt - inv.remainingMru)
+                          : 0.0;
                       final e = await store.payRestoB2bInvoice(
                         inv.id,
-                        amt,
+                        appliedToInv,
                         payMethod: method,
                       );
                       if (e != null) {
@@ -9746,9 +9783,26 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         return;
                       }
                       final refText = refCtrl.text.trim();
+                      if (surplus > 0.01) {
+                        final client = store.ensureKarniCustomerForB2b(
+                          inv.clientName,
+                          inv.clientPhone,
+                        );
+                        store.recordClientSettlement(
+                          customerId: client.id,
+                          amountMru: surplus,
+                          paymentMethod: method,
+                          source: 'BACKOFFICE',
+                          note:
+                              'Excédent / Acompte sur règlement ${inv.docNumber}${refText.isNotEmpty ? ' · Réf: $refText' : ''}',
+                        );
+                      }
                       if (ctx.mounted) Navigator.of(ctx).pop();
                       _toast(
-                          '✅ Règlement ${amt.toStringAsFixed(0)} MRU ($method) enregistré sur ${inv.docNumber} !');
+                        surplus > 0.01
+                            ? '✅ ${appliedToInv.toStringAsFixed(0)} MRU sur ${inv.docNumber} + ${surplus.toStringAsFixed(0)} MRU crédité en Avance Client 411 !'
+                            : '✅ Règlement ${amt.toStringAsFixed(0)} MRU ($method) enregistré sur ${inv.docNumber} !',
+                      );
                       if (mounted) {
                         showPaymentReceiptDialog(
                           context,
@@ -9761,7 +9815,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           totalDocMru: inv.totalTtcMru,
                           previousPaidMru: inv.paidMru,
                           payMethod: method,
-                          reference: refText,
+                          reference: surplus > 0.01
+                              ? '${refText.isNotEmpty ? '$refText · ' : ''}Excédent +${surplus.toStringAsFixed(0)} MRU crédité en Avance Client 411'
+                              : refText,
                         );
                       }
                     },
