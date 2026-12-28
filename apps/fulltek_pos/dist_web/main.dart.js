@@ -134547,7 +134547,7 @@ a7=b4.f
 a8=a7.p(0.14)
 a6=A.n(10)
 a9=A.M(a7.p(0.4),1)
-j.push(A.eU(A.q(b0,A.b("v211",b0,b0,b0,b0,b0,A.j(b0,b0,a7,b0,b0,b0,b0,b0,"monospace",b0,b0,10,b0,b0,B.u,b0,b0,!0,b0,b0,b0,b0,b0,b0,b0,b0),b0,b0,b0),B.i,b0,b0,new A.r(a8,b0,a9,a6,b0,b0,B.k),b0,b0,b0,b0,B.ec,b0,b0,b0),"Version Full\xb7Tek Web v211 (Ctrl + F5 pour actualiser)"))
+j.push(A.eU(A.q(b0,A.b("v212",b0,b0,b0,b0,b0,A.j(b0,b0,a7,b0,b0,b0,b0,b0,"monospace",b0,b0,10,b0,b0,B.u,b0,b0,!0,b0,b0,b0,b0,b0,b0,b0,b0),b0,b0,b0),B.i,b0,b0,new A.r(a8,b0,a9,a6,b0,b0,B.k),b0,b0,b0,b0,B.ec,b0,b0,b0),"Version Full\xb7Tek Web v212 (Ctrl + F5 pour actualiser)"))
 j.push(B.Y)
 a6=b2.w
 a7=b3.a3
@@ -202270,7 +202270,7 @@ q=a>=0?"+":""
 j.dL("REAJUSTEMENT_FOURNISSEUR_401","["+p+"] "+n+" \xb7 "+q+B.b.j(a,0)+" MRU \xb7 "+l,o)
 j.G()
 return k},
-gmr(){var s,r,q,p,o="Cash (Tiroir POS)",n=A.a([o,"Caisse Centrale","Bankily","Masrivi","Sedad","Bimbank","Click"],t.s),m=new A.h(n,new A.aHN(),t.a4).cn(0)
+gmr(){var s,r,q,p,o="Cash (Tiroir POS)",n=A.a([o,"Caisse Centrale","Caisse Patron","Bankily","Masrivi","Sedad","Bimbank","Click"],t.s),m=new A.h(n,new A.aHN(),t.a4).cn(0)
 for(s=this.gh8(),r=s.length,q=0;q<s.length;s.length===r||(0,A.E)(s),++q){p=this.e9(s[q])
 if(p!==o&&m.M(0,p.toLowerCase()))n.push(p)}if(m.M(0,"virement bancaire"))n.push("Virement Bancaire")
 return n},
@@ -202767,6 +202767,7 @@ if(g==="ADVANCE"){k+=h.f
 j=!0}}if(j&&Math.abs(k-m.x)>0.01){s[n]=m.a_b(k)
 o=!0}}return o},
 e9(a){var s,r,q,p,o,n,m=B.a.k(a).toLowerCase()
+if(B.a.l(m,"patron")||B.a.l(m,"proprio")||B.a.l(m,"propri\xe9taire")||B.a.l(m,"proprietaire")||B.a.l(m,"owner"))return"Caisse Patron"
 if(B.a.l(m,"centrale")||B.a.l(m,"coffre"))return"Caisse Centrale"
 if(B.a.l(m,"bankily"))return"Bankily"
 if(B.a.l(m,"masrivi")||B.a.l(m,"masrvi"))return"Masrivi"

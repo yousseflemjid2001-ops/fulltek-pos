@@ -641,16 +641,13 @@ function resolveKarniCustomer(database, tenantId, criteria = {}, createIfMissing
   const rawCustId = pick(criteria, 'karni_customer_id', 'karniCustomerId', 'customer_id', 'customerId');
   if (rawCustId !== undefined && String(rawCustId).trim() !== '') {
     const idStr = String(rawCustId).trim();
-    if (!/^\d+$/.test(idStr) || Number(idStr) <= 0) {
-      throw createHttpError(400, 'Invalid Karni customerId');
+    if (/^\d+$/.test(idStr) && Number(idStr) > 0) {
+      const byId = database
+        .prepare('SELECT * FROM customer_credits_karni WHERE tenant_id = ? AND id = ? LIMIT 1')
+        .get(tenantId, Number(idStr));
+      if (byId) return byId;
     }
-    const byId = database
-      .prepare('SELECT * FROM customer_credits_karni WHERE tenant_id = ? AND id = ? LIMIT 1')
-      .get(tenantId, Number(idStr));
-    if (!byId) {
-      throw createHttpError(404, 'Karni customer not found');
-    }
-    return byId;
+    // Non-numeric local client ID (e.g. KRN-xxxx, cust-xxxx) or deleted ID: fall through to name/phone lookup
   }
   const custName = String(pick(criteria, 'customer_name', 'customerName', 'name') ?? '').trim();
   if (custName) {
@@ -666,12 +663,17 @@ function resolveKarniCustomer(database, tenantId, criteria = {}, createIfMissing
       .get(tenantId, custPhone);
     if (byPhone) return byPhone;
   }
-  if (createIfMissing && custName) {
+  if (createIfMissing) {
+    const safeName = custName || 'Client Compte 411';
+    const existingSafe = database
+      .prepare('SELECT * FROM customer_credits_karni WHERE tenant_id = ? AND LOWER(customer_name) = LOWER(?) LIMIT 1')
+      .get(tenantId, safeName);
+    if (existingSafe) return existingSafe;
     const info = database.prepare(`
       INSERT INTO customer_credits_karni (
         tenant_id, customer_name, phone_whatsapp, credit_limit_mru, current_debt_mru, status
       ) VALUES (?, ?, ?, 10000, 0, 'active')
-    `).run(tenantId, custName, custPhone);
+    `).run(tenantId, safeName, custPhone);
     return database.prepare('SELECT * FROM customer_credits_karni WHERE id = ? LIMIT 1').get(Number(info.lastInsertRowid));
   }
   return null;

@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v211';
+const String kFullTekWebVersion = 'v212';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -11311,6 +11311,7 @@ class PosStore extends ChangeNotifier {
   static const List<String> treasuryAccounts = [
     'Cash (Tiroir POS)',
     'Caisse Centrale',
+    'Caisse Patron',
     'Bankily',
     'Masrivi',
     'Sedad',
@@ -11325,6 +11326,7 @@ class PosStore extends ChangeNotifier {
     final out = <String>[
       'Cash (Tiroir POS)',
       'Caisse Centrale',
+      'Caisse Patron',
       'Bankily',
       'Masrivi',
       'Sedad',
@@ -12154,6 +12156,13 @@ class PosStore extends ChangeNotifier {
 
   String normalizeTreasuryAccount(String raw) {
     final low = raw.trim().toLowerCase();
+    if (low.contains('patron') ||
+        low.contains('proprio') ||
+        low.contains('propriétaire') ||
+        low.contains('proprietaire') ||
+        low.contains('owner')) {
+      return 'Caisse Patron';
+    }
     if (low.contains('centrale') || low.contains('coffre')) {
       return 'Caisse Centrale';
     }
