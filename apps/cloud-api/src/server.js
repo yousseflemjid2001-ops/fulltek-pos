@@ -4212,19 +4212,20 @@ function createApp(options = {}) {
       }
 
       // Helper: strict sequential numbering (FAC-1001, FAC-1002, BL-1001, DEV-1001, AVO-1001, ACH-1001, RET-1001)
-      // Ignores legacy 6-digit timestamp suffixes (>= 100000) so the sequence stays clean & contiguous.
+      // Ignores legacy 5- or 6-digit random timestamp suffixes (e.g. FAC-25508, FAC-587285) so the sequence stays clean & contiguous.
       const nextSequentialDocNumber = (tableName, prefix, startAt = 1001) => {
         let maxNum = startAt - 1;
         try {
           const rows = database
             .prepare(`SELECT doc_number FROM ${tableName} WHERE tenant_id = ? AND doc_number LIKE ?`)
             .all(currentTenant.id, `${prefix}-%`);
+          const ignoreThreshold = rows.length < 50 ? 10000 : 100000;
           const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
           for (const r of rows) {
             const m = re.exec(String((r && r.doc_number) || '').trim());
             if (m) {
               const n = parseInt(m[1], 10);
-              if (!Number.isNaN(n) && n < 100000 && n > maxNum) {
+              if (!Number.isNaN(n) && n < ignoreThreshold && n > maxNum) {
                 maxNum = n;
               }
             }

@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v197';
+const String kFullTekWebVersion = 'v198';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -7096,6 +7096,7 @@ class PosStore extends ChangeNotifier {
     notifyListeners();
     try {
       await _flushPendingCloudPurges();
+      await _flushPendingOfflineBackOfficeDocs();
       final res = await _httpRequest(
         'GET',
         '$apiBaseUrl/api/pos/backoffice/summary',
@@ -7390,7 +7391,7 @@ class PosStore extends ChangeNotifier {
       0,
       RestoPurchase(
         id: -(DateTime.now().millisecondsSinceEpoch % 100000000),
-        docNumber: 'ACH-${DateTime.now().millisecondsSinceEpoch % 100000}',
+        docNumber: nextSequentialPurchaseDocNumber('ACH'),
         supplierId: supplierId,
         supplierName: supplierName.trim(),
         docDate: DateTime.now().toIso8601String().substring(0, 10),
@@ -7426,7 +7427,7 @@ class PosStore extends ChangeNotifier {
     final now = DateTime.now();
     final retNum = (docNumber != null && docNumber.trim().isNotEmpty)
         ? docNumber.trim()
-        : 'RET-${now.millisecondsSinceEpoch % 1000000}';
+        : nextSequentialPurchaseDocNumber('RET');
     final today =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     final absTotal = (qty * unitCostMru).abs();
@@ -7528,27 +7529,58 @@ class PosStore extends ChangeNotifier {
   Future<String?> payRestoPurchase(int purchaseId, double amountMru,
       {String payMethod = 'Cash'}) async {
     if (amountMru <= 0) return 'Montant invalide.';
+    final existingPur =
+        restoPurchases.where((p) => p.id == purchaseId).firstOrNull;
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
-      try {
-        final res = await _httpRequest(
-          'POST',
-          '$apiBaseUrl/api/pos/backoffice/purchases/$purchaseId/pay',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $cloudJwtToken',
-          },
-          body: jsonEncode({'amountMru': amountMru, 'payMethod': payMethod}),
-        );
-        if (res.statusCode == 401) {
-          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+      int targetId = purchaseId;
+      if (targetId <= 0 && existingPur != null) {
+        final syncedId = await _ensurePurchaseSyncedToCloud(existingPur);
+        if (syncedId != null && syncedId > 0) targetId = syncedId;
+      }
+      if (targetId > 0) {
+        try {
+          final res = await _httpRequest(
+            'POST',
+            '$apiBaseUrl/api/pos/backoffice/purchases/$targetId/pay',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $cloudJwtToken',
+            },
+            body: jsonEncode({'amountMru': amountMru, 'payMethod': payMethod}),
+          );
+          if (res.statusCode == 401) {
+            return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+          }
+          if (res.statusCode == 404 && existingPur != null) {
+            final syncedId = await _ensurePurchaseSyncedToCloud(existingPur);
+            if (syncedId != null && syncedId > 0 && syncedId != targetId) {
+              final retry = await _httpRequest(
+                'POST',
+                '$apiBaseUrl/api/pos/backoffice/purchases/$syncedId/pay',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer $cloudJwtToken',
+                },
+                body: jsonEncode(
+                    {'amountMru': amountMru, 'payMethod': payMethod}),
+              );
+              if (retry.statusCode >= 200 && retry.statusCode < 300) {
+                await fetchBackOfficeData();
+                return null;
+              }
+            }
+          } else {
+            if (res.statusCode >= 400) {
+              return 'Erreur serveur (HTTP ${res.statusCode})';
+            }
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              await fetchBackOfficeData();
+              return null;
+            }
+          }
+        } catch (_) {
+          // Hors-ligne : enregistrement local + synchro LAN
         }
-        if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          await fetchBackOfficeData();
-          return null;
-        }
-      } catch (_) {
-        // Hors-ligne : enregistrement local + synchro LAN
       }
     }
     final idx = restoPurchases.indexWhere((p) => p.id == purchaseId);
@@ -7913,7 +7945,8 @@ class PosStore extends ChangeNotifier {
     }
   }
 
-  /// Numérotation strictement séquentielle (DEV-1001, BL-1001, FAC-1001, AVO-1001) en ignorant les anciens suffixes timestamp >= 100000.
+  /// Numérotation strictement séquentielle (DEV-1001, BL-1001, FAC-1001, AVO-1001)
+  /// en ignorant les anciens suffixes timestamp aléatoires (5 ou 6 chiffres).
   String nextSequentialB2bDocNumber(String docType) {
     final dt = docType.trim().toUpperCase();
     final prefix = dt == 'DEVIS'
@@ -7927,15 +7960,175 @@ class PosStore extends ChangeNotifier {
                 ? market.initialInvoiceNumber
                 : 1001));
     int maxNum = startAt - 1;
+    final ignoreThreshold = restoInvoices.length < 50 ? 10000 : 100000;
     final re = RegExp('^$prefix-(\\d+)\$', caseSensitive: false);
     for (final inv in restoInvoices) {
       final m = re.firstMatch(inv.docNumber.trim());
       if (m != null) {
         final n = int.tryParse(m.group(1)!) ?? 0;
-        if (n < 100000 && n > maxNum) maxNum = n;
+        if (n < ignoreThreshold && n > maxNum) maxNum = n;
       }
     }
     return '$prefix-${maxNum + 1}';
+  }
+
+  /// Numérotation strictement séquentielle des achats/retours fournisseurs (ACH-1001, RET-1001).
+  String nextSequentialPurchaseDocNumber(String prefix) {
+    final p = prefix.trim().toUpperCase();
+    int maxNum = 1000;
+    final ignoreThreshold = restoPurchases.length < 50 ? 10000 : 100000;
+    final re = RegExp('^$p-(\\d+)\$', caseSensitive: false);
+    for (final pur in restoPurchases) {
+      final m = re.firstMatch(pur.docNumber.trim());
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n < ignoreThreshold && n > maxNum) maxNum = n;
+      }
+    }
+    return '$p-${maxNum + 1}';
+  }
+
+  /// Pousse sur le Cloud une facture/BL créée hors-ligne (id <= 0) afin d'obtenir son vrai ID Cloud
+  /// et éviter toute erreur HTTP 404 lors d'un encaissement, conversion ou avoir ultérieur.
+  Future<int?> _ensureInvoiceSyncedToCloud(RestoB2bInvoice inv) async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return null;
+    }
+    final existingCloud = restoInvoices
+        .where((x) =>
+            x.id > 0 &&
+            x.docNumber.trim().isNotEmpty &&
+            x.docNumber.trim().toUpperCase() ==
+                inv.docNumber.trim().toUpperCase())
+        .firstOrNull;
+    if (existingCloud != null) {
+      restoInvoices.removeWhere((x) => x.id == inv.id);
+      return existingCloud.id;
+    }
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/backoffice/invoices',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $cloudJwtToken',
+        },
+        body: jsonEncode({
+          'docType': inv.docType,
+          'docNumber': inv.docNumber,
+          'docDate': inv.docDate,
+          'clientName': inv.clientName,
+          'clientPhone': inv.clientPhone,
+          'clientNif': inv.clientNif,
+          'totalTtcMru': inv.totalTtcMru,
+          'paidMru': inv.paidMru,
+          'includeTva': inv.tvaMru > 0,
+          'payMethod': inv.payMethod,
+          'notes': inv.notes,
+          'items': inv.items.map((e) => e.toJson()).toList(),
+        }),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = jsonDecode(res.body);
+        if (body is Map && body['invoice'] is Map) {
+          final created = RestoB2bInvoice.fromJson(
+              (body['invoice'] as Map).cast<String, dynamic>());
+          if (created.id > 0) {
+            final idx = restoInvoices.indexWhere((x) => x.id == inv.id);
+            if (idx >= 0) {
+              restoInvoices[idx] = created;
+            } else {
+              restoInvoices.insert(0, created);
+            }
+            _saveBackOfficeLedgers();
+            return created.id;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Pousse sur le Cloud un achat/réception créé hors-ligne (id <= 0) afin d'obtenir son vrai ID Cloud.
+  Future<int?> _ensurePurchaseSyncedToCloud(RestoPurchase pur) async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return null;
+    }
+    final existingCloud = restoPurchases
+        .where((x) =>
+            x.id > 0 &&
+            x.docNumber.trim().isNotEmpty &&
+            x.docNumber.trim().toUpperCase() ==
+                pur.docNumber.trim().toUpperCase())
+        .firstOrNull;
+    if (existingCloud != null) {
+      restoPurchases.removeWhere((x) => x.id == pur.id);
+      return existingCloud.id;
+    }
+    try {
+      final isRet = pur.status.toUpperCase() == 'RETURNED' ||
+          pur.totalTtcMru < 0 ||
+          pur.docNumber.toUpperCase().startsWith('RET-');
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/backoffice/purchases',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $cloudJwtToken',
+        },
+        body: jsonEncode({
+          'isReturn': isRet,
+          'status': pur.status,
+          'docNumber': pur.docNumber,
+          'docDate': pur.docDate,
+          'supplierId': pur.supplierId,
+          'supplierName': pur.supplierName,
+          'totalTtcMru': pur.totalTtcMru.abs(),
+          'paidMru': pur.paidMru,
+          'includeTva': pur.tvaMru > 0,
+          'payMethod': pur.payMethod,
+          'notes': pur.notes,
+          'items': pur.items.map((e) => e.toJson()).toList(),
+        }),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = jsonDecode(res.body);
+        if (body is Map && body['purchase'] is Map) {
+          final created = RestoPurchase.fromJson(
+              (body['purchase'] as Map).cast<String, dynamic>());
+          if (created.id > 0) {
+            final idx = restoPurchases.indexWhere((x) => x.id == pur.id);
+            if (idx >= 0) {
+              restoPurchases[idx] = created;
+            } else {
+              restoPurchases.insert(0, created);
+            }
+            _saveBackOfficeLedgers();
+            return created.id;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Synchronise automatiquement vers le Cloud les factures B2B et achats créés hors-ligne (id <= 0).
+  Future<void> _flushPendingOfflineBackOfficeDocs() async {
+    if (cloudJwtToken == null || cloudJwtToken!.isEmpty || accountOffline) {
+      return;
+    }
+    final offlineInvs = restoInvoices
+        .where((x) => x.id <= 0 && !x.isAvoir && x.totalTtcMru > 0)
+        .toList();
+    for (final inv in offlineInvs) {
+      await _ensureInvoiceSyncedToCloud(inv);
+    }
+    final offlinePurs = restoPurchases
+        .where((x) => x.id <= 0 && x.totalTtcMru.abs() > 0)
+        .toList();
+    for (final pur in offlinePurs) {
+      await _ensurePurchaseSyncedToCloud(pur);
+    }
   }
 
   Future<String?> createRestoB2bInvoice({
@@ -8011,7 +8204,7 @@ class PosStore extends ChangeNotifier {
           _applyB2bStockDeduction(
             refDoc: createdDocNum.isNotEmpty
                 ? createdDocNum
-                : '$docType-${DateTime.now().millisecondsSinceEpoch % 100000}',
+                : nextSequentialB2bDocNumber(docType),
             docType: docType,
             clientName: clientName.trim(),
             items: items,
@@ -8113,24 +8306,30 @@ class PosStore extends ChangeNotifier {
       ensureKarniCustomerForB2b(srcDoc.clientName, srcDoc.clientPhone);
     }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
-      try {
-        final res = await _httpRequest(
-          'POST',
-          '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId/convert',
-          headers: {
-            'Authorization': 'Bearer $cloudJwtToken',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({'targetDocType': target}),
-        );
-        if (res.statusCode == 401) {
-          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
-        }
-        if (res.statusCode == 409) {
-          return 'Ce document a déjà été converti et ne peut pas être reconverti.';
-        }
-        if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        if (res.statusCode >= 200 && res.statusCode < 300) {
+      int targetId = invoiceId;
+      if (targetId <= 0 && srcDoc != null) {
+        final syncedId = await _ensureInvoiceSyncedToCloud(srcDoc);
+        if (syncedId != null && syncedId > 0) targetId = syncedId;
+      }
+      if (targetId > 0) {
+        try {
+          final res = await _httpRequest(
+            'POST',
+            '$apiBaseUrl/api/pos/backoffice/invoices/$targetId/convert',
+            headers: {
+              'Authorization': 'Bearer $cloudJwtToken',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'targetDocType': target}),
+          );
+          if (res.statusCode == 401) {
+            return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+          }
+          if (res.statusCode == 409) {
+            return 'Ce document a déjà été converti et ne peut pas être reconverti.';
+          }
+          if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
+          if (res.statusCode >= 200 && res.statusCode < 300) {
           String createdDocNum = '';
           try {
             final body = jsonDecode(res.body);
@@ -8159,6 +8358,7 @@ class PosStore extends ChangeNotifier {
         }
       } catch (_) {
         // Hors-ligne : conversion locale + synchro LAN
+      }
       }
     }
     if (srcIdx >= 0) {
@@ -8255,31 +8455,37 @@ class PosStore extends ChangeNotifier {
       }
     }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
-      try {
-        final res = await _httpRequest(
-          'POST',
-          '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId/credit-note',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $cloudJwtToken',
-          },
-          body: jsonEncode({
-            'reason': reason,
-            'refundPayment': refundPayment,
-            if (refundMethod != null && refundMethod.trim().isNotEmpty)
-              'refundMethod': refundMethod.trim(),
-          }),
-        );
-        if (res.statusCode == 401) {
-          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous.';
-        }
-        if (res.statusCode == 409) {
-          return 'Un avoir a déjà été émis pour ce document.';
-        }
-        if (res.statusCode >= 400) {
-          return 'Erreur serveur (HTTP ${res.statusCode})';
-        }
-        if (res.statusCode >= 200 && res.statusCode < 300) {
+      int targetId = invoiceId;
+      if (targetId <= 0 && srcDoc != null) {
+        final syncedId = await _ensureInvoiceSyncedToCloud(srcDoc);
+        if (syncedId != null && syncedId > 0) targetId = syncedId;
+      }
+      if (targetId > 0) {
+        try {
+          final res = await _httpRequest(
+            'POST',
+            '$apiBaseUrl/api/pos/backoffice/invoices/$targetId/credit-note',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $cloudJwtToken',
+            },
+            body: jsonEncode({
+              'reason': reason,
+              'refundPayment': refundPayment,
+              if (refundMethod != null && refundMethod.trim().isNotEmpty)
+                'refundMethod': refundMethod.trim(),
+            }),
+          );
+          if (res.statusCode == 401) {
+            return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous.';
+          }
+          if (res.statusCode == 409) {
+            return 'Un avoir a déjà été émis pour ce document.';
+          }
+          if (res.statusCode >= 400) {
+            return 'Erreur serveur (HTTP ${res.statusCode})';
+          }
+          if (res.statusCode >= 200 && res.statusCode < 300) {
           String createdAvoNum = '';
           try {
             final body = jsonDecode(res.body);
@@ -8316,6 +8522,7 @@ class PosStore extends ChangeNotifier {
         }
       } catch (_) {
         // Hors-ligne : avoir local + synchro LAN
+      }
       }
     }
     if (idx >= 0) {
@@ -8417,10 +8624,16 @@ class PosStore extends ChangeNotifier {
       );
     }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
-      try {
-        final res = await _httpRequest(
-          'POST',
-          '$apiBaseUrl/api/pos/backoffice/purchases/$purchaseId/return',
+      int targetId = purchaseId;
+      if (targetId <= 0 && srcPurchase != null) {
+        final syncedId = await _ensurePurchaseSyncedToCloud(srcPurchase);
+        if (syncedId != null && syncedId > 0) targetId = syncedId;
+      }
+      if (targetId > 0) {
+        try {
+          final res = await _httpRequest(
+            'POST',
+            '$apiBaseUrl/api/pos/backoffice/purchases/$targetId/return',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $cloudJwtToken',
@@ -8449,6 +8662,7 @@ class PosStore extends ChangeNotifier {
       } catch (_) {
         // Hors-ligne : retour local + synchro LAN
       }
+      }
     }
     if (idx >= 0) {
       final src = restoPurchases[idx];
@@ -8465,7 +8679,7 @@ class PosStore extends ChangeNotifier {
         }
       }
       reverseMarketStockForReturn();
-      final retNum = 'RET-${DateTime.now().millisecondsSinceEpoch % 1000000}';
+      final retNum = nextSequentialPurchaseDocNumber('RET');
       final today = DateTime.now().toIso8601String().substring(0, 10);
       restoPurchases[idx] = RestoPurchase(
         id: src.id,
@@ -12737,30 +12951,63 @@ TOTAL TEST :                     250 MRU
       return 'Ce document ne peut pas être encaissé.';
     }
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
-      try {
-        final res = await _httpRequest(
-          'POST',
-          '$apiBaseUrl/api/pos/backoffice/invoices/$invoiceId/pay',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $cloudJwtToken',
-          },
-          body: jsonEncode({'amountMru': amountMru, 'payMethod': payMethod}),
-        );
-        if (res.statusCode == 401) {
-          return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+      int targetId = invoiceId;
+      if (targetId <= 0 && existingInv != null) {
+        final syncedId = await _ensureInvoiceSyncedToCloud(existingInv);
+        if (syncedId != null && syncedId > 0) targetId = syncedId;
+      }
+      if (targetId > 0) {
+        try {
+          final res = await _httpRequest(
+            'POST',
+            '$apiBaseUrl/api/pos/backoffice/invoices/$targetId/pay',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $cloudJwtToken',
+            },
+            body: jsonEncode({'amountMru': amountMru, 'payMethod': payMethod}),
+          );
+          if (res.statusCode == 401) {
+            return 'Session Cloud expirée (HTTP 401) : déconnectez-vous puis reconnectez-vous pour renouveler la session.';
+          }
+          if (res.statusCode == 404 && existingInv != null) {
+            final syncedId = await _ensureInvoiceSyncedToCloud(existingInv);
+            if (syncedId != null && syncedId > 0 && syncedId != targetId) {
+              final retry = await _httpRequest(
+                'POST',
+                '$apiBaseUrl/api/pos/backoffice/invoices/$syncedId/pay',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer $cloudJwtToken',
+                },
+                body: jsonEncode(
+                    {'amountMru': amountMru, 'payMethod': payMethod}),
+              );
+              if (retry.statusCode >= 200 && retry.statusCode < 300) {
+                await fetchBackOfficeData();
+                _syncClientCachedBalanceFromLedger(existingInv.clientName,
+                    clientPhone: existingInv.clientPhone);
+                unawaited(pushLanRelayState());
+                notifyListeners();
+                return null;
+              }
+            }
+          } else {
+            if (res.statusCode >= 400) {
+              return 'Erreur serveur (HTTP ${res.statusCode})';
+            }
+            await fetchBackOfficeData();
+            if (existingInv != null) {
+              _syncClientCachedBalanceFromLedger(existingInv.clientName,
+                  clientPhone: existingInv.clientPhone);
+            }
+            unawaited(pushLanRelayState());
+            notifyListeners();
+            return null;
+          }
+        } catch (_) {
+          // Hors-ligne : encaissement local + synchro LAN
         }
-        if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
-        await fetchBackOfficeData();
-        if (existingInv != null) {
-          _syncClientCachedBalanceFromLedger(existingInv.clientName,
-              clientPhone: existingInv.clientPhone);
-        }
-        unawaited(pushLanRelayState());
-        notifyListeners();
-        return null;
-      } catch (_) {
-        // Hors-ligne : encaissement local + synchro LAN
       }
     }
     final idx = restoInvoices.indexWhere((i) => i.id == invoiceId);
