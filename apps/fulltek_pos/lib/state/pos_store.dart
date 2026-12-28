@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v206';
+const String kFullTekWebVersion = 'v207';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -10955,6 +10955,8 @@ class PosStore extends ChangeNotifier {
       comment:
           '[${emp.accountRef}] ${emp.name} · ${chargedAmount.toStringAsFixed(0)} MRU · ${installmentMode ? 'Échelonné ${installmentMonths.clamp(2, 24)} mois' : 'Retenue mois en cours'}',
     );
+    _reconcilePayrollAdvancesFromTransactions();
+    unawaited(pushLanRelayState());
     notifyListeners();
     return (order: closed, payrollTx: pTx, error: null);
   }
@@ -11709,6 +11711,9 @@ class PosStore extends ChangeNotifier {
       }
     }
     payrollTransactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    if (_reconcilePayrollAdvancesFromTransactions()) {
+      updated = true;
+    }
 
     // Merge delivery drivers by id
     final rawDrivers = (data['deliveryDrivers'] as List?) ?? const [];
@@ -12007,7 +12012,33 @@ class PosStore extends ChangeNotifier {
         if (existingIds.add(pt.id)) payrollTransactions.add(pt);
       }
       payrollTransactions.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      _reconcilePayrollAdvancesFromTransactions();
     } catch (_) {}
+  }
+
+  /// Recalcule strictement `currentMonthAdvancesMru` depuis le journal `payrollTransactions`
+  /// (toutes les avances `AV-421-*` ET achats internes caisse `ACH-421-*` depuis la dernière paie)
+  /// pour empêcher tout écrasement par une synchro Cloud/LAN plus ancienne.
+  bool _reconcilePayrollAdvancesFromTransactions() {
+    bool changed = false;
+    for (int i = 0; i < payrollEmployees.length; i++) {
+      final emp = payrollEmployees[i];
+      double sumAdv = 0.0;
+      bool foundAnyTx = false;
+      for (final t in payrollTransactions) {
+        if (t.employeeId != emp.id) continue;
+        if (t.type == 'SALARY_PAYOUT') break;
+        if (t.type == 'ADVANCE') {
+          sumAdv += t.amountMru;
+          foundAnyTx = true;
+        }
+      }
+      if (foundAnyTx && (sumAdv - emp.currentMonthAdvancesMru).abs() > 0.01) {
+        payrollEmployees[i] = emp.copyWith(currentMonthAdvancesMru: sumAdv);
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   String normalizeTreasuryAccount(String raw) {
@@ -12601,6 +12632,7 @@ class PosStore extends ChangeNotifier {
       comment:
           '[${tx.employeeRef}] ${cur.name} · -${amountMru.toStringAsFixed(0)} MRU ($acc) · Cumul mois: ${payrollEmployees[idx].currentMonthAdvancesMru.toStringAsFixed(0)} MRU',
     );
+    unawaited(pushLanRelayState());
     notifyListeners();
     return tx;
   }
