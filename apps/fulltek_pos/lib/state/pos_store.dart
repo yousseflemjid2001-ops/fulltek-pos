@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v205';
+const String kFullTekWebVersion = 'v206';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -10492,6 +10492,173 @@ class PosStore extends ChangeNotifier {
     return '0 MRU (Soldé)';
   }
 
+  /// Calcule l'acompte / avance Client (411) disponible pour régler une facture précise [inv].
+  double availableClientAdvanceForInvoice(RestoB2bInvoice inv) {
+    final c = findKarniCustomerForB2b(inv.clientName, inv.clientPhone);
+    if (c == null) return 0.0;
+    final avail = effectiveClientSignedBalanceMru(c) + inv.remainingMru;
+    return avail > 0.01 ? avail : 0.0;
+  }
+
+  /// Impute tout ou partie de l'Acompte Client (411) sur [inv] sans double-compter en Trésorerie.
+  Future<({double appliedMru, double remainingAfterMru, double advanceAfterMru, String? error})>
+      imputeClientAdvanceOnInvoice(RestoB2bInvoice inv) async {
+    final c = findKarniCustomerForB2b(inv.clientName, inv.clientPhone);
+    if (c == null) {
+      return (
+        appliedMru: 0.0,
+        remainingAfterMru: inv.remainingMru,
+        advanceAfterMru: 0.0,
+        error: 'Aucun compte Client 411 associé.',
+      );
+    }
+    final avail = availableClientAdvanceForInvoice(inv);
+    if (avail <= 0.01 || inv.remainingMru <= 0.01) {
+      return (
+        appliedMru: 0.0,
+        remainingAfterMru: inv.remainingMru,
+        advanceAfterMru: avail > 0.01 ? avail : 0.0,
+        error: 'Aucun acompte disponible à déduire.',
+      );
+    }
+    final apply = avail >= inv.remainingMru ? inv.remainingMru : avail;
+    final err = await payRestoB2bInvoice(
+      inv.id,
+      apply,
+      payMethod: 'Imputation Acompte 411',
+    );
+    if (err != null) {
+      return (
+        appliedMru: 0.0,
+        remainingAfterMru: inv.remainingMru,
+        advanceAfterMru: avail,
+        error: err,
+      );
+    }
+    final now = DateTime.now();
+    final ref = c.accountRef.isNotEmpty ? c.accountRef : '411';
+    thirdPartySettlements.insert(
+      0,
+      ThirdPartySettlement(
+        id: 'IMP-C-${now.millisecondsSinceEpoch % 100000}',
+        tierType: 'CLIENT_411',
+        tierRef: ref,
+        tierName: c.name,
+        amountMru: apply,
+        paymentMethod: 'Imputation Acompte 411',
+        source: 'ADJUSTMENT',
+        staffName: _currentStaff?.name ?? 'Gérant',
+        note: 'Imputation Acompte 411 sur ${inv.docNumber}',
+        createdAt: now,
+      ),
+    );
+    _saveThirdPartySettlements();
+    _syncClientCachedBalanceFromLedger(c.name, clientPhone: c.phone);
+    logAuditEvent(
+      action: 'IMPUTATION_ACOMPTE_411',
+      ticketNumber: inv.docNumber,
+      comment:
+          '[$ref] ${c.name} · -${apply.toStringAsFixed(0)} MRU déduit de l\'acompte sur ${inv.docNumber} · Acompte restant : ${(avail - apply).toStringAsFixed(0)} MRU',
+    );
+    unawaited(pushLanRelayState());
+    notifyListeners();
+    return (
+      appliedMru: apply,
+      remainingAfterMru: (inv.remainingMru - apply).clamp(0.0, 1e12),
+      advanceAfterMru: (avail - apply).clamp(0.0, 1e12),
+      error: null,
+    );
+  }
+
+  /// Calcule l'avance Fournisseur (401) disponible pour régler une réception/facture achat [pur].
+  double availableSupplierAdvanceForPurchase(RestoPurchase pur) {
+    final s = restoSuppliers
+        .where((x) =>
+            (pur.supplierId != null && x.id == pur.supplierId) ||
+            x.name.trim().toLowerCase() ==
+                pur.supplierName.trim().toLowerCase())
+        .firstOrNull;
+    if (s == null) return 0.0;
+    final rem = pur.remainingMru > 0 ? pur.remainingMru : pur.totalTtcMru;
+    final avail = -(effectiveSupplierBalanceDueMru(s) - rem);
+    return avail > 0.01 ? avail : 0.0;
+  }
+
+  /// Impute tout ou partie de l'Avance Fournisseur (401) sur [pur] sans double-compter en Trésorerie.
+  Future<({double appliedMru, double remainingAfterMru, double advanceAfterMru, String? error})>
+      imputeSupplierAdvanceOnPurchase(RestoPurchase pur) async {
+    final s = restoSuppliers
+        .where((x) =>
+            (pur.supplierId != null && x.id == pur.supplierId) ||
+            x.name.trim().toLowerCase() ==
+                pur.supplierName.trim().toLowerCase())
+        .firstOrNull;
+    final rem = pur.remainingMru > 0 ? pur.remainingMru : pur.totalTtcMru;
+    if (s == null) {
+      return (
+        appliedMru: 0.0,
+        remainingAfterMru: rem,
+        advanceAfterMru: 0.0,
+        error: 'Aucun compte Fournisseur 401 associé.',
+      );
+    }
+    final avail = availableSupplierAdvanceForPurchase(pur);
+    if (avail <= 0.01 || rem <= 0.01) {
+      return (
+        appliedMru: 0.0,
+        remainingAfterMru: rem,
+        advanceAfterMru: avail > 0.01 ? avail : 0.0,
+        error: 'Aucune avance fournisseur disponible à déduire.',
+      );
+    }
+    final apply = avail >= rem ? rem : avail;
+    final err = await payRestoPurchase(
+      pur.id,
+      apply,
+      payMethod: 'Imputation Avance 401',
+    );
+    if (err != null) {
+      return (
+        appliedMru: 0.0,
+        remainingAfterMru: rem,
+        advanceAfterMru: avail,
+        error: err,
+      );
+    }
+    final now = DateTime.now();
+    final ref = supplierAccountRef(s);
+    thirdPartySettlements.insert(
+      0,
+      ThirdPartySettlement(
+        id: 'IMP-F-${now.millisecondsSinceEpoch % 100000}',
+        tierType: 'SUPPLIER_401',
+        tierRef: ref,
+        tierName: s.name,
+        amountMru: apply,
+        paymentMethod: 'Imputation Avance 401',
+        source: 'ADJUSTMENT',
+        staffName: _currentStaff?.name ?? 'Gérant',
+        note: 'Imputation Avance 401 sur ${pur.docNumber}',
+        createdAt: now,
+      ),
+    );
+    _saveThirdPartySettlements();
+    logAuditEvent(
+      action: 'IMPUTATION_AVANCE_401',
+      ticketNumber: pur.docNumber,
+      comment:
+          '[$ref] ${s.name} · -${apply.toStringAsFixed(0)} MRU déduit de l\'avance fournisseur sur ${pur.docNumber} · Avance restante : ${(avail - apply).toStringAsFixed(0)} MRU',
+    );
+    unawaited(pushLanRelayState());
+    notifyListeners();
+    return (
+      appliedMru: apply,
+      remainingAfterMru: (rem - apply).clamp(0.0, 1e12),
+      advanceAfterMru: (avail - apply).clamp(0.0, 1e12),
+      error: null,
+    );
+  }
+
   void _syncClientCachedBalanceFromLedger(String clientName,
       {String clientPhone = ''}) {
     final found = findKarniCustomerForB2b(clientName, clientPhone);
@@ -11973,12 +12140,20 @@ class PosStore extends ChangeNotifier {
     //    Achats payés (inclut les remboursements Retours Fournisseurs négatifs) & Dépenses Back-Office
     for (final inv in restoInvoices) {
       if (inv.isDevis || inv.isConverted) continue;
+      final pm = inv.payMethod.toLowerCase();
+      if (pm.contains('imputation') || pm.contains('acompte') || pm.contains('avance')) {
+        continue;
+      }
       if (inv.paidMru.abs() > 0.001) {
         final k = normalizeTreasuryAccount(inv.payMethod);
         balances[k] = (balances[k] ?? 0) + inv.paidMru;
       }
     }
     for (final pur in restoPurchases) {
+      final pm = pur.payMethod.toLowerCase();
+      if (pm.contains('imputation') || pm.contains('acompte') || pm.contains('avance')) {
+        continue;
+      }
       if (pur.paidMru.abs() > 0.001) {
         final k = normalizeTreasuryAccount(pur.payMethod);
         balances[k] = (balances[k] ?? 0) - pur.paidMru;

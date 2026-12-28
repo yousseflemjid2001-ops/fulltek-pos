@@ -9642,15 +9642,16 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
 
   Future<void> _openPayB2bInvoiceDialog(
       PosStore store, RestoB2bInvoice inv) async {
+    RestoB2bInvoice currentInv = inv;
     final amtCtrl =
-        TextEditingController(text: inv.remainingMru.toStringAsFixed(0));
+        TextEditingController(text: currentInv.remainingMru.toStringAsFixed(0));
     final refCtrl = TextEditingController();
     final payChoices = <String>{
       ..._payMethods,
       ...store.activeWallets,
     }.toList();
-    String method = payChoices.contains(inv.payMethod)
-        ? inv.payMethod
+    String method = payChoices.contains(currentInv.payMethod)
+        ? currentInv.payMethod
         : payChoices.first;
     bool saving = false;
     String? err;
@@ -9659,19 +9660,133 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: Text('💳 Encaisser ${inv.docNumber} · ${inv.clientName}'),
+        builder: (ctx, setD) {
+          final availAdv = store.availableClientAdvanceForInvoice(currentInv);
+          final deductAdv = availAdv >= currentInv.remainingMru
+              ? currentInv.remainingMru
+              : availAdv;
+          final remAfterAdv =
+              (currentInv.remainingMru - deductAdv).clamp(0.0, 1e12);
+          final advAfterDeduct = (availAdv - deductAdv).clamp(0.0, 1e12);
+          return AlertDialog(
+          title: Text('💳 Encaisser ${currentInv.docNumber} · ${currentInv.clientName}'),
           content: SizedBox(
-            width: 400,
+            width: 440,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Reste à encaisser : ${inv.remainingMru.toStringAsFixed(0)} MRU (Total TTC : ${inv.totalTtcMru.toStringAsFixed(0)} MRU)',
+                  'Reste à encaisser : ${currentInv.remainingMru.toStringAsFixed(0)} MRU (Total TTC : ${currentInv.totalTtcMru.toStringAsFixed(0)} MRU)',
                   style: const TextStyle(
                       fontWeight: FontWeight.w800, fontSize: 12.5),
                 ),
+                if (availAdv > 0.01 && currentInv.remainingMru > 0.01) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D9488).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '💳 Acompte Client (411) disponible : ${availAdv.toStringAsFixed(0)} MRU',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12.5,
+                            color: Color(0xFF14B8A6),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          remAfterAdv <= 0.01
+                              ? 'Couvre 100% de ${currentInv.docNumber} (${deductAdv.toStringAsFixed(0)} MRU) · Acompte restant après déduction : ${advAfterDeduct.toStringAsFixed(0)} MRU.'
+                              : 'Déduire ${deductAdv.toStringAsFixed(0)} MRU de l\'acompte → Reste à encaisser : ${remAfterAdv.toStringAsFixed(0)} MRU.',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0D9488),
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(Icons.account_balance_wallet_rounded,
+                              size: 16),
+                          label: Text(
+                            'Déduire ${deductAdv.toStringAsFixed(0)} MRU de l\'acompte',
+                          ),
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  setD(() {
+                                    saving = true;
+                                    err = null;
+                                  });
+                                  final prevPaid = currentInv.paidMru;
+                                  final r = await store
+                                      .imputeClientAdvanceOnInvoice(currentInv);
+                                  if (r.error != null) {
+                                    if (ctx.mounted) {
+                                      setD(() {
+                                        saving = false;
+                                        err = r.error;
+                                      });
+                                    }
+                                    return;
+                                  }
+                                  final refreshed = store.restoInvoices
+                                      .where((x) =>
+                                          x.id == currentInv.id ||
+                                          x.docNumber == currentInv.docNumber)
+                                      .firstOrNull;
+                                  if (r.remainingAfterMru <= 0.01) {
+                                    if (ctx.mounted) Navigator.of(ctx).pop();
+                                    _toast(
+                                      '✅ ${currentInv.docNumber} soldée par Acompte Client (-${r.appliedMru.toStringAsFixed(0)} MRU · Acompte restant : ${r.advanceAfterMru.toStringAsFixed(0)} MRU) !',
+                                    );
+                                    if (mounted) {
+                                      showPaymentReceiptDialog(
+                                        context,
+                                        store,
+                                        isSupplier: false,
+                                        tierName: currentInv.clientName,
+                                        tierPhone: currentInv.clientPhone,
+                                        docNumber: currentInv.docNumber,
+                                        amountPaidMru: r.appliedMru,
+                                        totalDocMru: currentInv.totalTtcMru,
+                                        previousPaidMru: prevPaid,
+                                        payMethod: 'Imputation Acompte 411',
+                                        reference:
+                                            'Déduit de l\'acompte client · Reste acompte : ${r.advanceAfterMru.toStringAsFixed(0)} MRU',
+                                      );
+                                    }
+                                  } else {
+                                    if (ctx.mounted) {
+                                      setD(() {
+                                        saving = false;
+                                        if (refreshed != null) {
+                                          currentInv = refreshed;
+                                        }
+                                        amtCtrl.text = r.remainingAfterMru
+                                            .toStringAsFixed(0);
+                                      });
+                                    }
+                                    _toast(
+                                      '✅ ${r.appliedMru.toStringAsFixed(0)} MRU déduit de l\'acompte · Reste à encaisser : ${r.remainingAfterMru.toStringAsFixed(0)} MRU.',
+                                    );
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 if (err != null)
                   Padding(
@@ -9695,7 +9810,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     final typed = double.tryParse(
                             amtCtrl.text.trim().replaceAll(',', '.')) ??
                         0;
-                    final surplus = typed - inv.remainingMru;
+                    final surplus = typed - currentInv.remainingMru;
                     if (surplus <= 0.01) return const SizedBox.shrink();
                     return Container(
                       margin: const EdgeInsets.only(top: 8),
@@ -9708,7 +9823,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         ),
                       ),
                       child: Text(
-                        '💡 Excédent de +${surplus.toStringAsFixed(0)} MRU → crédité automatiquement en Acompte / Avance sur le compte Client 411 (${inv.clientName}).',
+                        '💡 Excédent de +${surplus.toStringAsFixed(0)} MRU → crédité automatiquement en Acompte / Avance sur le compte Client 411 (${currentInv.clientName}).',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -9762,14 +9877,14 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         saving = true;
                         err = null;
                       });
-                      final appliedToInv = amt > inv.remainingMru
-                          ? inv.remainingMru
+                      final appliedToInv = amt > currentInv.remainingMru
+                          ? currentInv.remainingMru
                           : amt;
-                      final surplus = (amt - inv.remainingMru) > 0.01
-                          ? (amt - inv.remainingMru)
+                      final surplus = (amt - currentInv.remainingMru) > 0.01
+                          ? (amt - currentInv.remainingMru)
                           : 0.0;
                       final e = await store.payRestoB2bInvoice(
-                        inv.id,
+                        currentInv.id,
                         appliedToInv,
                         payMethod: method,
                       );
@@ -9785,8 +9900,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                       final refText = refCtrl.text.trim();
                       if (surplus > 0.01) {
                         final client = store.ensureKarniCustomerForB2b(
-                          inv.clientName,
-                          inv.clientPhone,
+                          currentInv.clientName,
+                          currentInv.clientPhone,
                         );
                         store.recordClientSettlement(
                           customerId: client.id,
@@ -9794,26 +9909,26 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           paymentMethod: method,
                           source: 'BACKOFFICE',
                           note:
-                              'Excédent / Acompte sur règlement ${inv.docNumber}${refText.isNotEmpty ? ' · Réf: $refText' : ''}',
+                              'Excédent / Acompte sur règlement ${currentInv.docNumber}${refText.isNotEmpty ? ' · Réf: $refText' : ''}',
                         );
                       }
                       if (ctx.mounted) Navigator.of(ctx).pop();
                       _toast(
                         surplus > 0.01
-                            ? '✅ ${appliedToInv.toStringAsFixed(0)} MRU sur ${inv.docNumber} + ${surplus.toStringAsFixed(0)} MRU crédité en Avance Client 411 !'
-                            : '✅ Règlement ${amt.toStringAsFixed(0)} MRU ($method) enregistré sur ${inv.docNumber} !',
+                            ? '✅ ${appliedToInv.toStringAsFixed(0)} MRU sur ${currentInv.docNumber} + ${surplus.toStringAsFixed(0)} MRU crédité en Avance Client 411 !'
+                            : '✅ Règlement ${amt.toStringAsFixed(0)} MRU ($method) enregistré sur ${currentInv.docNumber} !',
                       );
                       if (mounted) {
                         showPaymentReceiptDialog(
                           context,
                           store,
                           isSupplier: false,
-                          tierName: inv.clientName,
-                          tierPhone: inv.clientPhone,
-                          docNumber: inv.docNumber,
+                          tierName: currentInv.clientName,
+                          tierPhone: currentInv.clientPhone,
+                          docNumber: currentInv.docNumber,
                           amountPaidMru: amt,
-                          totalDocMru: inv.totalTtcMru,
-                          previousPaidMru: inv.paidMru,
+                          totalDocMru: currentInv.totalTtcMru,
+                          previousPaidMru: currentInv.paidMru,
                           payMethod: method,
                           reference: surplus > 0.01
                               ? '${refText.isNotEmpty ? '$refText · ' : ''}Excédent +${surplus.toStringAsFixed(0)} MRU crédité en Avance Client 411'
@@ -9823,7 +9938,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     },
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     amtCtrl.dispose();
@@ -9831,8 +9947,11 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
   }
 
   Future<void> _openPayPurchaseDialog(PosStore store, RestoPurchase pur) async {
-    final rem = pur.remainingMru > 0 ? pur.remainingMru : pur.totalTtcMru;
-    final amtCtrl = TextEditingController(text: rem.toStringAsFixed(0));
+    RestoPurchase currentPur = pur;
+    double curRem() => currentPur.remainingMru > 0
+        ? currentPur.remainingMru
+        : currentPur.totalTtcMru;
+    final amtCtrl = TextEditingController(text: curRem().toStringAsFixed(0));
     final refCtrl = TextEditingController();
     final payMethods = <String>{
       ..._payMethods,
@@ -9845,9 +9964,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     String supPhone = '';
     String supRef = '';
     for (final s in store.restoSuppliers) {
-      if ((pur.supplierId != null && s.id == pur.supplierId) ||
+      if ((currentPur.supplierId != null && s.id == currentPur.supplierId) ||
           s.name.trim().toLowerCase() ==
-              pur.supplierName.trim().toLowerCase()) {
+              currentPur.supplierName.trim().toLowerCase()) {
         supPhone = s.phone;
         supRef = store.supplierAccountRef(s);
         break;
@@ -9858,21 +9977,135 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: Text('💸 Régler Fournisseur · ${pur.docNumber}'),
+        builder: (ctx, setD) {
+          final rem = curRem();
+          final availSupAdv =
+              store.availableSupplierAdvanceForPurchase(currentPur);
+          final deductSupAdv = availSupAdv >= rem ? rem : availSupAdv;
+          final remAfterSupAdv = (rem - deductSupAdv).clamp(0.0, 1e12);
+          final supAdvAfter = (availSupAdv - deductSupAdv).clamp(0.0, 1e12);
+          return AlertDialog(
+          title: Text('💸 Régler Fournisseur · ${currentPur.docNumber}'),
           content: SizedBox(
-            width: 440,
+            width: 450,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '${pur.supplierName} · Total : ${pur.totalTtcMru.toStringAsFixed(0)} MRU · Reste : ${rem.toStringAsFixed(0)} MRU',
+                  '${currentPur.supplierName} · Total : ${currentPur.totalTtcMru.toStringAsFixed(0)} MRU · Reste : ${rem.toStringAsFixed(0)} MRU',
                   style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                       color: Colors.blueGrey),
                 ),
+                if (availSupAdv > 0.01 && rem > 0.01) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D9488).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '💳 Avance Fournisseur (401) disponible : ${availSupAdv.toStringAsFixed(0)} MRU',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12.5,
+                            color: Color(0xFF14B8A6),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          remAfterSupAdv <= 0.01
+                              ? 'Couvre 100% de ${currentPur.docNumber} (${deductSupAdv.toStringAsFixed(0)} MRU) · Avance restante après déduction : ${supAdvAfter.toStringAsFixed(0)} MRU.'
+                              : 'Déduire ${deductSupAdv.toStringAsFixed(0)} MRU de l\'avance → Reste à payer : ${remAfterSupAdv.toStringAsFixed(0)} MRU.',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0D9488),
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(Icons.account_balance_wallet_rounded,
+                              size: 16),
+                          label: Text(
+                            'Déduire ${deductSupAdv.toStringAsFixed(0)} MRU de l\'avance',
+                          ),
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  setD(() {
+                                    saving = true;
+                                    err = null;
+                                  });
+                                  final prevPaid = currentPur.paidMru;
+                                  final r = await store
+                                      .imputeSupplierAdvanceOnPurchase(
+                                          currentPur);
+                                  if (r.error != null) {
+                                    if (ctx.mounted) {
+                                      setD(() {
+                                        saving = false;
+                                        err = r.error;
+                                      });
+                                    }
+                                    return;
+                                  }
+                                  final refreshed = store.restoPurchases
+                                      .where((x) =>
+                                          x.id == currentPur.id ||
+                                          x.docNumber == currentPur.docNumber)
+                                      .firstOrNull;
+                                  if (r.remainingAfterMru <= 0.01) {
+                                    if (ctx.mounted) Navigator.of(ctx).pop();
+                                    _toast(
+                                      '✅ ${currentPur.docNumber} soldée par Avance Fournisseur (-${r.appliedMru.toStringAsFixed(0)} MRU · Avance restante : ${r.advanceAfterMru.toStringAsFixed(0)} MRU) !',
+                                    );
+                                    if (mounted) {
+                                      showPaymentReceiptDialog(
+                                        context,
+                                        store,
+                                        isSupplier: true,
+                                        tierName: currentPur.supplierName,
+                                        tierPhone: supPhone,
+                                        docNumber: currentPur.docNumber,
+                                        amountPaidMru: r.appliedMru,
+                                        totalDocMru: currentPur.totalTtcMru,
+                                        previousPaidMru: prevPaid,
+                                        payMethod: 'Imputation Avance 401',
+                                        reference:
+                                            'Déduit de l\'avance fournisseur · Reste avance : ${r.advanceAfterMru.toStringAsFixed(0)} MRU',
+                                      );
+                                    }
+                                  } else {
+                                    if (ctx.mounted) {
+                                      setD(() {
+                                        saving = false;
+                                        if (refreshed != null) {
+                                          currentPur = refreshed;
+                                        }
+                                        amtCtrl.text = r.remainingAfterMru
+                                            .toStringAsFixed(0);
+                                      });
+                                    }
+                                    _toast(
+                                      '✅ ${r.appliedMru.toStringAsFixed(0)} MRU déduit de l\'avance · Reste à payer : ${r.remainingAfterMru.toStringAsFixed(0)} MRU.',
+                                    );
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: amtCtrl,
@@ -9903,7 +10136,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         ),
                       ),
                       child: Text(
-                        '💡 Excédent de +${surplus.toStringAsFixed(0)} MRU → enregistré automatiquement en Avance Fournisseur (401) pour ${pur.supplierName}.',
+                        '💡 Excédent de +${surplus.toStringAsFixed(0)} MRU → enregistré automatiquement en Avance Fournisseur (401) pour ${currentPur.supplierName}.',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -9973,7 +10206,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                       final appliedToPur = amt > rem ? rem : amt;
                       final surplus = (amt - rem) > 0.01 ? (amt - rem) : 0.0;
                       final e = await store.payRestoPurchase(
-                        pur.id,
+                        currentPur.id,
                         appliedToPur,
                         payMethod: method,
                       );
@@ -9989,19 +10222,19 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                       final refText = refCtrl.text.trim();
                       if (surplus > 0.01) {
                         store.recordSupplierPayment(
-                          supplierName: pur.supplierName,
+                          supplierName: currentPur.supplierName,
                           supplierRef: supRef,
                           amountMru: surplus,
                           paymentMethod: method,
                           source: 'BACKOFFICE',
                           note:
-                              'Excédent / Avance sur règlement ${pur.docNumber}${refText.isNotEmpty ? ' · Réf: $refText' : ''}',
+                              'Excédent / Avance sur règlement ${currentPur.docNumber}${refText.isNotEmpty ? ' · Réf: $refText' : ''}',
                         );
                       }
                       if (ctx.mounted) Navigator.of(ctx).pop();
                       _toast(
                         surplus > 0.01
-                            ? '✅ ${appliedToPur.toStringAsFixed(0)} MRU sur ${pur.docNumber} + ${surplus.toStringAsFixed(0)} MRU enregistré en Avance Fournisseur (401) !'
+                            ? '✅ ${appliedToPur.toStringAsFixed(0)} MRU sur ${currentPur.docNumber} + ${surplus.toStringAsFixed(0)} MRU enregistré en Avance Fournisseur (401) !'
                             : '✅ Règlement fournisseur ${amt.toStringAsFixed(0)} MRU ($method) enregistré !',
                       );
                       if (mounted) {
@@ -10009,12 +10242,12 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                           context,
                           store,
                           isSupplier: true,
-                          tierName: pur.supplierName,
+                          tierName: currentPur.supplierName,
                           tierPhone: supPhone,
-                          docNumber: pur.docNumber,
+                          docNumber: currentPur.docNumber,
                           amountPaidMru: amt,
-                          totalDocMru: pur.totalTtcMru,
-                          previousPaidMru: pur.paidMru,
+                          totalDocMru: currentPur.totalTtcMru,
+                          previousPaidMru: currentPur.paidMru,
                           payMethod: method,
                           reference: surplus > 0.01
                               ? '${refText.isNotEmpty ? '$refText · ' : ''}Excédent +${surplus.toStringAsFixed(0)} MRU en Avance Fournisseur (401)'
@@ -10024,7 +10257,8 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     },
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     amtCtrl.dispose();
