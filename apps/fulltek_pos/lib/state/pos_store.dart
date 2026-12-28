@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v212';
+const String kFullTekWebVersion = 'v213';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -9836,6 +9836,7 @@ class PosStore extends ChangeNotifier {
           'invoices': restoInvoices.take(300).map((e) => e.toJson()).toList(),
         }),
       );
+      unawaited(pushLanRelayState());
     } catch (_) {}
   }
 
@@ -10085,6 +10086,7 @@ class PosStore extends ChangeNotifier {
             thirdPartySettlements.take(400).map((e) => e.toJson()).toList()),
       );
       _scheduleErpFinancialCloudSync();
+      unawaited(pushLanRelayState());
     } catch (_) {}
   }
 
@@ -12054,6 +12056,7 @@ class PosStore extends ChangeNotifier {
         jsonEncode(treasuryMovements.take(500).map((m) => m.toJson()).toList()),
       );
       _scheduleErpFinancialCloudSync();
+      unawaited(pushLanRelayState());
     } catch (_) {}
   }
 
@@ -12109,6 +12112,7 @@ class PosStore extends ChangeNotifier {
             payrollTransactions.take(600).map((e) => e.toJson()).toList()),
       );
       _scheduleErpFinancialCloudSync();
+      unawaited(pushLanRelayState());
     } catch (_) {}
   }
 
