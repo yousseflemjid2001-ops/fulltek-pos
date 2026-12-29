@@ -1573,14 +1573,23 @@ class _ClosingZViewState extends State<ClosingZView> {
                     itemBuilder: (context, idx) {
                       final q = store.syncQueue[idx];
                       final isSynced = q.status == 'synced';
+                      final isRejected = q.status == 'rejected';
+                      final badgeColor = isSynced
+                          ? p.success
+                          : (isRejected ? p.danger : p.warning);
+                      final badgeLabel = isSynced
+                          ? i18n.t('synced')
+                          : (isRejected ? 'Ignoré' : i18n.t('pending'));
                       return ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(
                           isSynced
                               ? Icons.cloud_done_rounded
-                              : Icons.schedule_rounded,
-                          color: isSynced ? p.success : p.warning,
+                              : (isRejected
+                                  ? Icons.error_outline_rounded
+                                  : Icons.schedule_rounded),
+                          color: badgeColor,
                         ),
                         title: Text(q.summary,
                             style: TextStyle(
@@ -1594,16 +1603,15 @@ class _ClosingZViewState extends State<ClosingZView> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: (isSynced ? p.success : p.warning)
-                                .withValues(alpha: 0.16),
+                            color: badgeColor.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            isSynced ? i18n.t('synced') : i18n.t('pending'),
+                            badgeLabel,
                             style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w800,
-                              color: isSynced ? p.success : p.warning,
+                              color: badgeColor,
                             ),
                           ),
                         ),

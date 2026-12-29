@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v217';
+const String kFullTekWebVersion = 'v218';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -15476,6 +15476,22 @@ TOTAL TEST :                     250 MRU
     if (isSyncing) return 0;
     final isMarket = tenantModule == 'market' ||
         Uri.base.host.toLowerCase().contains('market.');
+    // Auto-heal legacy rejected items from before v212 (Invalid Karni customerId)
+    // so clicking "Synchroniser Cloud" re-syncs them cleanly to green.
+    bool healedRejected = false;
+    for (int i = 0; i < _syncQueue.length; i++) {
+      final q = _syncQueue[i];
+      if (q.status == 'rejected' &&
+          q.summary.contains('Invalid Karni customerId')) {
+        final cleanSummary =
+            q.summary.replaceAll(RegExp(r'\s*\[Ignoré:[^\]]*\]'), '').trim();
+        _syncQueue[i] = q.copyWith(status: 'pending', summary: cleanSummary);
+        healedRejected = true;
+      }
+    }
+    if (healedRejected) {
+      _saveToStorage();
+    }
     final pending = _syncQueue.where((q) => q.status == 'pending').toList();
     if (pending.isEmpty && !_erpFinancialDirty && !(isMarket && _marketCloudDirty)) {
       if (!cloudConnected &&
