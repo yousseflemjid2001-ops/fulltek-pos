@@ -449,7 +449,36 @@ class StockMovementsPanel extends StatefulWidget {
 class _StockMovementsPanelState extends State<StockMovementsPanel> {
   final List<_SupplierReturnRecord> _returns = [];
   String _filterType = 'ALL';
+  String _datePeriod = 'ALL'; // ALL | TODAY | YESTERDAY | 7D | MONTH | YEAR | CUSTOM
+  DateTime? _customDate;
   String _searchQuery = '';
+
+  bool _matchesDatePeriod(DateTime dt) {
+    if (_datePeriod == 'ALL') return true;
+    final l = dt.toLocal();
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final dOnly = DateTime(l.year, l.month, l.day);
+    switch (_datePeriod) {
+      case 'TODAY':
+        return dOnly == todayStart;
+      case 'YESTERDAY':
+        return dOnly == todayStart.subtract(const Duration(days: 1));
+      case '7D':
+        return !dOnly.isBefore(todayStart.subtract(const Duration(days: 6)));
+      case 'MONTH':
+        return l.year == now.year && l.month == now.month;
+      case 'YEAR':
+        return l.year == now.year;
+      case 'CUSTOM':
+        if (_customDate == null) return true;
+        return l.year == _customDate!.year &&
+            l.month == _customDate!.month &&
+            l.day == _customDate!.day;
+      default:
+        return true;
+    }
+  }
 
   bool get _isMarketMode =>
       widget.store.tenantModule == 'market' ||
@@ -1130,7 +1159,9 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
     return AnimatedBuilder(
       animation: Listenable.merge([store, store.market]),
       builder: (context, _) {
-        final moves = _buildUnifiedMovements(store);
+        final allMoves = _buildUnifiedMovements(store);
+        final moves =
+            allMoves.where((m) => _matchesDatePeriod(m.sortDate)).toList();
         final q = _searchQuery.trim().toLowerCase();
         final visible = moves.where((m) {
           if (_filterType != 'ALL' && m.category != _filterType) return false;
@@ -1144,9 +1175,131 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
         int countOf(String cat) =>
             moves.where((m) => m.category == cat).length;
 
+        double totalInQty = 0;
+        double totalOutQty = 0;
+        double totalValMru = 0;
+        for (final m in visible) {
+          if (m.qtyDelta > 0) {
+            totalInQty += m.qtyDelta;
+          } else {
+            totalOutQty += m.qtyDelta.abs();
+          }
+          totalValMru += m.valueMru;
+        }
+
+        Widget periodPill(String code, String label) {
+          final sel = _datePeriod == code;
+          return InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => setState(() => _datePeriod = code),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: sel ? p.primary : p.surfaceAlt,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: sel ? p.primary : p.border,
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: sel ? Colors.white : p.textPrimary,
+                ),
+              ),
+            ),
+          );
+        }
+
+        final customDateTxt = _customDate == null
+            ? '📅 Date précise'
+            : '📅 ${_customDate!.day.toString().padLeft(2, '0')}/${_customDate!.month.toString().padLeft(2, '0')}/${_customDate!.year}';
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Période :',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: p.textMuted,
+                  ),
+                ),
+                periodPill('TODAY', "Aujourd'hui"),
+                periodPill('YESTERDAY', 'Hier'),
+                periodPill('7D', '7 jours'),
+                periodPill('MONTH', 'Ce mois'),
+                periodPill('YEAR', 'Année'),
+                periodPill('ALL', 'Tout'),
+                InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _customDate ?? DateTime.now(),
+                      firstDate: DateTime(2023),
+                      lastDate: DateTime(2035),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() {
+                        _customDate = picked;
+                        _datePeriod = 'CUSTOM';
+                      });
+                    }
+                  },
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color:
+                          _datePeriod == 'CUSTOM' ? p.primary : p.surfaceAlt,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: _datePeriod == 'CUSTOM' ? p.primary : p.border,
+                      ),
+                    ),
+                    child: Text(
+                      customDateTxt,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: _datePeriod == 'CUSTOM'
+                            ? Colors.white
+                            : p.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: p.primary.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(18),
+                    border:
+                        Border.all(color: p.primary.withValues(alpha: 0.25)),
+                  ),
+                  child: Text(
+                    '${visible.length} mvt(s) · +${totalInQty.toStringAsFixed(totalInQty % 1 == 0 ? 0 : 1)} / -${totalOutQty.toStringAsFixed(totalOutQty % 1 == 0 ? 0 : 1)} · ${totalValMru.toStringAsFixed(0)} MRU',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: p.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 6,
               runSpacing: 6,

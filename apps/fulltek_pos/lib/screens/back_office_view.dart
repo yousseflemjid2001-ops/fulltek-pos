@@ -2608,7 +2608,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     return s.endsWith('.') ? s.substring(0, s.length - 1) : s;
   }
 
-  void _showA4PurchasePreview(PosStore store, RestoPurchase pur) {
+  Future<void> _showA4PurchasePreview(PosStore store, RestoPurchase pur) {
     final words = restoAmountToFrenchWords(pur.totalTtcMru);
     String supPhone = '';
     String supNif = '';
@@ -2757,7 +2757,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
       openExternalUrl(url);
     }
 
-    showDialog<void>(
+    return showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -2907,6 +2907,30 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             icon: const Icon(Icons.share_rounded, size: 16),
             label: const Text('WhatsApp'),
           ),
+          if (pur.paidMru > 0.01)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF0D9488),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                showPaymentReceiptDialog(
+                  ctx,
+                  store,
+                  isSupplier: true,
+                  tierName: pur.supplierName,
+                  tierPhone: purFullPhone,
+                  docNumber: pur.docNumber,
+                  amountPaidMru: pur.paidMru,
+                  totalDocMru: pur.totalTtcMru,
+                  previousPaidMru: 0,
+                  payMethod: pur.payMethod,
+                  reference: pur.notes,
+                );
+              },
+              icon: const Icon(Icons.receipt_long_rounded, size: 16),
+              label: Text('Reçu Règlement (${pur.paidMru.toStringAsFixed(0)} MRU)'),
+            ),
           OutlinedButton.icon(
             onPressed: () => printReportA4Html(
                 'Réception ${pur.docNumber} (A5)', buildHtml(a5: true)),
@@ -9362,7 +9386,7 @@ ${store.tenantName}
     );
   }
 
-  void _showA4InvoicePreview(PosStore store, RestoB2bInvoice inv) {
+  Future<void> _showA4InvoicePreview(PosStore store, RestoB2bInvoice inv) {
     final words = restoAmountToFrenchWords(inv.totalTtcMru);
     final previewText = '''
 ==========================================================
@@ -9491,7 +9515,7 @@ $words.
 </div>''';
     }
 
-    showDialog<void>(
+    return showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
@@ -9617,6 +9641,30 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
             icon: const Icon(Icons.share_rounded, size: 16),
             label: const Text('WhatsApp'),
           ),
+          if (inv.paidMru > 0.01 && !inv.isDevis && !inv.isAvoir)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF0D9488),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                showPaymentReceiptDialog(
+                  ctx,
+                  store,
+                  isSupplier: false,
+                  tierName: inv.clientName,
+                  tierPhone: inv.clientPhone,
+                  docNumber: inv.docNumber,
+                  amountPaidMru: inv.paidMru,
+                  totalDocMru: inv.totalTtcMru,
+                  previousPaidMru: 0,
+                  payMethod: inv.payMethod,
+                  reference: inv.notes,
+                );
+              },
+              icon: const Icon(Icons.receipt_long_rounded, size: 16),
+              label: Text('Reçu Règlement (${inv.paidMru.toStringAsFixed(0)} MRU)'),
+            ),
           OutlinedButton.icon(
             onPressed: () {
               printReportA4Html(
@@ -12635,8 +12683,35 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             ? 'Achat enregistré + Stock & PMP mis à jour !'
                             : 'Achat fournisseur enregistré.');
                         if (mounted && store.restoPurchases.isNotEmpty) {
-                          _showA4PurchasePreview(
-                              store, store.restoPurchases.first);
+                          final createdPur = store.restoPurchases.first;
+                          await _showA4PurchasePreview(store, createdPur);
+                          if (mounted && createdPur.paidMru > 0.01) {
+                            String createdSupPhone = '';
+                            for (final s in store.restoSuppliers) {
+                              if ((createdPur.supplierId != null &&
+                                      s.id == createdPur.supplierId) ||
+                                  s.name.trim().toLowerCase() ==
+                                      createdPur.supplierName
+                                          .trim()
+                                          .toLowerCase()) {
+                                createdSupPhone = s.phone;
+                                break;
+                              }
+                            }
+                            showPaymentReceiptDialog(
+                              context,
+                              store,
+                              isSupplier: true,
+                              tierName: createdPur.supplierName,
+                              tierPhone: createdSupPhone,
+                              docNumber: createdPur.docNumber,
+                              amountPaidMru: createdPur.paidMru,
+                              totalDocMru: createdPur.totalTtcMru,
+                              previousPaidMru: 0,
+                              payMethod: createdPur.payMethod,
+                              reference: createdPur.notes,
+                            );
+                          }
                         }
                       },
                 child: isSaving
@@ -14005,7 +14080,26 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         if (mounted) setState(() {});
                         _toast('$docType enregistré en base de données.');
                         if (mounted && store.restoInvoices.isNotEmpty) {
-                          _showA4InvoicePreview(store, store.restoInvoices.first);
+                          final createdInv = store.restoInvoices.first;
+                          await _showA4InvoicePreview(store, createdInv);
+                          if (mounted &&
+                              createdInv.paidMru > 0.01 &&
+                              !createdInv.isDevis &&
+                              !createdInv.isAvoir) {
+                            showPaymentReceiptDialog(
+                              context,
+                              store,
+                              isSupplier: false,
+                              tierName: createdInv.clientName,
+                              tierPhone: createdInv.clientPhone,
+                              docNumber: createdInv.docNumber,
+                              amountPaidMru: createdInv.paidMru,
+                              totalDocMru: createdInv.totalTtcMru,
+                              previousPaidMru: 0,
+                              payMethod: createdInv.payMethod,
+                              reference: createdInv.notes,
+                            );
+                          }
                         }
                       },
                 child: isSaving
