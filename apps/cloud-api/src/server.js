@@ -918,10 +918,8 @@ function handlePosSyncItem(database, tenantId, item, nowIso, insertAudit) {
           throw createHttpError(400, 'Karni customer is required');
         }
         const curDebt = Number(cust.current_debt_mru || 0);
-        const creditLimit = Number(cust.credit_limit_mru || 0);
-        if (creditLimit > 0 && curDebt + ke.amount_mru > creditLimit) {
-          throw createHttpError(400, 'Karni credit limit exceeded');
-        }
+        // Offline-First sync replay: the sale already happened at the register;
+        // never reject a completed offline ticket with HTTP 400 on credit limit.
         database.prepare(`
           UPDATE customer_credits_karni
           SET current_debt_mru = current_debt_mru + ?, updated_at = CURRENT_TIMESTAMP
@@ -1264,10 +1262,7 @@ function handlePosSyncItem(database, tenantId, item, nowIso, insertAudit) {
       nextDebt = Math.max(0, curDebt - amountMru);
     } else if (txType === 'CHARGE') {
       nextDebt = curDebt + amountMru;
-      const creditLimit = Number(cust.credit_limit_mru || 0);
-      if (creditLimit > 0 && nextDebt > creditLimit) {
-        throw createHttpError(400, 'Karni credit limit exceeded');
-      }
+      // Offline-First sync replay: do not reject already-completed offline Karni charges.
     } else {
       nextDebt = rem !== undefined ? Math.max(0, Math.round(Number(rem))) : Math.max(0, curDebt + amountMru);
     }

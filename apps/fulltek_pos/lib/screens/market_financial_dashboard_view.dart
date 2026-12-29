@@ -57,6 +57,27 @@ class _ClientCreditRow {
   });
 }
 
+class _B2bPaidInvoiceRow {
+  final String clientName;
+  final String docRef;
+  final String dateTimeLabel;
+  final String payMethod;
+  final double totalTtcMru;
+  final double paidMru;
+  final double remainingMru;
+  final bool isAvoir;
+  const _B2bPaidInvoiceRow({
+    required this.clientName,
+    required this.docRef,
+    required this.dateTimeLabel,
+    required this.payMethod,
+    required this.totalTtcMru,
+    required this.paidMru,
+    required this.remainingMru,
+    this.isAvoir = false,
+  });
+}
+
 class _RecoveryRow {
   final String clientName;
   final String method;
@@ -546,6 +567,7 @@ class _MarketFinancialDashboardViewState
                 _inPeriod(_parseIso(inv.docDate)))
             .toList();
 
+        final b2bPaidInvoices = <_B2bPaidInvoiceRow>[];
         if (b2bInvoices.isNotEmpty) {
           final boRow = termMap.putIfAbsent(
             'BACK-OFFICE',
@@ -557,6 +579,9 @@ class _MarketFinancialDashboardViewState
           );
           for (final inv in b2bInvoices) {
             final isAvoir = inv.isAvoir || inv.totalTtcMru < 0;
+            final clientLabel = inv.clientName.trim().isNotEmpty
+                ? inv.clientName.trim()
+                : 'Client B2B';
             if (!isAvoir) {
               termTicketCount['BACK-OFFICE'] =
                   (termTicketCount['BACK-OFFICE'] ?? 0) + 1;
@@ -565,13 +590,22 @@ class _MarketFinancialDashboardViewState
               final rem = maxInv > 0 ? (maxInv - paid).clamp(0.0, maxInv) : 0.0;
               if (paid > 0) {
                 _addToRow(boRow, _channelKeyFromString(inv.payMethod), paid);
+                b2bPaidInvoices.add(_B2bPaidInvoiceRow(
+                  clientName: clientLabel,
+                  docRef: inv.docNumber,
+                  dateTimeLabel: inv.docDateTimeLabel,
+                  payMethod: inv.payMethod.trim().isNotEmpty
+                      ? inv.payMethod.trim()
+                      : 'Espèces',
+                  totalTtcMru: maxInv,
+                  paidMru: paid,
+                  remainingMru: rem,
+                ));
               }
               if (rem > 0) {
                 boRow.credit += rem;
                 clientCredits.add(_ClientCreditRow(
-                  clientName: inv.clientName.trim().isNotEmpty
-                      ? inv.clientName.trim()
-                      : 'Client B2B',
+                  clientName: clientLabel,
                   docRef: inv.docNumber,
                   source: inv.isBl ? 'BL B2B' : 'Facturation B2B',
                   amountMru: rem,
@@ -583,13 +617,23 @@ class _MarketFinancialDashboardViewState
               final creditReduction = inv.totalTtcMru - refunded;
               if (refunded.abs() > 0.01) {
                 _addToRow(boRow, _channelKeyFromString(inv.payMethod), refunded);
+                b2bPaidInvoices.add(_B2bPaidInvoiceRow(
+                  clientName: clientLabel,
+                  docRef: inv.docNumber,
+                  dateTimeLabel: inv.docDateTimeLabel,
+                  payMethod: inv.payMethod.trim().isNotEmpty
+                      ? inv.payMethod.trim()
+                      : 'Espèces',
+                  totalTtcMru: inv.totalTtcMru,
+                  paidMru: refunded,
+                  remainingMru: 0,
+                  isAvoir: true,
+                ));
               }
               if (creditReduction.abs() > 0.01) {
                 boRow.credit += creditReduction;
                 clientCredits.add(_ClientCreditRow(
-                  clientName: inv.clientName.trim().isNotEmpty
-                      ? inv.clientName.trim()
-                      : 'Client B2B',
+                  clientName: clientLabel,
                   docRef: inv.docNumber,
                   source: '↩️ Avoir Client',
                   amountMru: creditReduction,
@@ -1260,6 +1304,7 @@ $termLinesWa
                           ),
                           onPressed: () => _printPdf(
                             terminalRows: terminalRows,
+                            b2bPaidInvoices: b2bPaidInvoices,
                             clientCredits: clientCredits,
                             recoveries: recoveries,
                             supplierSupplies: supplierSupplies,
@@ -1456,6 +1501,44 @@ $termLinesWa
                 footerColor: const Color(0xFF065F46),
                 footerBg: const Color(0xFFECFDF5),
               ),
+              if (b2bPaidInvoices.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _sectionTitle(
+                  p,
+                  '1B. Détail Factures B2B Encaissées (Back-Office) — ${b2bPaidInvoices.length} pièce(s) · Déjà inclus dans Section 1',
+                ),
+                _buildTableCard(
+                  p,
+                  headers: const [
+                    ('Client (411)', 4, TextAlign.left),
+                    ('N° Facture / Avoir', 3, TextAlign.left),
+                    ('Date & Heure', 3, TextAlign.left),
+                    ('Mode', 2, TextAlign.center),
+                    ('Total TTC', 2, TextAlign.right),
+                    ('Encaissé', 2, TextAlign.right),
+                  ],
+                  rows: b2bPaidInvoices
+                      .map((b) => [
+                            b.clientName,
+                            b.isAvoir ? '↩️ ${b.docRef}' : b.docRef,
+                            b.dateTimeLabel,
+                            b.payMethod,
+                            '${_fmt(b.totalTtcMru)} MRU',
+                            '${b.paidMru >= 0 ? '+' : ''}${_fmt(b.paidMru)} MRU',
+                          ])
+                      .toList(),
+                  footer: [
+                    'TOTAL FACTURES B2B ENCAISSÉES (inclus en Section 1)',
+                    '${b2bPaidInvoices.length} pièce(s)',
+                    '',
+                    '',
+                    '${_fmt(b2bPaidInvoices.fold<double>(0, (s, b) => s + b.totalTtcMru))} MRU',
+                    '${_fmt(b2bPaidInvoices.fold<double>(0, (s, b) => s + b.paidMru))} MRU',
+                  ],
+                  footerColor: const Color(0xFF065F46),
+                  footerBg: const Color(0xFFECFDF5),
+                ),
+              ],
               const SizedBox(height: 14),
 
               // ── 2. CLIENTS (411) : CRÉDITS ACCORDÉS (DÉTAIL) & RECOUVREMENTS (DÉTAIL) ──
@@ -2322,6 +2405,7 @@ $termLinesWa
 
   void _printPdf({
     required List<_TerminalRow> terminalRows,
+    required List<_B2bPaidInvoiceRow> b2bPaidInvoices,
     required List<_ClientCreditRow> clientCredits,
     required List<_RecoveryRow> recoveries,
     required List<_SupplierSupplyRow> supplierSupplies,
@@ -2373,6 +2457,17 @@ $termLinesWa
   <td class="r"><b>${_fmt(r.total)} MRU</b></td>
 </tr>''')
         .join();
+    final b2bPaidHtml = b2bPaidInvoices.isEmpty
+        ? ''
+        : '''
+<h3>1B. Détail Factures B2B Encaissées (Back-Office — inclus en Section 1)</h3>
+<table>
+  <thead><tr><th>Client</th><th>N° Pièce</th><th>Date</th><th>Mode</th><th class="r">Total TTC</th><th class="r">Encaissé</th></tr></thead>
+  <tbody>
+    ${b2bPaidInvoices.map((b) => '<tr><td><b>${esc.convert(b.clientName)}</b></td><td>${esc.convert(b.docRef)}</td><td>${esc.convert(b.dateTimeLabel)}</td><td>${esc.convert(b.payMethod)}</td><td class="r">${_fmt(b.totalTtcMru)} MRU</td><td class="r"><b>${_fmt(b.paidMru)} MRU</b></td></tr>').join()}
+    <tr class="tot"><td colspan="4">TOTAL FACTURES B2B ENCAISSÉES</td><td class="r">${_fmt(b2bPaidInvoices.fold<double>(0, (s, b) => s + b.totalTtcMru))} MRU</td><td class="r">${_fmt(b2bPaidInvoices.fold<double>(0, (s, b) => s + b.paidMru))} MRU</td></tr>
+  </tbody>
+</table>''';
     final crRowsHtml = clientCredits.isEmpty
         ? '<tr><td colspan="4" style="color:#64748b;">Aucun crédit client accordé.</td></tr>'
         : clientCredits
@@ -2428,6 +2523,7 @@ $termLinesWa
     <tr class="tot"><td>TOTAL VENTES (CA)</td><td class="r">${_fmt(totCashSales)}</td><td class="r">${_fmt(totBankilySales)}</td><td class="r">${_fmt(totSedadSales)}</td><td class="r">${_fmt(totMasriviSales)}</td><td class="r">${_fmt(totBimbankSales)}</td><td class="r">${_fmt(totCreditSales)}</td><td class="r">${_fmt(totCaGlobal)} MRU</td></tr>
   </tbody>
 </table>
+$b2bPaidHtml
 <h3>2A. Clients ayant pris à Crédit (411)</h3>
 <table><thead><tr><th>Client</th><th>Pièce</th><th>Origine</th><th class="r">Crédit</th></tr></thead><tbody>$crRowsHtml<tr class="tot"><td colspan="3">TOTAL CRÉDITS</td><td class="r">${_fmt(totCreditSales)} MRU</td></tr></tbody></table>
 <h3>2B. Recouvrements Clients (411)</h3>

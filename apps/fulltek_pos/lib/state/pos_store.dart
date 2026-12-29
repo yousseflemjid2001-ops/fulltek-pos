@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v219';
+const String kFullTekWebVersion = 'v220';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -15482,7 +15482,8 @@ TOTAL TEST :                     250 MRU
     for (int i = 0; i < _syncQueue.length; i++) {
       final q = _syncQueue[i];
       if (q.status == 'rejected' &&
-          q.summary.contains('Invalid Karni customerId')) {
+          (q.summary.contains('Invalid Karni customerId') ||
+              q.summary.contains('Karni credit limit exceeded'))) {
         final cleanSummary =
             q.summary.replaceAll(RegExp(r'\s*\[Ignoré:[^\]]*\]'), '').trim();
         _syncQueue[i] = q.copyWith(status: 'pending', summary: cleanSummary);
