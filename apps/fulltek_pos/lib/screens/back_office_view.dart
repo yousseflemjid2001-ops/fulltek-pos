@@ -98,17 +98,20 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   // Filters for Facturation Ventes (Devis · BL · Facture)
   String _invTypeFilter = 'ALL'; // ALL | FACTURE | BL | DEVIS
   String _invStatusFilter = 'ALL'; // ALL | UNPAID | PAID | CONVERTED
-  String _invPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | YEAR | ALL
+  String _invPeriodFilter = 'ALL'; // TODAY | YESTERDAY | WEEK | MONTH | YEAR | EXACT | ALL
+  DateTime? _invExactDay;
   String _invSearchQuery = '';
 
   // Filters for Factures & Réceptions Fournisseurs (Entrées Stock)
   String _purStatusFilter = 'ALL'; // ALL | ACHAT | RETURNED | DRAFT | UNPAID | PAID
-  String _purPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | YEAR | ALL
+  String _purPeriodFilter = 'ALL'; // TODAY | YESTERDAY | WEEK | MONTH | YEAR | EXACT | ALL
+  DateTime? _purExactDay;
   String _purSearchQuery = '';
 
   // Filters for Journal de Trésorerie (580), Inventaires & Enquêtes
   String _treasuryTypeFilter = 'ALL'; // ALL | TRANSFER_580 | INVENTORY | OPEN_INVESTIGATION | RESOLVED
-  String _treasuryPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | YEAR | ALL
+  String _treasuryPeriodFilter = 'ALL'; // TODAY | YESTERDAY | WEEK | MONTH | YEAR | EXACT | ALL
+  DateTime? _treasuryExactDay;
 
   bool _isEditingText() {
     final primary = FocusManager.instance.primaryFocus;
@@ -118,7 +121,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
-  bool _matchesDocPeriod(String ymd, String period) {
+  bool _matchesDocPeriod(String ymd, String period, {DateTime? exactDay}) {
     if (period == 'ALL') return true;
     final dt = DateTime.tryParse(ymd.length >= 10 ? ymd.substring(0, 10) : ymd);
     if (dt == null) return false;
@@ -128,15 +131,25 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     switch (period) {
       case 'TODAY':
         return docDay == today;
+      case 'YESTERDAY':
+        return docDay == today.subtract(const Duration(days: 1));
       case 'WEEK':
         return !docDay.isBefore(today.subtract(const Duration(days: 6)));
       case 'MONTH':
         return dt.year == now.year && dt.month == now.month;
       case 'YEAR':
         return dt.year == now.year;
+      case 'EXACT':
+        final target = exactDay ?? today;
+        return docDay == DateTime(target.year, target.month, target.day);
       default:
         return true;
     }
+  }
+
+  String _exactDayLabel(DateTime? d) {
+    if (d == null) return '📅 Date précise';
+    return '📅 ${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
   }
 
   static const _expenseCategories = [
@@ -2099,7 +2112,10 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
       if (_purStatusFilter == 'RETURNED' && !isReturned) return false;
       if (_purStatusFilter == 'PAID' && (!isPaid || isReturned)) return false;
       if (_purStatusFilter == 'UNPAID' && (isPaid || isReturned)) return false;
-      if (!_matchesDocPeriod(pur.docDate, _purPeriodFilter)) return false;
+      if (!_matchesDocPeriod(pur.docDate, _purPeriodFilter,
+          exactDay: _purExactDay)) {
+        return false;
+      }
       if (q.isNotEmpty) {
         final hay =
             '${pur.docNumber} ${pur.supplierName} ${pur.notes} ${pur.items.map((e) => e.name).join(' ')}'
@@ -2228,15 +2244,41 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     color: p.textPrimary),
-                items: const [
-                  DropdownMenuItem(value: 'TODAY', child: Text("📅 Aujourd'hui")),
-                  DropdownMenuItem(value: 'WEEK', child: Text('📅 7 jours')),
-                  DropdownMenuItem(value: 'MONTH', child: Text('📅 Ce mois')),
-                  DropdownMenuItem(value: 'YEAR', child: Text('📅 Cette année')),
-                  DropdownMenuItem(value: 'ALL', child: Text('📅 Toutes dates')),
+                items: [
+                  const DropdownMenuItem(
+                      value: 'TODAY', child: Text("📅 Aujourd'hui")),
+                  const DropdownMenuItem(
+                      value: 'YESTERDAY', child: Text('📅 Hier')),
+                  const DropdownMenuItem(
+                      value: 'WEEK', child: Text('📅 7 jours')),
+                  const DropdownMenuItem(
+                      value: 'MONTH', child: Text('📅 Ce mois')),
+                  const DropdownMenuItem(
+                      value: 'YEAR', child: Text('📅 Cette année')),
+                  DropdownMenuItem(
+                      value: 'EXACT',
+                      child: Text(_exactDayLabel(_purExactDay))),
+                  const DropdownMenuItem(
+                      value: 'ALL', child: Text('📅 Toutes dates')),
                 ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _purPeriodFilter = v);
+                onChanged: (v) async {
+                  if (v == null) return;
+                  if (v == 'EXACT') {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _purExactDay ?? DateTime.now(),
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2100),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() {
+                        _purExactDay = picked;
+                        _purPeriodFilter = 'EXACT';
+                      });
+                    }
+                    return;
+                  }
+                  setState(() => _purPeriodFilter = v);
                 },
               ),
               SizedBox(
@@ -3715,7 +3757,10 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
         return false;
       }
       if (_invStatusFilter == 'CONVERTED' && st != 'CONVERTED') return false;
-      if (!_matchesDocPeriod(inv.docDate, _invPeriodFilter)) return false;
+      if (!_matchesDocPeriod(inv.docDate, _invPeriodFilter,
+          exactDay: _invExactDay)) {
+        return false;
+      }
       if (q.isNotEmpty) {
         final hay =
             '${inv.docNumber} ${inv.clientName} ${inv.clientPhone} ${inv.docType} ${inv.items.map((e) => e.label).join(' ')}'
@@ -3942,15 +3987,41 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                       color: p.textPrimary),
-                  items: const [
-                    DropdownMenuItem(value: 'TODAY', child: Text("📅 Aujourd'hui")),
-                    DropdownMenuItem(value: 'WEEK', child: Text('📅 7 jours')),
-                    DropdownMenuItem(value: 'MONTH', child: Text('📅 Ce mois')),
-                    DropdownMenuItem(value: 'YEAR', child: Text('📅 Cette année')),
-                    DropdownMenuItem(value: 'ALL', child: Text('📅 Toutes dates')),
+                  items: [
+                    const DropdownMenuItem(
+                        value: 'TODAY', child: Text("📅 Aujourd'hui")),
+                    const DropdownMenuItem(
+                        value: 'YESTERDAY', child: Text('📅 Hier')),
+                    const DropdownMenuItem(
+                        value: 'WEEK', child: Text('📅 7 jours')),
+                    const DropdownMenuItem(
+                        value: 'MONTH', child: Text('📅 Ce mois')),
+                    const DropdownMenuItem(
+                        value: 'YEAR', child: Text('📅 Cette année')),
+                    DropdownMenuItem(
+                        value: 'EXACT',
+                        child: Text(_exactDayLabel(_invExactDay))),
+                    const DropdownMenuItem(
+                        value: 'ALL', child: Text('📅 Toutes dates')),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _invPeriodFilter = v);
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    if (v == 'EXACT') {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _invExactDay ?? DateTime.now(),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null && mounted) {
+                        setState(() {
+                          _invExactDay = picked;
+                          _invPeriodFilter = 'EXACT';
+                        });
+                      }
+                      return;
+                    }
+                    setState(() => _invPeriodFilter = v);
                   },
                 ),
                 DropdownButton<String>(
@@ -4148,7 +4219,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                   const SizedBox(width: 8),
                                   hdrCell('N° DOCUMENT', width: 118),
                                   const SizedBox(width: 8),
-                                  hdrCell('DATE', width: 92),
+                                  hdrCell('DATE & HEURE', width: 128),
                                   const SizedBox(width: 8),
                                   hdrCell('CLIENT & ARTICLES', flex: 5),
                                   const SizedBox(width: 8),
@@ -4267,7 +4338,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                         ),
                                         const SizedBox(width: 8),
                                         SizedBox(
-                                          width: 92,
+                                          width: 128,
                                           child: Text(
                                             inv.docDateTimeLabel,
                                             overflow: TextOverflow.ellipsis,
@@ -8885,7 +8956,8 @@ ${store.tenantName}
                           final dt = m.createdAt.toLocal();
                           final ymd =
                               '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
-                          if (!_matchesDocPeriod(ymd, _treasuryPeriodFilter)) {
+                          if (!_matchesDocPeriod(ymd, _treasuryPeriodFilter,
+                              exactDay: _treasuryExactDay)) {
                             return false;
                           }
                           return true;
@@ -8964,28 +9036,49 @@ ${store.tenantName}
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: p.textPrimary),
-                                  items: const [
-                                    DropdownMenuItem(
+                                  items: [
+                                    const DropdownMenuItem(
                                         value: 'TODAY',
                                         child: Text("📅 Aujourd'hui")),
-                                    DropdownMenuItem(
+                                    const DropdownMenuItem(
+                                        value: 'YESTERDAY',
+                                        child: Text('📅 Hier')),
+                                    const DropdownMenuItem(
                                         value: 'WEEK',
                                         child: Text('📅 7 jours')),
-                                    DropdownMenuItem(
+                                    const DropdownMenuItem(
                                         value: 'MONTH',
                                         child: Text('📅 Ce mois')),
-                                    DropdownMenuItem(
+                                    const DropdownMenuItem(
                                         value: 'YEAR',
                                         child: Text('📅 Cette année')),
                                     DropdownMenuItem(
+                                        value: 'EXACT',
+                                        child: Text(_exactDayLabel(
+                                            _treasuryExactDay))),
+                                    const DropdownMenuItem(
                                         value: 'ALL',
                                         child: Text('📅 Toutes dates')),
                                   ],
-                                  onChanged: (v) {
-                                    if (v != null) {
-                                      setState(
-                                          () => _treasuryPeriodFilter = v);
+                                  onChanged: (v) async {
+                                    if (v == null) return;
+                                    if (v == 'EXACT') {
+                                      final picked = await showDatePicker(
+                                        context: context,
+                                        initialDate:
+                                            _treasuryExactDay ?? DateTime.now(),
+                                        firstDate: DateTime(2020),
+                                        lastDate: DateTime(2100),
+                                      );
+                                      if (picked != null && mounted) {
+                                        setState(() {
+                                          _treasuryExactDay = picked;
+                                          _treasuryPeriodFilter = 'EXACT';
+                                        });
+                                      }
+                                      return;
                                     }
+                                    setState(() => _treasuryPeriodFilter = v);
                                   },
                                 ),
                               ],
