@@ -4853,9 +4853,24 @@ function createApp(options = {}) {
         const status = isReturn
           ? 'RETURNED'
           : (paidMru >= rawTotalAbs ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID'));
-        const docNumber = String(b.docNumber || '').trim() ||
-          nextSequentialDocNumber('resto_purchases', isReturn ? 'RET' : 'ACH', 1001);
+        const requestedDoc = String(b.docNumber || '').trim();
         const docDate = String(b.docDate || '').trim() || new Date().toISOString().slice(0, 10);
+        let docNumber = requestedDoc ||
+          nextSequentialDocNumber('resto_purchases', isReturn ? 'RET' : 'ACH', 1001);
+        if (requestedDoc) {
+          const dupPur = database
+            .prepare('SELECT * FROM resto_purchases WHERE tenant_id = ? AND UPPER(doc_number) = UPPER(?) LIMIT 1')
+            .get(currentTenant.id, requestedDoc);
+          if (dupPur) {
+            const sameSup = String(dupPur.supplier_name || '').trim().toLowerCase() === supplierName.toLowerCase();
+            const sameDate = String(dupPur.doc_date || '').trim() === docDate;
+            const sameTotal = Math.abs(Number(dupPur.total_ttc_mru || 0) - totalTtc) < 1;
+            if (sameSup && sameDate && sameTotal) {
+              return sendJson(res, 200, { ok: true, purchase: { ...dupPur, items: parseJson(dupPur.items_json, []) } });
+            }
+            docNumber = nextSequentialDocNumber('resto_purchases', isReturn ? 'RET' : 'ACH', 1001);
+          }
+        }
         const itemsJson = JSON.stringify(rawItems);
         const ins = database.prepare(`
           INSERT INTO resto_purchases (
@@ -5029,9 +5044,24 @@ function createApp(options = {}) {
         const paidMru = Math.min(totalTtc, Math.max(0, Number(b.paidMru || 0)));
         const status = docType === 'DEVIS' ? 'DRAFT' : (paidMru >= totalTtc ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID'));
         const prefix = docType === 'DEVIS' ? 'DEV' : (docType === 'BL' ? 'BL' : 'FAC');
-        const docNumber = String(b.docNumber || '').trim() ||
-          nextSequentialDocNumber('resto_b2b_invoices', prefix, 1001);
+        const requestedDoc = String(b.docNumber || '').trim();
         const docDate = String(b.docDate || '').trim() || new Date().toISOString().slice(0, 10);
+        let docNumber = requestedDoc ||
+          nextSequentialDocNumber('resto_b2b_invoices', prefix, 1001);
+        if (requestedDoc) {
+          const dupInv = database
+            .prepare('SELECT * FROM resto_b2b_invoices WHERE tenant_id = ? AND UPPER(doc_number) = UPPER(?) LIMIT 1')
+            .get(currentTenant.id, requestedDoc);
+          if (dupInv) {
+            const sameClient = String(dupInv.client_name || '').trim().toLowerCase() === clientName.toLowerCase();
+            const sameDate = String(dupInv.doc_date || '').trim() === docDate;
+            const sameTotal = Math.abs(Number(dupInv.total_ttc_mru || 0) - totalTtc) < 1;
+            if (sameClient && sameDate && sameTotal) {
+              return sendJson(res, 200, { ok: true, invoice: { ...dupInv, items: parseJson(dupInv.items_json, []) } });
+            }
+            docNumber = nextSequentialDocNumber('resto_b2b_invoices', prefix, 1001);
+          }
+        }
         const sourceInvoiceId = Number(b.sourceInvoiceId || 0);
         let srcDoc = null;
         if (Number.isInteger(sourceInvoiceId) && sourceInvoiceId > 0) {

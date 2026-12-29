@@ -993,7 +993,7 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
               ? Icons.assignment_return_rounded
               : Icons.move_to_inbox_rounded,
           sortDate: dt,
-          dateLabel: pur.docDate,
+          dateLabel: pur.docDateTimeLabel,
           docRef: pur.docNumber,
           partyOrNote: pur.supplierName,
           itemName: 'Réception globale',
@@ -1038,7 +1038,7 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
                 ? Icons.assignment_return_rounded
                 : Icons.move_to_inbox_rounded,
             sortDate: dt,
-            dateLabel: pur.docDate,
+            dateLabel: pur.docDateTimeLabel,
             docRef: pur.docNumber,
             partyOrNote: pur.supplierName,
             itemName: l.name,

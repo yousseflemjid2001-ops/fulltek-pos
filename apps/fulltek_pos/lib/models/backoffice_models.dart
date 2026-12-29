@@ -85,6 +85,7 @@ class RestoPurchase {
   final int? supplierId;
   final String supplierName;
   final String docDate;
+  final String createdAt;
   final String status; // UNPAID | PARTIAL | PAID
   final double subtotalHtMru;
   final double tvaMru;
@@ -100,6 +101,7 @@ class RestoPurchase {
     this.supplierId,
     required this.supplierName,
     required this.docDate,
+    this.createdAt = '',
     this.status = 'UNPAID',
     this.subtotalHtMru = 0,
     this.tvaMru = 0,
@@ -109,6 +111,19 @@ class RestoPurchase {
     this.items = const [],
     this.notes = '',
   });
+
+  String get docDateTimeLabel {
+    final raw = createdAt.trim();
+    if (raw.isNotEmpty) {
+      final parsed = DateTime.tryParse(raw.contains('T') ? raw : raw.replaceFirst(' ', 'T'));
+      if (parsed != null) {
+        final l = parsed.toLocal();
+        String two(int n) => n.toString().padLeft(2, '0');
+        return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
+      }
+    }
+    return docDate;
+  }
 
   double get remainingMru =>
       (totalTtcMru - paidMru) > 0 ? (totalTtcMru - paidMru) : 0;
@@ -121,6 +136,7 @@ class RestoPurchase {
       supplierId: ((j['supplier_id'] ?? j['supplierId']) as num?)?.toInt(),
       supplierName: '${j['supplier_name'] ?? j['supplierName'] ?? ''}',
       docDate: '${j['doc_date'] ?? j['docDate'] ?? ''}',
+      createdAt: '${j['created_at'] ?? j['createdAt'] ?? ''}',
       status: '${j['status'] ?? 'UNPAID'}',
       subtotalHtMru:
           ((j['subtotal_ht_mru'] ?? j['subtotalHtMru'] ?? 0) as num).toDouble(),
@@ -143,6 +159,7 @@ class RestoPurchase {
         'supplier_id': supplierId,
         'supplier_name': supplierName,
         'doc_date': docDate,
+        if (createdAt.isNotEmpty) 'created_at': createdAt,
         'status': status,
         'subtotal_ht_mru': subtotalHtMru,
         'tva_mru': tvaMru,
@@ -259,6 +276,7 @@ class RestoB2bInvoice {
   final String clientPhone;
   final String clientNif;
   final String docDate;
+  final String createdAt;
   final String status; // DRAFT | UNPAID | PARTIAL | PAID
   final double subtotalHtMru;
   final double tvaMru;
@@ -276,6 +294,7 @@ class RestoB2bInvoice {
     this.clientPhone = '',
     this.clientNif = '',
     required this.docDate,
+    this.createdAt = '',
     this.status = 'UNPAID',
     this.subtotalHtMru = 0,
     this.tvaMru = 0,
@@ -285,6 +304,19 @@ class RestoB2bInvoice {
     this.items = const [],
     this.notes = '',
   });
+
+  String get docDateTimeLabel {
+    final raw = createdAt.trim();
+    if (raw.isNotEmpty) {
+      final parsed = DateTime.tryParse(raw.contains('T') ? raw : raw.replaceFirst(' ', 'T'));
+      if (parsed != null) {
+        final l = parsed.toLocal();
+        String two(int n) => n.toString().padLeft(2, '0');
+        return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
+      }
+    }
+    return docDate;
+  }
 
   double get remainingMru =>
       (totalTtcMru - paidMru) > 0 ? (totalTtcMru - paidMru) : 0;
@@ -306,6 +338,7 @@ class RestoB2bInvoice {
       clientPhone: '${j['client_phone'] ?? j['clientPhone'] ?? ''}',
       clientNif: '${j['client_nif'] ?? j['clientNif'] ?? ''}',
       docDate: '${j['doc_date'] ?? j['docDate'] ?? ''}',
+      createdAt: '${j['created_at'] ?? j['createdAt'] ?? ''}',
       status: '${j['status'] ?? 'UNPAID'}',
       subtotalHtMru:
           ((j['subtotal_ht_mru'] ?? j['subtotalHtMru'] ?? 0) as num).toDouble(),
@@ -330,6 +363,7 @@ class RestoB2bInvoice {
         'client_phone': clientPhone,
         'client_nif': clientNif,
         'doc_date': docDate,
+        if (createdAt.isNotEmpty) 'created_at': createdAt,
         'status': status,
         'subtotal_ht_mru': subtotalHtMru,
         'tva_mru': tvaMru,

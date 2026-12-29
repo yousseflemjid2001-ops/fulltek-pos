@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v216';
+const String kFullTekWebVersion = 'v217';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -9993,6 +9993,15 @@ class PosStore extends ChangeNotifier {
         return d != 0 ? d : b.id.compareTo(a.id);
       });
     }
+    // Dédoublonnage strict par docNumber (empêche toute double ligne FAC-1001 issue d'une synchro hors-ligne)
+    final seenDocs = <String>{};
+    final beforeLen = restoInvoices.length;
+    restoInvoices.removeWhere((x) {
+      final k = x.docNumber.trim().toUpperCase();
+      if (k.isEmpty) return false;
+      return !seenDocs.add(k);
+    });
+    if (restoInvoices.length != beforeLen) changed = true;
     return changed;
   }
 

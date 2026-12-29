@@ -2361,7 +2361,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                                     style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         color: p.primary)),
-                                Text(pur.docDate,
+                                Text(pur.docDateTimeLabel,
                                     style: TextStyle(
                                         fontSize: 11.5, color: p.textMuted)),
                               ],
@@ -4217,7 +4217,7 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                         SizedBox(
                                           width: 92,
                                           child: Text(
-                                            inv.docDate,
+                                            inv.docDateTimeLabel,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 12,
@@ -9395,7 +9395,7 @@ ${store.storeAddress.isNotEmpty ? store.storeAddress : 'Nouakchott, Mauritanie'}
 Tél: ${store.storePhone} ${store.storeNif.isNotEmpty ? '· NIF: ${store.storeNif}' : ''} ${store.storeRc.isNotEmpty ? '· RC: ${store.storeRc}' : ''}
 ==========================================================
 ${inv.docType} N° : ${inv.docNumber}
-Date       : ${inv.docDate}
+Date       : ${inv.docDateTimeLabel}
 Client     : ${inv.clientName} ${inv.clientPhone.isNotEmpty ? '(${inv.clientPhone})' : ''}
 ${inv.clientNif.isNotEmpty ? 'NIF Client : ${inv.clientNif}\n' : ''}----------------------------------------------------------
 DÉSIGNATION                          QTÉ    P.U      TOTAL
@@ -9460,7 +9460,7 @@ $words.
     <div style="text-align:right;">
       <div style="font-size:${a5 ? '15px' : '18px'};font-weight:900;color:#0f172a;">$docTitle</div>
       <div style="font-size:13px;font-weight:800;color:#1e3a8a;">N° ${inv.docNumber}</div>
-      <div style="font-size:11.5px;color:#475569;">Date : ${inv.docDate}</div>
+      <div style="font-size:11.5px;color:#475569;">Date : ${inv.docDateTimeLabel}</div>
       <div style="margin-top:4px;">$statusBadge</div>
     </div>
   </div>
@@ -9549,7 +9549,7 @@ $words.
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${store.tenantName} · ${inv.docDate}',
+                      Text('${store.tenantName} · ${inv.docDateTimeLabel}',
                           style: const TextStyle(
                               fontWeight: FontWeight.w900, fontSize: 13.5)),
                       Text(
