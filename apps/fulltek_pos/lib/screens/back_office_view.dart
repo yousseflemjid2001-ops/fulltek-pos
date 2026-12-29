@@ -102,9 +102,13 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   String _invSearchQuery = '';
 
   // Filters for Factures & Réceptions Fournisseurs (Entrées Stock)
-  String _purStatusFilter = 'ALL'; // ALL | UNPAID | PAID
+  String _purStatusFilter = 'ALL'; // ALL | ACHAT | RETURNED | DRAFT | UNPAID | PAID
   String _purPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | YEAR | ALL
   String _purSearchQuery = '';
+
+  // Filters for Journal de Trésorerie (580), Inventaires & Enquêtes
+  String _treasuryTypeFilter = 'ALL'; // ALL | TRANSFER_580 | INVENTORY | OPEN_INVESTIGATION | RESOLVED
+  String _treasuryPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | YEAR | ALL
 
   bool _isEditingText() {
     final primary = FocusManager.instance.primaryFocus;
@@ -2087,9 +2091,14 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   Widget _buildPurchasesListWithFilters(PosStore store, PosPalette p) {
     final q = _purSearchQuery.trim().toLowerCase();
     final filtered = store.restoPurchases.where((pur) {
-      final isPaid = pur.status.toUpperCase() == 'PAID';
-      if (_purStatusFilter == 'PAID' && !isPaid) return false;
-      if (_purStatusFilter == 'UNPAID' && isPaid) return false;
+      final st = pur.status.toUpperCase();
+      final isPaid = st == 'PAID';
+      final isReturned =
+          st == 'RETURNED' || pur.docNumber.toUpperCase().startsWith('RET-');
+      if (_purStatusFilter == 'ACHAT' && isReturned) return false;
+      if (_purStatusFilter == 'RETURNED' && !isReturned) return false;
+      if (_purStatusFilter == 'PAID' && (!isPaid || isReturned)) return false;
+      if (_purStatusFilter == 'UNPAID' && (isPaid || isReturned)) return false;
       if (!_matchesDocPeriod(pur.docDate, _purPeriodFilter)) return false;
       if (q.isNotEmpty) {
         final hay =
@@ -2181,15 +2190,35 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final item in const [
-                ('ALL', 'Toutes'),
-                ('DRAFT', '⏸️ En attente'),
-                ('UNPAID', '⏳ Impayées'),
-                ('PAID', '✅ Payées'),
+              for (final item in [
+                ('ALL', 'Toutes', p.primary),
+                ('ACHAT', '📦 Achats', const Color(0xFF0EA5E9)),
+                ('RETURNED', '↩️ Retours', const Color(0xFFEF4444)),
+                ('UNPAID', '⏳ Impayées', const Color(0xFFF59E0B)),
+                ('PAID', '✅ Payées', const Color(0xFF10B981)),
+                ('DRAFT', '⏸️ En attente', const Color(0xFF8B5CF6)),
               ])
                 ChoiceChip(
                   selected: _purStatusFilter == item.$1,
-                  label: Text(item.$2, style: const TextStyle(fontSize: 12)),
+                  selectedColor: item.$3.withValues(alpha: 0.22),
+                  backgroundColor: item.$3.withValues(alpha: 0.07),
+                  side: BorderSide(
+                    color: _purStatusFilter == item.$1
+                        ? item.$3
+                        : item.$3.withValues(alpha: 0.35),
+                    width: _purStatusFilter == item.$1 ? 1.5 : 1,
+                  ),
+                  checkmarkColor: item.$3,
+                  label: Text(
+                    item.$2,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: _purStatusFilter == item.$1
+                          ? item.$3
+                          : p.textPrimary,
+                    ),
+                  ),
                   onSelected: (_) => setState(() => _purStatusFilter = item.$1),
                 ),
               DropdownButton<String>(
@@ -3875,16 +3904,34 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                for (final item in const [
-                  ('ALL', 'Tous'),
-                  ('FACTURE', '🧾 Factures'),
-                  ('AVOIR', '↩️ Avoirs'),
-                  ('BL', '🚚 BL'),
-                  ('DEVIS', '📋 Devis'),
+                for (final item in [
+                  ('ALL', 'Tous', p.primary),
+                  ('FACTURE', '🧾 Factures', const Color(0xFF10B981)),
+                  ('AVOIR', '↩️ Avoirs', const Color(0xFFEF4444)),
+                  ('BL', '🚚 BL', const Color(0xFF0EA5E9)),
+                  ('DEVIS', '📋 Devis', const Color(0xFFF59E0B)),
                 ])
                   ChoiceChip(
                     selected: _invTypeFilter == item.$1,
-                    label: Text(item.$2, style: const TextStyle(fontSize: 12)),
+                    selectedColor: item.$3.withValues(alpha: 0.22),
+                    backgroundColor: item.$3.withValues(alpha: 0.07),
+                    side: BorderSide(
+                      color: _invTypeFilter == item.$1
+                          ? item.$3
+                          : item.$3.withValues(alpha: 0.35),
+                      width: _invTypeFilter == item.$1 ? 1.5 : 1,
+                    ),
+                    checkmarkColor: item.$3,
+                    label: Text(
+                      item.$2,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: _invTypeFilter == item.$1
+                            ? item.$3
+                            : p.textPrimary,
+                      ),
+                    ),
                     onSelected: (_) => setState(() => _invTypeFilter = item.$1),
                   ),
                 const SizedBox(width: 4),
@@ -4193,10 +4240,15 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                                             child: _docStatusBadge(
                                               inv.docType,
                                               isAvoir
-                                                  ? Colors.redAccent
-                                                  : (isDevis
-                                                      ? p.warning
-                                                      : p.primary),
+                                                  ? const Color(0xFFEF4444)
+                                                  : (inv.docType.toUpperCase() ==
+                                                          'BL'
+                                                      ? const Color(0xFF0EA5E9)
+                                                      : (isDevis
+                                                          ? const Color(
+                                                              0xFFF59E0B)
+                                                          : const Color(
+                                                              0xFF10B981))),
                                             ),
                                           ),
                                         ),
@@ -8810,92 +8862,238 @@ ${store.tenantName}
                         }).toList(),
                       ),
                       const SizedBox(height: 18),
-                      Text(
-                        'Journal des Virements Internes (580), Inventaires & Enquêtes (${store.treasuryMovements.length})',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            color: p.textPrimary),
-                      ),
-                      const SizedBox(height: 8),
-                      if (store.treasuryMovements.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: p.surface,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Text(
-                            'Aucun virement interne ni inventaire coffre enregistré pour l\'instant.',
-                            style: TextStyle(color: p.textMuted),
-                          ),
-                        )
-                      else
-                        Container(
-                          decoration: BoxDecoration(
-                            color: p.surface,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Column(
-                            children: store.treasuryMovements.map((m) {
-                              final isOpenInv =
-                                  m.status == 'OPEN_INVESTIGATION';
-                              final isTransfer = m.type == 'TRANSFER_580';
-                              final dt = m.createdAt.toLocal();
-                              final dtStr =
-                                  '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-                              return ListTile(
-                                dense: true,
-                                leading: Icon(
-                                  isOpenInv
-                                      ? Icons.warning_amber_rounded
-                                      : (isTransfer
-                                          ? Icons.swap_horiz_rounded
-                                          : Icons.fact_check_rounded),
-                                  color: isOpenInv
-                                      ? Colors.redAccent
-                                      : (isTransfer ? p.primary : Colors.teal),
-                                ),
-                                title: Text(
-                                  isTransfer
-                                      ? '${m.id} · ${m.fromAccount} → ${m.toAccount} (${m.amountMru.toStringAsFixed(0)} MRU)'
-                                      : '${m.id} · ${m.fromAccount} (Théor.: ${m.theoreticalMru.toStringAsFixed(0)} · Réel: ${m.countedMru.toStringAsFixed(0)} · Écart: ${m.amountMru >= 0 ? '+' : ''}${m.amountMru.toStringAsFixed(0)} MRU)',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 12.5,
-                                      color: isOpenInv
-                                          ? Colors.redAccent
-                                          : p.textPrimary),
-                                ),
-                                subtitle: Text(
-                                  '$dtStr · Par ${m.staffName} · ${m.reason}',
-                                  style: TextStyle(
-                                      color: p.textMuted, fontSize: 11),
-                                ),
-                                trailing: isOpenInv
-                                    ? FilledButton(
-                                        style: FilledButton.styleFrom(
-                                            backgroundColor: Colors.redAccent),
-                                        onPressed: () =>
-                                            _showResolveInvestigationDialog(
-                                                store, p, m),
-                                        child: const Text('Enquête / Clôturer',
-                                            style: TextStyle(fontSize: 11)),
-                                      )
-                                    : Chip(
-                                        label: Text(
-                                          m.status == 'RESOLVED'
-                                              ? 'Résolu'
-                                              : 'Validé',
-                                          style: const TextStyle(fontSize: 10),
-                                        ),
+                      Builder(builder: (_) {
+                        final filteredMovs =
+                            store.treasuryMovements.where((m) {
+                          final isOpenInv = m.status == 'OPEN_INVESTIGATION';
+                          final isTransfer = m.type == 'TRANSFER_580';
+                          if (_treasuryTypeFilter == 'TRANSFER_580' &&
+                              !isTransfer) {
+                            return false;
+                          }
+                          if (_treasuryTypeFilter == 'INVENTORY' &&
+                              isTransfer) {
+                            return false;
+                          }
+                          if (_treasuryTypeFilter == 'OPEN_INVESTIGATION' &&
+                              !isOpenInv) {
+                            return false;
+                          }
+                          if (_treasuryTypeFilter == 'RESOLVED' && isOpenInv) {
+                            return false;
+                          }
+                          final dt = m.createdAt.toLocal();
+                          final ymd =
+                              '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+                          if (!_matchesDocPeriod(ymd, _treasuryPeriodFilter)) {
+                            return false;
+                          }
+                          return true;
+                        }).toList();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Journal des Virements Internes (580), Inventaires & Enquêtes (${filteredMovs.length}/${store.treasuryMovements.length})',
+                              style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  color: p.textPrimary),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                for (final item in [
+                                  ('ALL', 'Tous', p.primary),
+                                  (
+                                    'TRANSFER_580',
+                                    '🔁 Virements 580',
+                                    const Color(0xFF0EA5E9)
+                                  ),
+                                  (
+                                    'INVENTORY',
+                                    '📋 Inventaires',
+                                    const Color(0xFF14B8A6)
+                                  ),
+                                  (
+                                    'OPEN_INVESTIGATION',
+                                    '⚠️ Enquêtes',
+                                    const Color(0xFFEF4444)
+                                  ),
+                                  (
+                                    'RESOLVED',
+                                    '✅ Validés / Résolus',
+                                    const Color(0xFF10B981)
+                                  ),
+                                ])
+                                  ChoiceChip(
+                                    selected: _treasuryTypeFilter == item.$1,
+                                    selectedColor:
+                                        item.$3.withValues(alpha: 0.22),
+                                    backgroundColor:
+                                        item.$3.withValues(alpha: 0.07),
+                                    side: BorderSide(
+                                      color: _treasuryTypeFilter == item.$1
+                                          ? item.$3
+                                          : item.$3.withValues(alpha: 0.35),
+                                      width: _treasuryTypeFilter == item.$1
+                                          ? 1.5
+                                          : 1,
+                                    ),
+                                    checkmarkColor: item.$3,
+                                    label: Text(
+                                      item.$2,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: _treasuryTypeFilter == item.$1
+                                            ? item.$3
+                                            : p.textPrimary,
                                       ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
+                                    ),
+                                    onSelected: (_) => setState(
+                                        () => _treasuryTypeFilter = item.$1),
+                                  ),
+                                DropdownButton<String>(
+                                  value: _treasuryPeriodFilter,
+                                  underline: const SizedBox.shrink(),
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.textPrimary),
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 'TODAY',
+                                        child: Text("📅 Aujourd'hui")),
+                                    DropdownMenuItem(
+                                        value: 'WEEK',
+                                        child: Text('📅 7 jours')),
+                                    DropdownMenuItem(
+                                        value: 'MONTH',
+                                        child: Text('📅 Ce mois')),
+                                    DropdownMenuItem(
+                                        value: 'YEAR',
+                                        child: Text('📅 Cette année')),
+                                    DropdownMenuItem(
+                                        value: 'ALL',
+                                        child: Text('📅 Toutes dates')),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(
+                                          () => _treasuryPeriodFilter = v);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            if (filteredMovs.isEmpty)
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: p.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: p.border),
+                                ),
+                                child: Text(
+                                  store.treasuryMovements.isEmpty
+                                      ? 'Aucun virement interne ni inventaire coffre enregistré pour l\'instant.'
+                                      : 'Aucun mouvement de trésorerie ne correspond à ces filtres.',
+                                  style: TextStyle(color: p.textMuted),
+                                ),
+                              )
+                            else
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: p.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: p.border),
+                                ),
+                                child: Column(
+                                  children: filteredMovs.map((m) {
+                                    final isOpenInv =
+                                        m.status == 'OPEN_INVESTIGATION';
+                                    final isTransfer =
+                                        m.type == 'TRANSFER_580';
+                                    final badgeColor = isOpenInv
+                                        ? const Color(0xFFEF4444)
+                                        : (isTransfer
+                                            ? const Color(0xFF0EA5E9)
+                                            : const Color(0xFF14B8A6));
+                                    final badgeLabel = isOpenInv
+                                        ? 'ENQUÊTE'
+                                        : (isTransfer
+                                            ? 'VIREMENT 580'
+                                            : 'INVENTAIRE');
+                                    final dt = m.createdAt.toLocal();
+                                    final dtStr =
+                                        '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                                    return ListTile(
+                                      dense: true,
+                                      leading: Icon(
+                                        isOpenInv
+                                            ? Icons.warning_amber_rounded
+                                            : (isTransfer
+                                                ? Icons.swap_horiz_rounded
+                                                : Icons.fact_check_rounded),
+                                        color: badgeColor,
+                                      ),
+                                      title: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          _docStatusBadge(
+                                              badgeLabel, badgeColor),
+                                          Text(
+                                            isTransfer
+                                                ? '${m.id} · ${m.fromAccount} → ${m.toAccount} (${m.amountMru.toStringAsFixed(0)} MRU)'
+                                                : '${m.id} · ${m.fromAccount} (Théor.: ${m.theoreticalMru.toStringAsFixed(0)} · Réel: ${m.countedMru.toStringAsFixed(0)} · Écart: ${m.amountMru >= 0 ? '+' : ''}${m.amountMru.toStringAsFixed(0)} MRU)',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 12.5,
+                                                color: isOpenInv
+                                                    ? Colors.redAccent
+                                                    : p.textPrimary),
+                                          ),
+                                        ],
+                                      ),
+                                      subtitle: Text(
+                                        '$dtStr · Par ${m.staffName} · ${m.reason}',
+                                        style: TextStyle(
+                                            color: p.textMuted, fontSize: 11),
+                                      ),
+                                      trailing: isOpenInv
+                                          ? FilledButton(
+                                              style: FilledButton.styleFrom(
+                                                  backgroundColor:
+                                                      Colors.redAccent),
+                                              onPressed: () =>
+                                                  _showResolveInvestigationDialog(
+                                                      store, p, m),
+                                              child: const Text(
+                                                  'Enquête / Clôturer',
+                                                  style:
+                                                      TextStyle(fontSize: 11)),
+                                            )
+                                          : _docStatusBadge(
+                                              m.status == 'RESOLVED'
+                                                  ? '✅ RÉSOLU'
+                                                  : '✅ VALIDÉ',
+                                              const Color(0xFF10B981),
+                                            ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                          ],
+                        );
+                      }),
                     ],
                   )
                 : ClosingZView(store: store),

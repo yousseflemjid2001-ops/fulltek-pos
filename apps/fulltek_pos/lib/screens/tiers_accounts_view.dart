@@ -57,6 +57,8 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
   String? _selectedClientId;
   int? _selectedSupplierId;
   int _detailSubTab = 0; // 0 = Grand Livre, 1 = Factures / Réceptions
+  String _ledgerTypeFilter = 'ALL'; // ALL | FACTURE | REGLEMENT | REAJUSTEMENT | COMPENSATION | AVOIR
+  String _ledgerPeriodFilter = 'ALL'; // ALL | TODAY | WEEK | MONTH | YEAR
 
   @override
   void initState() {
@@ -2696,6 +2698,68 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     );
   }
 
+  Color _ledgerTypeColor(String type) {
+    final t = type.toUpperCase();
+    if (t.contains('REAJUST') || t.contains('AJUST')) {
+      return const Color(0xFF8B5CF6);
+    }
+    if (t.contains('COMPENS')) return const Color(0xFF14B8A6);
+    if (t.contains('AVOIR') || t.contains('RETOUR')) {
+      return const Color(0xFFEF4444);
+    }
+    if (t.contains('REGLEMENT') || t.contains('PAIEMENT') || t.contains('ACOMPTE')) {
+      return const Color(0xFF10B981);
+    }
+    return const Color(0xFF0EA5E9);
+  }
+
+  bool _matchesLedgerPeriod(DateTime dt, String period) {
+    if (period == 'ALL') return true;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = DateTime(dt.year, dt.month, dt.day);
+    switch (period) {
+      case 'TODAY':
+        return d == today;
+      case 'WEEK':
+        return !d.isBefore(today.subtract(const Duration(days: 6)));
+      case 'MONTH':
+        return d.year == now.year && d.month == now.month;
+      case 'YEAR':
+        return d.year == now.year;
+      default:
+        return true;
+    }
+  }
+
+  bool _matchesLedgerType(_LedgerLine l, String filter) {
+    if (filter == 'ALL') return true;
+    final t = l.type.toUpperCase();
+    switch (filter) {
+      case 'REGLEMENT':
+        return t.contains('REGLEMENT') ||
+            t.contains('PAIEMENT') ||
+            t.contains('ACOMPTE');
+      case 'REAJUSTEMENT':
+        return t.contains('REAJUST') || t.contains('AJUST');
+      case 'COMPENSATION':
+        return t.contains('COMPENS');
+      case 'AVOIR':
+        return t.contains('AVOIR') || t.contains('RETOUR');
+      case 'FACTURE':
+        return !t.contains('REGLEMENT') &&
+            !t.contains('PAIEMENT') &&
+            !t.contains('ACOMPTE') &&
+            !t.contains('REAJUST') &&
+            !t.contains('AJUST') &&
+            !t.contains('COMPENS') &&
+            !t.contains('AVOIR') &&
+            !t.contains('RETOUR');
+      default:
+        return true;
+    }
+  }
+
   Widget _buildLedgerTable(PosStore store, PosPalette p, List<_LedgerLine> lines,
       {required bool isSupplier}) {
     if (lines.isEmpty) {
@@ -2706,10 +2770,25 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
         ),
       );
     }
-    double running = 0;
-    final rows = <DataRow>[];
+    // Compute true running balance on full chronological ledger first
+    final runningMap = <_LedgerLine, double>{};
+    double acc = 0;
     for (final l in lines) {
-      running += l.credit - l.debit;
+      acc += l.credit - l.debit;
+      runningMap[l] = acc;
+    }
+    final filtered = lines
+        .where((l) =>
+            _matchesLedgerType(l, _ledgerTypeFilter) &&
+            _matchesLedgerPeriod(l.date.toLocal(), _ledgerPeriodFilter))
+        .toList();
+    final sumDebit = filtered.fold<double>(0, (s, l) => s + l.debit);
+    final sumCredit = filtered.fold<double>(0, (s, l) => s + l.credit);
+
+    final rows = <DataRow>[];
+    for (final l in filtered) {
+      final running = runningMap[l] ?? 0;
+      final typeColor = _ledgerTypeColor(l.type);
       rows.add(DataRow(cells: [
         DataCell(Text(_fmtDate(l.date), style: const TextStyle(fontSize: 12))),
         DataCell(Text(l.docRef,
@@ -2718,19 +2797,17 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                 fontWeight: FontWeight.w700,
                 fontSize: 12))),
         DataCell(Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
           decoration: BoxDecoration(
-            color: (l.type == 'REAJUSTEMENT'
-                    ? Colors.purple
-                    : l.type == 'REGLEMENT'
-                        ? Colors.green
-                        : Colors.blue)
-                .withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(5),
+            color: typeColor.withValues(alpha: 0.16),
+            border: Border.all(color: typeColor.withValues(alpha: 0.55)),
+            borderRadius: BorderRadius.circular(6),
           ),
           child: Text(l.type,
-              style:
-                  const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+              style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  color: typeColor)),
         )),
         DataCell(ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 260),
@@ -2781,29 +2858,137 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
       ]));
     }
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.vertical,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          headingRowHeight: 38,
-          dataRowMinHeight: 42,
-          dataRowMaxHeight: 48,
-          columnSpacing: 14,
-          columns: const [
-            DataColumn(label: Text('Date', style: TextStyle(fontWeight: FontWeight.w800))),
-            DataColumn(label: Text('N° Pièce', style: TextStyle(fontWeight: FontWeight.w800))),
-            DataColumn(label: Text('Type', style: TextStyle(fontWeight: FontWeight.w800))),
-            DataColumn(label: Text('Libellé', style: TextStyle(fontWeight: FontWeight.w800))),
-            DataColumn(label: Text('Mode', style: TextStyle(fontWeight: FontWeight.w800))),
-            DataColumn(label: Text('Débit', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Crédit', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Solde', style: TextStyle(fontWeight: FontWeight.w800)), numeric: true),
-            DataColumn(label: Text('Reçu A4/A5', style: TextStyle(fontWeight: FontWeight.w800))),
-          ],
-          rows: rows.reversed.toList(),
-        ),
+    final typeOptions = [
+      ('ALL', 'Tous (${lines.length})', p.primary),
+      (
+        'FACTURE',
+        isSupplier ? '📦 Achats / Réceptions' : '🧾 Factures / Ventes',
+        const Color(0xFF0EA5E9),
       ),
+      ('REGLEMENT', '💳 Règlements', const Color(0xFF10B981)),
+      ('REAJUSTEMENT', '⚖️ Réajustements', const Color(0xFF8B5CF6)),
+      ('COMPENSATION', '🔄 Compensations', const Color(0xFF14B8A6)),
+      ('AVOIR', '↩️ Avoirs / Retours', const Color(0xFFEF4444)),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: p.bg.withValues(alpha: 0.45),
+            border: Border(bottom: BorderSide(color: p.border)),
+          ),
+          child: Wrap(
+            spacing: 7,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final opt in typeOptions)
+                ChoiceChip(
+                  selected: _ledgerTypeFilter == opt.$1,
+                  selectedColor: opt.$3.withValues(alpha: 0.22),
+                  backgroundColor: opt.$3.withValues(alpha: 0.07),
+                  side: BorderSide(
+                    color: _ledgerTypeFilter == opt.$1
+                        ? opt.$3
+                        : opt.$3.withValues(alpha: 0.35),
+                    width: _ledgerTypeFilter == opt.$1 ? 1.5 : 1,
+                  ),
+                  checkmarkColor: opt.$3,
+                  label: Text(
+                    opt.$2,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: _ledgerTypeFilter == opt.$1
+                          ? opt.$3
+                          : p.textPrimary,
+                    ),
+                  ),
+                  onSelected: (_) =>
+                      setState(() => _ledgerTypeFilter = opt.$1),
+                ),
+              DropdownButton<String>(
+                value: _ledgerPeriodFilter,
+                underline: const SizedBox.shrink(),
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary),
+                items: const [
+                  DropdownMenuItem(value: 'TODAY', child: Text("📅 Aujourd'hui")),
+                  DropdownMenuItem(value: 'WEEK', child: Text('📅 7 jours')),
+                  DropdownMenuItem(value: 'MONTH', child: Text('📅 Ce mois')),
+                  DropdownMenuItem(value: 'YEAR', child: Text('📅 Cette année')),
+                  DropdownMenuItem(value: 'ALL', child: Text('📅 Toutes dates')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _ledgerPeriodFilter = v);
+                },
+              ),
+              _miniBadge('${filtered.length} écriture(s)', p.primary),
+              _miniBadge('Débit : ${_fmtMoney(sumDebit)}', Colors.deepOrange),
+              _miniBadge('Crédit : ${_fmtMoney(sumCredit)}', Colors.green),
+            ],
+          ),
+        ),
+        Expanded(
+          child: rows.isEmpty
+              ? Center(
+                  child: Text(
+                    'Aucune écriture ne correspond à ces filtres.',
+                    style: TextStyle(color: p.textMuted),
+                  ),
+                )
+              : SingleChildScrollView(
+                  scrollDirection: Axis.vertical,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: DataTable(
+                      headingRowHeight: 38,
+                      dataRowMinHeight: 42,
+                      dataRowMaxHeight: 48,
+                      columnSpacing: 14,
+                      columns: const [
+                        DataColumn(
+                            label: Text('Date',
+                                style: TextStyle(fontWeight: FontWeight.w800))),
+                        DataColumn(
+                            label: Text('N° Pièce',
+                                style: TextStyle(fontWeight: FontWeight.w800))),
+                        DataColumn(
+                            label: Text('Type',
+                                style: TextStyle(fontWeight: FontWeight.w800))),
+                        DataColumn(
+                            label: Text('Libellé',
+                                style: TextStyle(fontWeight: FontWeight.w800))),
+                        DataColumn(
+                            label: Text('Mode',
+                                style: TextStyle(fontWeight: FontWeight.w800))),
+                        DataColumn(
+                            label: Text('Débit',
+                                style: TextStyle(fontWeight: FontWeight.w800)),
+                            numeric: true),
+                        DataColumn(
+                            label: Text('Crédit',
+                                style: TextStyle(fontWeight: FontWeight.w800)),
+                            numeric: true),
+                        DataColumn(
+                            label: Text('Solde',
+                                style: TextStyle(fontWeight: FontWeight.w800)),
+                            numeric: true),
+                        DataColumn(
+                            label: Text('Reçu A4/A5',
+                                style: TextStyle(fontWeight: FontWeight.w800))),
+                      ],
+                      rows: rows.reversed.toList(),
+                    ),
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }
