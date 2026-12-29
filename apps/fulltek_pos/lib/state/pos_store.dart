@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v215';
+const String kFullTekWebVersion = 'v216';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -2735,8 +2735,10 @@ class PosStore extends ChangeNotifier {
     restoPurchases = [];
     restoExpenses = [];
     restoInvoices = [];
-    _saveRestoSuppliers();
-    _saveBackOfficeLedgers();
+    // NOTE: NEVER call _saveRestoSuppliers() / _saveBackOfficeLedgers() here!
+    // _resetTenantOperationalState() is called during _restoreFromStorageMap() BEFORE
+    // _restoreRestoSuppliers()/_restoreBackOfficeLedgers(), so saving empty lists here
+    // would wipe localStorage and erase all B2B invoices/purchases/expenses when offline!
     thirdPartySettlements.clear();
     treasuryMovements.clear();
     payrollEmployees.clear();
