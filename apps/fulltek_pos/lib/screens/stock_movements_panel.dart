@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../models/backoffice_models.dart';
 import '../models/market_models.dart';
 import '../models/pos_models.dart';
 import '../services/depot_pos_link_service.dart';
@@ -122,6 +123,7 @@ Future<void> showQuickSupplierReturnDialog(
   );
   final reasonCtrl =
       TextEditingController(text: 'Produit non conforme / Périmé');
+  final addedLines = <RestoPurchaseLine>[];
   String? err;
 
   String fmtNow() {
@@ -132,14 +134,22 @@ Future<void> showQuickSupplierReturnDialog(
 
   void printVoucher({
     required String docNumber,
-    required String itemName,
-    required String unit,
-    required double qty,
-    required double unitCostMru,
+    required List<RestoPurchaseLine> lines,
     required String reason,
   }) {
-    final total = qty * unitCostMru;
+    final total =
+        lines.fold<double>(0.0, (s, l) => s + (l.qty * l.unitCostMru).abs());
     final staff = store.currentStaff?.name ?? 'Gérant';
+    final rowsHtml = lines.map((l) {
+      final lt = (l.qty * l.unitCostMru).abs();
+      return '''
+            <tr>
+              <td><b>${l.name}</b></td>
+              <td style="text-align:right;">-${l.qty.toStringAsFixed(l.qty % 1 == 0 ? 0 : 2)} ${l.unit}</td>
+              <td style="text-align:right;">${l.unitCostMru.toStringAsFixed(2)} MRU</td>
+              <td style="text-align:right;font-weight:900;color:#c2410c;">-${lt.toStringAsFixed(0)} MRU</td>
+            </tr>''';
+    }).join();
     final html = '''
       <style>@page { size: A4 portrait; margin: 14mm; }</style>
       <div style="font-family:Arial,sans-serif;color:#0f172a;padding:10px;max-width:740px;">
@@ -158,7 +168,7 @@ Future<void> showQuickSupplierReturnDialog(
         <div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12px;">
           <b>Fournisseur :</b> $supplierName<br/>
           <b>Motif du retour :</b> ${reason.isNotEmpty ? reason : 'Produit non conforme / Retour stock'}<br/>
-          <b>Établi par :</b> $staff
+          <b>Établi par :</b> $staff · <b>${lines.length} article(s)</b>
         </div>
         <table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;">
           <thead>
@@ -170,12 +180,7 @@ Future<void> showQuickSupplierReturnDialog(
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td><b>$itemName</b></td>
-              <td style="text-align:right;">-${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 2)} $unit</td>
-              <td style="text-align:right;">${unitCostMru.toStringAsFixed(2)} MRU</td>
-              <td style="text-align:right;font-weight:900;color:#c2410c;">-${total.toStringAsFixed(0)} MRU</td>
-            </tr>
+            $rowsHtml
           </tbody>
         </table>
         <div style="text-align:right;font-size:15px;font-weight:900;color:#c2410c;margin-bottom:22px;">
@@ -204,19 +209,65 @@ Future<void> showQuickSupplierReturnDialog(
         final curUnit = isMkt
             ? (selectedArt?.baseUnit ?? 'pcs')
             : (selectedIng?.unit ?? 'u');
+        final totalAdded = addedLines.fold<double>(
+            0.0, (s, l) => s + (l.qty * l.unitCostMru).abs());
+
+        void addCurrentLine() {
+          final q =
+              double.tryParse(qtyCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+          final c =
+              double.tryParse(costCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+          if (q <= 0) {
+            setD(() => err = 'Quantité > 0 requise.');
+            return;
+          }
+          final itemId =
+              isMkt ? (selectedArt?.id ?? '') : (selectedIng?.id ?? '');
+          final itemName =
+              isMkt ? (selectedArt?.nameFr ?? '') : (selectedIng?.nameFr ?? '');
+          if (itemId.isEmpty) return;
+          setD(() {
+            err = null;
+            final existingIdx =
+                addedLines.indexWhere((l) => l.ingredientId == itemId);
+            if (existingIdx != -1) {
+              final old = addedLines[existingIdx];
+              addedLines[existingIdx] = RestoPurchaseLine(
+                ingredientId: old.ingredientId,
+                name: old.name,
+                unit: old.unit,
+                qty: old.qty + q,
+                unitCostMru: c,
+              );
+            } else {
+              addedLines.add(RestoPurchaseLine(
+                ingredientId: itemId,
+                name: itemName,
+                unit: curUnit,
+                qty: q,
+                unitCostMru: c,
+              ));
+            }
+            qtyCtrl.text = '1';
+          });
+        }
+
         return AlertDialog(
-          title: const Text('↩️ Nouveau Retour Fournisseur (Sortie Stock)'),
+          title: const Text('↩️ Nouveau Retour Fournisseur (Multi-Articles)'),
           content: SizedBox(
-            width: 440,
+            width: 560,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (err != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(err!,
-                          style: const TextStyle(color: Colors.redAccent)),
+                          style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontWeight: FontWeight.w700)),
                     ),
                   if (store.restoSuppliers.isNotEmpty)
                     DropdownButtonFormField<String>(
@@ -245,7 +296,7 @@ Future<void> showQuickSupplierReturnDialog(
                       initialValue: selectedArt!.id,
                       isExpanded: true,
                       decoration:
-                          const InputDecoration(labelText: 'Article retourné'),
+                          const InputDecoration(labelText: 'Article à retourner'),
                       items: store.market.articles
                           .map((a) => DropdownMenuItem(
                                 value: a.id,
@@ -273,7 +324,7 @@ Future<void> showQuickSupplierReturnDialog(
                       initialValue: selectedIng!.id,
                       isExpanded: true,
                       decoration: const InputDecoration(
-                          labelText: 'Marchandise retournée'),
+                          labelText: 'Marchandise à retourner'),
                       items: store.ingredients
                           .map((i) => DropdownMenuItem(
                                 value: i.id,
@@ -295,6 +346,7 @@ Future<void> showQuickSupplierReturnDialog(
                     ),
                   const SizedBox(height: 8),
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Expanded(
                         child: TextField(
@@ -318,8 +370,87 @@ Future<void> showQuickSupplierReturnDialog(
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonalIcon(
+                        onPressed: addCurrentLine,
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('Ajouter'),
+                      ),
                     ],
                   ),
+                  if (addedLines.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEA580C).withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color:
+                                const Color(0xFFEA580C).withValues(alpha: 0.35)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Articles à retourner (${addedLines.length})',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 12,
+                                    color: Color(0xFFC2410C)),
+                              ),
+                              Text(
+                                'Total : -${totalAdded.toStringAsFixed(0)} MRU',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 12.5,
+                                    color: Color(0xFFC2410C)),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 10),
+                          ...addedLines.asMap().entries.map((entry) {
+                            final idx = entry.key;
+                            final l = entry.value;
+                            final lt = (l.qty * l.unitCostMru).abs();
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${l.name} · ${l.qty.toStringAsFixed(l.qty % 1 == 0 ? 0 : 2)} ${l.unit} × ${l.unitCostMru.toStringAsFixed(0)} MRU',
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    '-${lt.toStringAsFixed(0)} MRU',
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFFC2410C)),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.delete_outline,
+                                        size: 16, color: Colors.redAccent),
+                                    onPressed: () =>
+                                        setD(() => addedLines.removeAt(idx)),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   TextField(
                     controller: reasonCtrl,
@@ -336,92 +467,85 @@ Future<void> showQuickSupplierReturnDialog(
                 child: const Text('Annuler')),
             FilledButton.icon(
               icon: const Icon(Icons.assignment_return_rounded, size: 16),
-              label: const Text('Valider Retour + Bon A4'),
+              label: Text(addedLines.isEmpty
+                  ? 'Valider Retour + Bon A4'
+                  : 'Valider (${addedLines.length} art.) + Bon A4'),
               onPressed: () async {
-                final q = double.tryParse(
-                        qtyCtrl.text.trim().replaceAll(',', '.')) ??
-                    0;
-                final c = double.tryParse(
-                        costCtrl.text.trim().replaceAll(',', '.')) ??
-                    0;
-                if (q <= 0) {
-                  setD(() => err = 'Quantité > 0 requise.');
-                  return;
-                }
-                final now = DateTime.now();
-                final refId = 'RET-${now.millisecondsSinceEpoch % 1000000}';
-                final cleanReason = reasonCtrl.text.trim();
-                if (isMkt && selectedArt != null) {
-                  final retDoc = await store.createStandaloneSupplierReturn(
-                    supplierId: selectedSupId,
-                    supplierName: supplierName,
-                    itemId: selectedArt!.id,
-                    itemName: selectedArt!.nameFr,
-                    unit: selectedArt!.baseUnit,
+                final finalLines = List<RestoPurchaseLine>.from(addedLines);
+                if (finalLines.isEmpty) {
+                  final q = double.tryParse(
+                          qtyCtrl.text.trim().replaceAll(',', '.')) ??
+                      0;
+                  final c = double.tryParse(
+                          costCtrl.text.trim().replaceAll(',', '.')) ??
+                      0;
+                  if (q <= 0) {
+                    setD(() => err = 'Quantité > 0 requise.');
+                    return;
+                  }
+                  final itemId = isMkt
+                      ? (selectedArt?.id ?? '')
+                      : (selectedIng?.id ?? '');
+                  final itemName = isMkt
+                      ? (selectedArt?.nameFr ?? '')
+                      : (selectedIng?.nameFr ?? '');
+                  if (itemId.isEmpty) return;
+                  finalLines.add(RestoPurchaseLine(
+                    ingredientId: itemId,
+                    name: itemName,
+                    unit: curUnit,
                     qty: q,
                     unitCostMru: c,
-                    reason: cleanReason,
-                    docNumber: refId,
-                  );
+                  ));
+                }
+                final cleanReason = reasonCtrl.text.trim();
+                final retDoc = await store.createStandaloneSupplierReturn(
+                  supplierId: selectedSupId,
+                  supplierName: supplierName,
+                  items: finalLines,
+                  reason: cleanReason,
+                );
+                if (isMkt) {
                   store.market.reversePurchaseStock(
-                    lines: [
-                      (
-                        articleId: selectedArt!.id,
-                        articleName: selectedArt!.nameFr,
-                        qtyBase: q,
-                        unitCostHtMru: c,
-                      ),
-                    ],
+                    lines: finalLines
+                        .map((l) => (
+                              articleId: l.ingredientId,
+                              articleName: l.name,
+                              qtyBase: l.qty,
+                              unitCostHtMru: l.unitCostMru,
+                            ))
+                        .toList(),
                     ref: retDoc.docNumber,
                     reason: 'Retour $supplierName · $cleanReason',
                     staffName: store.currentStaff?.name ?? 'Gérant',
                   );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  printVoucher(
-                    docNumber: retDoc.docNumber,
-                    itemName: selectedArt!.nameFr,
-                    unit: selectedArt!.baseUnit,
-                    qty: q,
-                    unitCostMru: c,
-                    reason: cleanReason,
-                  );
-                  return;
-                } else if (selectedIng != null) {
-                  final retDoc = await store.createStandaloneSupplierReturn(
-                    supplierId: selectedSupId,
-                    supplierName: supplierName,
-                    itemId: selectedIng!.id,
-                    itemName: selectedIng!.nameFr,
-                    unit: selectedIng!.unit,
-                    qty: q,
-                    unitCostMru: c,
-                    reason: cleanReason,
-                    docNumber: refId,
-                  );
-                  final nextStock =
-                      (selectedIng!.currentStock - q).clamp(0.0, 9999999.0);
-                  await store.updateIngredient(
-                    id: selectedIng!.id,
-                    nameFr: selectedIng!.nameFr,
-                    nameAr: selectedIng!.nameAr,
-                    barcode: selectedIng!.barcode,
-                    unit: selectedIng!.unit,
-                    currentStock: nextStock,
-                    minThreshold: selectedIng!.minStock,
-                    pmpCostMru: selectedIng!.pmpCostMru,
-                  );
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  printVoucher(
-                    docNumber: retDoc.docNumber,
-                    itemName: selectedIng!.nameFr,
-                    unit: selectedIng!.unit,
-                    qty: q,
-                    unitCostMru: c,
-                    reason: cleanReason,
-                  );
-                  return;
+                } else {
+                  for (final l in finalLines) {
+                    final ing = store.ingredients
+                        .where((i) => i.id == l.ingredientId)
+                        .firstOrNull;
+                    if (ing != null) {
+                      final nextStock =
+                          (ing.currentStock - l.qty).clamp(0.0, 9999999.0);
+                      await store.updateIngredient(
+                        id: ing.id,
+                        nameFr: ing.nameFr,
+                        nameAr: ing.nameAr,
+                        barcode: ing.barcode,
+                        unit: ing.unit,
+                        currentStock: nextStock,
+                        minThreshold: ing.minStock,
+                        pmpCostMru: ing.pmpCostMru,
+                      );
+                    }
+                  }
                 }
                 if (ctx.mounted) Navigator.of(ctx).pop();
+                printVoucher(
+                  docNumber: retDoc.docNumber,
+                  lines: finalLines,
+                  reason: cleanReason,
+                );
               },
             ),
           ],
@@ -603,277 +727,8 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
   }
 
   Future<void> _openSupplierReturnDialog() async {
-    final store = widget.store;
-    final isMkt = _isMarketMode && store.market.articles.isNotEmpty;
-    if (!isMkt && store.ingredients.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Aucun article disponible en stock.')),
-      );
-      return;
-    }
-
-    int? selectedSupId =
-        store.restoSuppliers.isNotEmpty ? store.restoSuppliers.first.id : null;
-    String supplierName = store.restoSuppliers.isNotEmpty
-        ? store.restoSuppliers.first.name
-        : 'Fournisseur';
-    MarketArticle? selectedArt = isMkt ? store.market.articles.first : null;
-    Ingredient? selectedIng = !isMkt ? store.ingredients.first : null;
-
-    final qtyCtrl = TextEditingController(text: '1');
-    final costCtrl = TextEditingController(
-      text: (isMkt
-              ? (selectedArt?.effectiveCostMru ?? 0)
-              : (selectedIng?.pmpCostMru ?? 0))
-          .toStringAsFixed(0),
-    );
-    final reasonCtrl =
-        TextEditingController(text: 'Produit non conforme / Périmé');
-    String? err;
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) {
-          final curUnit = isMkt
-              ? (selectedArt?.baseUnit ?? 'pcs')
-              : (selectedIng?.unit ?? 'u');
-          return AlertDialog(
-            title: const Text('↩️ Nouveau Retour Fournisseur (Sortie Stock)'),
-            content: SizedBox(
-              width: 440,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (err != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(err!,
-                            style: const TextStyle(color: Colors.redAccent)),
-                      ),
-                    if (store.restoSuppliers.isNotEmpty)
-                      DropdownButtonFormField<String>(
-                        initialValue: supplierName,
-                        decoration:
-                            const InputDecoration(labelText: 'Fournisseur'),
-                        items: store.restoSuppliers
-                            .map((s) => DropdownMenuItem(
-                                value: s.name, child: Text(s.name)))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            final hit = store.restoSuppliers
-                                .where((s) => s.name == v)
-                                .firstOrNull;
-                            setD(() {
-                              supplierName = v;
-                              selectedSupId = hit?.id;
-                            });
-                          }
-                        },
-                      ),
-                    const SizedBox(height: 8),
-                    if (isMkt)
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedArt!.id,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                            labelText: 'Article retourné'),
-                        items: store.market.articles
-                            .map((a) => DropdownMenuItem(
-                                  value: a.id,
-                                  child: Text(
-                                    '${a.nameFr} (Stock: ${a.currentStockBaseUnit.toStringAsFixed(a.currentStockBaseUnit % 1 == 0 ? 0 : 2)} ${a.baseUnit})',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ))
-                            .toList(),
-                        onChanged: (id) {
-                          final f = store.market.articles
-                              .where((a) => a.id == id)
-                              .firstOrNull;
-                          if (f != null) {
-                            setD(() {
-                              selectedArt = f;
-                              costCtrl.text =
-                                  f.effectiveCostMru.toStringAsFixed(0);
-                            });
-                          }
-                        },
-                      )
-                    else
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedIng!.id,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                            labelText: 'Marchandise retournée'),
-                        items: store.ingredients
-                            .map((i) => DropdownMenuItem(
-                                  value: i.id,
-                                  child: Text(
-                                      '${i.nameFr} (Stock: ${i.currentStock.toStringAsFixed(1)} ${i.unit})'),
-                                ))
-                            .toList(),
-                        onChanged: (id) {
-                          final f = store.ingredients
-                              .where((i) => i.id == id)
-                              .firstOrNull;
-                          if (f != null) {
-                            setD(() {
-                              selectedIng = f;
-                              costCtrl.text = f.pmpCostMru.toStringAsFixed(0);
-                            });
-                          }
-                        },
-                      ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: qtyCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: InputDecoration(
-                              labelText: 'Quantité ($curUnit) *',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: costCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: const InputDecoration(
-                              labelText: 'Prix Unit. (MRU)',
-                              suffixText: 'MRU',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: reasonCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'Motif du retour'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Annuler')),
-              FilledButton.icon(
-                icon: const Icon(Icons.assignment_return_rounded, size: 16),
-                label: const Text('Valider Retour'),
-                onPressed: () async {
-                  final q = double.tryParse(
-                          qtyCtrl.text.trim().replaceAll(',', '.')) ??
-                      0;
-                  final c = double.tryParse(
-                          costCtrl.text.trim().replaceAll(',', '.')) ??
-                      0;
-                  if (q <= 0) {
-                    setD(() => err = 'Quantité > 0 requise.');
-                    return;
-                  }
-                  final now = DateTime.now();
-                  final refId = 'RET-${now.millisecondsSinceEpoch % 1000000}';
-                  final cleanReason = reasonCtrl.text.trim();
-                  if (isMkt && selectedArt != null) {
-                    // 1. Créer la pièce officielle RET-xxxx dans Factures & Réceptions + déduire la dette Fournisseur 401 (Cloud + LAN)
-                    final retDoc = await store.createStandaloneSupplierReturn(
-                      supplierId: selectedSupId,
-                      supplierName: supplierName,
-                      itemId: selectedArt!.id,
-                      itemName: selectedArt!.nameFr,
-                      unit: selectedArt!.baseUnit,
-                      qty: q,
-                      unitCostMru: c,
-                      reason: cleanReason,
-                      docNumber: refId,
-                    );
-                    // 2. Déduire le stock + mouvement RETURN_SUPPLIER avec la même référence RET-xxxx (sans doublon)
-                    store.market.reversePurchaseStock(
-                      lines: [
-                        (
-                          articleId: selectedArt!.id,
-                          articleName: selectedArt!.nameFr,
-                          qtyBase: q,
-                          unitCostHtMru: c,
-                        ),
-                      ],
-                      ref: retDoc.docNumber,
-                      reason: 'Retour $supplierName · $cleanReason',
-                      staffName: store.currentStaff?.name ?? 'Gérant',
-                    );
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                    // 3. Ouvrir automatiquement le Bon de Retour / Avoir Fournisseur A4 imprimable
-                    _printSupplierReturnVoucherA4(
-                      store,
-                      docNumber: retDoc.docNumber,
-                      supplierName: supplierName,
-                      itemName: selectedArt!.nameFr,
-                      unit: selectedArt!.baseUnit,
-                      qty: q,
-                      unitCostMru: c,
-                      reason: cleanReason,
-                    );
-                    return;
-                  } else if (selectedIng != null) {
-                    final retDoc = await store.createStandaloneSupplierReturn(
-                      supplierId: selectedSupId,
-                      supplierName: supplierName,
-                      itemId: selectedIng!.id,
-                      itemName: selectedIng!.nameFr,
-                      unit: selectedIng!.unit,
-                      qty: q,
-                      unitCostMru: c,
-                      reason: cleanReason,
-                      docNumber: refId,
-                    );
-                    final nextStock =
-                        (selectedIng!.currentStock - q).clamp(0.0, 9999999.0);
-                    await store.updateIngredient(
-                      id: selectedIng!.id,
-                      nameFr: selectedIng!.nameFr,
-                      nameAr: selectedIng!.nameAr,
-                      barcode: selectedIng!.barcode,
-                      unit: selectedIng!.unit,
-                      currentStock: nextStock,
-                      minThreshold: selectedIng!.minStock,
-                      pmpCostMru: selectedIng!.pmpCostMru,
-                    );
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                    _printSupplierReturnVoucherA4(
-                      store,
-                      docNumber: retDoc.docNumber,
-                      supplierName: supplierName,
-                      itemName: selectedIng!.nameFr,
-                      unit: selectedIng!.unit,
-                      qty: q,
-                      unitCostMru: c,
-                      reason: cleanReason,
-                    );
-                    return;
-                  }
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    qtyCtrl.dispose();
-    costCtrl.dispose();
-    reasonCtrl.dispose();
+    await showQuickSupplierReturnDialog(context, widget.store);
+    if (mounted) setState(() {});
   }
 
   List<_UnifiedStockMove> _buildUnifiedMovements(PosStore store) {

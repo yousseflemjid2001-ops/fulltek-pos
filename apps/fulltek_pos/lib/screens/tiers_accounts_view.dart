@@ -214,21 +214,47 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     return lines;
   }
 
+  DateTime _parseDocDateTime(String createdAt, String docDate) {
+    final raw = createdAt.trim();
+    if (raw.isNotEmpty) {
+      final norm = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
+      final parsed = DateTime.tryParse(norm);
+      if (parsed != null) return parsed.toLocal();
+    }
+    return DateTime.tryParse(docDate) ?? DateTime.now();
+  }
+
   List<_LedgerLine> _buildSupplierLedger(PosStore store, RestoSupplier s) {
     final lines = <_LedgerLine>[];
     for (final p in _purchasesForSupplier(store, s)) {
-      final dt = DateTime.tryParse(p.docDate) ?? DateTime.now();
-      lines.add(_LedgerLine(
-        date: dt,
-        docRef: p.docNumber.isNotEmpty ? p.docNumber : 'ACH-${p.id}',
-        type: 'RECEPTION',
-        label:
-            'Réception Achat (${p.items.length} lignes)${p.notes.isNotEmpty ? ' · ${p.notes}' : ''}',
-        method: p.status,
-        debit: 0,
-        credit: p.totalTtcMru,
-      ));
-      if (p.paidMru > 0) {
+      final dt = _parseDocDateTime(p.createdAt, p.docDate);
+      final isReturn = p.totalTtcMru < 0 ||
+          p.status.toUpperCase() == 'RETURNED' ||
+          p.docNumber.toUpperCase().startsWith('RET-');
+      if (isReturn) {
+        lines.add(_LedgerLine(
+          date: dt,
+          docRef: p.docNumber.isNotEmpty ? p.docNumber : 'RET-${p.id}',
+          type: 'RETOUR',
+          label:
+              '↩️ Retour Fournisseur (${p.items.length} article(s))${p.notes.isNotEmpty ? ' · ${p.notes}' : ''}',
+          method: p.payMethod.isNotEmpty ? p.payMethod : 'Avoir Fournisseur',
+          debit: p.totalTtcMru.abs(),
+          credit: 0,
+        ));
+      } else {
+        lines.add(_LedgerLine(
+          date: dt,
+          docRef: p.docNumber.isNotEmpty ? p.docNumber : 'ACH-${p.id}',
+          type: 'RECEPTION',
+          label:
+              'Réception Achat (${p.items.length} lignes)${p.notes.isNotEmpty ? ' · ${p.notes}' : ''}',
+          method: p.status,
+          debit: 0,
+          credit: p.totalTtcMru,
+        ));
+      }
+      if (!isReturn && p.paidMru > 0) {
         lines.add(_LedgerLine(
           date: dt.add(const Duration(seconds: 1)),
           docRef: '${p.docNumber}-PAY',
@@ -1882,7 +1908,7 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
               .where((x) => x.totalTtcMru < 0)
               .fold<double>(0.0, (sum, x) => sum + x.totalTtcMru.abs());
           final totalPaid = entries
-              .where((e) => e.debit > 0 && e.settlement != null)
+              .where((e) => e.debit > 0 && e.type == 'REGLEMENT')
               .fold<double>(0.0, (sum, e) => sum + e.debit);
           final due = store.effectiveSupplierBalanceDueMru(s);
           final runningBalances = <double>[];
@@ -2039,7 +2065,11 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                                                 : FontWeight.normal),
                                       )),
                                       DataCell(Text(
-                                        e.debit > 0 ? _fmtMoney(e.debit) : '-',
+                                        e.debit > 0
+                                            ? (e.type == 'RETOUR'
+                                                ? '-${_fmtMoney(e.debit)}'
+                                                : _fmtMoney(e.debit))
+                                            : '-',
                                         softWrap: false,
                                         maxLines: 1,
                                         textAlign: TextAlign.right,
@@ -2048,7 +2078,9 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
                                             fontFeatures: const [
                                               FontFeature.tabularFigures(),
                                             ],
-                                            color: Colors.green,
+                                            color: e.type == 'RETOUR'
+                                                ? Colors.deepOrange
+                                                : Colors.green,
                                             fontWeight: e.debit > 0
                                                 ? FontWeight.w800
                                                 : FontWeight.normal),

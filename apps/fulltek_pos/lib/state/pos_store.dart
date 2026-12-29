@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v222';
+const String kFullTekWebVersion = 'v223';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -7425,11 +7425,12 @@ class PosStore extends ChangeNotifier {
   Future<RestoPurchase> createStandaloneSupplierReturn({
     int? supplierId,
     required String supplierName,
-    required String itemId,
-    required String itemName,
-    required String unit,
-    required double qty,
-    required double unitCostMru,
+    String itemId = '',
+    String itemName = '',
+    String unit = 'u',
+    double qty = 0,
+    double unitCostMru = 0,
+    List<RestoPurchaseLine>? items,
     required String reason,
     String? docNumber,
   }) async {
@@ -7439,13 +7440,20 @@ class PosStore extends ChangeNotifier {
         : nextSequentialPurchaseDocNumber('RET');
     final today =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-    final absTotal = (qty * unitCostMru).abs();
-    final line = RestoPurchaseLine(
-      ingredientId: itemId,
-      name: itemName,
-      unit: unit,
-      qty: qty,
-      unitCostMru: unitCostMru,
+    final returnLines = (items != null && items.isNotEmpty)
+        ? items
+        : <RestoPurchaseLine>[
+            RestoPurchaseLine(
+              ingredientId: itemId,
+              name: itemName,
+              unit: unit,
+              qty: qty,
+              unitCostMru: unitCostMru,
+            ),
+          ];
+    final absTotal = returnLines.fold<double>(
+      0.0,
+      (sum, l) => sum + (l.qty * l.unitCostMru).abs(),
     );
     final cleanSup = supplierName.trim().isNotEmpty
         ? supplierName.trim()
@@ -7475,15 +7483,15 @@ class PosStore extends ChangeNotifier {
             'includeTva': false,
             'payMethod': 'Avoir Fournisseur',
             'notes': 'Retour Fournisseur · $cleanReason',
-            'items': [
-              {
-                'ingredientId': itemId,
-                'name': itemName,
-                'unit': unit,
-                'qty': qty,
-                'unitCostMru': unitCostMru,
-              },
-            ],
+            'items': returnLines
+                .map((l) => {
+                      'ingredientId': l.ingredientId,
+                      'name': l.name,
+                      'unit': l.unit,
+                      'qty': l.qty,
+                      'unitCostMru': l.unitCostMru,
+                    })
+                .toList(),
           }),
         );
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -7502,6 +7510,7 @@ class PosStore extends ChangeNotifier {
       supplierName: cleanSup,
       docNumber: retNum,
       docDate: today,
+      createdAt: now.toIso8601String(),
       status: 'RETURNED',
       subtotalHtMru: -absTotal,
       tvaMru: 0,
@@ -7509,7 +7518,7 @@ class PosStore extends ChangeNotifier {
       paidMru: 0,
       payMethod: 'Avoir Fournisseur',
       notes: 'Retour Fournisseur · $cleanReason',
-      items: [line],
+      items: returnLines,
     );
     restoPurchases.insert(0, localRet);
     if (supplierId != null) {
