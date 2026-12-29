@@ -1069,11 +1069,6 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
             return d.docNumber.toLowerCase().contains(dq) ||
                 d.customerName.toLowerCase().contains(dq);
           }).toList();
-          final validatedDrafts = _mkt.validatedDraftOrders.where((d) {
-            if (dq.isEmpty) return true;
-            return d.docNumber.toLowerCase().contains(dq) ||
-                d.customerName.toLowerCase().contains(dq);
-          }).toList();
 
           return AlertDialog(
             backgroundColor: p.surface,
@@ -2146,43 +2141,6 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                               ),
                             ),
                           )),
-                    if (validatedDrafts.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        '✅ Factures Validées (${validatedDrafts.length}) · aussi visibles dans Rapports & Compte 411',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 12,
-                            color: Color(0xFF10B981)),
-                      ),
-                      const SizedBox(height: 6),
-                      ...validatedDrafts.take(15).map((d) => Card(
-                            color: const Color(0xFF10B981)
-                                .withValues(alpha: 0.08),
-                            margin: const EdgeInsets.only(bottom: 5),
-                            child: ListTile(
-                              dense: true,
-                              title: Text(
-                                '${d.docNumber} · ${d.customerName} — ${d.totalMru.toStringAsFixed(0)} MRU',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12,
-                                    color: p.textPrimary),
-                              ),
-                              subtitle: Text(
-                                '${d.paymentMode == 'CREDIT_411' ? 'Compte Client 411' : d.paymentMode} · ${d.lines.length} article(s) · Validée par ${d.staffName}',
-                                style:
-                                    TextStyle(fontSize: 10.5, color: p.textMuted),
-                              ),
-                              trailing: FilledButton.tonalIcon(
-                                onPressed: () => printDraftA4(d),
-                                icon: const Icon(Icons.print_rounded, size: 15),
-                                label: const Text('Facture A4',
-                                    style: TextStyle(fontSize: 11.5)),
-                              ),
-                            ),
-                          )),
-                    ],
                   ],
                 ),
               ),
