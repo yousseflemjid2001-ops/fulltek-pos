@@ -298,6 +298,7 @@ Future<void> showQuickSupplierReturnDialog(
                       decoration:
                           const InputDecoration(labelText: 'Article à retourner'),
                       items: store.market.articles
+                          .take(200)
                           .map((a) => DropdownMenuItem(
                                 value: a.id,
                                 child: Text(

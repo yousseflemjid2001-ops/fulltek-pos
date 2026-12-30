@@ -1142,12 +1142,16 @@ class MarketStore extends ChangeNotifier {
       }
 
       final newlyImportedArticleIds = <String>{};
+      final artIdxById = <String, int>{
+        for (int i = 0; i < articles.length; i++) articles[i].id: i,
+      };
       final rawArts = peer['articles'];
       if (rawArts is List && rawArts.isNotEmpty) {
         for (final r in rawArts.whereType<Map>()) {
           final art = MarketArticle.fromJson(Map<String, dynamic>.from(r));
-          final idx = articles.indexWhere((a) => a.id == art.id);
-          if (idx == -1) {
+          final idx = artIdxById[art.id];
+          if (idx == null) {
+            artIdxById[art.id] = articles.length;
             articles.add(art);
             newlyImportedArticleIds.add(art.id);
             changed = true;
@@ -1170,8 +1174,8 @@ class MarketStore extends ChangeNotifier {
       for (final mv in movements) {
         if (prevMoveIds.contains(mv.id)) continue;
         if (newlyImportedArticleIds.contains(mv.articleId)) continue;
-        final aIdx = articles.indexWhere((a) => a.id == mv.articleId);
-        if (aIdx != -1 && articles[aIdx].trackStock) {
+        final aIdx = artIdxById[mv.articleId];
+        if (aIdx != null && articles[aIdx].trackStock) {
           articles[aIdx] = articles[aIdx].copyWith(
             currentStockBaseUnit:
                 articles[aIdx].currentStockBaseUnit + mv.qtyDeltaBase,
@@ -1282,7 +1286,7 @@ class MarketStore extends ChangeNotifier {
         }
       }
 
-      if (changed) {
+      if (changed && articles.length <= 4500) {
         final snap = exportSnapshot();
         final nextTs = peerCatTs > curLocalTs
             ? peerCatTs
@@ -1407,11 +1411,13 @@ class MarketStore extends ChangeNotifier {
             (r) => refundedSet.contains(r.ticketNumber.trim().toUpperCase()));
       }
 
-      final snap = exportSnapshot();
-      if (snapshot['updatedAtMs'] is num) {
-        snap['updatedAtMs'] = snapshot['updatedAtMs'];
+      if (articles.length <= 4500) {
+        final snap = exportSnapshot();
+        if (snapshot['updatedAtMs'] is num) {
+          snap['updatedAtMs'] = snapshot['updatedAtMs'];
+        }
+        localStorageWrite(_storageKey, jsonEncode(snap));
       }
-      localStorageWrite(_storageKey, jsonEncode(snap));
       _saveKioskTickets();
     } catch (_) {
     } finally {
