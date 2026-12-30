@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v229';
+const String kFullTekWebVersion = 'v230';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -560,6 +560,7 @@ class PosStore extends ChangeNotifier {
         'deviceId': sessionDeviceId,
         'terminalName': posTerminalName,
         'appliedPurgeIds': _appliedPurgeIds.toList(),
+        'compactResponse': market.articles.length > 2000,
         'payload': market.exportSnapshot(),
       });
       await Future<void>.delayed(Duration.zero);
@@ -638,9 +639,16 @@ class PosStore extends ChangeNotifier {
       market.bindTenant(tenantCode);
     }
     try {
+      final canUseSinceRev = !force &&
+          _marketCloudVerifiedOnce &&
+          _lastSeenMarketRev > 0 &&
+          !_marketCloudDirty;
+      final urlStr = canUseSinceRev
+          ? '$apiBaseUrl/api/pos/market/state?sinceRev=$_lastSeenMarketRev'
+          : '$apiBaseUrl/api/pos/market/state';
       final res = await _httpRequest(
         'GET',
-        '$apiBaseUrl/api/pos/market/state',
+        urlStr,
         headers: {'Authorization': 'Bearer $jwt'},
       );
       if (res.statusCode < 200 || res.statusCode >= 300) return;
@@ -651,6 +659,14 @@ class PosStore extends ChangeNotifier {
       final d = jsonDecode(res.body);
       if (d is! Map) return;
       final rev = (d['rev'] as num?)?.toInt() ?? 0;
+      if (d['notModified'] == true) {
+        final purgedFast = _ingestRemotePurgeEvents(d['purgeEvents']);
+        if (purgedFast) {
+          _lastSeenMarketRev = -1;
+          notifyListeners();
+        }
+        return;
+      }
       if (!force &&
           _marketCloudVerifiedOnce &&
           rev > 0 &&

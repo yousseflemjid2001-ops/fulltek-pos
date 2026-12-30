@@ -3165,12 +3165,52 @@ class MarketStore extends ChangeNotifier {
     return list;
   }
 
-  int get weighedArticlesCount => articles.where((a) => a.isWeighed).length;
-  int get perishableArticlesCount =>
-      articles.where((a) => a.isPerishable).length;
-  int get lowStockArticlesCount => articles.where((a) => a.isLowStock).length;
-  int get sellingAtLossCount =>
-      articles.where((a) => a.isSellingAtLoss).length;
+  int _kpiCachedCatalogTs = -1;
+  int _kpiCachedLen = -1;
+  int _kpiWeighed = 0;
+  int _kpiPerishable = 0;
+  int _kpiLowStock = 0;
+  int _kpiLoss = 0;
+
+  void _ensureKpiCache() {
+    if (_kpiCachedCatalogTs == catalogUpdatedAtMs &&
+        _kpiCachedLen == articles.length) {
+      return;
+    }
+    int w = 0, p = 0, l = 0, loss = 0;
+    for (final a in articles) {
+      if (a.isWeighed) w++;
+      if (a.isPerishable) p++;
+      if (a.isLowStock) l++;
+      if (a.isSellingAtLoss) loss++;
+    }
+    _kpiWeighed = w;
+    _kpiPerishable = p;
+    _kpiLowStock = l;
+    _kpiLoss = loss;
+    _kpiCachedCatalogTs = catalogUpdatedAtMs;
+    _kpiCachedLen = articles.length;
+  }
+
+  int get weighedArticlesCount {
+    _ensureKpiCache();
+    return _kpiWeighed;
+  }
+
+  int get perishableArticlesCount {
+    _ensureKpiCache();
+    return _kpiPerishable;
+  }
+
+  int get lowStockArticlesCount {
+    _ensureKpiCache();
+    return _kpiLowStock;
+  }
+
+  int get sellingAtLossCount {
+    _ensureKpiCache();
+    return _kpiLoss;
+  }
 
   // ═══════════════════════════════════════════════════════════════════════════
   // M4: PROMOTIONS ENGINE (2+1, % OFF, FIXED PRICE) & CYCLE COUNT INVENTORY

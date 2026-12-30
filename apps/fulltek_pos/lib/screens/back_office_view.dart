@@ -13972,7 +13972,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                             value: '',
                             child: Text('— Sélectionner un article Market —'),
                           ),
-                          ...store.market.articles.map((a) =>
+                          ...store.market.articles.take(200).map((a) =>
                               DropdownMenuItem<String>(
                                 value: a.id,
                                 child: Text(

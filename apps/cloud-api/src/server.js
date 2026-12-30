@@ -2448,6 +2448,23 @@ function createApp(options = {}) {
         if (req.method === 'GET' && p === '/api/pos/market/state') {
           ensureMarketMdmStateTable(database);
           const purgeEvents = loadTenantPurgeEvents();
+          const sinceRev = Number(url.searchParams.get('sinceRev') || 0);
+          if (sinceRev > 0) {
+            const meta = database
+              .prepare('SELECT rev, updated_by, updated_at FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
+              .get(currentTenant.id);
+            if (meta && Number(meta.rev || 1) === sinceRev) {
+              return sendJson(res, 200, {
+                ok: true,
+                notModified: true,
+                hasData: true,
+                rev: Number(meta.rev || 1),
+                updatedBy: meta.updated_by || '',
+                updatedAt: meta.updated_at || '',
+                purgeEvents,
+              });
+            }
+          }
           const row = database
             .prepare('SELECT payload_json, rev, updated_by, updated_at FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
             .get(currentTenant.id);
@@ -2713,13 +2730,21 @@ function createApp(options = {}) {
               `)
               .run(currentTenant.id, serialized, nextRev, updatedBy, nowIso);
           }
+          const compactEcho =
+            b.compactResponse === true &&
+            Array.isArray(mergedPayload.articles) &&
+            mergedPayload.articles.length > 2000;
+          const respPayload = compactEcho
+            ? { ...mergedPayload, articles: undefined }
+            : mergedPayload;
           return sendJson(res, 200, {
             ok: true,
             rev: nextRev,
             updatedAt: nowIso,
             bytes: serialized.length,
+            compactResponse: compactEcho,
             purgeEvents: curPurgeEvents,
-            payload: mergedPayload,
+            payload: respPayload,
           });
         }
 

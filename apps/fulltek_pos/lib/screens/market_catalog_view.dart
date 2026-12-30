@@ -36,6 +36,8 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
   String _filterRayonId = 'ALL';
   String _filterBrandId = 'ALL';
   String _filterType = 'ALL'; // ALL | STANDARD | WEIGHED | SERVICE
+  int _page = 0;
+  static const int _kPageSize = 100;
 
   // Taxonomy Explorer selection (Tab 1)
   String? _selectedRayonId;
@@ -208,7 +210,10 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                   prefixIcon: Icon(Icons.search_rounded, size: 18),
                   hintText: 'Nom, SKU, EAN-13, PLU...',
                 ),
-                onChanged: (v) => setState(() => _search = v),
+                onChanged: (v) => setState(() {
+                  _search = v;
+                  _page = 0;
+                }),
               ),
             ),
             SizedBox(
@@ -225,8 +230,10 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                         child: Text(r.nameFr, overflow: TextOverflow.ellipsis),
                       )),
                 ],
-                onChanged: (v) =>
-                    setState(() => _filterRayonId = v ?? 'ALL'),
+                onChanged: (v) => setState(() {
+                  _filterRayonId = v ?? 'ALL';
+                  _page = 0;
+                }),
               ),
             ),
             SizedBox(
@@ -407,12 +414,23 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                             style: TextStyle(color: p.textMuted),
                           ),
                         )
-                      : ListView.separated(
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, __) =>
-                              Divider(height: 1, color: p.border),
-                          itemBuilder: (_, idx) {
-                            final a = filtered[idx];
+                      : Builder(
+                          builder: (_) {
+                            final totalPages =
+                                (filtered.length / _kPageSize).ceil().clamp(1, 999999);
+                            final safePage = _page.clamp(0, totalPages - 1);
+                            final start = safePage * _kPageSize;
+                            final end = (start + _kPageSize).clamp(0, filtered.length);
+                            final pageItems = filtered.sublist(start, end);
+                            return Column(
+                              children: [
+                                Expanded(
+                                  child: ListView.separated(
+                                    itemCount: pageItems.length,
+                                    separatorBuilder: (_, __) =>
+                                        Divider(height: 1, color: p.border),
+                                    itemBuilder: (_, idx) {
+                                      final a = pageItems[idx];
                             final brand = _mkt.brandById(a.brandId);
                             final targetM = _mkt.targetMarginForArticle(a);
                             final marginColor = a.isSellingAtLoss
@@ -656,6 +674,59 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                   ),
                                 ],
                               ),
+                            );
+                          },
+                        ),
+                                ),
+                                if (filtered.length > _kPageSize)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: p.surfaceAlt,
+                                      border: Border(
+                                          top: BorderSide(color: p.border)),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          'Affichage ${start + 1}–$end sur ${filtered.length} articles (Page ${safePage + 1} / $totalPages)',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: p.textMuted),
+                                        ),
+                                        Row(
+                                          children: [
+                                            OutlinedButton.icon(
+                                              onPressed: safePage > 0
+                                                  ? () => setState(
+                                                      () => _page = safePage - 1)
+                                                  : null,
+                                              icon: const Icon(
+                                                  Icons.chevron_left_rounded,
+                                                  size: 18),
+                                              label: const Text('Précédent'),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            OutlinedButton.icon(
+                                              onPressed: safePage + 1 < totalPages
+                                                  ? () => setState(
+                                                      () => _page = safePage + 1)
+                                                  : null,
+                                              icon: const Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  size: 18),
+                                              label: const Text('Suivant'),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
                             );
                           },
                         ),
@@ -1273,6 +1344,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                     labelText: 'Article à facturer / réserver',
                                   ),
                                   items: _mkt.articles
+                                      .take(200)
                                       .map((a) => DropdownMenuItem(
                                             value: a.id,
                                             child: Text(
@@ -4480,6 +4552,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                               items: _mkt.articles
                                                   .where((a) =>
                                                       a.id != existing?.id)
+                                                  .take(200)
                                                   .map((a) => DropdownMenuItem(
                                                         value: a.id,
                                                         child: Text(
