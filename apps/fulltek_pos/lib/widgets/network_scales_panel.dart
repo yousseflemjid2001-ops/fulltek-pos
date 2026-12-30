@@ -29,6 +29,7 @@ class NetworkScalesPanel extends StatefulWidget {
 
 class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
   final Set<String> _busyScaleIds = {};
+  final Map<String, String> _progressByScaleId = {};
   bool _syncingAll = false;
 
   String get _bridgeBaseUrl {
@@ -136,8 +137,49 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
       return false;
     }
 
-    setState(() => _busyScaleIds.add(sc.id));
+    setState(() {
+      _busyScaleIds.add(sc.id);
+      _progressByScaleId[sc.id] = 'Test connexion ${sc.ip}:${sc.rxPort}...';
+    });
     try {
+      // 1. Pré-test rapide (/scale/test) AVANT tout envoi massif :
+      //    évite de bloquer le Print Bridge mono-thread si la balance est éteinte/injoignable !
+      final testResp = await _bridgeCall(
+        'POST',
+        '/scale/test',
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'ip': sc.ip,
+          'rxPort': sc.rxPort,
+        }),
+        timeoutMs: 4500,
+      );
+      if (testResp.statusCode == 0) {
+        const msg =
+            'Bridge Local Full·Tek non démarré sur ce PC (127.0.0.1:19100)';
+        mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
+        if (!silent) _toast('⚠️ $msg', isError: true);
+        return false;
+      }
+      if (testResp.statusCode == 404) {
+        const msg =
+            'Print Bridge ancien sur ce PC — cliquez sur « Installer Print Bridge (Windows) » dans Imprimantes.';
+        mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
+        if (!silent) _toast('⚠️ $msg', isError: true);
+        return false;
+      }
+      Map<String, dynamic> testData = const {};
+      try {
+        testData = jsonDecode(testResp.body) as Map<String, dynamic>;
+      } catch (_) {}
+      if (testResp.statusCode != 200 || testData['ok'] != true) {
+        final err =
+            '${testData['error'] ?? 'Balance injoignable sur ${sc.ip}:${sc.rxPort} (vérifiez IP fixe de la balance et câble RJ45)'}';
+        mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: err);
+        if (!silent) _toast('⚠️ ${sc.name} : $err', isError: true);
+        return false;
+      }
+
       final articlesPayload = filtered.asMap().entries.map((entry) {
         final a = entry.value;
         final rawDigits = a.pluCode.replaceAll(RegExp(r'\D'), '');
@@ -165,56 +207,83 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
         };
       }).toList();
 
-      final resp = await _bridgeCall(
-        'POST',
-        '/scale/dibal/push',
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'ip': sc.ip,
-          'rxPort': sc.rxPort,
-          'txPort': sc.txPort,
-          'brand': sc.brand,
-          'protocol': sc.protocol,
-          'scaleGroup': sc.scaleGroup,
-          'eanPrefix': sc.eanPrefix,
-          'articles': articlesPayload,
-        }),
-        timeoutMs: 7000,
-      );
-
-      if (resp.statusCode == 0) {
-        const msg =
-            'Bridge Local Full·Tek non démarré (127.0.0.1:19100)';
-        mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
-        if (!silent) _toast('⚠️ $msg', isError: true);
-        return false;
-      }
-
-      final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (resp.statusCode == 200 && data['ok'] == true) {
-        final msg =
-            '${data['message'] ?? '${filtered.length} PLU envoyés'} (${data['elapsedMs'] ?? 0} ms)';
-        mkt.recordNetworkScaleSync(
-          sc.id,
-          ok: true,
-          count: filtered.length,
-          message: msg,
+      // 2. Envoi par micro-lots de 8 PLU (~1.5s–3.4s par lot) avec pause de 150ms entre lots :
+      //    permet au Print Bridge PowerShell de répondre en continu à /health, /print et /lan/state
+      //    sans JAMAIS se déconnecter ni expirer, même pour 250 à 2 000 articles pesés !
+      const batchSize = 8;
+      final swTotal = Stopwatch()..start();
+      int sentTotal = 0;
+      for (int offset = 0; offset < articlesPayload.length; offset += batchSize) {
+        final end = (offset + batchSize).clamp(0, articlesPayload.length);
+        final batch = articlesPayload.sublist(offset, end);
+        if (mounted) {
+          setState(() {
+            _progressByScaleId[sc.id] =
+                'Envoi PLU $offset/${articlesPayload.length}...';
+          });
+        }
+        final resp = await _bridgeCall(
+          'POST',
+          '/scale/dibal/push',
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'ip': sc.ip,
+            'rxPort': sc.rxPort,
+            'txPort': sc.txPort,
+            'brand': sc.brand,
+            'protocol': sc.protocol,
+            'scaleGroup': sc.scaleGroup,
+            'eanPrefix': sc.eanPrefix,
+            'articles': batch,
+          }),
+          timeoutMs: 14000,
         );
-        if (!silent) _toast('✅ ${sc.name} : $msg');
-        return true;
-      } else {
-        final err = '${data['error'] ?? 'Erreur envoi balance'}';
-        mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: err);
-        if (!silent) _toast('⚠️ ${sc.name} : $err', isError: true);
-        return false;
+
+        if (resp.statusCode == 0) {
+          final msg =
+              'Délai dépassé après $sentTotal/${articlesPayload.length} PLU envoyés vers ${sc.ip}:${sc.rxPort}';
+          mkt.recordNetworkScaleSync(
+              sc.id, ok: false, count: sentTotal, message: msg);
+          if (!silent) _toast('⚠️ ${sc.name} : $msg', isError: true);
+          return false;
+        }
+
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        if (resp.statusCode != 200 || data['ok'] != true) {
+          final err = '${data['error'] ?? 'Erreur envoi balance'}';
+          mkt.recordNetworkScaleSync(
+              sc.id, ok: false, count: sentTotal, message: err);
+          if (!silent) _toast('⚠️ ${sc.name} : $err', isError: true);
+          return false;
+        }
+        sentTotal += batch.length;
+        if (end < articlesPayload.length) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        }
       }
-    } catch (_) {
-      const msg = 'Bridge Local Full·Tek injoignable (127.0.0.1:19100)';
+      swTotal.stop();
+      final msg =
+          '$sentTotal/${articlesPayload.length} PLU synchronisés (${(swTotal.elapsedMilliseconds / 1000).toStringAsFixed(1)} s)';
+      mkt.recordNetworkScaleSync(
+        sc.id,
+        ok: true,
+        count: sentTotal,
+        message: msg,
+      );
+      if (!silent) _toast('✅ ${sc.name} : $msg');
+      return true;
+    } catch (e) {
+      final msg = 'Erreur synchronisation balance (${sc.ip}:${sc.rxPort})';
       mkt.recordNetworkScaleSync(sc.id, ok: false, count: 0, message: msg);
       if (!silent) _toast('⚠️ $msg', isError: true);
       return false;
     } finally {
-      if (mounted) setState(() => _busyScaleIds.remove(sc.id));
+      if (mounted) {
+        setState(() {
+          _busyScaleIds.remove(sc.id);
+          _progressByScaleId.remove(sc.id);
+        });
+      }
     }
   }
 
@@ -828,9 +897,10 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                                 color: p.textPrimary,
                               ),
                             ),
-                            if (sc.lastSyncMessage.isNotEmpty)
+                            if (_progressByScaleId[sc.id] != null ||
+                                sc.lastSyncMessage.isNotEmpty)
                               Text(
-                                sc.lastSyncMessage,
+                                _progressByScaleId[sc.id] ?? sc.lastSyncMessage,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
