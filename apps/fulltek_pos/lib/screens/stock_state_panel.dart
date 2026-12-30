@@ -28,6 +28,8 @@ class _StockStatePanelState extends State<StockStatePanel> {
   String _stockFilter = 'ALL'; // ALL | POSITIVE | LOW
   String _familyFilter = 'ALL'; // ALL | NONE | <familyCode>
   String _search = '';
+  int _page = 0;
+  static const int _kPageSize = 100;
   final ScrollController _pageScrollCtrl = ScrollController();
   final ScrollController _hScrollCtrl = ScrollController();
 
@@ -672,13 +674,23 @@ $dateLabel · ${rows.length} article(s)
                         style: TextStyle(color: p.textMuted)),
                   ),
                 )
-              : Scrollbar(
-                  controller: _hScrollCtrl,
-                  thumbVisibility: true,
-                  child: SingleChildScrollView(
-                    controller: _hScrollCtrl,
-                    scrollDirection: Axis.horizontal,
-                    child: DataTable(
+              : Builder(builder: (_) {
+                  final totalPages =
+                      (rows.length / _kPageSize).ceil().clamp(1, 999999);
+                  final safePage = _page.clamp(0, totalPages - 1);
+                  final start = safePage * _kPageSize;
+                  final end = (start + _kPageSize).clamp(0, rows.length);
+                  final pageRows = rows.sublist(start, end);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Scrollbar(
+                        controller: _hScrollCtrl,
+                        thumbVisibility: true,
+                        child: SingleChildScrollView(
+                          controller: _hScrollCtrl,
+                          scrollDirection: Axis.horizontal,
+                          child: DataTable(
                         headingRowHeight: 38,
                         dataRowMinHeight: 38,
                         dataRowMaxHeight: 46,
@@ -739,7 +751,7 @@ $dateLabel · ${rows.length} article(s)
                                 numeric: true),
                           ],
                         ],
-                        rows: rows.map((r) {
+                        rows: pageRows.map((r) {
                           final resQty = (isNow && _isMarketMode(widget.store))
                               ? widget.store.market
                                   .reservedQtyForArticle(r.ing.id)
@@ -839,9 +851,57 @@ $dateLabel · ${rows.length} article(s)
                             ],
                           ]);
                         }).toList(),
-                    ),
-                  ),
-                ),
+                          ),
+                        ),
+                      ),
+                      if (rows.length > _kPageSize)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: p.surfaceAlt,
+                            border: Border(top: BorderSide(color: p.border)),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Affichage ${start + 1}–$end sur ${rows.length} articles (Page ${safePage + 1} / $totalPages)',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textMuted),
+                              ),
+                              Row(
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: safePage > 0
+                                        ? () =>
+                                            setState(() => _page = safePage - 1)
+                                        : null,
+                                    icon: const Icon(Icons.chevron_left_rounded,
+                                        size: 18),
+                                    label: const Text('Précédent'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton.icon(
+                                    onPressed: safePage + 1 < totalPages
+                                        ? () =>
+                                            setState(() => _page = safePage + 1)
+                                        : null,
+                                    icon: const Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 18),
+                                    label: const Text('Suivant'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                }),
         ),
             ],
           ),

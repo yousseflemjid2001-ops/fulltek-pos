@@ -2037,12 +2037,25 @@ class MarketStore extends ChangeNotifier {
   }
 
   /// Resolves a 4- or 5-digit scale PLU code (Dibal, Rongta, Aclas).
+  /// Supports both explicit `art.pluCode` AND the auto-assigned sequential PLU (1, 2, 3...)
+  /// used by `Export PLU Balances` when an imported weighed article has an empty `pluCode`.
   MarketArticle? findByPlu(String rawPlu) {
     final clean = rawPlu.trim().replaceFirst(RegExp(r'^0+'), '');
     if (clean.isEmpty) return null;
     for (final art in articles) {
       final artPlu = art.pluCode.trim().replaceFirst(RegExp(r'^0+'), '');
       if (artPlu.isNotEmpty && artPlu == clean) return art;
+    }
+    final targetIdx = int.tryParse(clean);
+    if (targetIdx != null && targetIdx > 0) {
+      int seq = 0;
+      for (final art in articles) {
+        if (!art.isWeighed && art.pluCode.trim().isEmpty) continue;
+        seq++;
+        if (seq == targetIdx && art.pluCode.trim().isEmpty) {
+          return art;
+        }
+      }
     }
     return null;
   }

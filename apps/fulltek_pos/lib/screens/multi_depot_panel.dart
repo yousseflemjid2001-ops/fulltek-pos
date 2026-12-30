@@ -89,7 +89,10 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
 
   void _load() {
     final items = _catalogItems;
-    if (items.isNotEmpty) {
+    // Sur les catalogues massifs (> 4 500 articles), on évite d'écrire 15 000+ entrées
+    // en JSON synchrone dans localStorage ; les stocks dépôts non encore ventilés
+    // s'affichent directement depuis le stock catalogue.
+    if (items.isNotEmpty && items.length <= 4500) {
       DepotPosLinkService.reconcileWithCatalog(
         widget.store.tenantCode,
         isMarket: _isMarketMode,
@@ -443,6 +446,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                       decoration:
                           const InputDecoration(labelText: 'Article à transférer'),
                       items: items
+                          .take(200)
                           .map((x) => DropdownMenuItem(
                                 value: x.id,
                                 child: Text(

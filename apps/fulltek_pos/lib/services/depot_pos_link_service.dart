@@ -365,7 +365,9 @@ class DepotPosLinkService {
     required bool isMarket,
     required Map<String, double> catalogStockByItemId,
   }) {
-    if (catalogStockByItemId.isEmpty) return false;
+    if (catalogStockByItemId.isEmpty || catalogStockByItemId.length > 4500) {
+      return false;
+    }
     final st = load(tenantCode, isMarket: isMarket);
     if (st.depots.isEmpty) return false;
     final centralId = st.depots.any((d) => d.id == st.receiptDepotId)
