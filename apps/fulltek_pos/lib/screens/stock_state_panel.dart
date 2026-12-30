@@ -30,6 +30,21 @@ class _StockStatePanelState extends State<StockStatePanel> {
   String _search = '';
   int _page = 0;
   static const int _kPageSize = 100;
+  String _rowsCacheKey = '';
+  List<({
+    Ingredient ing,
+    StockFamily? fam,
+    double qtyAtDate,
+    double dpa,
+    double pmp,
+    double sale,
+    double valDpa,
+    double valPmp,
+    double valSale,
+  })> _cachedRows = const [];
+  double _cachedSumDpa = 0;
+  double _cachedSumPmp = 0;
+  double _cachedSumSale = 0;
   final ScrollController _pageScrollCtrl = ScrollController();
   final ScrollController _hScrollCtrl = ScrollController();
 
@@ -251,96 +266,117 @@ class _StockStatePanelState extends State<StockStatePanel> {
         : 'ALL';
 
     final q = _search.trim().toLowerCase();
-    final rawRows = isMarket
-        ? store.market.articles.map((a) {
-            final qtyAtDate = stockMap[a.id] ?? a.currentStockBaseUnit;
-            final dpa = a.purchasePriceHtMru > 0
-                ? a.purchasePriceHtMru
-                : a.pmpCostMru;
-            final pmp = a.pmpCostMru > 0
-                ? a.pmpCostMru
-                : a.purchasePriceHtMru;
-            final sale = a.retailPriceMru;
-            final famNode = store.market.nodeById(a.familleId);
-            final fam = famNode != null
-                ? StockFamily(
-                    code: famNode.code.trim().isNotEmpty
-                        ? famNode.code.trim()
-                        : famNode.id,
-                    name: famNode.nameFr,
-                  )
-                : null;
-            final ing = Ingredient(
-              id: a.id,
-              sku: a.sku,
-              barcode: a.primaryBarcode,
-              nameFr: a.nameFr,
-              nameAr: a.nameAr,
-              unit: a.baseUnit,
-              pmpCostMru: pmp,
-              currentStock: a.currentStockBaseUnit,
-              minStock: a.minStockAlert,
-            );
-            return (
-              ing: ing,
-              fam: fam,
-              qtyAtDate: qtyAtDate,
-              dpa: dpa,
-              pmp: pmp,
-              sale: sale,
-              valDpa: qtyAtDate * dpa,
-              valPmp: qtyAtDate * pmp,
-              valSale: qtyAtDate * sale,
-            );
-          })
-        : store.ingredients.map((ing) {
-            final qtyAtDate = stockMap[ing.id] ?? ing.currentStock;
-            final dpa = store.lastPurchasePriceByIngId[ing.id] ?? ing.pmpCostMru;
-            final pmp = ing.pmpCostMru;
-            final sale = _sellingPriceFor(store, ing);
-            final fam = StockFamiliesStore.familyFor(
-              store.tenantCode,
-              ingredientId: ing.id,
-              sku: ing.sku,
-              cachedFamilies: families,
-              cachedMap: famMap,
-            );
-            return (
-              ing: ing,
-              fam: fam,
-              qtyAtDate: qtyAtDate,
-              dpa: dpa,
-              pmp: pmp,
-              sale: sale,
-              valDpa: qtyAtDate * dpa,
-              valPmp: qtyAtDate * pmp,
-              valSale: qtyAtDate * sale,
-            );
-          });
-    final rows = rawRows.where((r) {
-      if (effectiveFamFilter == 'NONE' && r.fam != null) return false;
-      if (effectiveFamFilter != 'ALL' &&
-          effectiveFamFilter != 'NONE' &&
-          r.fam?.code != effectiveFamFilter) {
-        return false;
-      }
-      if (_stockFilter == 'POSITIVE' && r.qtyAtDate <= 0) return false;
-      if (_stockFilter == 'LOW' && r.qtyAtDate > r.ing.minStock) {
-        return false;
-      }
-      if (q.isNotEmpty) {
-        final hay =
-            '${r.ing.nameFr} ${r.ing.sku} ${r.ing.barcode} ${r.ing.unit} ${r.fam?.code ?? ''} ${r.fam?.name ?? ''}'
-                .toLowerCase();
-        if (!hay.contains(q)) return false;
-      }
-      return true;
-    }).toList()
-      ..sort((a, b) => b.valPmp.compareTo(a.valPmp));
+    final cacheKey = isMarket
+        ? 'M|${store.tenantCode}|$isNow|${targetTime.millisecondsSinceEpoch ~/ 60000}|$effectiveFamFilter|$_stockFilter|$q|${store.market.catalogUpdatedAtMs}|${store.market.articles.length}|${store.market.movements.length}'
+        : 'R|${store.tenantCode}|$isNow|${targetTime.millisecondsSinceEpoch ~/ 60000}|$effectiveFamFilter|$_stockFilter|$q|${store.ingredients.length}|${store.restoPurchases.length}';
 
-    final sumDpa = rows.fold<double>(0, (s, r) => s + r.valDpa);
-    final sumPmp = rows.fold<double>(0, (s, r) => s + r.valPmp);
-    final sumSale = rows.fold<double>(0, (s, r) => s + r.valSale);
+    if (_rowsCacheKey != cacheKey) {
+      final famById = isMarket
+          ? <String, StockFamily>{
+              for (final t in store.market.taxonomy)
+                t.id: StockFamily(
+                  code: t.code.trim().isNotEmpty ? t.code.trim() : t.id,
+                  name: t.nameFr,
+                ),
+            }
+          : const <String, StockFamily>{};
+      final rawRows = isMarket
+          ? store.market.articles.map((a) {
+              final qtyAtDate = stockMap[a.id] ?? a.currentStockBaseUnit;
+              final dpa = a.purchasePriceHtMru > 0
+                  ? a.purchasePriceHtMru
+                  : a.pmpCostMru;
+              final pmp = a.pmpCostMru > 0
+                  ? a.pmpCostMru
+                  : a.purchasePriceHtMru;
+              final sale = a.retailPriceMru;
+              final fam = a.familleId != null ? famById[a.familleId!] : null;
+              final ing = Ingredient(
+                id: a.id,
+                sku: a.sku,
+                barcode: a.primaryBarcode,
+                nameFr: a.nameFr,
+                nameAr: a.nameAr,
+                unit: a.baseUnit,
+                pmpCostMru: pmp,
+                currentStock: a.currentStockBaseUnit,
+                minStock: a.minStockAlert,
+              );
+              return (
+                ing: ing,
+                fam: fam,
+                qtyAtDate: qtyAtDate,
+                dpa: dpa,
+                pmp: pmp,
+                sale: sale,
+                valDpa: qtyAtDate * dpa,
+                valPmp: qtyAtDate * pmp,
+                valSale: qtyAtDate * sale,
+              );
+            })
+          : store.ingredients.map((ing) {
+              final qtyAtDate = stockMap[ing.id] ?? ing.currentStock;
+              final dpa =
+                  store.lastPurchasePriceByIngId[ing.id] ?? ing.pmpCostMru;
+              final pmp = ing.pmpCostMru;
+              final sale = _sellingPriceFor(store, ing);
+              final fam = StockFamiliesStore.familyFor(
+                store.tenantCode,
+                ingredientId: ing.id,
+                sku: ing.sku,
+                cachedFamilies: families,
+                cachedMap: famMap,
+              );
+              return (
+                ing: ing,
+                fam: fam,
+                qtyAtDate: qtyAtDate,
+                dpa: dpa,
+                pmp: pmp,
+                sale: sale,
+                valDpa: qtyAtDate * dpa,
+                valPmp: qtyAtDate * pmp,
+                valSale: qtyAtDate * sale,
+              );
+            });
+      final computedRows = rawRows.where((r) {
+        if (effectiveFamFilter == 'NONE' && r.fam != null) return false;
+        if (effectiveFamFilter != 'ALL' &&
+            effectiveFamFilter != 'NONE' &&
+            r.fam?.code != effectiveFamFilter) {
+          return false;
+        }
+        if (_stockFilter == 'POSITIVE' && r.qtyAtDate <= 0) return false;
+        if (_stockFilter == 'LOW' && r.qtyAtDate > r.ing.minStock) {
+          return false;
+        }
+        if (q.isNotEmpty) {
+          final hay =
+              '${r.ing.nameFr} ${r.ing.sku} ${r.ing.barcode} ${r.ing.unit} ${r.fam?.code ?? ''} ${r.fam?.name ?? ''}'
+                  .toLowerCase();
+          if (!hay.contains(q)) return false;
+        }
+        return true;
+      }).toList()
+        ..sort((a, b) => b.valPmp.compareTo(a.valPmp));
+
+      double sDpa = 0, sPmp = 0, sSale = 0;
+      for (final r in computedRows) {
+        sDpa += r.valDpa;
+        sPmp += r.valPmp;
+        sSale += r.valSale;
+      }
+      _rowsCacheKey = cacheKey;
+      _cachedRows = computedRows;
+      _cachedSumDpa = sDpa;
+      _cachedSumPmp = sPmp;
+      _cachedSumSale = sSale;
+    }
+
+    final rows = _cachedRows;
+    final sumDpa = _cachedSumDpa;
+    final sumPmp = _cachedSumPmp;
+    final sumSale = _cachedSumSale;
 
     ({String filename, String content}) buildCsvData() {
       final sb = StringBuffer()

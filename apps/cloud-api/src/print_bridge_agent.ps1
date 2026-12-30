@@ -1172,24 +1172,36 @@ while ($listener.IsListening) {
         $replyHex = ''
         try {
           if ($brand -eq 'DIBAL') {
+            # Fast pre-flight reachability check (1.5s) so an offline/wrong scale IP never hangs the Print Bridge
+            $probe = New-Object System.Net.Sockets.TcpClient
+            try {
+              $pIar = $probe.BeginConnect($ip, $rxPort, $null, $null)
+              $pOk = $pIar.AsyncWaitHandle.WaitOne(1500, $false)
+              if (-not ($pOk -and $probe.Connected)) {
+                throw "Balance ${ip}:${rxPort} injoignable (vérifiez le câble RJ45 et l'adresse IP de la balance)."
+              }
+              $probe.EndConnect($pIar)
+            } finally {
+              try { $probe.Close() } catch {}
+            }
             # Dibal 500 TCP 3000 processes 1 register reliably per TCP transaction (prevents dropping PLU #2+)
             foreach ($recBytes in $records) {
               $tcp = New-Object System.Net.Sockets.TcpClient
               try {
                 $iar = $tcp.BeginConnect($ip, $rxPort, $null, $null)
-                $okConn = $iar.AsyncWaitHandle.WaitOne(3500, $false)
+                $okConn = $iar.AsyncWaitHandle.WaitOne(2000, $false)
                 if (-not ($okConn -and $tcp.Connected)) {
                   throw "Connexion impossible vers ${ip}:${rxPort} (PLU #$($sentOk + 1))"
                 }
                 $tcp.EndConnect($iar)
                 $stream = $tcp.GetStream()
-                $stream.WriteTimeout = 5000
-                $stream.ReadTimeout = 300
+                $stream.WriteTimeout = 3000
+                $stream.ReadTimeout = 200
                 $stream.Write($recBytes, 0, $recBytes.Length)
                 $stream.Flush()
                 $totalBytes += $recBytes.Length
                 $sentOk++
-                Start-Sleep -Milliseconds 180
+                Start-Sleep -Milliseconds 80
                 try {
                   if ($stream.DataAvailable) {
                     $rxBuf = New-Object byte[] 128
@@ -1204,7 +1216,7 @@ while ($listener.IsListening) {
               } finally {
                 try { $tcp.Close() } catch {}
               }
-              Start-Sleep -Milliseconds 250
+              Start-Sleep -Milliseconds 80
             }
           } else {
             $tcp = New-Object System.Net.Sockets.TcpClient
