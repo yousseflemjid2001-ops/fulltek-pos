@@ -113,6 +113,11 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   String _treasuryPeriodFilter = 'ALL'; // TODAY | YESTERDAY | WEEK | MONTH | YEAR | EXACT | ALL
   DateTime? _treasuryExactDay;
 
+  // Filters for Journal des Ventes Caisse
+  String _salesPeriodFilter = 'ALL'; // TODAY | YESTERDAY | WEEK | MONTH | YEAR | EXACT | ALL
+  DateTime? _salesExactDay;
+  String _salesPosteFilter = 'ALL'; // ALL | C1 | C2 | C3 | ...
+
   bool _isEditingText() {
     final primary = FocusManager.instance.primaryFocus;
     final ctx = primary?.context;
@@ -14427,9 +14432,38 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
   // 9. JOURNAL DES VENTES CAISSE
   // =========================================================================
 
+  String _orderPosteCode(PosOrder o) {
+    final tk = o.ticketNumber.trim().toUpperCase();
+    final m = RegExp(r'^([A-Z]+\d+)-').firstMatch(tk);
+    if (m != null) return m.group(1)!;
+    final dash = tk.indexOf('-');
+    if (dash > 0 && dash <= 8) return tk.substring(0, dash);
+    return 'C1';
+  }
+
   Widget _buildSalesJournal(PosStore store, PosPalette p) {
     final q = _salesQuery.trim().toLowerCase();
+    final posteSet = <String>{};
+    for (final o in store.completedOrders) {
+      posteSet.add(_orderPosteCode(o));
+    }
+    final postes = posteSet.toList()..sort();
+    if (_salesPosteFilter != 'ALL' && !posteSet.contains(_salesPosteFilter)) {
+      _salesPosteFilter = 'ALL';
+    }
+
     final orders = store.completedOrders.where((o) {
+      if (_salesPosteFilter != 'ALL' &&
+          _orderPosteCode(o) != _salesPosteFilter) {
+        return false;
+      }
+      final dt = (o.paidAt ?? o.createdAt).toLocal();
+      final ymd =
+          '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      if (!_matchesDocPeriod(ymd, _salesPeriodFilter,
+          exactDay: _salesExactDay)) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return o.ticketNumber.toLowerCase().contains(q) ||
           (o.tableCode ?? '').toLowerCase().contains(q) ||
@@ -14446,6 +14480,106 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // ── Barre de filtres Date + Poste / Caisse ──
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final item in [
+                  ('ALL', '🖥️ Tous postes', p.primary),
+                  ...postes.map((code) => (
+                        code,
+                        '🖥️ $code',
+                        code == 'C1'
+                            ? const Color(0xFF0EA5E9)
+                            : (code == 'C2'
+                                ? const Color(0xFF10B981)
+                                : (code == 'C3'
+                                    ? const Color(0xFF8B5CF6)
+                                    : const Color(0xFFF59E0B))),
+                      )),
+                ])
+                  ChoiceChip(
+                    selected: _salesPosteFilter == item.$1,
+                    selectedColor: item.$3.withValues(alpha: 0.22),
+                    backgroundColor: item.$3.withValues(alpha: 0.07),
+                    side: BorderSide(
+                      color: _salesPosteFilter == item.$1
+                          ? item.$3
+                          : item.$3.withValues(alpha: 0.35),
+                      width: _salesPosteFilter == item.$1 ? 1.5 : 1,
+                    ),
+                    checkmarkColor: item.$3,
+                    label: Text(
+                      item.$2,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: _salesPosteFilter == item.$1
+                            ? item.$3
+                            : p.textPrimary,
+                      ),
+                    ),
+                    onSelected: (_) =>
+                        setState(() => _salesPosteFilter = item.$1),
+                  ),
+                const SizedBox(width: 4),
+                DropdownButton<String>(
+                  value: _salesPeriodFilter,
+                  underline: const SizedBox.shrink(),
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary),
+                  items: [
+                    const DropdownMenuItem(
+                        value: 'TODAY', child: Text("📅 Aujourd'hui")),
+                    const DropdownMenuItem(
+                        value: 'YESTERDAY', child: Text('📅 Hier')),
+                    const DropdownMenuItem(
+                        value: 'WEEK', child: Text('📅 7 jours')),
+                    const DropdownMenuItem(
+                        value: 'MONTH', child: Text('📅 Ce mois')),
+                    const DropdownMenuItem(
+                        value: 'YEAR', child: Text('📅 Cette année')),
+                    DropdownMenuItem(
+                        value: 'EXACT',
+                        child: Text(_exactDayLabel(_salesExactDay))),
+                    const DropdownMenuItem(
+                        value: 'ALL', child: Text('📅 Toutes dates')),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    if (v == 'EXACT') {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _salesExactDay ?? DateTime.now(),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null && mounted) {
+                        setState(() {
+                          _salesExactDay = picked;
+                          _salesPeriodFilter = 'EXACT';
+                        });
+                      }
+                      return;
+                    }
+                    setState(() => _salesPeriodFilter = v);
+                  },
+                ),
+              ],
+            ),
+          ),
           Wrap(
             spacing: 12,
             runSpacing: 10,
@@ -14594,9 +14728,9 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (_, idx) {
                       final o = orders[idx];
-                      final dt = o.paidAt ?? o.createdAt;
+                      final dt = (o.paidAt ?? o.createdAt).toLocal();
                       final hm =
-                          '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                          '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
                       final hasMixed = o.items.any((l) => l.isTakeaway) &&
                           o.items.any((l) => !l.isTakeaway);
                       final modeLabel = hasMixed
