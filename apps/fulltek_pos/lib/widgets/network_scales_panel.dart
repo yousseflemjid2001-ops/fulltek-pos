@@ -30,6 +30,8 @@ class NetworkScalesPanel extends StatefulWidget {
 class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
   final Set<String> _busyScaleIds = {};
   final Map<String, String> _progressByScaleId = {};
+  // Cache mémoire des signatures PLU déjà poussées par balance (Delta Sync < 1s)
+  static final Map<String, Map<String, String>> _syncedPluSigsByScale = {};
   bool _syncingAll = false;
 
   String get _bridgeBaseUrl {
@@ -118,7 +120,11 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
     }
   }
 
-  Future<bool> _pushToScale(MarketNetworkScale sc, {bool silent = false}) async {
+  Future<bool> _pushToScale(
+    MarketNetworkScale sc, {
+    bool silent = false,
+    bool forceFull = false,
+  }) async {
     final mkt = widget.store.market;
     final filtered = sc.rayonId == 'ALL'
         ? widget.weighedArticles
@@ -180,7 +186,19 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
         return false;
       }
 
-      final articlesPayload = filtered.asMap().entries.map((entry) {
+      // Détecter si le Print Bridge est en v2.7.5+ (mode Turbo 50ms/PLU → lots de 15 PLU en ~15s pour 251 articles)
+      bool fastBridge = false;
+      try {
+        final hResp = await _bridgeCall('GET', '/health', timeoutMs: 2000);
+        if (hResp.statusCode == 200 &&
+            (hResp.body.contains('2.7.5') ||
+                hResp.body.contains('2.7.6') ||
+                hResp.body.contains('2.8.'))) {
+          fastBridge = true;
+        }
+      } catch (_) {}
+
+      final allArticlesPayload = filtered.asMap().entries.map((entry) {
         final a = entry.value;
         final rawDigits = a.pluCode.replaceAll(RegExp(r'\D'), '');
         final parsedPlu = int.tryParse(rawDigits);
@@ -207,10 +225,38 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
         };
       }).toList();
 
-      // 2. Envoi par micro-lots de 3 PLU (~1.3s par lot sur Bridge v2.7.4) avec pause de 220ms :
-      //    garantit que /health, /print et /lan/state (timeout 2.5s-3s) passent toujours entre 2 lots
-      //    sans JAMAIS déconnecter le Print Bridge ni le Relais LAN !
-      const batchSize = 3;
+      // Delta Sync intelligent : si la balance a déjà été synchronisée et forceFull == false,
+      // n'envoyer QUE les PLU nouveaux ou dont le nom/prix/promo a changé (< 1 seconde !)
+      final prevSigs = _syncedPluSigsByScale.putIfAbsent(sc.id, () => {});
+      final canDelta = !forceFull &&
+          prevSigs.isNotEmpty &&
+          sc.lastSyncStatus == 'OK';
+      final articlesPayload = canDelta
+          ? allArticlesPayload.where((item) {
+              final plu = '${item['plu']}';
+              final sig =
+                  '${item['nameFr']}|${item['priceMru']}|${item['promoPriceMru']}|${item['isWeighed']}';
+              return prevSigs[plu] != sig;
+            }).toList()
+          : allArticlesPayload;
+
+      if (articlesPayload.isEmpty) {
+        final msg =
+            'Déjà à jour (${allArticlesPayload.length} PLU — aucun prix modifié)';
+        mkt.recordNetworkScaleSync(
+          sc.id,
+          ok: true,
+          count: allArticlesPayload.length,
+          message: msg,
+        );
+        if (!silent) _toast('⚡ ${sc.name} : $msg');
+        return true;
+      }
+
+      // 2. Mode Turbo sur Bridge v2.7.5+ (lots de 15 PLU, pause 60ms → ~15s pour 251 PLU !)
+      //    Mode Sécurisé sur Bridge v2.7.4 (lots de 4 PLU, pause 80ms → 35% plus rapide sans coupure)
+      final batchSize = fastBridge ? 15 : 4;
+      final pauseMs = fastBridge ? 60 : 80;
       final swTotal = Stopwatch()..start();
       int sentTotal = 0;
       for (int offset = 0; offset < articlesPayload.length; offset += batchSize) {
@@ -256,14 +302,20 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
           if (!silent) _toast('⚠️ ${sc.name} : $err', isError: true);
           return false;
         }
+        for (final item in batch) {
+          final plu = '${item['plu']}';
+          prevSigs[plu] =
+              '${item['nameFr']}|${item['priceMru']}|${item['promoPriceMru']}|${item['isWeighed']}';
+        }
         sentTotal += batch.length;
         if (end < articlesPayload.length) {
-          await Future<void>.delayed(const Duration(milliseconds: 220));
+          await Future<void>.delayed(Duration(milliseconds: pauseMs));
         }
       }
       swTotal.stop();
+      final modeTag = canDelta ? '⚡ Modifiés' : 'Complet';
       final msg =
-          '$sentTotal/${articlesPayload.length} PLU synchronisés (${(swTotal.elapsedMilliseconds / 1000).toStringAsFixed(1)} s)';
+          '$sentTotal/${articlesPayload.length} PLU ($modeTag · ${(swTotal.elapsedMilliseconds / 1000).toStringAsFixed(1)} s)';
       mkt.recordNetworkScaleSync(
         sc.id,
         ok: true,
@@ -950,10 +1002,22 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
                               height: 12,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.send_rounded, size: 13),
-                      label: const Text('Envoyer PLU',
+                          : const Icon(Icons.bolt_rounded, size: 14),
+                      label: const Text('Sync PLU',
                           style: TextStyle(
                               fontSize: 10.5, fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(width: 3),
+                    IconButton(
+                      tooltip: 'Forcer renvoi complet de tous les PLU',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(),
+                      padding: const EdgeInsets.all(4),
+                      icon: Icon(Icons.sync_rounded,
+                          size: 15, color: p.textMuted),
+                      onPressed: busy
+                          ? null
+                          : () => _pushToScale(sc, forceFull: true),
                     ),
                   ],
                 ),

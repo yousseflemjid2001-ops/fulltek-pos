@@ -53,7 +53,10 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
   // M3 State — Labels & Scales
   String _labelFormat = 'A4_GONDOLA'; // A4_GONDOLA | A4_PROMO | A4_STICKERS_40 | THERMAL_40X30 | THERMAL_50X30 | THERMAL_58X40 | THERMAL_60X40
   String _labelRayonFilter = 'ALL';
-  String _labelModeFilter = 'ALL'; // ALL | NO_EAN | PRICE_CHANGED | WITH_PACKS
+  String _labelModeFilter = 'ALL'; // ALL | SELECTED | NO_EAN | PRICE_CHANGED | WITH_PACKS
+  String _labelSearchQuery = '';
+  final TextEditingController _labelSearchCtrl = TextEditingController();
+  int _labelDefaultCopies = 1;
   bool _labelShowPrice = true;
   bool _labelShowDlc = true;
   bool _labelIncludePacks = false;
@@ -2167,13 +2170,18 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
     final noEanCount = _mkt.articles
         .where((a) => !a.isWeighed && a.primaryBarcode.trim().isEmpty)
         .length;
+    final artIdSet = <String>{for (final a in _mkt.articles) a.id};
     final priceChangedIds = _mkt.pendingPriceLabelArticleIds
-        .where((id) => _mkt.articles.any((a) => a.id == id))
+        .where(artIdSet.contains)
         .toSet();
     final withPacksCount =
         _mkt.articles.where((a) => a.packagings.isNotEmpty).length;
+    final qLbl = _labelSearchQuery.trim().toLowerCase();
 
     final filteredArticles = _mkt.articles.where((a) {
+      if (_labelModeFilter == 'SELECTED' && (_labelCopies[a.id] ?? 0) <= 0) {
+        return false;
+      }
       if (_labelRayonFilter != 'ALL' &&
           a.rayonId != _labelRayonFilter &&
           a.familleId != _labelRayonFilter) {
@@ -2189,6 +2197,15 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
       }
       if (_labelModeFilter == 'WITH_PACKS' && a.packagings.isEmpty) {
         return false;
+      }
+      if (qLbl.isNotEmpty) {
+        final match = a.nameFr.toLowerCase().contains(qLbl) ||
+            a.nameAr.toLowerCase().contains(qLbl) ||
+            a.sku.toLowerCase().contains(qLbl) ||
+            a.primaryBarcode.toLowerCase().contains(qLbl) ||
+            a.pluCode.toLowerCase().contains(qLbl) ||
+            a.packagings.any((pk) => pk.barcode.toLowerCase().contains(qLbl));
+        if (!match) return false;
       }
       return true;
     }).toList();
@@ -2363,11 +2380,11 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                           TextButton(
                             onPressed: () {
                               setState(() {
-                                for (final a in filteredArticles) {
+                                for (final a in filteredArticles.take(200)) {
                                   _labelCopies[a.id] =
                                       (_labelCopies[a.id] ?? 0) > 0
                                           ? _labelCopies[a.id]!
-                                          : 1;
+                                          : _labelDefaultCopies;
                                 }
                               });
                             },
@@ -2381,7 +2398,117 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      // Smart Filters: Tous | Sans EAN | Prix Modifiés | Avec Cartons
+                      // Barre de Scan Code-Barres / Recherche Article unique + Exemplaires rapides
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 36,
+                              child: TextField(
+                                controller: _labelSearchCtrl,
+                                style: const TextStyle(fontSize: 12),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 8),
+                                  prefixIcon: const Icon(
+                                      Icons.qr_code_scanner_rounded,
+                                      size: 17),
+                                  hintText:
+                                      'Scanner code-barres EAN-13 ou chercher 1 article (Nom / SKU)...',
+                                  suffixIcon: _labelSearchQuery.isNotEmpty
+                                      ? IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(Icons.clear_rounded,
+                                              size: 16),
+                                          onPressed: () {
+                                            _labelSearchCtrl.clear();
+                                            setState(
+                                                () => _labelSearchQuery = '');
+                                          },
+                                        )
+                                      : null,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                                onChanged: (v) =>
+                                    setState(() => _labelSearchQuery = v),
+                                onSubmitted: (v) {
+                                  final code = v.trim();
+                                  if (code.isEmpty) return;
+                                  final hit = _mkt.findByBarcode(code);
+                                  final target = hit?.article ??
+                                      (filteredArticles.length == 1
+                                          ? filteredArticles.first
+                                          : null);
+                                  if (target != null) {
+                                    setState(() {
+                                      _labelCopies[target.id] =
+                                          _labelDefaultCopies;
+                                    });
+                                    _toast(
+                                        '✅ ${target.nameFr} sélectionné (×$_labelDefaultCopies étiquette(s))');
+                                  }
+                                },
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Tooltip(
+                            message:
+                                'Nombre d\'exemplaires appliqué automatiquement au scan / clic',
+                            child: DropdownButtonHideUnderline(
+                              child: Container(
+                                height: 36,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 8),
+                                decoration: BoxDecoration(
+                                  color: p.surface,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: p.border),
+                                ),
+                                child: DropdownButton<int>(
+                                  value: _labelDefaultCopies,
+                                  isDense: true,
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: p.textPrimary),
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 1, child: Text('Qté scan : ×1')),
+                                    DropdownMenuItem(
+                                        value: 5, child: Text('Qté scan : ×5')),
+                                    DropdownMenuItem(
+                                        value: 10,
+                                        child: Text('Qté scan : ×10')),
+                                    DropdownMenuItem(
+                                        value: 20,
+                                        child: Text('Qté scan : ×20')),
+                                    DropdownMenuItem(
+                                        value: 30,
+                                        child: Text('Qté scan : ×30')),
+                                    DropdownMenuItem(
+                                        value: 50,
+                                        child: Text('Qté scan : ×50')),
+                                    DropdownMenuItem(
+                                        value: 100,
+                                        child: Text('Qté scan : ×100')),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(() => _labelDefaultCopies = v);
+                                    }
+                                  },
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      // Smart Filters: Tous | Sélectionnés | Sans EAN | Prix Modifiés | Avec Cartons
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,
@@ -2395,6 +2522,18 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                             onSelected: (_) =>
                                 setState(() => _labelModeFilter = 'ALL'),
                           ),
+                          if (_labelCopies.isNotEmpty)
+                            ChoiceChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(
+                                  '✅ Sélectionnés (${_labelCopies.length})',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800)),
+                              selected: _labelModeFilter == 'SELECTED',
+                              onSelected: (_) =>
+                                  setState(() => _labelModeFilter = 'SELECTED'),
+                            ),
                           ChoiceChip(
                             visualDensity: VisualDensity.compact,
                             label: Text('⚠️ Sans EAN ($noEanCount)',
@@ -2589,10 +2728,12 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                     ],
                   ),
                 ),
-                // Article Checklist
+                // Article Checklist (capped to 200 displayed rows for instant 15k-150k performance)
                 Expanded(
                   child: ListView.separated(
-                    itemCount: filteredArticles.length,
+                    itemCount: filteredArticles.length > 200
+                        ? 200
+                        : filteredArticles.length,
                     separatorBuilder: (_, __) =>
                         Divider(height: 1, color: p.border),
                     itemBuilder: (_, idx) {
@@ -2615,7 +2756,7 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                               onChanged: (v) {
                                 setState(() {
                                   if (v == true) {
-                                    _labelCopies[a.id] = 1;
+                                    _labelCopies[a.id] = _labelDefaultCopies;
                                   } else {
                                     _labelCopies.remove(a.id);
                                   }
@@ -2647,6 +2788,37 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  for (final preset in const [10, 20, 50])
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 4),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(6),
+                                        onTap: () => setState(
+                                            () => _labelCopies[a.id] = preset),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: copies == preset
+                                                ? const Color(0xFF10B981)
+                                                : p.surfaceAlt,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            border: Border.all(color: p.border),
+                                          ),
+                                          child: Text(
+                                            '×$preset',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: copies == preset
+                                                  ? Colors.white
+                                                  : p.textPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   IconButton(
                                     visualDensity: VisualDensity.compact,
                                     icon: const Icon(
@@ -2662,10 +2834,76 @@ class _MarketOperationsViewState extends State<MarketOperationsView> {
                                       });
                                     },
                                   ),
-                                  Text('$copies',
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          color: p.textPrimary)),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () async {
+                                      final ctrl = TextEditingController(
+                                          text: '$copies');
+                                      final val = await showDialog<int>(
+                                        context: context,
+                                        builder: (dCtx) => AlertDialog(
+                                          title: Text(
+                                              'Nombre d\'étiquettes — ${a.nameFr}',
+                                              style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w800)),
+                                          content: TextField(
+                                            controller: ctrl,
+                                            autofocus: true,
+                                            keyboardType: TextInputType.number,
+                                            decoration: const InputDecoration(
+                                              labelText:
+                                                  'Exemplaires à imprimer (ex: 50)',
+                                              border: OutlineInputBorder(),
+                                            ),
+                                            onSubmitted: (s) =>
+                                                Navigator.of(dCtx).pop(
+                                                    int.tryParse(s.trim())),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.of(dCtx).pop(),
+                                              child: const Text('Annuler'),
+                                            ),
+                                            FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.of(dCtx).pop(
+                                                      int.tryParse(
+                                                          ctrl.text.trim())),
+                                              child: const Text('Valider'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (val != null) {
+                                        setState(() {
+                                          if (val <= 0) {
+                                            _labelCopies.remove(a.id);
+                                          } else {
+                                            _labelCopies[a.id] =
+                                                val.clamp(1, 5000);
+                                          }
+                                        });
+                                      }
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: p.surfaceAlt,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                            color: const Color(0xFF10B981)),
+                                      ),
+                                      child: Text(
+                                        '$copies',
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            color: p.textPrimary),
+                                      ),
+                                    ),
+                                  ),
                                   IconButton(
                                     visualDensity: VisualDensity.compact,
                                     icon: const Icon(Icons.add_circle_outline,

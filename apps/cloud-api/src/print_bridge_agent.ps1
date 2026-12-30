@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.4-offline-lan-erp-hwid'
+$Version = '2.7.5-fast-scale-erp-hwid'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -1201,7 +1201,7 @@ while ($listener.IsListening) {
                 $stream.Flush()
                 $totalBytes += $recBytes.Length
                 $sentOk++
-                Start-Sleep -Milliseconds 80
+                Start-Sleep -Milliseconds 25
                 try {
                   if ($stream.DataAvailable) {
                     $rxBuf = New-Object byte[] 128
@@ -1216,7 +1216,7 @@ while ($listener.IsListening) {
               } finally {
                 try { $tcp.Close() } catch {}
               }
-              Start-Sleep -Milliseconds 80
+              Start-Sleep -Milliseconds 25
             }
           } else {
             $tcp = New-Object System.Net.Sockets.TcpClient
