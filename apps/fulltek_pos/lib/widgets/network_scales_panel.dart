@@ -207,10 +207,10 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
         };
       }).toList();
 
-      // 2. Envoi par micro-lots de 8 PLU (~1.5s–3.4s par lot) avec pause de 150ms entre lots :
-      //    permet au Print Bridge PowerShell de répondre en continu à /health, /print et /lan/state
-      //    sans JAMAIS se déconnecter ni expirer, même pour 250 à 2 000 articles pesés !
-      const batchSize = 8;
+      // 2. Envoi par micro-lots de 3 PLU (~1.3s par lot sur Bridge v2.7.4) avec pause de 220ms :
+      //    garantit que /health, /print et /lan/state (timeout 2.5s-3s) passent toujours entre 2 lots
+      //    sans JAMAIS déconnecter le Print Bridge ni le Relais LAN !
+      const batchSize = 3;
       final swTotal = Stopwatch()..start();
       int sentTotal = 0;
       for (int offset = 0; offset < articlesPayload.length; offset += batchSize) {
@@ -258,7 +258,7 @@ class _NetworkScalesPanelState extends State<NetworkScalesPanel> {
         }
         sentTotal += batch.length;
         if (end < articlesPayload.length) {
-          await Future<void>.delayed(const Duration(milliseconds: 150));
+          await Future<void>.delayed(const Duration(milliseconds: 220));
         }
       }
       swTotal.stop();
