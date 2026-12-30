@@ -5034,11 +5034,18 @@ function createApp(options = {}) {
           return sendJson(res, 400, { error: 'Montant de facture invalide' });
         }
         const includeTva = b.includeTva !== false;
-        const tvaMru = includeTva ? Math.round((totalTtc * 16) / 116) : 0;
-        const subtotalHt = totalTtc - tvaMru;
-        const paidMru = Math.min(totalTtc, Math.max(0, Number(b.paidMru || 0)));
-        const status = docType === 'DEVIS' ? 'DRAFT' : (paidMru >= totalTtc ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID'));
-        const prefix = docType === 'DEVIS' ? 'DEV' : (docType === 'BL' ? 'BL' : 'FAC');
+        const isAvoir = docType === 'AVOIR';
+        const rawTva = includeTva ? Math.round((totalTtc * 16) / 116) : 0;
+        const rawSub = totalTtc - rawTva;
+        const rawPaid = Math.min(totalTtc, Math.max(0, Number(b.paidMru || 0)));
+        const tvaMru = isAvoir ? -Math.abs(rawTva) : rawTva;
+        const subtotalHt = isAvoir ? -Math.abs(rawSub) : rawSub;
+        const finalTotalTtc = isAvoir ? -Math.abs(totalTtc) : totalTtc;
+        const paidMru = isAvoir ? (rawPaid > 0 ? -Math.abs(rawPaid) : 0) : rawPaid;
+        const status = isAvoir
+          ? 'CREDITED'
+          : (docType === 'DEVIS' ? 'DRAFT' : (paidMru >= finalTotalTtc ? 'PAID' : (paidMru > 0 ? 'PARTIAL' : 'UNPAID')));
+        const prefix = isAvoir ? 'AVO' : (docType === 'DEVIS' ? 'DEV' : (docType === 'BL' ? 'BL' : 'FAC'));
         const requestedDoc = String(b.docNumber || '').trim();
         const docDate = String(b.docDate || '').trim() || new Date().toISOString().slice(0, 10);
         let docNumber = requestedDoc ||
@@ -5050,7 +5057,7 @@ function createApp(options = {}) {
           if (dupInv) {
             const sameClient = String(dupInv.client_name || '').trim().toLowerCase() === clientName.toLowerCase();
             const sameDate = String(dupInv.doc_date || '').trim() === docDate;
-            const sameTotal = Math.abs(Number(dupInv.total_ttc_mru || 0) - totalTtc) < 1;
+            const sameTotal = Math.abs(Number(dupInv.total_ttc_mru || 0) - finalTotalTtc) < 1;
             if (sameClient && sameDate && sameTotal) {
               return sendJson(res, 200, { ok: true, invoice: { ...dupInv, items: parseJson(dupInv.items_json, []) } });
             }
@@ -5074,7 +5081,7 @@ function createApp(options = {}) {
         `).run(
           currentTenant.id, docType, docNumber, clientName,
           String(b.clientPhone || '').trim(), String(b.clientNif || '').trim(),
-          docDate, status, subtotalHt, tvaMru, totalTtc, paidMru,
+          docDate, status, subtotalHt, tvaMru, finalTotalTtc, paidMru,
           String(b.payMethod || 'Bankily'), JSON.stringify(items), String(b.notes || '').trim(),
         );
         if (srcDoc) {

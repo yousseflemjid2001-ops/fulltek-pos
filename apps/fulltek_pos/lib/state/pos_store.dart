@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v224';
+const String kFullTekWebVersion = 'v225';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -8219,16 +8219,31 @@ class PosStore extends ChangeNotifier {
           if (createdDocNum.isEmpty && restoInvoices.isNotEmpty) {
             createdDocNum = restoInvoices.first.docNumber;
           }
-          _applyB2bStockDeduction(
-            refDoc: createdDocNum.isNotEmpty
-                ? createdDocNum
-                : nextSequentialB2bDocNumber(docType),
-            docType: docType,
-            clientName: clientName.trim(),
-            items: items,
-            sourceDoc: sourceDoc,
-            defaultDepotId: depotId,
-          );
+          final effectiveDocNum = createdDocNum.isNotEmpty
+              ? createdDocNum
+              : nextSequentialB2bDocNumber(docType);
+          if (docType.toUpperCase() == 'AVOIR') {
+            if (items.isNotEmpty) {
+              _applyB2bStockRestoration(
+                refDoc: effectiveDocNum,
+                sourceDocNumber: effectiveDocNum,
+                clientName: clientName.trim(),
+                items: items,
+                reason: notes.trim().isNotEmpty
+                    ? 'Avoir Client · ${notes.trim()}'
+                    : 'Avoir Client (Retour marchandise)',
+              );
+            }
+          } else {
+            _applyB2bStockDeduction(
+              refDoc: effectiveDocNum,
+              docType: docType,
+              clientName: clientName.trim(),
+              items: items,
+              sourceDoc: sourceDoc,
+              defaultDepotId: depotId,
+            );
+          }
           if (docType.toUpperCase() != 'DEVIS') {
             _syncClientCachedBalanceFromLedger(clientName,
                 clientPhone: clientPhone);
@@ -8266,6 +8281,13 @@ class PosStore extends ChangeNotifier {
         );
       }
     }
+    final isAvoirDoc = docType.toUpperCase() == 'AVOIR';
+    final signedSub = isAvoirDoc ? -(effectiveTotal - tva) : (effectiveTotal - tva);
+    final signedTva = isAvoirDoc ? -tva : tva;
+    final signedTotal = isAvoirDoc ? -effectiveTotal : effectiveTotal;
+    final signedPaid = isAvoirDoc
+        ? (paidMru > 0 ? -paidMru.clamp(0.0, effectiveTotal) : 0.0)
+        : paidMru;
     restoInvoices.insert(
       0,
       RestoB2bInvoice(
@@ -8276,28 +8298,45 @@ class PosStore extends ChangeNotifier {
         clientPhone: clientPhone.trim(),
         clientNif: clientNif.trim(),
         docDate: DateTime.now().toIso8601String().substring(0, 10),
-        status: docType == 'DEVIS'
-            ? 'DRAFT'
-            : (paidMru >= effectiveTotal - 0.01
-                ? 'PAID'
-                : (paidMru > 0 ? 'PARTIAL' : 'UNPAID')),
-        subtotalHtMru: effectiveTotal - tva,
-        tvaMru: tva,
-        totalTtcMru: effectiveTotal,
-        paidMru: paidMru,
+        createdAt: DateTime.now().toIso8601String(),
+        status: isAvoirDoc
+            ? 'CREDITED'
+            : (docType == 'DEVIS'
+                ? 'DRAFT'
+                : (paidMru >= effectiveTotal - 0.01
+                    ? 'PAID'
+                    : (paidMru > 0 ? 'PARTIAL' : 'UNPAID'))),
+        subtotalHtMru: signedSub,
+        tvaMru: signedTva,
+        totalTtcMru: signedTotal,
+        paidMru: signedPaid,
         payMethod: payMethod,
         items: items,
         notes: notes.trim(),
       ),
     );
-    _applyB2bStockDeduction(
-      refDoc: newDocNum,
-      docType: docType,
-      clientName: clientName.trim(),
-      items: items,
-      sourceDoc: sourceDoc,
-      defaultDepotId: depotId,
-    );
+    if (isAvoirDoc) {
+      if (items.isNotEmpty) {
+        _applyB2bStockRestoration(
+          refDoc: newDocNum,
+          sourceDocNumber: newDocNum,
+          clientName: clientName.trim(),
+          items: items,
+          reason: notes.trim().isNotEmpty
+              ? 'Avoir Client · ${notes.trim()}'
+              : 'Avoir Client (Retour marchandise)',
+        );
+      }
+    } else {
+      _applyB2bStockDeduction(
+        refDoc: newDocNum,
+        docType: docType,
+        clientName: clientName.trim(),
+        items: items,
+        sourceDoc: sourceDoc,
+        defaultDepotId: depotId,
+      );
+    }
     if (docType.toUpperCase() != 'DEVIS') {
       _syncClientCachedBalanceFromLedger(clientName, clientPhone: clientPhone);
     }
@@ -10201,16 +10240,20 @@ class PosStore extends ChangeNotifier {
           '[${rec.tierRef}] ${cur.name} · +${amountMru.toStringAsFixed(0)} MRU ($paymentMethod · $source) · Nouveau solde: ${karniCustomers[idx].formattedSignedBalance}',
     );
     notifyListeners();
-    _autoPrintCashMovementTicket80mm(
-      title: 'RECU REGLEMENT CLIENT (411)',
-      refNumber: rec.id,
-      tierLabel: 'Client',
-      tierName: cur.name,
-      amountMru: amountMru,
-      payMethod: paymentMethod,
-      extraLine: 'Solde  : ${karniCustomers[idx].formattedSignedBalance}',
-      note: note,
-    );
+    // Auto-print thermal 80mm ONLY when settling directly from the physical POS Caisse.
+    // Back-Office / Karni settlements open an A4 / A5 / PDF / WhatsApp receipt dialog instead.
+    if (source.trim().toUpperCase() == 'CAISSE') {
+      _autoPrintCashMovementTicket80mm(
+        title: 'RECU REGLEMENT CLIENT (411)',
+        refNumber: rec.id,
+        tierLabel: 'Client',
+        tierName: cur.name,
+        amountMru: amountMru,
+        payMethod: paymentMethod,
+        extraLine: 'Solde  : ${karniCustomers[idx].formattedSignedBalance}',
+        note: note,
+      );
+    }
     return rec;
   }
 

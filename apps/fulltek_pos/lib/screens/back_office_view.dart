@@ -3930,6 +3930,17 @@ ${noteCtrl.text.trim().isNotEmpty ? '<p><b>Notes / Livraison :</b> ${esc.convert
                     icon: const Icon(Icons.local_shipping_outlined, size: 17),
                     label: const Text('Nouveau BL'),
                   ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFEF4444),
+                      side: const BorderSide(color: Color(0xFFEF4444)),
+                    ),
+                    onPressed: () =>
+                        _openInvoiceDialog(store, docType: 'AVOIR'),
+                    icon: const Icon(Icons.assignment_return_rounded, size: 17),
+                    label: const Text('Nouvel Avoir',
+                        style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
                   ElevatedButton.icon(
                     onPressed: () =>
                         _openInvoiceDialog(store, docType: 'FACTURE'),
