@@ -9342,16 +9342,21 @@ ${store.tenantName}
     final rawMoves =
         <({String date, String ref, String label, double debit, double credit})>[];
     for (final pur in purchases) {
+      final isRet = pur.totalTtcMru < 0 ||
+          pur.status.toUpperCase() == 'RETURNED' ||
+          pur.docNumber.toUpperCase().startsWith('RET-');
       rawMoves.add((
-        date: pur.docDate,
+        date: pur.docDateTimeLabel,
         ref: pur.docNumber,
-        label: 'Facture / Réception Achat',
-        debit: 0.0,
-        credit: pur.totalTtcMru,
+        label: isRet
+            ? '↩️ Retour Fournisseur${pur.notes.isNotEmpty ? ' · ${pur.notes}' : ''}'
+            : 'Facture / Réception Achat',
+        debit: isRet ? pur.totalTtcMru.abs() : 0.0,
+        credit: isRet ? 0.0 : pur.totalTtcMru,
       ));
-      if (pur.paidMru > 0.01) {
+      if (!isRet && pur.paidMru > 0.01) {
         rawMoves.add((
-          date: pur.docDate,
+          date: pur.docDateTimeLabel,
           ref: pur.docNumber,
           label: 'Règlement (${pur.payMethod})',
           debit: pur.paidMru,
@@ -9555,7 +9560,7 @@ ${store.tenantName}
           ],
         ),
         content: SizedBox(
-          width: 680,
+          width: (MediaQuery.of(ctx).size.width * 0.90).clamp(860.0, 1120.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -9593,10 +9598,11 @@ ${store.tenantName}
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: DataTable(
-                        headingRowHeight: 34,
-                        dataRowMinHeight: 34,
-                        dataRowMaxHeight: 42,
-                        columnSpacing: 16,
+                        headingRowHeight: 36,
+                        dataRowMinHeight: 38,
+                        dataRowMaxHeight: 48,
+                        horizontalMargin: 12,
+                        columnSpacing: 18,
                         columns: const [
                           DataColumn(
                               label: Text('Date',
@@ -9608,7 +9614,7 @@ ${store.tenantName}
                                       TextStyle(fontWeight: FontWeight.w800))),
                           DataColumn(
                               numeric: true,
-                              label: Text('Débit (Réglé)',
+                              label: Text('Débit (Réglé / Retour)',
                                   style:
                                       TextStyle(fontWeight: FontWeight.w800))),
                           DataColumn(
@@ -9625,31 +9631,60 @@ ${store.tenantName}
                         rows: [
                           ...ledger.map((r) => DataRow(cells: [
                                 DataCell(Text(r.date,
-                                    style: const TextStyle(fontSize: 12))),
-                                DataCell(Text('${r.ref} · ${r.label}',
-                                    style: const TextStyle(fontSize: 12))),
+                                    softWrap: false,
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ]))),
+                                DataCell(ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                      minWidth: 220, maxWidth: 340),
+                                  child: Text('${r.ref} · ${r.label}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 11.5)),
+                                )),
                                 DataCell(Text(
                                   r.debit > 0
                                       ? '${r.debit.toStringAsFixed(0)} MRU'
                                       : '—',
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.green,
+                                  softWrap: false,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      color: r.label.startsWith('↩️')
+                                          ? Colors.deepOrange
+                                          : Colors.green,
                                       fontWeight: FontWeight.w700),
                                 )),
                                 DataCell(Text(
                                   r.credit > 0
                                       ? '${r.credit.toStringAsFixed(0)} MRU'
                                       : '—',
+                                  softWrap: false,
+                                  maxLines: 1,
                                   style: const TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 11.5,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
                                       color: Colors.redAccent,
                                       fontWeight: FontWeight.w700),
                                 )),
                                 DataCell(Text(
                                   '${r.solde.toStringAsFixed(0)} MRU',
+                                  softWrap: false,
+                                  maxLines: 1,
                                   style: const TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 11.5,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
                                       fontWeight: FontWeight.w900),
                                 )),
                               ])),
