@@ -9035,9 +9035,14 @@ class _MarketPosViewState extends State<MarketPosView> {
                         ),
                       );
                     }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: rows,
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 112),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: rows,
+                        ),
+                      ),
                     );
                   }),
                   const SizedBox(height: 8),

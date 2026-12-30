@@ -1941,12 +1941,24 @@ class MarketStore extends ChangeNotifier {
   /// High-speed indexed search designed for catalogs up to 100,000+ articles.
   /// - Prefix matches rank first, followed by substring matches (FR, AR, SKU, EAN-13, PLU)
   /// - Capped to [limit] results so UI rendering stays 60fps even with huge catalogs.
+  String _lastFastSearchKey = '';
+  int _lastFastSearchCatalogTs = -1;
+  int _lastFastSearchLen = -1;
+  ({List<MarketArticle> items, int totalMatches})? _lastFastSearchResult;
+
   ({List<MarketArticle> items, int totalMatches}) searchArticlesFast(
     String rawQuery, {
     String rayonFilter = 'ALL',
     int limit = 60,
   }) {
     final q = rawQuery.trim().toLowerCase();
+    final cacheKey = '$q|$rayonFilter|$limit';
+    if (_lastFastSearchResult != null &&
+        _lastFastSearchKey == cacheKey &&
+        _lastFastSearchCatalogTs == catalogUpdatedAtMs &&
+        _lastFastSearchLen == articles.length) {
+      return _lastFastSearchResult!;
+    }
     final hasQuery = q.isNotEmpty && !RegExp(r'^\d+\*').hasMatch(q);
 
     final prefixHits = <MarketArticle>[];
@@ -1989,14 +2001,20 @@ class MarketStore extends ChangeNotifier {
       }
     }
 
-    if (prefixHits.length >= limit) {
-      return (items: prefixHits.take(limit).toList(), totalMatches: total);
-    }
-    final combined = <MarketArticle>[
-      ...prefixHits,
-      ...containsHits.take(limit - prefixHits.length),
-    ];
-    return (items: combined, totalMatches: total);
+    final res = prefixHits.length >= limit
+        ? (items: prefixHits.take(limit).toList(), totalMatches: total)
+        : (
+            items: <MarketArticle>[
+              ...prefixHits,
+              ...containsHits.take(limit - prefixHits.length),
+            ],
+            totalMatches: total,
+          );
+    _lastFastSearchKey = cacheKey;
+    _lastFastSearchCatalogTs = catalogUpdatedAtMs;
+    _lastFastSearchLen = articles.length;
+    _lastFastSearchResult = res;
+    return res;
   }
 
   /// Resolves ANY scanned barcode (primary EAN-13, alias barcode, OR Multi-UoM Pack/Carton barcode).

@@ -51,10 +51,8 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     _topTab = widget.initialTab;
     _mkt.bindTenant(widget.store.tenantCode);
     _mkt.addListener(_onChanged);
-    if (_mkt.rayons.isNotEmpty) {
-      _selectedRayonId = _mkt.rayons.first.id;
-      final fams = _mkt.famillesOf(_selectedRayonId);
-      if (fams.isNotEmpty) _selectedFamilleId = fams.first.id;
+    if (_mkt.famillesOf(null).isNotEmpty) {
+      _selectedFamilleId = _mkt.famillesOf(null).first.id;
     }
     if (widget.launchDraftsModalOnly) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -2241,6 +2239,10 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
     final rayons = _mkt.rayons;
     final familles = _mkt.famillesOf(_selectedRayonId);
     final sousFamilles = _mkt.sousFamillesOf(_selectedFamilleId);
+    final allFamillesCount = _mkt.famillesOf(null).length;
+    final selectedRayonObj = _selectedRayonId == null
+        ? null
+        : rayons.where((r) => r.id == _selectedRayonId).firstOrNull;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2290,7 +2292,9 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
           flex: 3,
           child: _taxonomyColumn(
             p: p,
-            title: '1. Familles (${familles.length})',
+            title: selectedRayonObj == null
+                ? '1. Familles (${familles.length})'
+                : '1. Familles (${familles.length} / $allFamillesCount · ${selectedRayonObj.nameFr})',
             onAdd: () =>
                 _openTaxonomyDialog(level: 2, parentId: _selectedRayonId),
             items: familles,
