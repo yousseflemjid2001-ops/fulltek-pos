@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v228';
+const String kFullTekWebVersion = 'v229';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;

@@ -1021,12 +1021,17 @@ class MarketStore extends ChangeNotifier {
           cArtList.isNotEmpty &&
           (syncArticlesFromCloud || cloudCatalogNewer)) {
         bool artStockUpdated = false;
+        // O(1) index map to support 15,000-20,000+ articles without O(N²) browser freeze
+        final artIdxById = <String, int>{
+          for (int i = 0; i < articles.length; i++) articles[i].id: i,
+        };
         for (final raw in cArtList.whereType<Map>()) {
           final remoteArt =
               MarketArticle.fromJson(Map<String, dynamic>.from(raw));
           if (deletedArticleIds.contains(remoteArt.id)) continue;
-          final idx = articles.indexWhere((a) => a.id == remoteArt.id);
-          if (idx == -1) {
+          final idx = artIdxById[remoteArt.id];
+          if (idx == null) {
+            artIdxById[remoteArt.id] = articles.length;
             articles.add(remoteArt);
             artStockUpdated = true;
             changed = true;
@@ -1061,7 +1066,7 @@ class MarketStore extends ChangeNotifier {
           );
         }
       }
-      if (changed) {
+      if (changed && articles.length <= 4500) {
         final snap = exportSnapshot();
         if (cloudMap['updatedAtMs'] is num) {
           snap['updatedAtMs'] = cloudMap['updatedAtMs'];
@@ -1421,7 +1426,11 @@ class MarketStore extends ChangeNotifier {
     _localSaveTimer?.cancel();
     _localSaveTimer = null;
     try {
-      localStorageWrite(_storageKey, jsonEncode(exportSnapshot()));
+      // Au-delà de 4 500 articles (>5 Mo JSON), localStorage dépasse le quota navigateur :
+      // on évite le gel synchrone jsonEncode() et on s'appuie sur la synchro Cloud autoritaire.
+      if (articles.length <= 4500) {
+        localStorageWrite(_storageKey, jsonEncode(exportSnapshot()));
+      }
       _saveKioskTickets();
     } catch (_) {}
   }
