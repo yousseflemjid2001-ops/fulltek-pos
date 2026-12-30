@@ -112,6 +112,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   String _treasuryTypeFilter = 'ALL'; // ALL | TRANSFER_580 | INVENTORY | OPEN_INVESTIGATION | RESOLVED
   String _treasuryPeriodFilter = 'ALL'; // TODAY | YESTERDAY | WEEK | MONTH | YEAR | EXACT | ALL
   DateTime? _treasuryExactDay;
+  DateTime? _treasuryAsOf; // null = Temps Réel ; non-null = Solde historique à cette date & heure
 
   // Filters for Journal des Ventes Caisse
   String _salesPeriodFilter = 'ALL'; // TODAY | YESTERDAY | WEEK | MONTH | YEAR | EXACT | ALL
@@ -8654,8 +8655,14 @@ ${store.tenantName}
     printReportA4Html('Situation Tresorerie Multi-Comptes', html);
   }
 
+  String _fmtAsOfDateTime(DateTime d) {
+    final l = d.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(l.day)}/${two(l.month)}/${l.year} ${two(l.hour)}:${two(l.minute)}';
+  }
+
   Widget _buildTreasuryAndClosings(PosStore store, PosPalette p) {
-    final cashByTerminal = store.computeCashByTerminal();
+    final cashByTerminal = store.computeCashByTerminal(asOf: _treasuryAsOf);
     final terminalCodes = <String>[
       ...cashByTerminal.keys.where((k) => k != 'BACK-OFFICE'),
       if (cashByTerminal.containsKey('BACK-OFFICE')) 'BACK-OFFICE',
@@ -8666,6 +8673,7 @@ ${store.tenantName}
     }
     final balances = store.computeTreasuryBalances(
       terminalFilter: _treasuryTerminalFilter,
+      asOf: _treasuryAsOf,
     );
     final totalLiquid =
         balances.values.fold<double>(0, (s, v) => s + v);
@@ -8741,14 +8749,140 @@ ${store.tenantName}
                 ],
               ),
               _kpiChip(
-                  _treasuryTerminalFilter == 'ALL'
-                      ? 'Trésorerie Nette Cumulée'
-                      : 'Encaissements $_treasuryTerminalFilter',
+                  _treasuryAsOf != null
+                      ? 'Trésorerie au ${_fmtAsOfDateTime(_treasuryAsOf!)}'
+                      : (_treasuryTerminalFilter == 'ALL'
+                          ? 'Trésorerie Nette Cumulée'
+                          : 'Encaissements $_treasuryTerminalFilter'),
                   '${totalLiquid.toStringAsFixed(0)} MRU',
-                  p.success,
+                  _treasuryAsOf != null ? const Color(0xFFF59E0B) : p.success,
                   p),
             ],
           ),
+          if (_treasurySubTab == 0) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: _treasuryAsOf != null
+                    ? const Color(0xFFF59E0B).withValues(alpha: 0.12)
+                    : p.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _treasuryAsOf != null
+                      ? const Color(0xFFF59E0B)
+                      : p.border,
+                ),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.history_rounded,
+                          size: 16,
+                          color: _treasuryAsOf != null
+                              ? const Color(0xFFD97706)
+                              : p.primary),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Contrôle Solde à Date & Heure :',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  ChoiceChip(
+                    selected: _treasuryAsOf == null,
+                    selectedColor:
+                        const Color(0xFF10B981).withValues(alpha: 0.22),
+                    checkmarkColor: const Color(0xFF10B981),
+                    label: const Text('⚡ Temps Réel',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                    onSelected: (_) => setState(() => _treasuryAsOf = null),
+                  ),
+                  ChoiceChip(
+                    selected: _treasuryAsOf != null &&
+                        () {
+                          final y = DateTime.now()
+                              .subtract(const Duration(days: 1));
+                          return _treasuryAsOf!.year == y.year &&
+                              _treasuryAsOf!.month == y.month &&
+                              _treasuryAsOf!.day == y.day &&
+                              _treasuryAsOf!.hour == 23 &&
+                              _treasuryAsOf!.minute == 59;
+                        }(),
+                    selectedColor:
+                        const Color(0xFFF59E0B).withValues(alpha: 0.22),
+                    checkmarkColor: const Color(0xFFD97706),
+                    label: const Text('📅 Hier (23:59)',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800)),
+                    onSelected: (_) {
+                      final y =
+                          DateTime.now().subtract(const Duration(days: 1));
+                      setState(() => _treasuryAsOf =
+                          DateTime(y.year, y.month, y.day, 23, 59, 59));
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.calendar_month_rounded, size: 15),
+                    label: Text(
+                      _treasuryAsOf != null
+                          ? '🕒 Au ${_fmtAsOfDateTime(_treasuryAsOf!)}'
+                          : '📅 Choisir Date & Heure précise',
+                      style: const TextStyle(
+                          fontSize: 11.5, fontWeight: FontWeight.w800),
+                    ),
+                    onPressed: () async {
+                      final base = _treasuryAsOf ?? DateTime.now();
+                      final pickedDate = await showDatePicker(
+                        context: context,
+                        initialDate: base,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime.now(),
+                      );
+                      if (pickedDate == null || !mounted) return;
+                      final pickedTime = await showTimePicker(
+                        context: context,
+                        initialTime: TimeOfDay(
+                          hour: _treasuryAsOf?.hour ?? 23,
+                          minute: _treasuryAsOf?.minute ?? 59,
+                        ),
+                      );
+                      if (!mounted) return;
+                      final hh = pickedTime?.hour ?? 23;
+                      final mm = pickedTime?.minute ?? 59;
+                      setState(() {
+                        _treasuryAsOf = DateTime(pickedDate.year,
+                            pickedDate.month, pickedDate.day, hh, mm, 59);
+                      });
+                    },
+                  ),
+                  if (_treasuryAsOf != null)
+                    TextButton.icon(
+                      onPressed: () => setState(() => _treasuryAsOf = null),
+                      icon: const Icon(Icons.close_rounded, size: 15),
+                      label: const Text('Revenir au Temps Réel',
+                          style: TextStyle(fontSize: 11.5)),
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (_treasurySubTab == 0 && terminalCodes.isNotEmpty) ...[
             const SizedBox(height: 10),
             Container(

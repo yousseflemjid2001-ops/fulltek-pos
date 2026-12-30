@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v226';
+const String kFullTekWebVersion = 'v227';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -12273,8 +12273,21 @@ class PosStore extends ChangeNotifier {
     return null;
   }
 
+  DateTime _parseDocAsOfTime(String createdAt, String docDate) {
+    final raw = createdAt.trim();
+    if (raw.isNotEmpty) {
+      final norm = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
+      final parsed = DateTime.tryParse(norm);
+      if (parsed != null) return parsed.toLocal();
+    }
+    final d = DateTime.tryParse(docDate.trim());
+    if (d != null) return DateTime(d.year, d.month, d.day, 12, 0);
+    return DateTime(2000);
+  }
+
   /// Répartition exacte des espèces (Cash net de rendu monnaie) par Tiroir de Caisse (C1, C2, C3, Back-Office).
-  Map<String, double> computeCashByTerminal() {
+  /// Si [asOf] est fourni, calcule le solde historique exact à cette date & heure.
+  Map<String, double> computeCashByTerminal({DateTime? asOf}) {
     final byTerm = <String, double>{};
     final isMarket = tenantModule == 'market' ||
         Uri.base.host.toLowerCase().contains('market.');
@@ -12285,6 +12298,9 @@ class PosStore extends ChangeNotifier {
     }
     for (final o in completedOrders) {
       if (o.isTraining) continue;
+      if (asOf != null && (o.paidAt ?? o.createdAt).toLocal().isAfter(asOf)) {
+        continue;
+      }
       final code = terminalCodeOfOrder(o);
       double cashDelta = 0.0;
       for (final pe in o.payments) {
@@ -12305,10 +12321,13 @@ class PosStore extends ChangeNotifier {
     return byTerm;
   }
 
-  /// Calcul complet & exact en temps réel de chaque compte de trésorerie :
+  /// Calcul complet & exact en temps réel (ou à une date/heure historique [asOf]) de chaque compte de trésorerie :
   /// 530 Cash (Tiroir POS), 531 Caisse Centrale, 517 Wallets (Bankily, Masrivi, Sedad, Bimbank, Click, Amanty, BCI-Pay...), 512 Banque.
   /// [terminalFilter] = 'ALL' (Consolidé tous postes + Back-Office) ou un code caisse précis ('C1', 'C2', 'C3', 'BACK-OFFICE').
-  Map<String, double> computeTreasuryBalances({String terminalFilter = 'ALL'}) {
+  Map<String, double> computeTreasuryBalances({
+    String terminalFilter = 'ALL',
+    DateTime? asOf,
+  }) {
     final normFilter = terminalFilter.trim().toUpperCase();
     final filterPosOnly =
         normFilter != 'ALL' && normFilter.isNotEmpty && normFilter != 'BACK-OFFICE';
@@ -12321,6 +12340,9 @@ class PosStore extends ChangeNotifier {
     // 1. Ventes POS multi-caisses (inclut le rendu de monnaie Cash en sortie physique du tiroir)
     for (final o in completedOrders) {
       if (o.isTraining) continue;
+      if (asOf != null && (o.paidAt ?? o.createdAt).toLocal().isAfter(asOf)) {
+        continue;
+      }
       if (normFilter != 'ALL' && normFilter.isNotEmpty) {
         if (terminalCodeOfOrder(o) != normFilter) continue;
       }
@@ -12343,6 +12365,7 @@ class PosStore extends ChangeNotifier {
 
     // 2. Règlements Clients (411) & Paiements Fournisseurs (401) [hors réajustements & compensations purement comptables]
     for (final s in thirdPartySettlements) {
+      if (asOf != null && s.createdAt.toLocal().isAfter(asOf)) continue;
       final src = s.source.toUpperCase();
       if (src == 'ADJUSTMENT' || src == 'COMPENSATION') continue;
       if (filterBoOnly && src == 'POS') continue;
@@ -12358,6 +12381,10 @@ class PosStore extends ChangeNotifier {
     //    Achats payés (inclut les remboursements Retours Fournisseurs négatifs) & Dépenses Back-Office
     for (final inv in restoInvoices) {
       if (inv.isDevis || inv.isConverted) continue;
+      if (asOf != null &&
+          _parseDocAsOfTime(inv.createdAt, inv.docDate).isAfter(asOf)) {
+        continue;
+      }
       final pm = inv.payMethod.toLowerCase();
       if (pm.contains('imputation') || pm.contains('acompte') || pm.contains('avance')) {
         continue;
@@ -12368,6 +12395,10 @@ class PosStore extends ChangeNotifier {
       }
     }
     for (final pur in restoPurchases) {
+      if (asOf != null &&
+          _parseDocAsOfTime(pur.createdAt, pur.docDate).isAfter(asOf)) {
+        continue;
+      }
       final pm = pur.payMethod.toLowerCase();
       if (pm.contains('imputation') || pm.contains('acompte') || pm.contains('avance')) {
         continue;
@@ -12379,12 +12410,17 @@ class PosStore extends ChangeNotifier {
     }
     for (final exp in restoExpenses) {
       if (exp.payMethod.toLowerCase() == 'stock') continue;
+      if (asOf != null &&
+          _parseDocAsOfTime('', exp.expenseDate).isAfter(asOf)) {
+        continue;
+      }
       final k = normalizeTreasuryAccount(exp.payMethod);
       balances[k] = (balances[k] ?? 0) - exp.amountMru;
     }
 
     // 4. Décaissements Paie / Avances / Prêts Employés (421) [hors achats internes compensés 421/411]
     for (final pt in payrollTransactions) {
+      if (asOf != null && pt.createdAt.toLocal().isAfter(asOf)) continue;
       if (pt.treasuryAccount.toLowerCase().contains('compensation')) continue;
       final k = normalizeTreasuryAccount(pt.treasuryAccount);
       balances[k] = (balances[k] ?? 0) - pt.amountMru;
@@ -12392,6 +12428,7 @@ class PosStore extends ChangeNotifier {
 
     // 5. Virements Inter-Comptes (580) & Réajustements de Trésorerie validés
     for (final m in treasuryMovements) {
+      if (asOf != null && m.createdAt.toLocal().isAfter(asOf)) continue;
       if (m.type == 'TRANSFER_580') {
         final fromK = normalizeTreasuryAccount(m.fromAccount);
         final toK = normalizeTreasuryAccount(m.toAccount);
