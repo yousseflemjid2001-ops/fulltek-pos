@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const {
   createDb,
   getDb,
@@ -402,6 +403,27 @@ function serializeTenant(r, { includeSecrets = false, includeOwnerPin = false } 
 
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    ...CORS_HEADERS,
+  });
+  res.end(body);
+}
+
+function sendJsonGzip(req, res, status, data) {
+  const body = JSON.stringify(data);
+  const ae = String((req && req.headers && req.headers['accept-encoding']) || '');
+  if (body.length > 16384 && ae.includes('gzip')) {
+    const gz = zlib.gzipSync(Buffer.from(body, 'utf8'), { level: 6 });
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Vary': 'Accept-Encoding',
+      ...CORS_HEADERS,
+    });
+    res.end(gz);
+    return;
+  }
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     ...CORS_HEADERS,
@@ -2480,7 +2502,7 @@ function createApp(options = {}) {
           } catch {
             payload = null;
           }
-          return sendJson(res, 200, {
+          return sendJsonGzip(req, res, 200, {
             ok: true,
             hasData: Boolean(payload && typeof payload === 'object'),
             rev: Number(row.rev || 1),
@@ -2488,6 +2510,74 @@ function createApp(options = {}) {
             updatedAt: row.updated_at || '',
             purgeEvents,
             payload,
+          });
+        }
+
+        // 2a-chunk. Chunked bulk articles upload (500 articles ~250KB per request)
+        // Guarantees 15,000-150,000 articles pass through ANY Nginx/Cloudflare proxy without 413!
+        if (req.method === 'POST' && p === '/api/pos/market/articles/chunk') {
+          ensureMarketMdmStateTable(database);
+          const b = (await readJsonBody(req, 4 * 1024 * 1024)) || {};
+          const chunkIndex = Math.max(0, Number(b.chunkIndex || 0));
+          const totalChunks = Math.max(1, Number(b.totalChunks || 1));
+          const inArts = Array.isArray(b.articles) ? b.articles : [];
+          const replaceAll = b.replaceAll === true && chunkIndex === 0;
+          const updatedBy = String(b.terminalName || b.deviceId || 'POS Market').trim().slice(0, 120);
+          const nowIso = new Date().toISOString();
+
+          const existing = database
+            .prepare('SELECT payload_json, rev FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
+            .get(currentTenant.id);
+          let stateObj = {};
+          if (existing && existing.payload_json) {
+            try {
+              const parsed = JSON.parse(existing.payload_json);
+              if (parsed && typeof parsed === 'object') stateObj = parsed;
+            } catch (_) {}
+          }
+
+          if (chunkIndex === 0) {
+            if (Array.isArray(b.taxonomy) && b.taxonomy.length > 0) stateObj.taxonomy = b.taxonomy;
+            if (Array.isArray(b.brands) && b.brands.length > 0) stateObj.brands = b.brands;
+            if (Array.isArray(b.promotions)) stateObj.promotions = b.promotions;
+          }
+          if (b.catalogUpdatedAtMs) {
+            stateObj.catalogUpdatedAtMs = Number(b.catalogUpdatedAtMs);
+          }
+
+          const baseArts = replaceAll
+            ? []
+            : (Array.isArray(stateObj.articles) ? stateObj.articles : []);
+          const byId = new Map();
+          for (const a of baseArts) {
+            if (a && a.id) byId.set(String(a.id), a);
+          }
+          for (const a of inArts) {
+            if (a && a.id) byId.set(String(a.id), a);
+          }
+          stateObj.articles = Array.from(byId.values());
+          stateObj.serverUpdatedAtMs = Date.now();
+
+          const serialized = JSON.stringify(stateObj);
+          const isLast = chunkIndex >= totalChunks - 1;
+          const curRev = existing ? Number(existing.rev || 1) : 1;
+          const nextRev = isLast ? curRev + 1 : curRev;
+
+          if (existing) {
+            database
+              .prepare('UPDATE market_mdm_state SET payload_json = ?, rev = ?, updated_by = ?, updated_at = ? WHERE tenant_id = ?')
+              .run(serialized, nextRev, updatedBy, nowIso, currentTenant.id);
+          } else {
+            database
+              .prepare('INSERT INTO market_mdm_state (tenant_id, payload_json, rev, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)')
+              .run(currentTenant.id, serialized, nextRev, updatedBy, nowIso);
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            chunkIndex,
+            totalChunks,
+            rev: nextRev,
+            totalArticles: stateObj.articles.length,
           });
         }
 
@@ -2609,8 +2699,35 @@ function createApp(options = {}) {
             mergedPayload.taxonomy = mergeCatalogById(prevPayload.taxonomy, payload.taxonomy, delTax, incomingCatalogWins);
             mergedPayload.brands = mergeCatalogById(prevPayload.brands, payload.brands, delBr, incomingCatalogWins);
             mergedPayload.promotions = mergeCatalogById(prevPayload.promotions, payload.promotions, delPr, incomingCatalogWins);
-            // For articles: preserve newer catalog metadata (name, family, prices, barcodes) while keeping latest stock
-            if (Array.isArray(prevPayload.articles) || Array.isArray(payload.articles)) {
+            // For articles: if client sent omitArticles:true (large catalog synced via /articles/chunk),
+            // preserve prevPayload.articles and apply any newly received movement stock deltas!
+            if (b.omitArticles === true && Array.isArray(prevPayload.articles)) {
+              const prevMoveIds = new Set(
+                (Array.isArray(prevPayload.movements) ? prevPayload.movements : [])
+                  .filter((m) => m && m.id)
+                  .map((m) => String(m.id)),
+              );
+              const newMoveDeltaByArt = new Map();
+              for (const nm of Array.isArray(payload.movements) ? payload.movements : []) {
+                if (!nm || !nm.id || !nm.articleId) continue;
+                if (prevMoveIds.has(String(nm.id))) continue;
+                const d = Number(nm.qtyDeltaBase || 0);
+                if (Number.isFinite(d) && Math.abs(d) > 0.00001) {
+                  const aid = String(nm.articleId);
+                  newMoveDeltaByArt.set(aid, (newMoveDeltaByArt.get(aid) || 0) + d);
+                }
+              }
+              mergedPayload.articles = prevPayload.articles
+                .filter((a) => a && a.id && !delArt.has(String(a.id)))
+                .map((a) => {
+                  const delta = newMoveDeltaByArt.get(String(a.id)) || 0;
+                  if (delta === 0 || a.trackStock === false) return a;
+                  return {
+                    ...a,
+                    currentStockBaseUnit: Number(a.currentStockBaseUnit || 0) + delta,
+                  };
+                });
+            } else if (Array.isArray(prevPayload.articles) || Array.isArray(payload.articles)) {
               // Compute stock deltas of movements that existed on Cloud (e.g. from PC3)
               // but were NOT yet known to the pushing terminal (e.g. PC1) so its stock never overwrites them!
               const inMoveIds = new Set(

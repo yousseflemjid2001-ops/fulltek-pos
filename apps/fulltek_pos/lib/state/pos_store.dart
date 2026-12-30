@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v231';
+const String kFullTekWebVersion = 'v232';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -540,6 +540,7 @@ class PosStore extends ChangeNotifier {
   }
 
   bool _marketCloudSyncPending = false;
+  int _lastCloudChunkedCatalogTs = -1;
 
   Future<bool> pushMarketCloudState() async {
     final jwt = cloudJwtToken;
@@ -556,12 +557,81 @@ class PosStore extends ChangeNotifier {
     try {
       // Laisser la frame UI se terminer avant l'encodage JSON pour éviter tout freeze
       await Future<void>.delayed(Duration.zero);
+
+      final isLargeCatalog = market.articles.length > 800;
+      if (isLargeCatalog &&
+          market.catalogUpdatedAtMs != _lastCloudChunkedCatalogTs) {
+        // Upload par lots de 500 articles (~250 Ko) pour traverser n'importe quel proxy Nginx/Cloudflare sans 413
+        const chunkSize = 500;
+        final totalArts = market.articles.length;
+        final totalChunks = (totalArts / chunkSize).ceil();
+        bool allChunksOk = true;
+        for (int ci = 0; ci < totalChunks; ci++) {
+          final start = ci * chunkSize;
+          final end = (start + chunkSize).clamp(0, totalArts);
+          final chunkArts = market.articles
+              .sublist(start, end)
+              .map((e) => e.toJson())
+              .toList();
+          final chunkBody = jsonEncode({
+            'deviceId': sessionDeviceId,
+            'terminalName': posTerminalName,
+            'chunkIndex': ci,
+            'totalChunks': totalChunks,
+            'replaceAll': ci == 0,
+            'catalogUpdatedAtMs': market.catalogUpdatedAtMs,
+            if (ci == 0)
+              'taxonomy': market.taxonomy.map((e) => e.toJson()).toList(),
+            if (ci == 0)
+              'brands': market.brands.map((e) => e.toJson()).toList(),
+            if (ci == 0)
+              'promotions': market.promotions.map((e) => e.toJson()).toList(),
+            'articles': chunkArts,
+          });
+          final cRes = await _httpRequest(
+            'POST',
+            '$apiBaseUrl/api/pos/market/articles/chunk',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $jwt',
+            },
+            body: chunkBody,
+          );
+          if (cRes.statusCode < 200 || cRes.statusCode >= 300) {
+            allChunksOk = false;
+            break;
+          }
+          if (ci == totalChunks - 1) {
+            try {
+              final cd = jsonDecode(cRes.body);
+              if (cd is Map && cd['rev'] is num) {
+                final r = (cd['rev'] as num).toInt();
+                if (r > 0) _lastSeenMarketRev = r;
+              }
+            } catch (_) {}
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        if (allChunksOk) {
+          _lastCloudChunkedCatalogTs = market.catalogUpdatedAtMs;
+        } else {
+          _marketCloudDirty = true;
+          _marketCloudFailures = (_marketCloudFailures + 1).clamp(0, 6);
+          return false;
+        }
+      }
+
+      final snap = market.exportSnapshot();
+      if (isLargeCatalog) {
+        snap.remove('articles');
+      }
       final encodedBody = jsonEncode({
         'deviceId': sessionDeviceId,
         'terminalName': posTerminalName,
         'appliedPurgeIds': _appliedPurgeIds.toList(),
-        'compactResponse': market.articles.length > 2000,
-        'payload': market.exportSnapshot(),
+        'compactResponse': isLargeCatalog,
+        'omitArticles': isLargeCatalog,
+        'payload': snap,
       });
       await Future<void>.delayed(Duration.zero);
       final res = await _httpRequest(
@@ -687,6 +757,7 @@ class PosStore extends ChangeNotifier {
 
         if (purgedFromCloud) {
           market.importSnapshot(cloudMap, notify: true);
+          _lastCloudChunkedCatalogTs = market.catalogUpdatedAtMs;
           notifyListeners();
           return;
         }
@@ -725,6 +796,7 @@ class PosStore extends ChangeNotifier {
           await pushMarketCloudState();
         } else {
           market.importSnapshot(cloudMap, notify: true);
+          _lastCloudChunkedCatalogTs = market.catalogUpdatedAtMs;
         }
         // Toujours notifier PosStore pour rafraîchir immédiatement Trésorerie, Tableau de Bord & Aperçu Ventes !
         if (mergedNew || force) {
