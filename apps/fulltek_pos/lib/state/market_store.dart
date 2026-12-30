@@ -1769,6 +1769,35 @@ class MarketStore extends ChangeNotifier {
     return article;
   }
 
+  /// Import / mise à jour en masse O(N) (3 500 à 20 000+ articles sans geler le navigateur).
+  void bulkUpsertArticles(List<MarketArticle> items) {
+    if (items.isEmpty) return;
+    final idxById = <String, int>{};
+    for (int i = 0; i < articles.length; i++) {
+      idxById[articles[i].id] = i;
+    }
+    final newItems = <MarketArticle>[];
+    for (final article in items) {
+      final idx = idxById[article.id];
+      if (idx != null) {
+        final prev = articles[idx];
+        if ((prev.retailPriceMru - article.retailPriceMru).abs() > 0.001) {
+          pendingPriceLabelArticleIds.add(article.id);
+        }
+        articles[idx] = article;
+      } else {
+        newItems.add(article);
+      }
+      deletedArticleIds.remove(article.id);
+    }
+    if (newItems.isNotEmpty) {
+      articles.addAll(newItems);
+    }
+    _touchCatalog();
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
+
   /// Vide la file automatique « Prix modifiés » (tout ou seulement les articles imprimés).
   void clearPendingPriceLabels([Iterable<String>? articleIds]) {
     if (articleIds == null) {

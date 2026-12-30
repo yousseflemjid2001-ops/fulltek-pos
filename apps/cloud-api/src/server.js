@@ -2476,7 +2476,7 @@ function createApp(options = {}) {
 
         if ((req.method === 'POST' || req.method === 'PUT') && p === '/api/pos/market/state') {
           ensureMarketMdmStateTable(database);
-          const b = (await readJsonBody(req, 6 * 1024 * 1024)) || {};
+          const b = (await readJsonBody(req, 30 * 1024 * 1024)) || {};
           const payload = b.payload && typeof b.payload === 'object' ? b.payload : null;
           if (!payload) {
             return sendJson(res, 400, { error: 'payload objet requis' });

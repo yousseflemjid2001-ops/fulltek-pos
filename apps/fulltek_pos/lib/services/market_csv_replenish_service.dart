@@ -322,6 +322,39 @@ class MarketCsvReplenishService {
     int skipped = 0;
     final errors = <String>[];
 
+    // Pre-index existing taxonomies, brands, SKUs, EANs for O(1) lookups (supports 20,000+ rows smoothly)
+    final rayonByName = <String, String>{
+      for (final r in mkt.rayons) r.nameFr.toLowerCase(): r.id,
+    };
+    final familleByName = <String, MarketTaxonomyNode>{
+      for (final t in mkt.taxonomy.where((t) => t.level == 2))
+        t.nameFr.toLowerCase(): t,
+    };
+    final brandByName = <String, String>{
+      for (final b in mkt.brands) b.name.toLowerCase(): b.id,
+    };
+    final articleBySku = <String, MarketArticle>{
+      for (final a in mkt.articles)
+        if (a.sku.isNotEmpty) a.sku.toLowerCase(): a,
+    };
+    final articleByEan = <String, MarketArticle>{
+      for (final a in mkt.articles)
+        if (a.primaryBarcode.trim().isNotEmpty) a.primaryBarcode.trim(): a,
+    };
+
+    int maxSkuSeq = mkt.articles.length;
+    final skuNumRe = RegExp(r'(\d+)$');
+    for (final a in mkt.articles) {
+      final m = skuNumRe.firstMatch(a.sku);
+      if (m != null) {
+        final n = int.tryParse(m.group(1)!) ?? 0;
+        if (n > maxSkuSeq) maxSkuSeq = n;
+      }
+    }
+
+    final batchToUpsert = <MarketArticle>[];
+    final nowMicros = DateTime.now().microsecondsSinceEpoch;
+
     for (int i = 1; i < lines.length; i++) {
       final row = _parseCsvLine(lines[i], sep);
       final nameFr = cell(row, cNameFr);
@@ -333,72 +366,63 @@ class MarketCsvReplenishService {
       final ean = cell(row, cEan);
       final retail = _parseNum(cell(row, cRetail), 0);
       if (retail <= 0) {
-        errors.add('Ligne ${i + 1} ($nameFr) : prix de vente manquant ou <= 0.');
+        if (errors.length < 30) {
+          errors.add('Ligne ${i + 1} ($nameFr) : prix de vente manquant ou <= 0.');
+        }
         skipped++;
         continue;
       }
 
-      // Resolve or create Rayon
+      // Resolve or create Rayon (O(1))
       String? rayonId;
       final rayonName = cell(row, cRayon);
       if (rayonName.isNotEmpty) {
-        final existingR = mkt.rayons
-            .where((r) => r.nameFr.toLowerCase() == rayonName.toLowerCase())
-            .firstOrNull;
-        if (existingR != null) {
-          rayonId = existingR.id;
-        } else {
+        final rKey = rayonName.toLowerCase();
+        rayonId = rayonByName[rKey];
+        if (rayonId == null) {
           rayonId = mkt
               .upsertTaxonomyNode(nameFr: rayonName, level: 1, parentId: null)
               .id;
+          rayonByName[rKey] = rayonId;
         }
       }
 
-      // Resolve or create Famille (level 2)
+      // Resolve or create Famille level 2 (O(1))
       String? familleId;
       final familleName = cell(row, cFamille);
       if (familleName.isNotEmpty) {
-        final existingF = mkt.taxonomy
-            .where((t) =>
-                t.level == 2 &&
-                t.nameFr.toLowerCase() == familleName.toLowerCase())
-            .firstOrNull;
+        final fKey = familleName.toLowerCase();
+        final existingF = familleByName[fKey];
         if (existingF != null) {
           familleId = existingF.id;
           rayonId ??= existingF.parentId;
         } else {
-          familleId = mkt
-              .upsertTaxonomyNode(
-                  nameFr: familleName, level: 2, parentId: rayonId)
-              .id;
+          final createdF = mkt.upsertTaxonomyNode(
+              nameFr: familleName, level: 2, parentId: rayonId);
+          familleId = createdF.id;
+          familleByName[fKey] = createdF;
         }
       }
 
-      // Resolve or create Brand
+      // Resolve or create Brand (O(1))
       String? brandId;
       final brandName = cell(row, cBrand);
       if (brandName.isNotEmpty) {
-        final existingB = mkt.brands
-            .where((b) => b.name.toLowerCase() == brandName.toLowerCase())
-            .firstOrNull;
-        if (existingB != null) {
-          brandId = existingB.id;
-        } else {
+        final bKey = brandName.toLowerCase();
+        brandId = brandByName[bKey];
+        if (brandId == null) {
           brandId = mkt.upsertBrand(name: brandName).id;
+          brandByName[bKey] = brandId;
         }
       }
 
-      // Match existing article by SKU or EAN-13
+      // Match existing article by SKU or EAN-13 (O(1))
       MarketArticle? existing;
       if (skuRaw.isNotEmpty) {
-        existing = mkt.articles
-            .where((a) => a.sku.toLowerCase() == skuRaw.toLowerCase())
-            .firstOrNull;
+        existing = articleBySku[skuRaw.toLowerCase()];
       }
       if (existing == null && ean.isNotEmpty) {
-        existing = mkt.articles
-            .where((a) => a.primaryBarcode.trim() == ean)
-            .firstOrNull;
+        existing = articleByEan[ean];
       }
 
       final buyHt = _parseNum(cell(row, cBuy), existing?.purchasePriceHtMru ?? 0);
@@ -421,71 +445,83 @@ class MarketCsvReplenishService {
           : (artType == 'WEIGHED' ? 'kg' : (existing?.baseUnit ?? 'pcs'));
 
       if (existing != null) {
-        mkt.upsertArticle(
-          existing.copyWith(
-            nameFr: nameFr,
-            nameAr: cell(row, cNameAr).isNotEmpty
-                ? cell(row, cNameAr)
-                : existing.nameAr,
-            primaryBarcode: ean.isNotEmpty ? ean : existing.primaryBarcode,
-            pluCode: cell(row, cPlu).isNotEmpty
-                ? cell(row, cPlu)
-                : existing.pluCode,
-            articleType: artType,
-            baseUnit: unit,
-            rayonId: rayonId ?? existing.rayonId,
-            familleId: familleId ?? existing.familleId,
-            brandId: brandId ?? existing.brandId,
-            purchasePriceHtMru: buyHt,
-            pmpCostMru: pmpHt > 0 ? pmpHt : buyHt,
-            vatPercent: vat,
-            retailPriceMru: retail,
-            semiWholesalePriceMru: semi,
-            wholesalePriceMru: whole,
-            currentStockBaseUnit: stock,
-            minStockAlert: minSt,
-            maxStockTarget: maxSt,
-            aisleLocation: cell(row, cAisle).isNotEmpty
-                ? cell(row, cAisle)
-                : existing.aisleLocation,
-          ),
+        final updatedArt = existing.copyWith(
+          nameFr: nameFr,
+          nameAr: cell(row, cNameAr).isNotEmpty
+              ? cell(row, cNameAr)
+              : existing.nameAr,
+          primaryBarcode: ean.isNotEmpty ? ean : existing.primaryBarcode,
+          pluCode: cell(row, cPlu).isNotEmpty
+              ? cell(row, cPlu)
+              : existing.pluCode,
+          articleType: artType,
+          baseUnit: unit,
+          rayonId: rayonId ?? existing.rayonId,
+          familleId: familleId ?? existing.familleId,
+          brandId: brandId ?? existing.brandId,
+          purchasePriceHtMru: buyHt,
+          pmpCostMru: pmpHt > 0 ? pmpHt : buyHt,
+          vatPercent: vat,
+          retailPriceMru: retail,
+          semiWholesalePriceMru: semi,
+          wholesalePriceMru: whole,
+          currentStockBaseUnit: stock,
+          minStockAlert: minSt,
+          maxStockTarget: maxSt,
+          aisleLocation: cell(row, cAisle).isNotEmpty
+              ? cell(row, cAisle)
+              : existing.aisleLocation,
         );
+        batchToUpsert.add(updatedArt);
+        articleBySku[updatedArt.sku.toLowerCase()] = updatedArt;
+        if (updatedArt.primaryBarcode.trim().isNotEmpty) {
+          articleByEan[updatedArt.primaryBarcode.trim()] = updatedArt;
+        }
         updated++;
       } else {
-        final newSku = skuRaw.isNotEmpty ? skuRaw : mkt.nextSku;
-        mkt.upsertArticle(
-          MarketArticle(
-            id: 'mkt-csv-${DateTime.now().microsecondsSinceEpoch}-$i',
-            sku: newSku,
-            nameFr: nameFr,
-            nameAr: cell(row, cNameAr),
-            shortTicketLabel:
-                nameFr.length > 22 ? nameFr.substring(0, 22) : nameFr,
-            rayonId: rayonId,
-            familleId: familleId,
-            brandId: brandId,
-            articleType: artType,
-            primaryBarcode: ean,
-            pluCode: cell(row, cPlu),
-            baseUnit: unit,
-            purchasePriceHtMru: buyHt,
-            pmpCostMru: pmpHt > 0 ? pmpHt : buyHt,
-            vatPercent: vat,
-            retailPriceMru: retail,
-            semiWholesalePriceMru: semi,
-            wholesalePriceMru: whole,
-            currentStockBaseUnit: stock,
-            minStockAlert: minSt,
-            maxStockTarget: maxSt,
-            aisleLocation: cell(row, cAisle),
-          ),
+        String newSku;
+        if (skuRaw.isNotEmpty) {
+          newSku = skuRaw;
+        } else {
+          maxSkuSeq++;
+          newSku = 'ART-${maxSkuSeq.toString().padLeft(6, '0')}';
+        }
+        final createdArt = MarketArticle(
+          id: 'mkt-csv-$nowMicros-$i',
+          sku: newSku,
+          nameFr: nameFr,
+          nameAr: cell(row, cNameAr),
+          shortTicketLabel:
+              nameFr.length > 22 ? nameFr.substring(0, 22) : nameFr,
+          rayonId: rayonId,
+          familleId: familleId,
+          brandId: brandId,
+          articleType: artType,
+          primaryBarcode: ean,
+          pluCode: cell(row, cPlu),
+          baseUnit: unit,
+          purchasePriceHtMru: buyHt,
+          pmpCostMru: pmpHt > 0 ? pmpHt : buyHt,
+          vatPercent: vat,
+          retailPriceMru: retail,
+          semiWholesalePriceMru: semi,
+          wholesalePriceMru: whole,
+          currentStockBaseUnit: stock,
+          minStockAlert: minSt,
+          maxStockTarget: maxSt,
+          aisleLocation: cell(row, cAisle),
         );
+        batchToUpsert.add(createdArt);
+        articleBySku[createdArt.sku.toLowerCase()] = createdArt;
+        if (createdArt.primaryBarcode.trim().isNotEmpty) {
+          articleByEan[createdArt.primaryBarcode.trim()] = createdArt;
+        }
         created++;
       }
     }
 
-    if (created > 0 || updated > 0) {
-      mkt.flushImmediateCloudSync();
+    if (batchToUpsert.isNotEmpty) {
+      mkt.bulkUpsertArticles(batchToUpsert);
     }
     return (
       created: created,
