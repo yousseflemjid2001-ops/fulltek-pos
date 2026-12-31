@@ -1411,6 +1411,8 @@ class MarketStore extends ChangeNotifier {
             (r) => refundedSet.contains(r.ticketNumber.trim().toUpperCase()));
       }
 
+      dirtyCloudArticleIds.clear();
+      ensurePermanentWeighedPluCodes();
       if (articles.length <= 4500) {
         final snap = exportSnapshot();
         if (snapshot['updatedAtMs'] is num) {
@@ -1778,10 +1780,40 @@ class MarketStore extends ChangeNotifier {
     }
 
     deletedArticleIds.remove(article.id);
+    dirtyCloudArticleIds.add(article.id);
     _touchCatalog();
     _save(immediateCloud: true);
     notifyListeners();
     return article;
+  }
+
+  /// Ensemble des IDs d'articles créés/modifiés localement à pousser au Cloud en mode Delta.
+  final Set<String> dirtyCloudArticleIds = <String>{};
+
+  /// Assigne de façon permanente un code PLU fixe (00001, 00002...) à tout article pesé sans PLU
+  /// afin que Balance Dibal et Scanner Caisse pointent TOUJOURS sur le même article.
+  int ensurePermanentWeighedPluCodes() {
+    final usedPlus = <int>{};
+    for (final a in articles) {
+      final raw = a.pluCode.replaceAll(RegExp(r'\D'), '');
+      final n = int.tryParse(raw);
+      if (n != null && n > 0) usedPlus.add(n);
+    }
+    int nextPlu = 1;
+    int assigned = 0;
+    for (int i = 0; i < articles.length; i++) {
+      final a = articles[i];
+      if (!a.isWeighed || a.pluCode.trim().isNotEmpty) continue;
+      while (usedPlus.contains(nextPlu)) {
+        nextPlu++;
+      }
+      usedPlus.add(nextPlu);
+      final fixedPlu = nextPlu.toString().padLeft(5, '0');
+      articles[i] = a.copyWith(pluCode: fixedPlu);
+      dirtyCloudArticleIds.add(a.id);
+      assigned++;
+    }
+    return assigned;
   }
 
   /// Import / mise à jour en masse O(N) (3 500 à 20 000+ articles sans geler le navigateur).
@@ -1804,10 +1836,12 @@ class MarketStore extends ChangeNotifier {
         newItems.add(article);
       }
       deletedArticleIds.remove(article.id);
+      dirtyCloudArticleIds.add(article.id);
     }
     if (newItems.isNotEmpty) {
       articles.addAll(newItems);
     }
+    ensurePermanentWeighedPluCodes();
     _touchCatalog();
     _save(immediateCloud: true);
     notifyListeners();

@@ -1890,7 +1890,9 @@ function createApp(options = {}) {
         if (!fs.existsSync(psPath)) {
           return sendJson(res, 404, { error: 'Print Bridge agent Windows introuvable.' });
         }
-        const content = fs.readFileSync(psPath, 'utf8');
+        const rawContent = fs.readFileSync(psPath, 'utf8');
+        // Always include UTF-8 BOM (\uFEFF) so Windows PowerShell 5.1 (-File) never misreads UTF-8 as CP1252!
+        const content = rawContent.startsWith('\uFEFF') ? rawContent : '\uFEFF' + rawContent;
         res.writeHead(200, {
           'Content-Type': 'text/plain; charset=utf-8',
           'Content-Disposition': 'attachment; filename="fulltek-print-bridge.ps1"',
@@ -1998,6 +2000,14 @@ function createApp(options = {}) {
           "$runCmd = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + $startScript + '\"'",
           "try {",
           "  New-ItemProperty -Path $runKey -Name 'FullTekPrintBridge' -Value $runCmd -PropertyType String -Force | Out-Null",
+          "} catch {}",
+          "try {",
+          "  $startupFolder = [Environment]::GetFolderPath('Startup')",
+          "  if ($startupFolder -and (Test-Path $startupFolder)) {",
+          "    $startupCmdPath = Join-Path $startupFolder 'FullTekPrintBridge.cmd'",
+          "    $cmdLines = '@echo off' + \"`r`n\" + 'start \"\" /min powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + $startScript + '\"' + \"`r`n\"",
+          "    [System.IO.File]::WriteAllText($startupCmdPath, $cmdLines, [System.Text.Encoding]::ASCII)",
+          "  }",
           "} catch {}",
           "try {",
           "  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + $startScript + '\"')",
@@ -2513,17 +2523,71 @@ function createApp(options = {}) {
           });
         }
 
-        // 2a-chunk. Chunked bulk articles upload (500 articles ~250KB per request)
-        // Guarantees 15,000-150,000 articles pass through ANY Nginx/Cloudflare proxy without 413!
+        // 2a-chunk. Atomic Chunked & Delta bulk articles upload (500 articles ~250KB per request)
+        // Stages multi-chunk uploads in RAM and commits ONLY when ALL chunks arrive so C2/C3 can NEVER see a partial 2,000-article state!
         if (req.method === 'POST' && p === '/api/pos/market/articles/chunk') {
           ensureMarketMdmStateTable(database);
           const b = (await readJsonBody(req, 4 * 1024 * 1024)) || {};
           const chunkIndex = Math.max(0, Number(b.chunkIndex || 0));
           const totalChunks = Math.max(1, Number(b.totalChunks || 1));
+          const uploadId = String(b.uploadId || `legacy_${currentTenant.id}`).trim();
           const inArts = Array.isArray(b.articles) ? b.articles : [];
-          const replaceAll = b.replaceAll === true && chunkIndex === 0;
+          const replaceAll = b.replaceAll === true;
           const updatedBy = String(b.terminalName || b.deviceId || 'POS Market').trim().slice(0, 120);
           const nowIso = new Date().toISOString();
+
+          if (!global.__ftMarketChunkStaging) {
+            global.__ftMarketChunkStaging = new Map();
+          }
+          const stagingMap = global.__ftMarketChunkStaging;
+          // Purge expired incomplete uploads (> 10 min old)
+          const nowMs = Date.now();
+          for (const [k, v] of stagingMap.entries()) {
+            if (nowMs - (v.startedAtMs || 0) > 10 * 60 * 1000) stagingMap.delete(k);
+          }
+
+          let readyArticles = inArts;
+          let stagedMeta = b;
+          if (totalChunks > 1) {
+            const stageKey = `${currentTenant.id}:${uploadId}`;
+            let stage = stagingMap.get(stageKey);
+            if (!stage || chunkIndex === 0) {
+              stage = {
+                startedAtMs: nowMs,
+                totalChunks,
+                replaceAll,
+                catalogUpdatedAtMs: b.catalogUpdatedAtMs,
+                taxonomy: b.taxonomy,
+                brands: b.brands,
+                promotions: b.promotions,
+                deletedArticleIds: b.deletedArticleIds,
+                chunks: new Map(),
+              };
+              stagingMap.set(stageKey, stage);
+            }
+            stage.chunks.set(chunkIndex, inArts);
+            if (b.catalogUpdatedAtMs) stage.catalogUpdatedAtMs = b.catalogUpdatedAtMs;
+            if (Array.isArray(b.deletedArticleIds)) stage.deletedArticleIds = b.deletedArticleIds;
+
+            if (stage.chunks.size < totalChunks) {
+              // Do NOT touch SQLite yet — wait until all chunks have arrived!
+              return sendJson(res, 200, {
+                ok: true,
+                staged: true,
+                chunkIndex,
+                receivedChunks: stage.chunks.size,
+                totalChunks,
+              });
+            }
+            // All chunks received! Assemble in order and commit atomically once.
+            readyArticles = [];
+            for (let ci = 0; ci < totalChunks; ci++) {
+              const part = stage.chunks.get(ci);
+              if (Array.isArray(part)) readyArticles.push(...part);
+            }
+            stagedMeta = stage;
+            stagingMap.delete(stageKey);
+          }
 
           const existing = database
             .prepare('SELECT payload_json, rev FROM market_mdm_state WHERE tenant_id = ? LIMIT 1')
@@ -2536,13 +2600,30 @@ function createApp(options = {}) {
             } catch (_) {}
           }
 
-          if (chunkIndex === 0) {
-            if (Array.isArray(b.taxonomy) && b.taxonomy.length > 0) stateObj.taxonomy = b.taxonomy;
-            if (Array.isArray(b.brands) && b.brands.length > 0) stateObj.brands = b.brands;
-            if (Array.isArray(b.promotions)) stateObj.promotions = b.promotions;
+          if (Array.isArray(stagedMeta.taxonomy) && stagedMeta.taxonomy.length > 0) {
+            stateObj.taxonomy = stagedMeta.taxonomy;
           }
-          if (b.catalogUpdatedAtMs) {
-            stateObj.catalogUpdatedAtMs = Number(b.catalogUpdatedAtMs);
+          if (Array.isArray(stagedMeta.brands) && stagedMeta.brands.length > 0) {
+            stateObj.brands = stagedMeta.brands;
+          }
+          if (Array.isArray(stagedMeta.promotions)) {
+            stateObj.promotions = stagedMeta.promotions;
+          }
+          if (stagedMeta.catalogUpdatedAtMs) {
+            stateObj.catalogUpdatedAtMs = Math.max(
+              Number(stateObj.catalogUpdatedAtMs || 0),
+              Number(stagedMeta.catalogUpdatedAtMs || 0),
+            );
+          }
+
+          const delSet = new Set(
+            [
+              ...(Array.isArray(stateObj.deletedArticleIds) ? stateObj.deletedArticleIds : []),
+              ...(Array.isArray(stagedMeta.deletedArticleIds) ? stagedMeta.deletedArticleIds : []),
+            ].map((x) => String(x || '').trim()).filter(Boolean),
+          );
+          if (delSet.size > 0) {
+            stateObj.deletedArticleIds = Array.from(delSet);
           }
 
           const baseArts = replaceAll
@@ -2550,18 +2631,17 @@ function createApp(options = {}) {
             : (Array.isArray(stateObj.articles) ? stateObj.articles : []);
           const byId = new Map();
           for (const a of baseArts) {
-            if (a && a.id) byId.set(String(a.id), a);
+            if (a && a.id && !delSet.has(String(a.id))) byId.set(String(a.id), a);
           }
-          for (const a of inArts) {
-            if (a && a.id) byId.set(String(a.id), a);
+          for (const a of readyArticles) {
+            if (a && a.id && !delSet.has(String(a.id))) byId.set(String(a.id), a);
           }
           stateObj.articles = Array.from(byId.values());
           stateObj.serverUpdatedAtMs = Date.now();
 
           const serialized = JSON.stringify(stateObj);
-          const isLast = chunkIndex >= totalChunks - 1;
           const curRev = existing ? Number(existing.rev || 1) : 1;
-          const nextRev = isLast ? curRev + 1 : curRev;
+          const nextRev = curRev + 1;
 
           if (existing) {
             database
@@ -2574,6 +2654,7 @@ function createApp(options = {}) {
           }
           return sendJson(res, 200, {
             ok: true,
+            committed: true,
             chunkIndex,
             totalChunks,
             rev: nextRev,

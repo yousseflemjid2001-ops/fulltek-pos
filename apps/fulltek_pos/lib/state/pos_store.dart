@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v238';
+const String kFullTekWebVersion = 'v239';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -560,64 +560,82 @@ class PosStore extends ChangeNotifier {
 
       final isLargeCatalog = market.articles.length > 800;
       if (isLargeCatalog &&
-          market.catalogUpdatedAtMs != _lastCloudChunkedCatalogTs) {
-        // Upload par lots de 500 articles (~250 Ko) pour traverser n'importe quel proxy Nginx/Cloudflare sans 413
-        const chunkSize = 500;
-        final totalArts = market.articles.length;
-        final totalChunks = (totalArts / chunkSize).ceil();
-        bool allChunksOk = true;
-        for (int ci = 0; ci < totalChunks; ci++) {
-          final start = ci * chunkSize;
-          final end = (start + chunkSize).clamp(0, totalArts);
-          final chunkArts = market.articles
-              .sublist(start, end)
-              .map((e) => e.toJson())
-              .toList();
-          final chunkBody = jsonEncode({
-            'deviceId': sessionDeviceId,
-            'terminalName': posTerminalName,
-            'chunkIndex': ci,
-            'totalChunks': totalChunks,
-            'replaceAll': ci == 0,
-            'catalogUpdatedAtMs': market.catalogUpdatedAtMs,
-            if (ci == 0)
-              'taxonomy': market.taxonomy.map((e) => e.toJson()).toList(),
-            if (ci == 0)
-              'brands': market.brands.map((e) => e.toJson()).toList(),
-            if (ci == 0)
-              'promotions': market.promotions.map((e) => e.toJson()).toList(),
-            'articles': chunkArts,
-          });
-          final cRes = await _httpRequest(
-            'POST',
-            '$apiBaseUrl/api/pos/market/articles/chunk',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $jwt',
-            },
-            body: chunkBody,
-          );
-          if (cRes.statusCode < 200 || cRes.statusCode >= 300) {
-            allChunksOk = false;
-            break;
+          (market.dirtyCloudArticleIds.isNotEmpty ||
+              market.catalogUpdatedAtMs != _lastCloudChunkedCatalogTs)) {
+        // Delta Upload intelligent + Staging Atomique :
+        // - Si 1 seul article modifié (ex. code-barres) -> envoie UNIQUEMENT cet article (~600 octets en 40ms) !
+        // - Si import massif 15 000 articles -> envoie par lots de 500 avec un uploadId atomique (jamais de remplacement partiel !).
+        final dirtySet = Set<String>.from(market.dirtyCloudArticleIds);
+        final artsToSend = dirtySet.isNotEmpty
+            ? market.articles.where((a) => dirtySet.contains(a.id)).toList()
+            : List<MarketArticle>.from(market.articles);
+        if (artsToSend.isNotEmpty) {
+          const chunkSize = 500;
+          final totalArts = artsToSend.length;
+          final totalChunks = (totalArts / chunkSize).ceil();
+          final uploadId =
+              'up_${sessionDeviceId}_${DateTime.now().millisecondsSinceEpoch}';
+          bool allChunksOk = true;
+          for (int ci = 0; ci < totalChunks; ci++) {
+            final start = ci * chunkSize;
+            final end = (start + chunkSize).clamp(0, totalArts);
+            final chunkArts = artsToSend
+                .sublist(start, end)
+                .map((e) => e.toJson())
+                .toList();
+            final chunkBody = jsonEncode({
+              'uploadId': uploadId,
+              'deviceId': sessionDeviceId,
+              'terminalName': posTerminalName,
+              'chunkIndex': ci,
+              'totalChunks': totalChunks,
+              'replaceAll': false,
+              'catalogUpdatedAtMs': market.catalogUpdatedAtMs,
+              'deletedArticleIds': market.deletedArticleIds.toList(),
+              if (ci == 0)
+                'taxonomy': market.taxonomy.map((e) => e.toJson()).toList(),
+              if (ci == 0)
+                'brands': market.brands.map((e) => e.toJson()).toList(),
+              if (ci == 0)
+                'promotions': market.promotions.map((e) => e.toJson()).toList(),
+              'articles': chunkArts,
+            });
+            final cRes = await _httpRequest(
+              'POST',
+              '$apiBaseUrl/api/pos/market/articles/chunk',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $jwt',
+              },
+              body: chunkBody,
+            );
+            if (cRes.statusCode < 200 || cRes.statusCode >= 300) {
+              allChunksOk = false;
+              break;
+            }
+            if (ci == totalChunks - 1) {
+              try {
+                final cd = jsonDecode(cRes.body);
+                if (cd is Map && cd['rev'] is num) {
+                  final r = (cd['rev'] as num).toInt();
+                  if (r > 0) _lastSeenMarketRev = r;
+                }
+              } catch (_) {}
+            }
+            if (totalChunks > 1) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
           }
-          if (ci == totalChunks - 1) {
-            try {
-              final cd = jsonDecode(cRes.body);
-              if (cd is Map && cd['rev'] is num) {
-                final r = (cd['rev'] as num).toInt();
-                if (r > 0) _lastSeenMarketRev = r;
-              }
-            } catch (_) {}
+          if (allChunksOk) {
+            market.dirtyCloudArticleIds.removeAll(dirtySet);
+            _lastCloudChunkedCatalogTs = market.catalogUpdatedAtMs;
+          } else {
+            _marketCloudDirty = true;
+            _marketCloudFailures = (_marketCloudFailures + 1).clamp(0, 6);
+            return false;
           }
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-        if (allChunksOk) {
-          _lastCloudChunkedCatalogTs = market.catalogUpdatedAtMs;
         } else {
-          _marketCloudDirty = true;
-          _marketCloudFailures = (_marketCloudFailures + 1).clamp(0, 6);
-          return false;
+          _lastCloudChunkedCatalogTs = market.catalogUpdatedAtMs;
         }
       }
 

@@ -4749,7 +4749,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                 FilledButton.icon(
                   icon: const Icon(Icons.save_rounded, size: 17),
                   label: const Text('Enregistrer Fiche Pro'),
-                  onPressed: () {
+                  onPressed: () async {
                     if (nameFrCtrl.text.trim().isEmpty) {
                       setD(() => err = 'La désignation FR est requise.');
                       return;
@@ -4765,6 +4765,150 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                         .map((e) => e.trim())
                         .where((e) => e.isNotEmpty)
                         .toList();
+
+                    // Contrôle strict d'unicité Code-Barres (EAN-13 / Alias / Packs)
+                    final candidateEan = eanCtrl.text.trim();
+                    final allCandidateCodes = <String>{
+                      if (candidateEan.isNotEmpty) candidateEan,
+                      ...aliases,
+                      for (final pk in packagings)
+                        if (pk.barcode.trim().isNotEmpty) pk.barcode.trim(),
+                    };
+                    if (allCandidateCodes.isNotEmpty) {
+                      MarketArticle? conflictArt;
+                      String conflictCode = '';
+                      for (final other in _mkt.articles) {
+                        if (other.id == existing?.id) continue;
+                        final otherCodes = <String>{
+                          if (other.primaryBarcode.trim().isNotEmpty)
+                            other.primaryBarcode.trim(),
+                          ...other.aliasBarcodes
+                              .map((s) => s.trim())
+                              .where((s) => s.isNotEmpty),
+                          for (final pk in other.packagings)
+                            if (pk.barcode.trim().isNotEmpty) pk.barcode.trim(),
+                        };
+                        final hit = allCandidateCodes
+                            .where(otherCodes.contains)
+                            .firstOrNull;
+                        if (hit != null) {
+                          conflictArt = other;
+                          conflictCode = hit;
+                          break;
+                        }
+                      }
+                      if (conflictArt != null) {
+                        final targetOther = conflictArt;
+                        final transfer = await showDialog<bool>(
+                          context: ctx,
+                          builder: (dCtx) => AlertDialog(
+                            backgroundColor: p.surface,
+                            title: Row(
+                              children: [
+                                Icon(Icons.warning_amber_rounded,
+                                    color: p.danger),
+                                const SizedBox(width: 8),
+                                const Expanded(
+                                  child: Text(
+                                    'Code-barres déjà attribué !',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w900),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            content: Text(
+                              'Le code-barres « $conflictCode » existe déjà pour l\'article :\n\n'
+                              '• ${targetOther.nameFr}\n'
+                              '• Réf : ${targetOther.sku} · Prix : ${targetOther.retailPriceMru.toStringAsFixed(0)} MRU\n\n'
+                              'Un code-barres ne peut pas être en doublon.\n'
+                              'Voulez-vous annuler ou retirer ce code-barres de « ${targetOther.nameFr} » pour l\'affecter à cet article ?',
+                              style: const TextStyle(fontSize: 13, height: 1.4),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () =>
+                                    Navigator.of(dCtx).pop(false),
+                                child: const Text('Annuler (Garder ancien)'),
+                              ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                    backgroundColor: p.danger),
+                                onPressed: () =>
+                                    Navigator.of(dCtx).pop(true),
+                                child: const Text(
+                                    'Transférer vers cet article'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (transfer != true) {
+                          setD(() => err =
+                              'Code-barres « $conflictCode » déjà utilisé par « ${targetOther.nameFr} » (${targetOther.sku}).');
+                          return;
+                        }
+                        // Transférer proprement en vidant le code-barres sur l'ancien article (zéro code auto généré)
+                        _mkt.upsertArticle(
+                          targetOther.copyWith(
+                            primaryBarcode:
+                                targetOther.primaryBarcode.trim() == conflictCode
+                                    ? ''
+                                    : targetOther.primaryBarcode,
+                            aliasBarcodes: targetOther.aliasBarcodes
+                                .where((s) => s.trim() != conflictCode)
+                                .toList(),
+                            packagings: targetOther.packagings
+                                .map((pk) => pk.barcode.trim() == conflictCode
+                                    ? MarketPackagingUnit(
+                                        id: pk.id,
+                                        label: pk.label,
+                                        labelAr: pk.labelAr,
+                                        barcode: '',
+                                        conversionFactor: pk.conversionFactor,
+                                        sellingPriceMru: pk.sellingPriceMru,
+                                      )
+                                    : pk)
+                                .toList(),
+                          ),
+                        );
+                      }
+                    }
+
+                    // Contrôle strict d'unicité Code PLU Balance
+                    var cleanPluInput = pluCtrl.text.trim();
+                    if (cleanPluInput.isNotEmpty) {
+                      final normPlu =
+                          cleanPluInput.replaceFirst(RegExp(r'^0+'), '');
+                      if (normPlu.isNotEmpty) {
+                        final conflictPluArt = _mkt.articles.where((other) {
+                          if (other.id == existing?.id) return false;
+                          final op = other.pluCode
+                              .trim()
+                              .replaceFirst(RegExp(r'^0+'), '');
+                          return op.isNotEmpty && op == normPlu;
+                        }).firstOrNull;
+                        if (conflictPluArt != null) {
+                          setD(() => err =
+                              'Le code PLU Balance « $cleanPluInput » existe déjà pour « ${conflictPluArt.nameFr} » (${conflictPluArt.sku}).');
+                          return;
+                        }
+                      }
+                    } else if (articleType == 'WEIGHED') {
+                      // Auto-assigner un PLU fixe permanent si l'article est pesé et sans PLU
+                      final usedPlus = <int>{
+                        for (final other in _mkt.articles)
+                          if (other.id != existing?.id)
+                            int.tryParse(other.pluCode
+                                    .replaceAll(RegExp(r'\D'), '')) ??
+                                0,
+                      };
+                      int nextP = 1;
+                      while (usedPlus.contains(nextP)) {
+                        nextP++;
+                      }
+                      cleanPluInput = nextP.toString().padLeft(5, '0');
+                    }
                     final art = MarketArticle(
                       id: existing?.id ??
                           'mkt-${DateTime.now().millisecondsSinceEpoch}',
@@ -4792,7 +4936,7 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                       status: status,
                       primaryBarcode: eanCtrl.text.trim(),
                       aliasBarcodes: aliases,
-                      pluCode: pluCtrl.text.trim(),
+                      pluCode: cleanPluInput,
                       baseUnit: baseUnit,
                       packagings: packagings,
                       purchasePriceHtMru:
