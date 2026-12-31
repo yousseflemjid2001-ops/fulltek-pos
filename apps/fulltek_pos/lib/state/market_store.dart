@@ -346,7 +346,11 @@ class MarketStore extends ChangeNotifier {
   }
 
   String get _storageKey => 'fulltek_market_mdm_v1_$_tenantKey';
+  String get _articlesIdbKey => 'fulltek_market_articles_idb_v1_$_tenantKey';
   String get _kioskStorageKey => 'fulltek_market_kiosk_v1_$_tenantKey';
+  Timer? _idbSaveTimer;
+  bool _idbHydrationInFlight = false;
+  bool _idbHydratedOnce = false;
   String _lastKioskRaw = '';
   VoidCallback? onLocalChange;
   VoidCallback? onImmediateCloudChange;
@@ -752,7 +756,77 @@ class MarketStore extends ChangeNotifier {
       // keep defaults if localStorage unavailable or corrupted
     }
     syncKioskTicketsFromStorage(notify: false);
+    if (articles.isEmpty) {
+      _idbHydratedOnce = false;
+      unawaited(_restoreArticlesFromIdbAsync());
+    }
     notifyListeners();
+  }
+
+  Future<void> _restoreArticlesFromIdbAsync() async {
+    if (_idbHydrationInFlight || _idbHydratedOnce) return;
+    _idbHydrationInFlight = true;
+    final expectedTenant = _tenantKey;
+    try {
+      final raw = await localLargeReadAsync(_articlesIdbKey);
+      if (raw == null || raw.trim().isEmpty) return;
+      if (_tenantKey != expectedTenant) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final savedTenant = '${decoded['tenant'] ?? ''}';
+      if (savedTenant.isNotEmpty && savedTenant != expectedTenant) return;
+      final idbArts = decoded['articles'];
+      if (idbArts is! List || idbArts.isEmpty) return;
+      final idbCatTs = (decoded['catalogUpdatedAtMs'] as num?)?.toInt() ?? 0;
+      // Ne jamais écraser un catalogue plus récent déjà chargé depuis le Cloud
+      if (articles.isNotEmpty && idbCatTs < catalogUpdatedAtMs) return;
+      if (articles.length >= idbArts.length && idbCatTs <= catalogUpdatedAtMs) {
+        return;
+      }
+      final parsed = idbArts
+          .whereType<Map>()
+          .map((e) => MarketArticle.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      if (parsed.isEmpty || _tenantKey != expectedTenant) return;
+      if (articles.isNotEmpty && idbCatTs < catalogUpdatedAtMs) return;
+      articles
+        ..clear()
+        ..addAll(parsed);
+      if (idbCatTs > catalogUpdatedAtMs) {
+        catalogUpdatedAtMs = idbCatTs;
+      }
+      _idbHydratedOnce = true;
+      notifyListeners();
+    } catch (_) {
+    } finally {
+      _idbHydrationInFlight = false;
+    }
+  }
+
+  void _scheduleArticlesIdbSave({bool immediate = false}) {
+    _idbSaveTimer?.cancel();
+    final key = _articlesIdbKey;
+    final tenant = _tenantKey;
+    _idbSaveTimer = Timer(
+      Duration(milliseconds: immediate ? 250 : 900),
+      () {
+        _idbSaveTimer = null;
+        if (_tenantKey != tenant) return;
+        if (articles.isEmpty) {
+          unawaited(localLargeRemoveAsync(key));
+          return;
+        }
+        try {
+          final encoded = jsonEncode({
+            'tenant': tenant,
+            'catalogUpdatedAtMs': catalogUpdatedAtMs,
+            'savedAtMs': DateTime.now().millisecondsSinceEpoch,
+            'articles': articles.map((a) => a.toJson()).toList(),
+          });
+          unawaited(localLargeWriteAsync(key, encoded));
+        } catch (_) {}
+      },
+    );
   }
 
   Map<String, dynamic> exportSnapshot() => {
@@ -1522,13 +1596,15 @@ class MarketStore extends ChangeNotifier {
 
       dirtyCloudArticleIds.clear();
       ensurePermanentWeighedPluCodes();
-      if (articles.length <= 4500) {
-        final snap = exportSnapshot();
-        if (snapshot['updatedAtMs'] is num) {
-          snap['updatedAtMs'] = snapshot['updatedAtMs'];
-        }
-        localStorageWrite(_storageKey, jsonEncode(snap));
+      final snap = exportSnapshot();
+      if (snapshot['updatedAtMs'] is num) {
+        snap['updatedAtMs'] = snapshot['updatedAtMs'];
       }
+      if (articles.length > 4500) {
+        snap.remove('articles');
+      }
+      localStorageWrite(_storageKey, jsonEncode(snap));
+      _scheduleArticlesIdbSave(immediate: true);
       _saveKioskTickets();
     } catch (_) {
     } finally {
@@ -1543,11 +1619,14 @@ class MarketStore extends ChangeNotifier {
     _localSaveTimer?.cancel();
     _localSaveTimer = null;
     try {
-      // Au-delà de 4 500 articles (>5 Mo JSON), localStorage dépasse le quota navigateur :
-      // on évite le gel synchrone jsonEncode() et on s'appuie sur la synchro Cloud autoritaire.
-      if (articles.length <= 4500) {
-        localStorageWrite(_storageKey, jsonEncode(exportSnapshot()));
+      final snap = exportSnapshot();
+      if (articles.length > 4500) {
+        // Métadonnées rapides (<100 Ko : familles, marques, factures, mouvements, paramètres) dans localStorage
+        snap.remove('articles');
       }
+      localStorageWrite(_storageKey, jsonEncode(snap));
+      // Catalogue complet (15 000 à 150 000+ articles) persisté en asynchrone dans IndexedDB (500 Mo+)
+      _scheduleArticlesIdbSave();
       _saveKioskTickets();
     } catch (_) {}
   }

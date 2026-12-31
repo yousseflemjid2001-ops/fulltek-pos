@@ -73,3 +73,10 @@ String? readSessionValue(String key) => _sessionCache[key];
 void writeSessionValue(String key, String value) {
   _sessionCache[key] = value;
 }
+
+Future<String?> readLargeValueAsync(String key) async => readLocalValue(key);
+
+Future<void> writeLargeValueAsync(String key, String value) async =>
+    writeLocalValue(key, value);
+
+Future<void> removeLargeValueAsync(String key) async => removeLocalValue(key);
