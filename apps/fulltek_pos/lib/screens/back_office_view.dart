@@ -11342,6 +11342,410 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
     addrCtrl.dispose();
   }
 
+  Future<KarniCustomer?> _openQuickNewClient411Dialog(
+    BuildContext parentCtx,
+    PosStore store,
+  ) async {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final limitCtrl = TextEditingController(text: '50000');
+    String? err;
+    final created = await showDialog<KarniCustomer>(
+      context: parentCtx,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setM) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.person_add_alt_1_rounded, color: Color(0xFF0EA5E9)),
+              SizedBox(width: 8),
+              Text('Nouveau Client (411) rapide',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom / Entreprise / Institution *',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Téléphone',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: limitCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Plafond Crédit (MRU)',
+                    isDense: true,
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(err!,
+                      style: const TextStyle(color: Colors.red, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: const Text('Créer & Sélectionner'),
+              onPressed: () {
+                final nm = nameCtrl.text.trim();
+                if (nm.isEmpty) {
+                  setM(() => err = 'Le nom du client est obligatoire.');
+                  return;
+                }
+                final lim =
+                    double.tryParse(limitCtrl.text.trim()) ?? 50000.0;
+                final cust = store.addQuickKarniCustomer(
+                  name: nm,
+                  phone: phoneCtrl.text.trim(),
+                  creditLimitMru: lim,
+                );
+                Navigator.of(dCtx).pop(cust);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    limitCtrl.dispose();
+    return created;
+  }
+
+  Future<RestoSupplier?> _openQuickNewSupplier401Dialog(
+    BuildContext parentCtx,
+    PosStore store,
+  ) async {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final catCtrl = TextEditingController(text: 'Alimentaire / Divers');
+    String? err;
+    bool saving = false;
+    final created = await showDialog<RestoSupplier>(
+      context: parentCtx,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setM) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.local_shipping_rounded, color: Color(0xFFF59E0B)),
+              SizedBox(width: 8),
+              Text('Nouveau Fournisseur (401) rapide',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nom du Fournisseur / Société *',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Téléphone',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: catCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Catégorie',
+                    isDense: true,
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(err!,
+                      style: const TextStyle(color: Colors.red, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(dCtx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: Text(saving ? 'Création...' : 'Créer & Sélectionner'),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final nm = nameCtrl.text.trim();
+                      if (nm.isEmpty) {
+                        setM(() => err = 'Le nom du fournisseur est requis.');
+                        return;
+                      }
+                      setM(() {
+                        saving = true;
+                        err = null;
+                      });
+                      final e = await store.saveRestoSupplier(
+                        name: nm,
+                        phone: phoneCtrl.text.trim(),
+                        category: catCtrl.text.trim().isNotEmpty
+                            ? catCtrl.text.trim()
+                            : 'Alimentaire',
+                      );
+                      if (!dCtx.mounted) return;
+                      if (e != null) {
+                        setM(() {
+                          saving = false;
+                          err = e;
+                        });
+                        return;
+                      }
+                      final found = store.restoSuppliers
+                          .where((s) =>
+                              s.name.trim().toLowerCase() == nm.toLowerCase())
+                          .firstOrNull;
+                      Navigator.of(dCtx).pop(found);
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    catCtrl.dispose();
+    return created;
+  }
+
+  Future<MarketArticle?> _openQuickNewMarketArticleDialog(
+    BuildContext parentCtx,
+    PosStore store,
+  ) async {
+    final mkt = store.market;
+    final nameCtrl = TextEditingController();
+    final eanCtrl = TextEditingController();
+    final buyCtrl = TextEditingController(text: '0');
+    final sellCtrl = TextEditingController();
+    String unit = 'pcs';
+    String? famId =
+        mkt.famillesOf(null).isNotEmpty ? mkt.famillesOf(null).first.id : null;
+    String? err;
+
+    final created = await showDialog<MarketArticle>(
+      context: parentCtx,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setM) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.add_box_rounded, color: Color(0xFF10B981)),
+              SizedBox(width: 8),
+              Text('Nouvel Article Market rapide',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+            ],
+          ),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Désignation Article *',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: eanCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Code-barres EAN-13 (scan)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: unit,
+                          isDense: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Unité',
+                            isDense: true,
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'pcs', child: Text('pcs')),
+                            DropdownMenuItem(value: 'kg', child: Text('kg')),
+                            DropdownMenuItem(value: 'L', child: Text('L')),
+                            DropdownMenuItem(
+                                value: 'Pack', child: Text('Pack')),
+                            DropdownMenuItem(
+                                value: 'Carton', child: Text('Carton')),
+                          ],
+                          onChanged: (v) => setM(() => unit = v ?? 'pcs'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: buyCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Prix Achat HT (MRU)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: sellCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Prix Vente TTC (MRU) *',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (mkt.famillesOf(null).isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: famId,
+                      isExpanded: true,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Famille',
+                        isDense: true,
+                      ),
+                      items: mkt
+                          .famillesOf(null)
+                          .map((f) => DropdownMenuItem(
+                                value: f.id,
+                                child: Text(f.nameFr,
+                                    overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setM(() => famId = v),
+                    ),
+                  ],
+                  if (err != null) ...[
+                    const SizedBox(height: 8),
+                    Text(err!,
+                        style:
+                            const TextStyle(color: Colors.red, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(),
+              child: const Text('Annuler'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.check_rounded, size: 17),
+              label: const Text('Créer & Retourner'),
+              onPressed: () {
+                final nm = nameCtrl.text.trim();
+                if (nm.isEmpty) {
+                  setM(() => err = 'La désignation est obligatoire.');
+                  return;
+                }
+                final ean = eanCtrl.text.trim();
+                if (ean.isNotEmpty) {
+                  final dup = mkt.articles
+                      .where((a) => a.primaryBarcode.trim() == ean)
+                      .firstOrNull;
+                  if (dup != null) {
+                    setM(() => err =
+                        'Code-barres « $ean » déjà utilisé par « ${dup.nameFr} » (${dup.sku}).');
+                    return;
+                  }
+                }
+                final sell = double.tryParse(
+                        sellCtrl.text.trim().replaceAll(',', '.')) ??
+                    0;
+                final buy = double.tryParse(
+                        buyCtrl.text.trim().replaceAll(',', '.')) ??
+                    0;
+                if (sell <= 0) {
+                  setM(() => err = 'Prix de vente TTC > 0 requis.');
+                  return;
+                }
+                final isWeighed = unit == 'kg';
+                final art = MarketArticle(
+                  id: 'mkt-q-${DateTime.now().microsecondsSinceEpoch}',
+                  sku: mkt.nextSku,
+                  nameFr: nm,
+                  shortTicketLabel: nm.length > 22 ? nm.substring(0, 22) : nm,
+                  familleId: famId,
+                  articleType: isWeighed ? 'WEIGHED' : 'STANDARD',
+                  primaryBarcode: ean,
+                  baseUnit: unit,
+                  purchasePriceHtMru: buy,
+                  pmpCostMru: buy,
+                  retailPriceMru: sell,
+                  currentStockBaseUnit: 0,
+                );
+                mkt.upsertArticle(art);
+                Navigator.of(dCtx).pop(art);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    eanCtrl.dispose();
+    buyCtrl.dispose();
+    sellCtrl.dispose();
+    return created;
+  }
+
   Future<void> _openQuickMerchandiseDialog(
     BuildContext parentCtx,
     PosStore store,
@@ -12001,12 +12405,18 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                  label: const Text('Fiche Marchandise',
-                      style: TextStyle(
+                  label: Text(isMarketMode ? '+ Article' : 'Fiche Marchandise',
+                      style: const TextStyle(
                           fontSize: 11.5, fontWeight: FontWeight.w800)),
                   onPressed: () async {
-                    await _openQuickMerchandiseDialog(ctx, store);
-                    setD(() {});
+                    if (isMarketMode) {
+                      final art =
+                          await _openQuickNewMarketArticleDialog(ctx, store);
+                      if (art != null) setD(() {});
+                    } else {
+                      await _openQuickMerchandiseDialog(ctx, store);
+                      setD(() {});
+                    }
                   },
                 ),
               ],
@@ -12018,31 +12428,65 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (store.restoSuppliers.isNotEmpty)
-                      DropdownButtonFormField<int>(
-                        initialValue: supId,
-                        decoration:
-                            const InputDecoration(labelText: 'Fournisseur'),
-                        items: store.restoSuppliers
-                            .map((s) => DropdownMenuItem(
-                                value: s.id, child: Text(s.name)))
-                            .toList(),
-                        onChanged: (v) {
-                          setD(() {
-                            supId = v;
-                            final found = store.restoSuppliers
-                                .where((s) => s.id == v)
-                                .firstOrNull;
-                            if (found != null) supNameCtrl.text = found.name;
-                          });
-                        },
-                      )
-                    else
-                      TextField(
-                        controller: supNameCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'Nom du fournisseur *'),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: store.restoSuppliers.isNotEmpty
+                              ? DropdownButtonFormField<int>(
+                                  initialValue: supId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Fournisseur'),
+                                  items: store.restoSuppliers
+                                      .map((s) => DropdownMenuItem(
+                                          value: s.id,
+                                          child: Text(s.name,
+                                              overflow: TextOverflow.ellipsis)))
+                                      .toList(),
+                                  onChanged: (v) {
+                                    setD(() {
+                                      supId = v;
+                                      final found = store.restoSuppliers
+                                          .where((s) => s.id == v)
+                                          .firstOrNull;
+                                      if (found != null) {
+                                        supNameCtrl.text = found.name;
+                                      }
+                                    });
+                                  },
+                                )
+                              : TextField(
+                                  controller: supNameCtrl,
+                                  decoration: const InputDecoration(
+                                      labelText: 'Nom du fournisseur *'),
+                                ),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 10),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(Icons.add_business_rounded,
+                              size: 16),
+                          label: const Text('+ Fourn.',
+                              style: TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w800)),
+                          onPressed: () async {
+                            final s = await _openQuickNewSupplier401Dialog(
+                                ctx, store);
+                            if (s != null) {
+                              setD(() {
+                                supId = s.id;
+                                supNameCtrl.text = s.name;
+                              });
+                            }
+                          },
+                        ),
+                      ],
+                    ),
                     if (catalogPool.isNotEmpty) ...[
                       const Divider(height: 20),
                       Row(
@@ -13679,35 +14123,67 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         ),
                       ),
                     ],
-                    if (savedClients.isNotEmpty) ...[
-                      DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: '👤 Choisir un client déjà enregistré (optionnel)',
-                          isDense: true,
-                        ),
-                        items: savedClients
-                            .map((c) => DropdownMenuItem(
-                                  value: c.key,
-                                  child: Text(
-                                    '${c.name}${c.phone.isNotEmpty ? ' · ${c.phone}' : ''}',
-                                    overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: savedClients.isNotEmpty
+                              ? DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText:
+                                        '👤 Choisir un client déjà enregistré (optionnel)',
+                                    isDense: true,
                                   ),
-                                ))
-                            .toList(),
-                        onChanged: (k) {
-                          final found =
-                              savedClients.where((c) => c.key == k).firstOrNull;
-                          if (found != null) {
-                            setD(() {
-                              clientCtrl.text = found.name;
-                              phoneCtrl.text = found.phone;
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                    ],
+                                  items: savedClients
+                                      .map((c) => DropdownMenuItem(
+                                            value: c.key,
+                                            child: Text(
+                                              '${c.name}${c.phone.isNotEmpty ? ' · ${c.phone}' : ''}',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ))
+                                      .toList(),
+                                  onChanged: (k) {
+                                    final found = savedClients
+                                        .where((c) => c.key == k)
+                                        .firstOrNull;
+                                    if (found != null) {
+                                      setD(() {
+                                        clientCtrl.text = found.name;
+                                        phoneCtrl.text = found.phone;
+                                      });
+                                    }
+                                  },
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 10),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: const Icon(Icons.person_add_alt_1_rounded,
+                              size: 16),
+                          label: const Text('+ Client',
+                              style: TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w800)),
+                          onPressed: () async {
+                            final cust =
+                                await _openQuickNewClient411Dialog(ctx, store);
+                            if (cust != null) {
+                              setD(() {
+                                clientCtrl.text = cust.name;
+                                phoneCtrl.text = cust.phone;
+                              });
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: clientCtrl,
                       decoration: const InputDecoration(
@@ -13958,44 +14434,80 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     if ((store.tenantModule == 'market' ||
                             Uri.base.host.toLowerCase().contains('market.')) &&
                         store.market.articles.isNotEmpty) ...[
-                      DropdownButtonFormField<String>(
-                        initialValue: '',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          prefixIcon: Icon(Icons.inventory_2_rounded, size: 18),
-                          labelText:
-                              'Choisir un article Market (remplissage auto)',
-                        ),
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: '',
-                            child: Text('— Sélectionner un article Market —'),
-                          ),
-                          ...store.market.articles.take(200).map((a) =>
-                              DropdownMenuItem<String>(
-                                value: a.id,
-                                child: Text(
-                                  '${a.nameFr} (${a.sku}) — ${a.retailPriceMru.toStringAsFixed(0)} MRU',
-                                  overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: '',
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                prefixIcon:
+                                    Icon(Icons.inventory_2_rounded, size: 18),
+                                labelText:
+                                    'Choisir un article Market (remplissage auto)',
+                              ),
+                              items: [
+                                const DropdownMenuItem<String>(
+                                  value: '',
+                                  child: Text(
+                                      '— Sélectionner un article Market —'),
                                 ),
-                              )),
+                                ...store.market.articles.take(200).map((a) =>
+                                    DropdownMenuItem<String>(
+                                      value: a.id,
+                                      child: Text(
+                                        '${a.nameFr} (${a.sku}) — ${a.retailPriceMru.toStringAsFixed(0)} MRU',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    )),
+                              ],
+                              onChanged: (id) {
+                                if (id == null || id.isEmpty) return;
+                                final a = store.market.articles
+                                    .firstWhere((x) => x.id == id);
+                                setD(() {
+                                  selectedMarketArt = a;
+                                  selectedConversionFactor = 1.0;
+                                  lineLabelCtrl.text = a.nameFr;
+                                  final curQ = double.tryParse(lineQtyCtrl.text
+                                          .trim()
+                                          .replaceAll(',', '.')) ??
+                                      1.0;
+                                  applyTierPricingForQty(curQ > 0 ? curQ : 1.0);
+                                });
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 10),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.add_box_rounded, size: 16),
+                            label: const Text('+ Article',
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800)),
+                            onPressed: () async {
+                              final art = await _openQuickNewMarketArticleDialog(
+                                  ctx, store);
+                              if (art != null) {
+                                setD(() {
+                                  selectedMarketArt = art;
+                                  selectedConversionFactor = 1.0;
+                                  lineLabelCtrl.text = art.nameFr;
+                                  linePriceCtrl.text =
+                                      art.retailPriceMru.toStringAsFixed(0);
+                                  lineQtyCtrl.text = '1';
+                                });
+                              }
+                            },
+                          ),
                         ],
-                        onChanged: (id) {
-                          if (id == null || id.isEmpty) return;
-                          final a = store.market.articles
-                              .firstWhere((x) => x.id == id);
-                          setD(() {
-                            selectedMarketArt = a;
-                            selectedConversionFactor = 1.0;
-                            lineLabelCtrl.text = a.nameFr;
-                            final curQ = double.tryParse(lineQtyCtrl.text
-                                    .trim()
-                                    .replaceAll(',', '.')) ??
-                                1.0;
-                            applyTierPricingForQty(curQ > 0 ? curQ : 1.0);
-                          });
-                        },
                       ),
                       if (selectedMarketArt != null &&
                           (selectedMarketArt!.semiWholesalePriceMru > 0 ||
