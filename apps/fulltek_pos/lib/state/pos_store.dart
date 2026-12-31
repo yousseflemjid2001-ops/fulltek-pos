@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v246';
+const String kFullTekWebVersion = 'v247';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -576,6 +576,7 @@ class PosStore extends ChangeNotifier {
       await Future<void>.delayed(Duration.zero);
 
       final isLargeCatalog = market.articles.length > 800;
+      final chunkSyncedArticleIds = <String>[];
       if (isLargeCatalog &&
           (market.dirtyCloudArticleIds.isNotEmpty ||
               market.catalogUpdatedAtMs != _lastCloudChunkedCatalogTs)) {
@@ -654,6 +655,9 @@ class PosStore extends ChangeNotifier {
             }
           }
           if (allChunksOk) {
+            if (dirtySet.isNotEmpty && dirtySet.length <= 2000) {
+              chunkSyncedArticleIds.addAll(dirtySet);
+            }
             market.dirtyCloudArticleIds.removeAll(dirtySet);
             _lastCloudChunkedCatalogTs = market.catalogUpdatedAtMs;
           } else {
@@ -676,6 +680,8 @@ class PosStore extends ChangeNotifier {
         'appliedPurgeIds': _appliedPurgeIds.toList(),
         'compactResponse': isLargeCatalog,
         'omitArticles': isLargeCatalog,
+        if (chunkSyncedArticleIds.isNotEmpty)
+          'chunkSyncedArticleIds': chunkSyncedArticleIds,
         'payload': snap,
       });
       await Future<void>.delayed(Duration.zero);
@@ -742,6 +748,53 @@ class PosStore extends ChangeNotifier {
         _marketCloudSyncPending = false;
         _scheduleMarketCloudPush(immediate: false);
       }
+    }
+  }
+
+  /// Sauvegarde sur le Cloud SQLite (table `tenant_repair_audits` + `audit_logs`)
+  /// l'empreinte Avant / Après d'une réparation contrôlée de stock (idempotente par `repairUid`).
+  Future<bool> pushCloudStockRepairAudit(MarketStockRepairAudit audit) async {
+    final jwt = cloudJwtToken;
+    if (jwt == null || jwt.isEmpty) return false;
+    try {
+      final res = await _httpRequest(
+        'POST',
+        '$apiBaseUrl/api/pos/market/repair-audits',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({
+          'repairUid': audit.repairUid,
+          'actor': audit.actor,
+          'reason': audit.reason,
+          'affectedCount': audit.items.length,
+          'before': audit.items
+              .map((e) => {
+                    'articleId': e.articleId,
+                    'sku': e.sku,
+                    'barcode': e.barcode,
+                    'articleName': e.articleName,
+                    'unit': e.unit,
+                    'stock': e.stockBefore,
+                  })
+              .toList(),
+          'after': audit.items
+              .map((e) => {
+                    'articleId': e.articleId,
+                    'sku': e.sku,
+                    'barcode': e.barcode,
+                    'articleName': e.articleName,
+                    'unit': e.unit,
+                    'stock': e.stockAfter,
+                    'cause': e.cause,
+                  })
+              .toList(),
+        }),
+      );
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
     }
   }
 

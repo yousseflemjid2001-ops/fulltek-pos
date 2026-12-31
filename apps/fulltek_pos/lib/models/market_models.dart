@@ -2545,3 +2545,129 @@ class MarketNetworkScale {
         lastSyncCount: ((j['lastSyncCount'] ?? 0) as num).toInt(),
       );
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// M7 — STOCK DIAGNOSTIC & AUDITED DRY-RUN REPAIR
+// ═════════════════════════════════════════════════════════════════════════════
+
+class MarketStockDiscrepancy {
+  final String articleId;
+  final String sku;
+  final String barcode;
+  final String articleName;
+  final String unit;
+  final bool isWeighed;
+  final double currentStock;
+  final double anchorOrOpeningStock;
+  final double netMovementsDelta;
+  final double expectedStock;
+  final int movementCount;
+  final List<String> duplicateMovementIds;
+  final String probableCause;
+
+  const MarketStockDiscrepancy({
+    required this.articleId,
+    required this.sku,
+    required this.barcode,
+    required this.articleName,
+    required this.unit,
+    required this.isWeighed,
+    required this.currentStock,
+    required this.anchorOrOpeningStock,
+    required this.netMovementsDelta,
+    required this.expectedStock,
+    required this.movementCount,
+    this.duplicateMovementIds = const [],
+    required this.probableCause,
+  });
+
+  double get diff => currentStock - expectedStock;
+}
+
+class MarketStockRepairItemAudit {
+  final String articleId;
+  final String sku;
+  final String barcode;
+  final String articleName;
+  final String unit;
+  final double stockBefore;
+  final double stockAfter;
+  final String cause;
+
+  const MarketStockRepairItemAudit({
+    required this.articleId,
+    required this.sku,
+    required this.barcode,
+    required this.articleName,
+    required this.unit,
+    required this.stockBefore,
+    required this.stockAfter,
+    required this.cause,
+  });
+
+  double get deltaApplied => stockAfter - stockBefore;
+
+  Map<String, dynamic> toJson() => {
+        'articleId': articleId,
+        'sku': sku,
+        'barcode': barcode,
+        'articleName': articleName,
+        'unit': unit,
+        'stockBefore': stockBefore,
+        'stockAfter': stockAfter,
+        'cause': cause,
+      };
+
+  factory MarketStockRepairItemAudit.fromJson(Map<String, dynamic> j) =>
+      MarketStockRepairItemAudit(
+        articleId: '${j['articleId'] ?? ''}',
+        sku: '${j['sku'] ?? ''}',
+        barcode: '${j['barcode'] ?? ''}',
+        articleName: '${j['articleName'] ?? ''}',
+        unit: '${j['unit'] ?? 'pcs'}',
+        stockBefore: ((j['stockBefore'] ?? 0) as num).toDouble(),
+        stockAfter: ((j['stockAfter'] ?? 0) as num).toDouble(),
+        cause: '${j['cause'] ?? ''}',
+      );
+}
+
+class MarketStockRepairAudit {
+  final String repairUid;
+  final String actor;
+  final String reason;
+  final DateTime createdAt;
+  final List<MarketStockRepairItemAudit> items;
+
+  const MarketStockRepairAudit({
+    required this.repairUid,
+    required this.actor,
+    required this.reason,
+    required this.createdAt,
+    required this.items,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'repairUid': repairUid,
+        'actor': actor,
+        'reason': reason,
+        'createdAt': createdAt.toIso8601String(),
+        'affectedCount': items.length,
+        'items': items.map((e) => e.toJson()).toList(),
+      };
+
+  factory MarketStockRepairAudit.fromJson(Map<String, dynamic> j) =>
+      MarketStockRepairAudit(
+        repairUid: '${j['repairUid'] ?? ''}',
+        actor: '${j['actor'] ?? 'Gérant'}',
+        reason: '${j['reason'] ?? ''}',
+        createdAt: DateTime.tryParse('${j['createdAt'] ?? ''}') ??
+            DateTime.now(),
+        items: (j['items'] is List)
+            ? (j['items'] as List)
+                .whereType<Map>()
+                .map((e) => MarketStockRepairItemAudit.fromJson(
+                    Map<String, dynamic>.from(e)))
+                .toList()
+            : const [],
+      );
+}

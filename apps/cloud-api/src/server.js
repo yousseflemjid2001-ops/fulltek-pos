@@ -7,6 +7,9 @@ const {
   createDb,
   getDb,
   resetDatabaseForProduction,
+  createSqliteBackup,
+  listSqliteBackups,
+  ensureTenantRepairAuditsTable,
   DEFAULT_DB_PATH,
   DEFAULT_DELIVERY_ZONES,
   hashPassword,
@@ -1741,12 +1744,18 @@ function createApp(options = {}) {
       // 1. Health check (Public)
       if (req.method === 'GET' && (p === '/health' || p === '/healthz')) {
         const { cnt } = database.prepare('SELECT COUNT(*) AS cnt FROM tenants').get();
+        const backups = listSqliteBackups(dbPath);
         return sendJson(res, 200, {
           ok: true,
           service: 'fulltek-cloud-api',
           dbPath,
           tenants: cnt,
           pgBackup: pgBackup ? pgBackup.getStatus() : { enabled: false },
+          sqliteBackups: {
+            count: backups.length,
+            latestFile: backups[0]?.filename || null,
+            latestAt: backups[0]?.createdAt || null,
+          },
         });
       }
 
@@ -2710,6 +2719,83 @@ function createApp(options = {}) {
           });
         }
 
+        if (req.method === 'GET' && p === '/api/pos/market/repair-audits') {
+          ensureTenantRepairAuditsTable(database);
+          const rows = database
+            .prepare(`
+              SELECT id, repair_uid, actor, reason, affected_count, before_json, after_json, created_at
+              FROM tenant_repair_audits
+              WHERE tenant_id = ?
+              ORDER BY id DESC
+              LIMIT 50
+            `)
+            .all(currentTenant.id)
+            .map((r) => ({
+              id: r.id,
+              repairUid: r.repair_uid,
+              actor: r.actor,
+              reason: r.reason,
+              affectedCount: Number(r.affected_count || 0),
+              before: parseJson(r.before_json, []),
+              after: parseJson(r.after_json, []),
+              createdAt: r.created_at,
+            }));
+          return sendJson(res, 200, { ok: true, audits: rows });
+        }
+
+        if (req.method === 'POST' && p === '/api/pos/market/repair-audits') {
+          ensureTenantRepairAuditsTable(database);
+          const b = (await readJsonBody(req, 10 * 1024 * 1024)) || {};
+          const repairUid = String(b.repairUid || '').trim().slice(0, 120);
+          if (!repairUid) {
+            return sendJson(res, 400, { error: 'repairUid requis' });
+          }
+          const dup = database
+            .prepare('SELECT id, created_at FROM tenant_repair_audits WHERE tenant_id = ? AND repair_uid = ? LIMIT 1')
+            .get(currentTenant.id, repairUid);
+          if (dup) {
+            return sendJson(res, 200, { ok: true, alreadyApplied: true, id: dup.id, createdAt: dup.created_at });
+          }
+          const actor = String(b.actor || 'Gérant').trim().slice(0, 120);
+          const reason = String(b.reason || 'Diagnostic & Réparation de Stock').trim().slice(0, 240);
+          const beforeArr = Array.isArray(b.before) ? b.before : [];
+          const afterArr = Array.isArray(b.after) ? b.after : [];
+          const affectedCount = Math.max(Number(b.affectedCount || 0), afterArr.length, beforeArr.length);
+          const ins = database
+            .prepare(`
+              INSERT INTO tenant_repair_audits (
+                tenant_id, repair_uid, actor, reason, affected_count, before_json, after_json, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `)
+            .run(
+              currentTenant.id,
+              repairUid,
+              actor,
+              reason,
+              affectedCount,
+              JSON.stringify(beforeArr),
+              JSON.stringify(afterArr),
+              new Date().toISOString(),
+            );
+          try {
+            database
+              .prepare(`
+                INSERT INTO audit_logs (
+                  tenant_id, actor, action, title, subtitle, entity_type, entity_id, time_label
+                ) VALUES (?, ?, 'STOCK_REPAIR_AUDIT', ?, ?, 'market_stock_repair', ?, ?)
+              `)
+              .run(
+                currentTenant.id,
+                actor,
+                `Réparation Stock (${affectedCount} article(s))`,
+                `${reason} · Réf ${repairUid}`,
+                repairUid,
+                nowHM(),
+              );
+          } catch (_) {}
+          return sendJson(res, 200, { ok: true, id: Number(ins.lastInsertRowid || 0), repairUid });
+        }
+
         if ((req.method === 'POST' || req.method === 'PUT') && p === '/api/pos/market/state') {
           ensureMarketMdmStateTable(database);
           const b = (await readJsonBody(req, 30 * 1024 * 1024)) || {};
@@ -2776,7 +2862,7 @@ function createApp(options = {}) {
           const mergedPayload = { ...payload };
           if (prevPayload && payload.explicitEmpty !== true) {
             mergedPayload.saleRecords = unionById(prevPayload.saleRecords, payload.saleRecords, 1500, 'soldAt');
-            mergedPayload.movements = unionById(prevPayload.movements, payload.movements, 800, 'createdAt');
+            mergedPayload.movements = unionById(prevPayload.movements, payload.movements, 3000, 'createdAt');
             mergedPayload.receipts = unionById(prevPayload.receipts, payload.receipts, 300, 'receivedAt');
             mergedPayload.inventorySessions = unionById(prevPayload.inventorySessions, payload.inventorySessions, 250, 'countedAt');
             mergedPayload.voidLogs = unionById(prevPayload.voidLogs, payload.voidLogs, 400, 'createdAt');
@@ -2829,20 +2915,59 @@ function createApp(options = {}) {
             mergedPayload.brands = mergeCatalogById(prevPayload.brands, payload.brands, delBr, incomingCatalogWins);
             mergedPayload.promotions = mergeCatalogById(prevPayload.promotions, payload.promotions, delPr, incomingCatalogWins);
             // For articles: if client sent omitArticles:true (large catalog synced via /articles/chunk),
-            // preserve prevPayload.articles and apply any newly received movement stock deltas!
+            // preserve prevPayload.articles and apply ONLY genuinely unapplied movement stock deltas!
+            const prevMovesArr = Array.isArray(prevPayload.movements) ? prevPayload.movements : [];
+            let oldestPrevMoveMs = 0;
+            if (prevMovesArr.length >= 750) {
+              for (const pm of prevMovesArr) {
+                const ms = Date.parse((pm && pm.createdAt) || '') || 0;
+                if (ms > 0 && (oldestPrevMoveMs === 0 || ms < oldestPrevMoveMs)) {
+                  oldestPrevMoveMs = ms;
+                }
+              }
+            }
+            const chunkSyncedSet = new Set(
+              Array.isArray(b.chunkSyncedArticleIds)
+                ? b.chunkSyncedArticleIds.map((x) => String(x || '').trim()).filter(Boolean)
+                : [],
+            );
+            const isMoveAlreadyReflected = (art, mv, delta) => {
+              if (!art || art.trackStock === false) return true;
+              const curStock = Number(art.currentStockBaseUnit || 0);
+              const afterStock = Number(mv && mv.stockAfterBase);
+              if (Number.isFinite(afterStock)) {
+                if (Math.abs(curStock - afterStock) < 0.001) return true;
+                const mType = String((mv && mv.type) || '').toUpperCase();
+                if ((mType === 'RECEPTION' || mType === 'OPENING') && delta > 0 && curStock >= afterStock - 0.001) {
+                  return true;
+                }
+              }
+              return false;
+            };
+
             if (b.omitArticles === true && Array.isArray(prevPayload.articles)) {
               const prevMoveIds = new Set(
-                (Array.isArray(prevPayload.movements) ? prevPayload.movements : [])
+                prevMovesArr
                   .filter((m) => m && m.id)
                   .map((m) => String(m.id)),
               );
+              const prevArtLookup = new Map();
+              for (const pa of prevPayload.articles) {
+                if (pa && pa.id) prevArtLookup.set(String(pa.id), pa);
+              }
               const newMoveDeltaByArt = new Map();
               for (const nm of Array.isArray(payload.movements) ? payload.movements : []) {
                 if (!nm || !nm.id || !nm.articleId) continue;
                 if (prevMoveIds.has(String(nm.id))) continue;
+                const aid = String(nm.articleId);
+                // If this article was just uploaded via /articles/chunk in the same sync cycle, its stock ALREADY includes nm!
+                if (chunkSyncedSet.has(aid)) continue;
+                const nmMs = Date.parse(nm.createdAt || '') || 0;
+                if (oldestPrevMoveMs > 0 && nmMs > 0 && nmMs < oldestPrevMoveMs - 60000) continue;
                 const d = Number(nm.qtyDeltaBase || 0);
                 if (Number.isFinite(d) && Math.abs(d) > 0.00001) {
-                  const aid = String(nm.articleId);
+                  const prevArt = prevArtLookup.get(aid);
+                  if (prevArt && isMoveAlreadyReflected(prevArt, nm, d)) continue;
                   newMoveDeltaByArt.set(aid, (newMoveDeltaByArt.get(aid) || 0) + d);
                 }
               }
@@ -2859,18 +2984,36 @@ function createApp(options = {}) {
             } else if (Array.isArray(prevPayload.articles) || Array.isArray(payload.articles)) {
               // Compute stock deltas of movements that existed on Cloud (e.g. from PC3)
               // but were NOT yet known to the pushing terminal (e.g. PC1) so its stock never overwrites them!
+              const inMovesArr = Array.isArray(payload.movements) ? payload.movements : [];
+              let oldestInMoveMs = 0;
+              if (inMovesArr.length >= 750) {
+                for (const im of inMovesArr) {
+                  const ms = Date.parse((im && im.createdAt) || '') || 0;
+                  if (ms > 0 && (oldestInMoveMs === 0 || ms < oldestInMoveMs)) {
+                    oldestInMoveMs = ms;
+                  }
+                }
+              }
               const inMoveIds = new Set(
-                (Array.isArray(payload.movements) ? payload.movements : [])
+                inMovesArr
                   .filter((m) => m && m.id)
                   .map((m) => String(m.id)),
               );
+              const inArtLookup = new Map();
+              for (const ia of Array.isArray(payload.articles) ? payload.articles : []) {
+                if (ia && ia.id) inArtLookup.set(String(ia.id), ia);
+              }
               const missingPrevDeltaByArt = new Map();
-              for (const pm of Array.isArray(prevPayload.movements) ? prevPayload.movements : []) {
+              for (const pm of prevMovesArr) {
                 if (!pm || !pm.id || !pm.articleId) continue;
                 if (inMoveIds.has(String(pm.id))) continue;
+                const pmMs = Date.parse(pm.createdAt || '') || 0;
+                if (oldestInMoveMs > 0 && pmMs > 0 && pmMs < oldestInMoveMs - 60000) continue;
                 const d = Number(pm.qtyDeltaBase || 0);
                 if (Number.isFinite(d) && Math.abs(d) > 0.00001) {
                   const aid = String(pm.articleId);
+                  const inArt = inArtLookup.get(aid);
+                  if (inArt && isMoveAlreadyReflected(inArt, pm, d)) continue;
                   missingPrevDeltaByArt.set(aid, (missingPrevDeltaByArt.get(aid) || 0) + d);
                 }
               }
@@ -6396,6 +6539,52 @@ function createApp(options = {}) {
         database.prepare('INSERT INTO audit_logs (tenant_id, actor, title, subtitle, time_label) VALUES (?, ?, ?, ?, ?)')
           .run(id, currentAdmin.fullName || currentAdmin.username, `${nextStatus === 'locked' ? 'Suspension' : 'Réactivation'} · ${cur.name}`, 'M. Taha · Verrouillage distant', nowHM());
         return sendJson(res, 200, serializeTenant(database.prepare('SELECT * FROM tenants WHERE id = ?').get(id), { includeSecrets: true }));
+      }
+
+      // 11a. GET & POST /api/admin/system/backups — Rolling SQLite backups & tenant stock repair audits
+      if (req.method === 'GET' && p === '/api/admin/system/backups') {
+        ensureTenantRepairAuditsTable(database);
+        const backups = listSqliteBackups(dbPath).map(({ fullPath, mtimeMs, ...rest }) => rest);
+        const recentRepairs = database
+          .prepare(`
+            SELECT tra.id, tra.tenant_id, t.code AS tenant_code, t.name AS tenant_name,
+                   tra.repair_uid, tra.actor, tra.reason, tra.affected_count, tra.created_at
+            FROM tenant_repair_audits tra
+            LEFT JOIN tenants t ON t.id = tra.tenant_id
+            ORDER BY tra.id DESC
+            LIMIT 50
+          `)
+          .all();
+        return sendJson(res, 200, { ok: true, backups, recentRepairs });
+      }
+
+      if (req.method === 'POST' && p === '/api/admin/system/backups') {
+        await readRawBody(req, standardLimit);
+        const backup = createSqliteBackup(database, {
+          dbPath,
+          reason: 'superadmin-manual',
+          minIntervalMs: 0,
+        });
+        if (!backup) {
+          return sendJson(res, 400, { error: 'Sauvegarde SQLite indisponible (base mémoire ou introuvable)' });
+        }
+        try {
+          database
+            .prepare(`
+              INSERT INTO audit_logs (
+                tenant_id, actor, action, title, subtitle, entity_type, entity_id, time_label
+              ) VALUES (NULL, ?, 'SYSTEM_SQLITE_BACKUP', ?, ?, 'sqlite_backup', ?, ?)
+            `)
+            .run(
+              currentAdmin.fullName || currentAdmin.username,
+              `Backup SQLite manuel (${backup.filename})`,
+              `${Math.round((backup.sizeBytes || 0) / 1024)} Ko · ${backup.method}`,
+              backup.filename,
+              nowHM(),
+            );
+        } catch (_) {}
+        const { fullPath, mtimeMs, ...publicBackup } = backup;
+        return sendJson(res, 200, { ok: true, backup: publicBackup });
       }
 
       // 11b. POST /api/admin/system/reset-production — Wipe all demo/operational data for a clean virgin production DB

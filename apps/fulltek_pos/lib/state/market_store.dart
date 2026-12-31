@@ -534,6 +534,13 @@ class MarketStore extends ChangeNotifier {
             .whereType<Map>()
             .map((e) => MarketVoidLog.fromJson(Map<String, dynamic>.from(e))));
     }
+    final sraList = m['stockRepairAudits'];
+    if (sraList is List) {
+      stockRepairAudits
+        ..clear()
+        ..addAll(sraList.whereType<Map>().map((e) =>
+            MarketStockRepairAudit.fromJson(Map<String, dynamic>.from(e))));
+    }
       final localSavedMode = localStorageRead(_localInputModeKey);
       if (localSavedMode == 'KEYBOARD' || localSavedMode == 'TOUCH') {
         posInputMode = localSavedMode!;
@@ -730,9 +737,11 @@ class MarketStore extends ChangeNotifier {
         'brands': brands.map((e) => e.toJson()).toList(),
         'articles': articles.map((e) => e.toJson()).toList(),
         'lots': lots.map((e) => e.toJson()).toList(),
-        'movements': movements.take(500).map((e) => e.toJson()).toList(),
+        'movements': movements.take(2000).map((e) => e.toJson()).toList(),
         'receipts': receipts.take(200).map((e) => e.toJson()).toList(),
         'saleRecords': saleRecords.take(1000).map((e) => e.toJson()).toList(),
+        'stockRepairAudits':
+            stockRepairAudits.take(100).map((e) => e.toJson()).toList(),
         'promotions': promotions.map((e) => e.toJson()).toList(),
         'inventorySessions':
             inventorySessions.take(200).map((e) => e.toJson()).toList(),
@@ -1364,6 +1373,8 @@ class MarketStore extends ChangeNotifier {
       final prevReceipts = List<MarketGoodsReceipt>.from(receipts);
       final prevInvs = List<MarketInventorySession>.from(inventorySessions);
       final prevVoids = List<MarketVoidLog>.from(voidLogs);
+      final prevRepairAudits =
+          List<MarketStockRepairAudit>.from(stockRepairAudits);
       final prevDirtyArticles = <String, MarketArticle>{
         for (final a in articles)
           if (dirtyCloudArticleIds.contains(a.id)) a.id: a,
@@ -1459,6 +1470,12 @@ class MarketStore extends ChangeNotifier {
         if (rIds.add(r.id)) receipts.add(r);
       }
       receipts.sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+
+      final repIds = stockRepairAudits.map((e) => e.repairUid).toSet();
+      for (final ra in prevRepairAudits) {
+        if (repIds.add(ra.repairUid)) stockRepairAudits.add(ra);
+      }
+      stockRepairAudits.sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
       final iIds = inventorySessions.map((e) => e.id).toSet();
       for (final i in prevInvs) {
@@ -1792,6 +1809,29 @@ class MarketStore extends ChangeNotifier {
       final prev = articles[idx];
       if ((prev.retailPriceMru - article.retailPriceMru).abs() > 0.001) {
         pendingPriceLabelArticleIds.add(article.id);
+      }
+      if (article.trackStock &&
+          (prev.currentStockBaseUnit - article.currentStockBaseUnit).abs() >
+              0.001) {
+        final now = DateTime.now();
+        final delta = article.currentStockBaseUnit - prev.currentStockBaseUnit;
+        movements.insert(
+          0,
+          MarketStockMovement(
+            id: 'mv-fiche-${now.microsecondsSinceEpoch}',
+            articleId: article.id,
+            articleName: article.nameFr,
+            type: 'ADJUSTMENT',
+            qtyDeltaBase: delta,
+            stockAfterBase: article.currentStockBaseUnit,
+            unitCostMru: article.effectiveCostMru,
+            refDoc: 'FICHE-ART',
+            note:
+                'Ajustement manuel Fiche Article (${prev.currentStockBaseUnit.toStringAsFixed(article.isWeighed ? 3 : 0)} → ${article.currentStockBaseUnit.toStringAsFixed(article.isWeighed ? 3 : 0)} ${article.baseUnit})',
+            staffName: 'Gérant',
+            createdAt: now,
+          ),
+        );
       }
       articles[idx] = article;
     } else {
@@ -2870,54 +2910,292 @@ class MarketStore extends ChangeNotifier {
     return receipt;
   }
 
-  /// Recalcule mathématiquement le stock réel (`currentStockBaseUnit`) de chaque article
-  /// à partir de la somme exacte de ses mouvements (`Σ qtyDeltaBase`) afin d'aligner à 100 %
-  /// tous les postes (C1, C2, C3) + Multi-Dépôts.
-  int reconcileStockFromMovements() {
-    if (movements.isEmpty) return 0;
-    final sumByArt = <String, double>{};
-    final lastCostByArt = <String, double>{};
-    for (final m in movements) {
-      sumByArt[m.articleId] = (sumByArt[m.articleId] ?? 0.0) + m.qtyDeltaBase;
-      if (m.type == 'RECEPTION' &&
-          m.unitCostMru > 0 &&
-          !lastCostByArt.containsKey(m.articleId)) {
-        lastCostByArt[m.articleId] = m.unitCostMru;
+  /// Journal permanent des réparations de stock validées (Dry-Run -> Confirmation -> Audit).
+  final List<MarketStockRepairAudit> stockRepairAudits = <MarketStockRepairAudit>[];
+
+  /// Analyse non destructive (Simulation / Dry-Run) en O(N + M) sur 15 000+ articles :
+  /// reconstruit le stock réel attendu à partir du point d'ancrage (stock initial avant 1er mouvement
+  /// ou dernier inventaire physique / ajustement fiche) + Σ mouvements uniques, sans rien modifier.
+  List<MarketStockDiscrepancy> diagnoseStockDiscrepancies() {
+    if (movements.isEmpty || articles.isEmpty) return const [];
+
+    final seenIds = <String>{};
+    final seenExactSignatures = <String>{};
+    final movesByArt = <String, List<MarketStockMovement>>{};
+    final dupIdsByArt = <String, List<String>>{};
+
+    // Parcourir de la fin vers le début (ordre chronologique d'insertion)
+    for (int i = movements.length - 1; i >= 0; i--) {
+      final m = movements[i];
+      if (m.articleId.isEmpty) continue;
+      if (!seenIds.add(m.id)) {
+        (dupIdsByArt[m.articleId] ??= <String>[]).add(m.id);
+        continue;
       }
-    }
-    int updatedCount = 0;
-    for (int i = 0; i < articles.length; i++) {
-      final a = articles[i];
-      if (!a.trackStock || !sumByArt.containsKey(a.id)) continue;
-      final exactStock = sumByArt[a.id]!;
-      final recCost = lastCostByArt[a.id];
-      final stockDiff = (a.currentStockBaseUnit - exactStock).abs() > 0.001;
-      final costDiff = recCost != null &&
-          recCost > 0 &&
-          (a.pmpCostMru - recCost).abs() > 0.05 &&
-          movements.where((m) => m.articleId == a.id && m.type == 'RECEPTION').length == 1;
-      if (stockDiff || costDiff) {
-        articles[i] = a.copyWith(
-          currentStockBaseUnit: exactStock,
-          pmpCostMru: costDiff ? recCost : a.pmpCostMru,
-          purchasePriceHtMru: costDiff ? recCost : a.purchasePriceHtMru,
-        );
-        updatedCount++;
+      if (m.refDoc.trim().isNotEmpty && m.stockAfterBase.isFinite) {
+        final sig =
+            '${m.articleId}|${m.type}|${m.refDoc.trim()}|${m.qtyDeltaBase.toStringAsFixed(3)}|${m.stockAfterBase.toStringAsFixed(3)}';
+        if (!seenExactSignatures.add(sig)) {
+          (dupIdsByArt[m.articleId] ??= <String>[]).add(m.id);
+          continue;
+        }
       }
+      (movesByArt[m.articleId] ??= <MarketStockMovement>[]).add(m);
     }
-    if (updatedCount > 0) {
-      DepotPosLinkService.reconcileWithCatalog(
-        _tenantKey,
-        isMarket: true,
-        catalogStockByItemId: {
-          for (final a in articles) a.id: a.currentStockBaseUnit,
-        },
+
+    final results = <MarketStockDiscrepancy>[];
+    for (final a in articles) {
+      if (!a.trackStock) continue;
+      final chrono = movesByArt[a.id];
+      final dups = dupIdsByArt[a.id] ?? const <String>[];
+      if ((chrono == null || chrono.isEmpty) && dups.isEmpty) continue;
+      if (chrono == null || chrono.isEmpty) continue;
+
+      // Tri chronologique stable (en cas d'horodatages hors-ordre inter-caisses)
+      final indexed = <({int idx, MarketStockMovement mv})>[
+        for (int i = 0; i < chrono.length; i++) (idx: i, mv: chrono[i]),
+      ]..sort((x, y) {
+          final cmp = x.mv.createdAt.compareTo(y.mv.createdAt);
+          return cmp != 0 ? cmp : x.idx.compareTo(y.idx);
+        });
+
+      // Chercher le dernier point d'ancrage absolu (Inventaire physique ou modification directe Fiche Article)
+      int anchorPos = -1;
+      for (int i = indexed.length - 1; i >= 0; i--) {
+        final mv = indexed[i].mv;
+        final t = mv.type.toUpperCase();
+        final ref = mv.refDoc.trim().toUpperCase();
+        if (mv.stockAfterBase.isFinite &&
+            (mv.id.startsWith('mv-inv-') ||
+                mv.id.startsWith('mv-fiche-') ||
+                ref.startsWith('INV-') ||
+                ref == 'FICHE-ART' ||
+                t == 'INVENTORY' ||
+                t == 'INVENTAIRE')) {
+          anchorPos = i;
+          break;
+        }
+      }
+
+      double baseStock;
+      double netDelta = 0.0;
+      if (anchorPos != -1) {
+        baseStock = indexed[anchorPos].mv.stockAfterBase;
+        for (int i = anchorPos + 1; i < indexed.length; i++) {
+          netDelta += indexed[i].mv.qtyDeltaBase;
+        }
+      } else {
+        final first = indexed.first.mv;
+        baseStock = first.stockAfterBase.isFinite
+            ? (first.stockAfterBase - first.qtyDeltaBase)
+            : 0.0;
+        for (final entry in indexed) {
+          netDelta += entry.mv.qtyDeltaBase;
+        }
+      }
+
+      final expected = baseStock + netDelta;
+      final diff = a.currentStockBaseUnit - expected;
+      if (diff.abs() <= 0.001 && dups.isEmpty) continue;
+
+      String cause;
+      MarketStockMovement? matchedRec;
+      MarketStockMovement? matchedSale;
+      for (final entry in indexed) {
+        final mv = entry.mv;
+        if (mv.type == 'RECEPTION' &&
+            mv.qtyDeltaBase > 0 &&
+            ((diff - mv.qtyDeltaBase).abs() < 0.01 ||
+                (diff - 2 * mv.qtyDeltaBase).abs() < 0.01)) {
+          matchedRec = mv;
+          break;
+        }
+        if ((mv.type == 'SALE' || mv.type == 'SALE_B2B') &&
+            mv.qtyDeltaBase < 0 &&
+            ((diff - mv.qtyDeltaBase.abs()).abs() < 0.01 ||
+                (diff + mv.qtyDeltaBase.abs()).abs() < 0.01)) {
+          matchedSale = mv;
+        }
+      }
+
+      final dec = a.isWeighed ? 3 : 0;
+      if (matchedRec != null) {
+        cause =
+            'Réception comptée en double (+${matchedRec.qtyDeltaBase.toStringAsFixed(dec)} ${a.baseUnit}${matchedRec.refDoc.isNotEmpty ? ' · ${matchedRec.refDoc}' : ''})';
+      } else if (dups.isNotEmpty) {
+        cause =
+            'Mouvement(s) dupliqué(s) lors d\'une synchro (${dups.length} doublon(s))';
+      } else if (matchedSale != null) {
+        cause = diff > 0
+            ? 'Sortie vente non déduite (${matchedSale.refDoc})'
+            : 'Sortie vente déduite en double (${matchedSale.refDoc})';
+      } else {
+        cause =
+            'Écart synchro stock / mouvements (${diff > 0 ? '+' : ''}${diff.toStringAsFixed(dec)} ${a.baseUnit})';
+      }
+
+      results.add(MarketStockDiscrepancy(
+        articleId: a.id,
+        sku: a.sku,
+        barcode: a.primaryBarcode,
+        articleName: a.nameFr,
+        unit: a.baseUnit,
+        isWeighed: a.isWeighed,
+        currentStock: a.currentStockBaseUnit,
+        anchorOrOpeningStock: baseStock,
+        netMovementsDelta: netDelta,
+        expectedStock: expected,
+        movementCount: indexed.length,
+        duplicateMovementIds: dups,
+        probableCause: cause,
+      ));
+    }
+
+    results.sort((x, y) => y.diff.abs().compareTo(x.diff.abs()));
+    return results;
+  }
+
+  /// Étape 2 & 3 : Sauvegarde l'état avant réparation, corrige uniquement les articles sélectionnés,
+  /// propage en Delta Cloud + LAN et enregistre une trace d'audit permanente.
+  MarketStockRepairAudit? applyAuditedStockRepair({
+    required List<MarketStockDiscrepancy> selected,
+    String actor = 'Gérant',
+    String reason = 'Réparation contrôlée (Diagnostic Stock Dry-Run)',
+  }) {
+    if (selected.isEmpty) return null;
+    final now = DateTime.now();
+    final repairUid = 'REP-${now.millisecondsSinceEpoch}';
+    final idxById = <String, int>{
+      for (int i = 0; i < articles.length; i++) articles[i].id: i,
+    };
+
+    // 1. Sauvegarde locale immédiate avant toute écriture
+    final preBackupPayload = <String, dynamic>{
+      'repairUid': repairUid,
+      'tenantKey': _tenantKey,
+      'actor': actor,
+      'reason': reason,
+      'createdAt': now.toIso8601String(),
+      'articlesBefore': [
+        for (final d in selected)
+          if (idxById.containsKey(d.articleId))
+            articles[idxById[d.articleId]!].toJson(),
+      ],
+    };
+    try {
+      localStorageWrite(
+        'fulltek_stock_repair_last_backup_$_tenantKey',
+        jsonEncode(preBackupPayload),
       );
-      _touchCatalog();
-      _save(immediateCloud: true);
-      notifyListeners();
+    } catch (_) {}
+
+    final auditItems = <MarketStockRepairItemAudit>[];
+    final dupMoveIdsToClean = <String>{};
+    final recDepot =
+        DepotPosLinkService.receiptDepot(_tenantKey, isMarket: true);
+
+    for (final d in selected) {
+      final idx = idxById[d.articleId];
+      if (idx == null) continue;
+      final cur = articles[idx];
+      final oldStock = cur.currentStockBaseUnit;
+      final newStock = d.expectedStock;
+      dupMoveIdsToClean.addAll(d.duplicateMovementIds);
+
+      if ((oldStock - newStock).abs() <= 0.001 &&
+          d.duplicateMovementIds.isEmpty) {
+        continue;
+      }
+
+      articles[idx] = cur.copyWith(currentStockBaseUnit: newStock);
+      dirtyCloudArticleIds.add(cur.id);
+      recentLanEditedArticleIds.remove(cur.id);
+      recentLanEditedArticleIds.insert(0, cur.id);
+      if (recentLanEditedArticleIds.length > 100) {
+        recentLanEditedArticleIds.removeRange(
+            100, recentLanEditedArticleIds.length);
+      }
+
+      if ((newStock - oldStock).abs() > 0.001) {
+        DepotPosLinkService.recordAutoDepotDelta(
+          _tenantKey,
+          isMarket: true,
+          depotId: recDepot.id,
+          itemId: cur.id,
+          qtyDelta: newStock - oldStock,
+          currentTotalBeforeDelta: oldStock,
+        );
+      }
+
+      auditItems.add(MarketStockRepairItemAudit(
+        articleId: cur.id,
+        sku: cur.sku,
+        barcode: cur.primaryBarcode,
+        articleName: cur.nameFr,
+        unit: cur.baseUnit,
+        stockBefore: oldStock,
+        stockAfter: newStock,
+        cause: d.probableCause,
+      ));
     }
-    return updatedCount;
+
+    if (dupMoveIdsToClean.isNotEmpty) {
+      final keptOnce = <String>{};
+      movements.removeWhere((m) {
+        if (!dupMoveIdsToClean.contains(m.id)) return false;
+        // Garder la 1ère occurrence si l'ID lui-même était dupliqué, supprimer les copies excédentaires
+        return !keptOnce.add(m.id);
+      });
+    }
+
+    if (auditItems.isEmpty && dupMoveIdsToClean.isEmpty) return null;
+
+    final audit = MarketStockRepairAudit(
+      repairUid: repairUid,
+      actor: actor.trim().isEmpty ? 'Gérant' : actor.trim(),
+      reason: reason.trim().isEmpty
+          ? 'Diagnostic & Réparation de Stock'
+          : reason.trim(),
+      createdAt: now,
+      items: auditItems,
+    );
+    stockRepairAudits.insert(0, audit);
+    if (stockRepairAudits.length > 100) {
+      stockRepairAudits.removeRange(100, stockRepairAudits.length);
+    }
+
+    voidLogs.insert(
+      0,
+      MarketVoidLog(
+        id: 'vlog-$repairUid',
+        type: 'STOCK_REPAIR_AUDIT',
+        refDoc: repairUid,
+        description:
+            'Réparation Stock (${auditItems.length} article(s)) : ${auditItems.take(3).map((x) => '${x.articleName} (${x.stockBefore.toStringAsFixed(0)}→${x.stockAfter.toStringAsFixed(0)})').join(', ')}${auditItems.length > 3 ? '…' : ''}',
+        amountMru: 0,
+        reason: audit.reason,
+        staffName: audit.actor,
+        createdAt: now,
+      ),
+    );
+
+    _touchCatalog();
+    _save(immediateCloud: true);
+    notifyListeners();
+    return audit;
+  }
+
+  /// Recalcule mathématiquement le stock réel (`currentStockBaseUnit`) via le moteur sécurisé
+  /// qui préserve le stock initial d'ouverture (ex: import CSV) et journalise l'audit.
+  int reconcileStockFromMovements() {
+    final diffs = diagnoseStockDiscrepancies();
+    if (diffs.isEmpty) return 0;
+    final audit = applyAuditedStockRepair(
+      selected: diffs,
+      actor: 'Gérant',
+      reason: 'Alignement global stock / mouvements',
+    );
+    return audit?.items.length ?? 0;
   }
 
   /// M1 + M2: Deducts stock in FEFO order (earliest expiry lot first),

@@ -17,6 +17,7 @@ import '../widgets/owner_notifications_widget.dart';
 import '../widgets/payment_receipt_dialog.dart';
 import '../widgets/pricing_assistants.dart';
 import '../widgets/reception_barcode_labels_dialog.dart';
+import '../widgets/stock_diagnostic_repair_dialog.dart';
 import '../widgets/tiers_csv_import_dialog.dart';
 import '../widgets/touch_keyboard.dart';
 import '../widgets/whatsapp_share_chooser.dart';
@@ -1820,6 +1821,21 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                         const Icon(Icons.assignment_return_rounded, size: 17),
                     label: const Text('Retour Fournisseur'),
                   ),
+                  if (store.tenantModule == 'market' ||
+                      Uri.base.host.toLowerCase().contains('market.'))
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF0EA5E9),
+                        side: const BorderSide(color: Color(0xFF0EA5E9)),
+                      ),
+                      onPressed: () async {
+                        await showStockDiagnosticRepairDialog(context, store);
+                        if (mounted) setState(() {});
+                      },
+                      icon: const Icon(Icons.health_and_safety_rounded,
+                          size: 17),
+                      label: const Text('Diagnostic & Réparation Stock'),
+                    ),
                 ],
               ),
             ],

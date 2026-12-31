@@ -11,6 +11,7 @@ import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
 import '../widgets/pricing_assistants.dart';
+import '../widgets/stock_diagnostic_repair_dialog.dart';
 import 'menu_stock_view.dart';
 
 /// Full·Tek Market — Étape 1 (Rayons / Familles / Sous-Familles / Marques / TVA)
@@ -312,6 +313,18 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
               icon: const Icon(Icons.delete_forever_rounded, size: 18),
               label: const Text('Purge Totale / Options'),
               onPressed: () => showPurgeDatabaseDialog(context, widget.store),
+            ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF0EA5E9),
+                side: const BorderSide(color: Color(0xFF0EA5E9)),
+              ),
+              icon: const Icon(Icons.health_and_safety_rounded, size: 18),
+              label: const Text('Diagnostic Stock'),
+              onPressed: () async {
+                await showStockDiagnosticRepairDialog(context, widget.store);
+                if (mounted) setState(() {});
+              },
             ),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(

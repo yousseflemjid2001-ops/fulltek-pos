@@ -9,6 +9,7 @@ import '../services/local_storage.dart';
 import '../services/web_printer.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/stock_diagnostic_repair_dialog.dart';
 
 class _SupplierReturnRecord {
   final String id;
@@ -1245,19 +1246,18 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
                     ),
                     if (_isMarketMode)
                       OutlinedButton.icon(
-                        icon: const Icon(Icons.sync_rounded, size: 15),
-                        label: const Text('Recalculer Stock',
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0EA5E9),
+                          side: const BorderSide(color: Color(0xFF0EA5E9)),
+                        ),
+                        icon: const Icon(Icons.health_and_safety_rounded,
+                            size: 16),
+                        label: const Text('Diagnostic & Réparation (Dry-Run)',
                             style: TextStyle(
                                 fontSize: 11.5, fontWeight: FontWeight.w800)),
-                        onPressed: () {
-                          final n = store.market.reconcileStockFromMovements();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(n > 0
-                                  ? '✅ Stock & PMP recalculés exactement depuis les mouvements ($n article(s) aligné(s)).'
-                                  : '✅ Tous les stocks correspondent déjà exactement à la somme des mouvements.'),
-                            ),
-                          );
+                        onPressed: () async {
+                          await showStockDiagnosticRepairDialog(context, store);
+                          if (mounted) setState(() {});
                         },
                       ),
                     OutlinedButton.icon(

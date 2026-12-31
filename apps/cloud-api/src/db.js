@@ -1,7 +1,10 @@
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+
+const MAX_SQLITE_BACKUPS = 30;
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DEFAULT_DB_PATH = path.join(DATA_DIR, 'fulltek.db');
@@ -2049,7 +2052,148 @@ const SYSTEM_TABLES_TO_KEEP = new Set([
   'signing_keys',
 ]);
 
+function getBackupsDir(dbPath = DB_PATH) {
+  const target = dbPath || DEFAULT_DB_PATH;
+  if (!target || target === ':memory:' || String(target).startsWith('file:')) {
+    return null;
+  }
+  return path.join(path.dirname(path.resolve(target)), 'backups');
+}
+
+function listSqliteBackups(dbPath = DB_PATH) {
+  const dir = getBackupsDir(dbPath);
+  if (!dir || !fs.existsSync(dir)) return [];
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.startsWith('fulltek-backup-') && f.endsWith('.db'))
+      .map((filename) => {
+        const fullPath = path.join(dir, filename);
+        const st = fs.statSync(fullPath);
+        const m = filename.match(/^fulltek-backup-\d{8}-\d{6}-(.+)\.db$/);
+        return {
+          filename,
+          fullPath,
+          sizeBytes: st.size,
+          createdAt: st.mtime.toISOString(),
+          mtimeMs: st.mtimeMs,
+          reason: m ? m[1] : 'auto',
+        };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  } catch (_) {
+    return [];
+  }
+}
+
+function createSqliteBackup(database, options = {}) {
+  const targetPath = options.dbPath || (database && database.dbPath) || DB_PATH;
+  if (!targetPath || targetPath === ':memory:' || String(targetPath).startsWith('file:')) {
+    return null;
+  }
+  const resolvedTarget = path.resolve(targetPath);
+  if (!fs.existsSync(resolvedTarget)) return null;
+  try {
+    const srcStat = fs.statSync(resolvedTarget);
+    if (!srcStat.size || srcStat.size <= 0) return null;
+  } catch (_) {
+    return null;
+  }
+
+  const backupsDir = getBackupsDir(resolvedTarget);
+  if (!backupsDir) return null;
+  fs.mkdirSync(backupsDir, { recursive: true });
+
+  const minIntervalMs = Number(options.minIntervalMs || 0);
+  const existing = listSqliteBackups(resolvedTarget);
+  if (minIntervalMs > 0 && existing.length > 0) {
+    const ageMs = Date.now() - existing[0].mtimeMs;
+    if (ageMs >= 0 && ageMs < minIntervalMs) {
+      return { ...existing[0], skippedRecent: true };
+    }
+  }
+
+  const safeReason = String(options.reason || 'auto')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'auto';
+  const now = new Date();
+  const stamp = [
+    now.getUTCFullYear(),
+    String(now.getUTCMonth() + 1).padStart(2, '0'),
+    String(now.getUTCDate()).padStart(2, '0'),
+  ].join('') + '-' + [
+    String(now.getUTCHours()).padStart(2, '0'),
+    String(now.getUTCMinutes()).padStart(2, '0'),
+    String(now.getUTCSeconds()).padStart(2, '0'),
+  ].join('');
+  let destFilename = `fulltek-backup-${stamp}-${safeReason}.db`;
+  let destPath = path.join(backupsDir, destFilename);
+  if (fs.existsSync(destPath)) {
+    destFilename = `fulltek-backup-${stamp}-${String(now.getUTCMilliseconds()).padStart(3, '0')}-${safeReason}.db`;
+    destPath = path.join(backupsDir, destFilename);
+  }
+
+  let usedVacuum = false;
+  if (database && database.isOpen !== false) {
+    try {
+      const sqlEscaped = destPath.replace(/'/g, "''");
+      database.exec(`VACUUM INTO '${sqlEscaped}';`);
+      usedVacuum = true;
+    } catch (_) {
+      try {
+        database.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      } catch (__) {}
+    }
+  }
+  if (!usedVacuum) {
+    fs.copyFileSync(resolvedTarget, destPath);
+  }
+
+  // Rolling retention (keep latest MAX_SQLITE_BACKUPS)
+  const maxKeep = Math.max(5, Number(options.maxBackups || MAX_SQLITE_BACKUPS));
+  const afterList = listSqliteBackups(resolvedTarget);
+  for (let i = maxKeep; i < afterList.length; i++) {
+    try {
+      fs.unlinkSync(afterList[i].fullPath);
+    } catch (_) {}
+  }
+
+  const st = fs.statSync(destPath);
+  return {
+    filename: destFilename,
+    fullPath: destPath,
+    sizeBytes: st.size,
+    createdAt: st.mtime.toISOString(),
+    reason: safeReason,
+    method: usedVacuum ? 'VACUUM_INTO' : 'FILE_COPY',
+  };
+}
+
+function ensureTenantRepairAuditsTable(database) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS tenant_repair_audits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tenant_id INTEGER NOT NULL,
+      repair_uid TEXT NOT NULL,
+      actor TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      affected_count INTEGER NOT NULL DEFAULT 0,
+      before_json TEXT NOT NULL DEFAULT '[]',
+      after_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(tenant_id, repair_uid)
+    );
+    CREATE INDEX IF NOT EXISTS idx_tenant_repair_audits_tenant
+      ON tenant_repair_audits(tenant_id, id DESC);
+  `);
+}
+
 function resetDatabaseForProduction(database) {
+  try {
+    createSqliteBackup(database, { reason: 'pre-reset-production', minIntervalMs: 0 });
+  } catch (_) {}
   const tables = database
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
     .all()
@@ -2086,8 +2230,17 @@ function resetDatabaseForProduction(database) {
 
 function createDb(dbPath = DB_PATH, options = {}) {
   const targetPath = dbPath || DEFAULT_DB_PATH;
-  if (targetPath !== ':memory:' && !String(targetPath).startsWith('file:')) {
-    fs.mkdirSync(path.dirname(path.resolve(targetPath)), { recursive: true });
+  const isRealDisk =
+    targetPath !== ':memory:' && !String(targetPath).startsWith('file:');
+  let hadExistingNonEmptyFile = false;
+  if (isRealDisk) {
+    const resolvedDir = path.dirname(path.resolve(targetPath));
+    fs.mkdirSync(resolvedDir, { recursive: true });
+    try {
+      if (fs.existsSync(targetPath) && fs.statSync(targetPath).size > 0) {
+        hadExistingNonEmptyFile = true;
+      }
+    } catch (_) {}
   }
   const database = new DatabaseSync(targetPath);
   database.dbPath = targetPath;
@@ -2095,8 +2248,27 @@ function createDb(dbPath = DB_PATH, options = {}) {
   database.exec('PRAGMA foreign_keys = ON;');
   database.exec('PRAGMA busy_timeout = 5000;');
 
+  // Automatic pre-migration snapshot before touching schema or running migrations
+  if (isRealDisk && hadExistingNonEmptyFile && options.autoBackup !== false) {
+    const resolved = path.resolve(targetPath).toLowerCase();
+    const tmpRoot = path.resolve(os.tmpdir()).toLowerCase();
+    const isTempDb = resolved.startsWith(tmpRoot);
+    if (!isTempDb || options.autoBackup === true) {
+      try {
+        createSqliteBackup(database, {
+          dbPath: targetPath,
+          reason: 'pre-migration-startup',
+          minIntervalMs: 5 * 60 * 1000,
+        });
+      } catch (err) {
+        console.error('[SQLITE-BACKUP] Startup backup warning:', err?.message || err);
+      }
+    }
+  }
+
   initSchema(database);
   runMigrations(database);
+  ensureTenantRepairAuditsTable(database);
   seedCoreSecurityAndRbac(database);
   const shouldSeedDemo =
     options.seedDemo === true ||
@@ -2119,6 +2291,10 @@ module.exports = {
   createDb,
   getDb,
   resetDatabaseForProduction,
+  createSqliteBackup,
+  listSqliteBackups,
+  getBackupsDir,
+  ensureTenantRepairAuditsTable,
   get db() {
     return getDb();
   },
