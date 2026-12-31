@@ -2174,11 +2174,14 @@ $termLinesWa
     );
   }
 
-  Widget _buildGrossMarginsSection(
-    PosPalette p, {
-    required double expTotal,
-    required double salTotal,
-  }) {
+  ({
+    bool isLast,
+    List<MapEntry<String, ({double qty, double ca, double cost})>> list,
+    double totCa,
+    double totCost,
+    double totMargin,
+    double totPct,
+  }) _computeGrossMarginsData() {
     final mkt = widget.store.market;
     final isLast = mkt.marginCostBasis == 'LAST_PURCHASE';
     final artById = {for (final a in mkt.articles) a.id: a};
@@ -2192,7 +2195,8 @@ $termLinesWa
       final q = r.baseUnitsDeducted > 0 ? r.baseUnitsDeducted : r.qtySold;
       final art = (r.articleId.isNotEmpty ? artById[r.articleId] : null) ??
           artByName[r.articleName.trim().toLowerCase()];
-      final cost = art != null ? mkt.costBasisForArticle(art) * q : r.lineCostMru;
+      final cost =
+          art != null ? mkt.costBasisForArticle(art) * q : r.lineCostMru;
       final prev = agg[r.articleName] ?? (qty: 0.0, ca: 0.0, cost: 0.0);
       agg[r.articleName] = (
         qty: prev.qty + q,
@@ -2232,6 +2236,29 @@ $termLinesWa
     final totCost = list.fold<double>(0, (s, e) => s + e.value.cost);
     final totMargin = totCa - totCost;
     final totPct = totCa > 0 ? (totMargin * 100 / totCa) : 0.0;
+    return (
+      isLast: isLast,
+      list: list,
+      totCa: totCa,
+      totCost: totCost,
+      totMargin: totMargin,
+      totPct: totPct,
+    );
+  }
+
+  Widget _buildGrossMarginsSection(
+    PosPalette p, {
+    required double expTotal,
+    required double salTotal,
+  }) {
+    final mkt = widget.store.market;
+    final gm = _computeGrossMarginsData();
+    final isLast = gm.isLast;
+    final list = gm.list;
+    final totCa = gm.totCa;
+    final totCost = gm.totCost;
+    final totMargin = gm.totMargin;
+    final totPct = gm.totPct;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2714,6 +2741,46 @@ $termLinesWa
         'Bimbank;${inBimbank.round()};${outBimbank.round()};${(inBimbank - outBimbank).round()}');
     buf.writeln('TOTAL NET;;;${netTreasury.round()}');
 
+    final gm = _computeGrossMarginsData();
+    final salTotalCsv = payrollRows.fold<double>(0, (s, p) {
+      final low = p.account.toLowerCase();
+      if (low.contains('comp') ||
+          low.contains('421') ||
+          low.contains('réajust') ||
+          low.contains('reajust')) {
+        return s;
+      }
+      return s + p.amountMru;
+    });
+    final totalChargesCsv = expTotal + salTotalCsv;
+    final netProfitCsv = gm.totMargin - totalChargesCsv;
+    final netPctCsv = gm.totCa > 0 ? (netProfitCsv * 100 / gm.totCa) : 0.0;
+    final costLabelCsv = gm.isLast ? 'Dernier_Achat' : 'Cout_PMP';
+    buf.writeln('');
+    buf.writeln(
+        'MARGES BENEFICIAIRES BRUTES (${gm.isLast ? 'Dernier Prix Achat' : 'PMP'})');
+    buf.writeln('Article;Qte;PV_Moy;$costLabelCsv;CA_MRU;Marge_Brute;Marge_%');
+    for (final e in gm.list) {
+      final q = e.value.qty;
+      final pvMoy = q.abs() > 0.001 ? e.value.ca / q : 0.0;
+      final m = e.value.ca - e.value.cost;
+      final pct = e.value.ca > 0 ? (m * 100 / e.value.ca) : 0.0;
+      buf.writeln(
+        '"${e.key.replaceAll('"', '""')}";${q.toStringAsFixed(q % 1 == 0 ? 0 : 2)};${pvMoy.toStringAsFixed(1)};${e.value.cost.round()};${e.value.ca.round()};${m.round()};${pct.toStringAsFixed(1)}%',
+      );
+    }
+    buf.writeln(
+      'TOTAL (${gm.list.length} art.);;;${gm.totCost.round()};${gm.totCa.round()};${gm.totMargin.round()};${gm.totPct.toStringAsFixed(1)}%',
+    );
+    buf.writeln('');
+    buf.writeln('BENEFICE NET THEORIQUE');
+    buf.writeln('Marge Brute;${gm.totMargin.round()}');
+    buf.writeln('Depenses & Charges;-${expTotal.round()}');
+    buf.writeln('Salaires & Avances;-${salTotalCsv.round()}');
+    buf.writeln('Total Charges;-${totalChargesCsv.round()}');
+    buf.writeln(
+        'BENEFICE NET THEORIQUE;${netProfitCsv.round()};${netPctCsv.toStringAsFixed(1)}%');
+
     downloadTextFile(
       'bilan_financier_${widget.store.tenantCode.toLowerCase()}.csv',
       buf.toString(),
@@ -2817,6 +2884,22 @@ $termLinesWa
                 '<tr><td><b>${esc.convert(pr.employeeName)}</b></td><td>${esc.convert(pr.typeLabel)}</td><td>${esc.convert(pr.account)}</td><td class="r"><b>- ${_fmt(pr.amountMru)} MRU</b></td></tr>')
             .join();
 
+    final gm = _computeGrossMarginsData();
+    final costLblPdf = gm.isLast ? 'Dernier Achat' : 'Coût PMP';
+    final gmRowsHtml = gm.list.isEmpty
+        ? '<tr><td colspan="7" style="color:#64748b;">Aucune vente sur la période.</td></tr>'
+        : gm.list.map((e) {
+            final q = e.value.qty;
+            final pvMoy = q.abs() > 0.001 ? e.value.ca / q : 0.0;
+            final m = e.value.ca - e.value.cost;
+            final pct = e.value.ca > 0 ? (m * 100 / e.value.ca) : 0.0;
+            return '<tr><td><b>${esc.convert(e.key)}</b></td><td class="r">${q.toStringAsFixed(q % 1 == 0 ? 0 : 2)}</td><td class="r">${pvMoy.toStringAsFixed(1)}</td><td class="r">${_fmt(e.value.cost)}</td><td class="r">${_fmt(e.value.ca)}</td><td class="r"><b>${_fmt(m)}</b></td><td class="r">${pct.toStringAsFixed(1)} %</td></tr>';
+          }).join();
+    final totChargesPdf = expTotal + salTotal;
+    final netProfitPdf = gm.totMargin - totChargesPdf;
+    final netPctPdf = gm.totCa > 0 ? (netProfitPdf * 100 / gm.totCa) : 0.0;
+    final netBgPdf = netProfitPdf >= 0 ? '#065f46' : '#991b1b';
+
     final bodyHtml = '''
 <style>
   table { width:100%; border-collapse:collapse; margin:6px 0 12px; font-size:10.5px; }
@@ -2862,6 +2945,24 @@ $b2bPaidHtml
     <tr><td>Masrivi</td><td class="r">${_fmt(inMasrivi)}</td><td class="r">${_fmt(outMasrivi)}</td><td class="r"><b>${_fmt(inMasrivi - outMasrivi)} MRU</b></td></tr>
     <tr><td>Bimbank</td><td class="r">${_fmt(inBimbank)}</td><td class="r">${_fmt(outBimbank)}</td><td class="r"><b>${_fmt(inBimbank - outBimbank)} MRU</b></td></tr>
     <tr class="tot"><td>TOTAL NET</td><td class="r">${_fmt(inTotal)}</td><td class="r">${_fmt(outTotal)}</td><td class="r">${_fmt(netTreasury)} MRU</td></tr>
+  </tbody>
+</table>
+<h3>6. Marges Bénéficiaires Brutes (${esc.convert(gm.isLast ? 'Base Dernier Prix d\'Achat' : 'Base PMP')})</h3>
+<table>
+  <thead><tr><th>Article</th><th class="r">Qté</th><th class="r">P.V Moy.</th><th class="r">${esc.convert(costLblPdf)}</th><th class="r">CA (MRU)</th><th class="r">Marge Brute</th><th class="r">Marge %</th></tr></thead>
+  <tbody>
+    $gmRowsHtml
+    <tr class="tot"><td>TOTAL (${gm.list.length} art.)</td><td class="r"></td><td class="r"></td><td class="r">${_fmt(gm.totCost)}</td><td class="r">${_fmt(gm.totCa)}</td><td class="r">${_fmt(gm.totMargin)} MRU</td><td class="r">${gm.totPct.toStringAsFixed(1)} %</td></tr>
+  </tbody>
+</table>
+<h3>7. Bénéfice Net Théorique (Marge Brute − Toutes Dépenses)</h3>
+<table>
+  <tbody>
+    <tr><td>Marge Brute (${esc.convert(gm.isLast ? 'Dernier Achat' : 'PMP')})</td><td class="r"><b>+ ${_fmt(gm.totMargin)} MRU</b></td></tr>
+    <tr><td>Dépenses &amp; Charges (période)</td><td class="r">- ${_fmt(expTotal)} MRU</td></tr>
+    <tr><td>Salaires &amp; Avances (période)</td><td class="r">- ${_fmt(salTotal)} MRU</td></tr>
+    <tr><td><b>Total Charges</b></td><td class="r"><b>- ${_fmt(totChargesPdf)} MRU</b></td></tr>
+    <tr style="background:$netBgPdf;color:#fff;font-weight:900;"><td>BÉNÉFICE NET THÉORIQUE</td><td class="r">${netProfitPdf >= 0 ? '+' : ''}${_fmt(netProfitPdf)} MRU (${netPctPdf.toStringAsFixed(1)} %)</td></tr>
   </tbody>
 </table>
 ''';
