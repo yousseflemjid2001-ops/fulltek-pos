@@ -12412,7 +12412,29 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     if (isMarketMode) {
                       final art =
                           await _openQuickNewMarketArticleDialog(ctx, store);
-                      if (art != null) setD(() {});
+                      if (art != null) {
+                        final cost = art.effectiveCostMru > 0
+                            ? art.effectiveCostMru
+                            : art.purchasePriceHtMru;
+                        setD(() {
+                          catalogPool.insert(0, (
+                            id: art.id,
+                            nameFr: art.nameFr,
+                            sku: art.sku,
+                            barcode: art.primaryBarcode,
+                            unit: art.baseUnit,
+                            defaultCostMru: cost,
+                          ));
+                          selectedIngId = art.id;
+                          lineTotalEditedByUser = false;
+                          lineTotalCtrl.clear();
+                          if (cost > 0) {
+                            lineCostCtrl.text = cost.toStringAsFixed(0);
+                          }
+                          purScanMsg =
+                              '✅ Article "${art.nameFr}" créé et sélectionné.';
+                        });
+                      }
                     } else {
                       await _openQuickMerchandiseDialog(ctx, store);
                       setD(() {});
@@ -12830,35 +12852,51 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                         children: [
                           Expanded(
                             flex: 3,
-                            child: DropdownButtonFormField<String>(
-                              initialValue: selectedIngId,
-                              isExpanded: true,
-                              isDense: true,
-                              decoration: InputDecoration(
-                                  labelText: isMarketMode
-                                      ? 'Article Market'
-                                      : 'Ingrédient'),
-                              items: catalogPool
-                                  .map((i) => DropdownMenuItem(
-                                      value: i.id,
-                                      child: Text('${i.nameFr} (${i.unit})',
-                                          overflow: TextOverflow.ellipsis)))
-                                  .toList(),
-                              onChanged: (v) {
-                                final hit = catalogPool
-                                    .where((x) => x.id == v)
+                            child: Builder(builder: (_) {
+                              final visiblePool = catalogPool.length > 200
+                                  ? catalogPool.take(200).toList()
+                                  : catalogPool;
+                              if (selectedIngId != null &&
+                                  !visiblePool
+                                      .any((x) => x.id == selectedIngId)) {
+                                final sel = catalogPool
+                                    .where((x) => x.id == selectedIngId)
                                     .firstOrNull;
-                                setD(() {
-                                  selectedIngId = v;
-                                  lineTotalEditedByUser = false;
-                                  lineTotalCtrl.clear();
-                                  if (hit != null && hit.defaultCostMru > 0) {
-                                    lineCostCtrl.text =
-                                        hit.defaultCostMru.toStringAsFixed(0);
-                                  }
-                                });
-                              },
-                            ),
+                                if (sel != null) {
+                                  visiblePool.insert(0, sel);
+                                }
+                              }
+                              return DropdownButtonFormField<String>(
+                                key: ValueKey('pur-art-${selectedIngId ?? ''}'),
+                                initialValue: selectedIngId,
+                                isExpanded: true,
+                                isDense: true,
+                                decoration: InputDecoration(
+                                    labelText: isMarketMode
+                                        ? 'Article Market'
+                                        : 'Ingrédient'),
+                                items: visiblePool
+                                    .map((i) => DropdownMenuItem(
+                                        value: i.id,
+                                        child: Text('${i.nameFr} (${i.unit})',
+                                            overflow: TextOverflow.ellipsis)))
+                                    .toList(),
+                                onChanged: (v) {
+                                  final hit = catalogPool
+                                      .where((x) => x.id == v)
+                                      .firstOrNull;
+                                  setD(() {
+                                    selectedIngId = v;
+                                    lineTotalEditedByUser = false;
+                                    lineTotalCtrl.clear();
+                                    if (hit != null && hit.defaultCostMru > 0) {
+                                      lineCostCtrl.text =
+                                          hit.defaultCostMru.toStringAsFixed(0);
+                                    }
+                                  });
+                                },
+                              );
+                            }),
                           ),
                           const SizedBox(width: 6),
                           Expanded(
