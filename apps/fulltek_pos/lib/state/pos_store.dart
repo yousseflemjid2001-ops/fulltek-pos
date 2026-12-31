@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v251';
+const String kFullTekWebVersion = 'v252';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -14992,15 +14992,12 @@ TOTAL TEST :                     250 MRU
 
   List<PosOrder> get _unclosedRealOrders {
     final cutoff = _effectiveXzCutoff;
-    final isMarket = tenantModule == 'market' ||
-        Uri.base.host.toLowerCase().contains('market.');
-    final activeTerm = market.activeTerminal.code.trim().toUpperCase();
+    // Z (Clôture globale) et X (Global / par caissier / par terminal) doivent toujours
+    // agréger TOUS les terminaux connectés (C1 + C2 + C3 + Back-Office) ; le filtrage
+    // éventuel par terminal est appliqué explicitement dans generateReportX80mm(terminalCode: ...).
     return completedOrders.where((o) {
       if (o.isTraining) return false;
       if (_closedOrderIdsInZ.contains(o.id)) return false;
-      if (isMarket && activeTerm.isNotEmpty) {
-        if (terminalCodeOfOrder(o) != activeTerm) return false;
-      }
       final dt = (o.paidAt ?? o.createdAt).toLocal();
       return !dt.isBefore(cutoff);
     }).toList(growable: false);
@@ -15345,15 +15342,7 @@ TOTAL TEST :                     250 MRU
     return termBlock.isEmpty ? baseZ : '$baseZ\n$termBlock';
   }
 
-  String _terminalCodeOfOrder(PosOrder o) {
-    final raw = o.ticketNumber.trim().toUpperCase();
-    final dash = raw.indexOf('-');
-    if (dash > 0) {
-      final pref = raw.substring(0, dash);
-      if (pref != 'FT' && pref != 'MKT') return pref;
-    }
-    return 'C1';
-  }
+  String _terminalCodeOfOrder(PosOrder o) => terminalCodeOfOrder(o);
 
   String _formatTerminalBreakdownBlock(List<PosOrder> orders) {
     if (orders.isEmpty) return '';
