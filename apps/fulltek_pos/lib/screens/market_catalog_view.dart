@@ -3222,9 +3222,17 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                                       flex: 2,
                                       child: TextField(
                                         controller: skuCtrl,
-                                        decoration: const InputDecoration(
-                                            labelText: 'Code SKU *',
-                                            isDense: true),
+                                        readOnly: existing != null,
+                                        decoration: InputDecoration(
+                                          labelText: existing != null
+                                              ? 'Réf. SKU (verrouillée)'
+                                              : 'Code SKU *',
+                                          suffixIcon: existing != null
+                                              ? const Icon(Icons.lock_rounded,
+                                                  size: 16)
+                                              : null,
+                                          isDense: true,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
@@ -5054,9 +5062,11 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                     final art = MarketArticle(
                       id: existing?.id ??
                           'mkt-${DateTime.now().millisecondsSinceEpoch}',
-                      sku: skuCtrl.text.trim().isEmpty
-                          ? _mkt.nextSku
-                          : skuCtrl.text.trim(),
+                      sku: existing != null
+                          ? existing.sku
+                          : (skuCtrl.text.trim().isEmpty
+                              ? _mkt.nextSku
+                              : skuCtrl.text.trim()),
                       nameFr: nameFrCtrl.text.trim(),
                       nameAr: nameArCtrl.text.trim(),
                       shortTicketLabel: shortCtrl.text.trim().isEmpty

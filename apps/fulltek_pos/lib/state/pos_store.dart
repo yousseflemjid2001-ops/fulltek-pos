@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v242';
+const String kFullTekWebVersion = 'v243';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -19652,10 +19652,17 @@ TOTAL TEST :                     250 MRU
                 market.voidLogs.take(100).map((e) => e.toJson()).toList(),
             'terminals': market.terminals.map((e) => e.toJson()).toList(),
             // Pour les catalogues massifs (> 2 000 articles, ex. 15 000–150 000),
-            // on n'embarque pas tout le catalogue dans chaque ping LAN 3s/15s :
-            // le Cloud API (sinceRev) synchronise le catalogue, le LAN garde les ventes/stock/mouvements ultra-fluides.
+            // on n'embarque pas tout le catalogue dans chaque ping LAN 3s/15s,
+            // MAIS on envoie les derniers articles modifiés individuellement (`updatedArticles` ≤ 100)
+            // pour propager instantanément tout changement de code-barres, prix, désignation ou PLU en LAN !
             if (market.articles.length <= 2000)
               'articles': market.articles.map((e) => e.toJson()).toList(),
+            if (market.recentLanEditedArticleIds.isNotEmpty)
+              'updatedArticles': market.articles
+                  .where((a) => market.recentLanEditedArticleIds.contains(a.id))
+                  .take(100)
+                  .map((e) => e.toJson())
+                  .toList(),
             'taxonomy': market.taxonomy.map((e) => e.toJson()).toList(),
             'brands': market.brands.map((e) => e.toJson()).toList(),
             'promotions': market.promotions.map((e) => e.toJson()).toList(),

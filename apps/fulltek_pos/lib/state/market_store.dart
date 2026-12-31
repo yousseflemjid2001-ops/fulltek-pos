@@ -1055,7 +1055,9 @@ class MarketStore extends ChangeNotifier {
                 cur.aliasBarcodes.join('|') !=
                     remoteArt.aliasBarcodes.join('|');
             if (diff) {
+              // Toujours préserver la Référence SKU d'origine (non modifiable)
               articles[idx] = remoteArt.copyWith(
+                sku: cur.sku,
                 currentStockBaseUnit: nextStock,
               );
               artStockUpdated = true;
@@ -1152,23 +1154,40 @@ class MarketStore extends ChangeNotifier {
       final artIdxById = <String, int>{
         for (int i = 0; i < articles.length; i++) articles[i].id: i,
       };
-      final rawArts = peer['articles'];
-      if (rawArts is List && rawArts.isNotEmpty) {
-        for (final r in rawArts.whereType<Map>()) {
+      final rawArtsCombined = <dynamic>[
+        if (peer['articles'] is List) ...(peer['articles'] as List),
+        if (peer['updatedArticles'] is List) ...(peer['updatedArticles'] as List),
+      ];
+      if (rawArtsCombined.isNotEmpty) {
+        for (final r in rawArtsCombined.whereType<Map>()) {
           final art = MarketArticle.fromJson(Map<String, dynamic>.from(r));
+          if (deletedArticleIds.contains(art.id)) continue;
+          if (dirtyCloudArticleIds.contains(art.id)) continue;
           final idx = artIdxById[art.id];
           if (idx == null) {
             artIdxById[art.id] = articles.length;
             articles.add(art);
             newlyImportedArticleIds.add(art.id);
             changed = true;
-          } else if (peerCatTs > curLocalTs) {
-            // Mettre à jour fiche/prix tout en conservant le stock local avant d'appliquer les deltas de mouvements
-            final curStock = articles[idx].currentStockBaseUnit;
-            final updated = art.copyWith(currentStockBaseUnit: curStock);
-            if (articles[idx].nameFr != updated.nameFr ||
-                articles[idx].retailPriceMru != updated.retailPriceMru ||
-                articles[idx].familleId != updated.familleId) {
+          } else if (peerCatTs > curLocalTs ||
+              peer['updatedArticles'] is List) {
+            // Mettre à jour fiche (code-barres, PLU, prix, désignation) tout en conservant SKU & stock local
+            final cur = articles[idx];
+            final updated = art.copyWith(
+              sku: cur.sku,
+              currentStockBaseUnit: cur.currentStockBaseUnit,
+            );
+            if (cur.nameFr != updated.nameFr ||
+                cur.nameAr != updated.nameAr ||
+                cur.retailPriceMru != updated.retailPriceMru ||
+                cur.purchasePriceHtMru != updated.purchasePriceHtMru ||
+                cur.pmpCostMru != updated.pmpCostMru ||
+                cur.familleId != updated.familleId ||
+                cur.primaryBarcode != updated.primaryBarcode ||
+                cur.pluCode != updated.pluCode ||
+                cur.status != updated.status ||
+                cur.aliasBarcodes.join('|') !=
+                    updated.aliasBarcodes.join('|')) {
               articles[idx] = updated;
               changed = true;
             }
@@ -1788,6 +1807,12 @@ class MarketStore extends ChangeNotifier {
 
     deletedArticleIds.remove(article.id);
     dirtyCloudArticleIds.add(article.id);
+    recentLanEditedArticleIds.remove(article.id);
+    recentLanEditedArticleIds.insert(0, article.id);
+    if (recentLanEditedArticleIds.length > 100) {
+      recentLanEditedArticleIds.removeRange(
+          100, recentLanEditedArticleIds.length);
+    }
     _touchCatalog();
     _save(immediateCloud: true);
     notifyListeners();
@@ -1796,6 +1821,10 @@ class MarketStore extends ChangeNotifier {
 
   /// Ensemble des IDs d'articles créés/modifiés localement à pousser au Cloud en mode Delta.
   final Set<String> dirtyCloudArticleIds = <String>{};
+
+  /// Liste des 100 derniers articles modifiés individuellement (code-barres, prix, désignation, PLU)
+  /// pour propagation temps réel (< 3s) sur le Relais LAN même sur un catalogue de 150 000 articles !
+  final List<String> recentLanEditedArticleIds = <String>[];
 
   /// Assigne de façon permanente un code PLU fixe (00001, 00002...) à tout article pesé sans PLU
   /// afin que Balance Dibal et Scanner Caisse pointent TOUJOURS sur le même article.
