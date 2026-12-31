@@ -290,6 +290,13 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
                     : 'Comptoir Détail'));
         final effectiveBaseQty =
             r.baseUnitsDeducted > 0 ? r.baseUnitsDeducted : r.qtySold;
+        final matchedSaleArt = (r.articleId.isNotEmpty
+                ? articleById[r.articleId]
+                : null) ??
+            articleByName[r.articleName.trim().toLowerCase()];
+        final computedSaleCost = matchedSaleArt != null
+            ? mkt.costBasisForArticle(matchedSaleArt) * effectiveBaseQty
+            : r.lineCostMru;
         unifiedLines.add((
           family: fam,
           article: r.articleName,
@@ -298,7 +305,7 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
           terminal: r.terminalCode.isEmpty ? 'C1' : r.terminalCode,
           qty: effectiveBaseQty,
           caMru: r.lineTotalTtcMru,
-          costMru: r.lineCostMru,
+          costMru: computedSaleCost,
           date: r.soldAt,
         ));
       }
@@ -360,7 +367,9 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
             terminal: 'BACK-OFFICE',
             qty: sign * baseQty,
             caMru: sign * l.lineTotalMru.abs(),
-            costMru: matchedArt != null ? sign * matchedArt.pmpCostMru * baseQty : 0,
+            costMru: matchedArt != null
+                ? sign * mkt.costBasisForArticle(matchedArt) * baseQty
+                : 0,
             date: dt,
           ));
         }
@@ -583,12 +592,13 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
         final totCa = list.fold<double>(0, (s, e) => s + e.value.ca);
         final totCost = list.fold<double>(0, (s, e) => s + e.value.cost);
         final totMargin = totCa - totCost;
+        final isLast = mkt.marginCostBasis == 'LAST_PURCHASE';
         return _TableData(
-          headers: const [
+          headers: [
             'Article',
             'Qté',
             'CA (MRU)',
-            'Coût PMP',
+            isLast ? 'Dernier Achat' : 'Coût PMP',
             'Marge Brute',
             'Marge %'
           ],
@@ -605,7 +615,7 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
             ];
           }).toList(),
           summaryText:
-              'CA : ${totCa.toStringAsFixed(0)} MRU · Coût : ${totCost.toStringAsFixed(0)} MRU · Marge Brute : ${totMargin.toStringAsFixed(0)} MRU (${totCa > 0 ? (totMargin * 100 / totCa).toStringAsFixed(1) : '0'} %)',
+              'Base : ${isLast ? 'Dernier Prix d\'Achat' : 'PMP'} · CA : ${totCa.toStringAsFixed(0)} MRU · Coût : ${totCost.toStringAsFixed(0)} MRU · Marge Brute : ${totMargin.toStringAsFixed(0)} MRU (${totCa > 0 ? (totMargin * 100 / totCa).toStringAsFixed(1) : '0'} %)',
         );
 
       case 'price_vs_cost':
@@ -1242,6 +1252,28 @@ class _ErpReportsCenterViewState extends State<ErpReportsCenterView> {
                               style: TextStyle(
                                   fontSize: 11.5, fontWeight: FontWeight.w800)),
                         ),
+                        if (_selectedId == 'gross_margins') ...[
+                          const SizedBox(width: 6),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(
+                                value: 'PMP',
+                                label: Text('PMP',
+                                    style: TextStyle(fontSize: 11)),
+                              ),
+                              ButtonSegment(
+                                value: 'LAST_PURCHASE',
+                                label: Text('Dernier Achat',
+                                    style: TextStyle(fontSize: 11)),
+                              ),
+                            ],
+                            selected: {widget.store.market.marginCostBasis},
+                            onSelectionChanged: (s) {
+                              widget.store.market.setMarginCostBasis(s.first);
+                              setState(() {});
+                            },
+                          ),
+                        ],
                       ],
                     ),
                   ],

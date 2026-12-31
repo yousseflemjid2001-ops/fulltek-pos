@@ -42,6 +42,25 @@ class MarketStore extends ChangeNotifier {
   bool alertLossOnSale = true;
   bool alertLowMarginOnSale = true;
   double lowMarginThresholdPercent = 5.0;
+  /// Base de calcul de la marge brute : 'PMP' (Prix Moyen Pondéré) ou 'LAST_PURCHASE' (Dernier Prix d'Achat).
+  String marginCostBasis = 'PMP';
+
+  double costBasisForArticle(MarketArticle art) {
+    if (marginCostBasis == 'LAST_PURCHASE') {
+      return art.purchasePriceHtMru > 0
+          ? art.purchasePriceHtMru
+          : art.effectiveCostMru;
+    }
+    return art.effectiveCostMru;
+  }
+
+  void setMarginCostBasis(String mode) {
+    final normalized = mode == 'LAST_PURCHASE' ? 'LAST_PURCHASE' : 'PMP';
+    if (marginCostBasis == normalized) return;
+    marginCostBasis = normalized;
+    _save(immediateCloud: true);
+    notifyListeners();
+  }
   bool blockSaleAtLossOrLowMargin = false;
   // Paramétrage Impression Solde Client sur BL / Facture / Reçu Paiement
   bool printClientBalanceOnBl = false;
@@ -597,6 +616,10 @@ class MarketStore extends ChangeNotifier {
       lowMarginThresholdPercent =
           (m['lowMarginThresholdPercent'] as num).toDouble().clamp(0.0, 100.0);
     }
+    if (m['marginCostBasis'] == 'LAST_PURCHASE' ||
+        m['marginCostBasis'] == 'PMP') {
+      marginCostBasis = '${m['marginCostBasis']}';
+    }
     blockSaleAtLossOrLowMargin = m['blockSaleAtLossOrLowMargin'] == true;
     printClientBalanceOnBl = m['printClientBalanceOnBl'] == true;
     printClientBalanceOnInvoice = m['printClientBalanceOnInvoice'] == true;
@@ -760,6 +783,7 @@ class MarketStore extends ChangeNotifier {
         'alertLossOnSale': alertLossOnSale,
         'alertLowMarginOnSale': alertLowMarginOnSale,
         'lowMarginThresholdPercent': lowMarginThresholdPercent,
+        'marginCostBasis': marginCostBasis,
         'blockSaleAtLossOrLowMargin': blockSaleAtLossOrLowMargin,
         'printClientBalanceOnBl': printClientBalanceOnBl,
         'printClientBalanceOnInvoice': printClientBalanceOnInvoice,

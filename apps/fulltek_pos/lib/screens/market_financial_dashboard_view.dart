@@ -2161,10 +2161,178 @@ $termLinesWa
                   );
                 },
               ),
+              const SizedBox(height: 16),
+              _buildGrossMarginsSection(p),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildGrossMarginsSection(PosPalette p) {
+    final mkt = widget.store.market;
+    final isLast = mkt.marginCostBasis == 'LAST_PURCHASE';
+    final artById = {for (final a in mkt.articles) a.id: a};
+    final artByName = {
+      for (final a in mkt.articles) a.nameFr.trim().toLowerCase(): a,
+    };
+    final agg = <String, ({double qty, double ca, double cost})>{};
+
+    for (final r in mkt.saleRecords) {
+      if (!_inPeriod(r.soldAt)) continue;
+      final q = r.baseUnitsDeducted > 0 ? r.baseUnitsDeducted : r.qtySold;
+      final art = (r.articleId.isNotEmpty ? artById[r.articleId] : null) ??
+          artByName[r.articleName.trim().toLowerCase()];
+      final cost = art != null ? mkt.costBasisForArticle(art) * q : r.lineCostMru;
+      final prev = agg[r.articleName] ?? (qty: 0.0, ca: 0.0, cost: 0.0);
+      agg[r.articleName] = (
+        qty: prev.qty + q,
+        ca: prev.ca + r.lineTotalTtcMru,
+        cost: prev.cost + cost,
+      );
+    }
+
+    for (final inv in widget.store.restoInvoices) {
+      final st = inv.status.toUpperCase();
+      if (st == 'DRAFT' || st == 'QUOTED' || st == 'CANCELLED' || st == 'VOID') {
+        continue;
+      }
+      final dt = _parseIso(inv.docDate);
+      if (!_inPeriod(dt)) continue;
+      final isAvoir = inv.isAvoir || inv.totalTtcMru < 0;
+      final sign = isAvoir ? -1.0 : 1.0;
+      for (final l in inv.items) {
+        final q = l.baseUnitsQty;
+        final art = (l.articleId.isNotEmpty ? artById[l.articleId] : null) ??
+            artByName[l.label.trim().toLowerCase()];
+        final cost =
+            art != null ? sign * mkt.costBasisForArticle(art) * q : 0.0;
+        final prev = agg[l.label] ?? (qty: 0.0, ca: 0.0, cost: 0.0);
+        agg[l.label] = (
+          qty: prev.qty + sign * q,
+          ca: prev.ca + sign * l.lineTotalMru.abs(),
+          cost: prev.cost + cost,
+        );
+      }
+    }
+
+    final list = agg.entries.toList()
+      ..sort((a, b) =>
+          (b.value.ca - b.value.cost).compareTo(a.value.ca - a.value.cost));
+    final totCa = list.fold<double>(0, (s, e) => s + e.value.ca);
+    final totCost = list.fold<double>(0, (s, e) => s + e.value.cost);
+    final totMargin = totCa - totCost;
+    final totPct = totCa > 0 ? (totMargin * 100 / totCa) : 0.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            SizedBox(
+              width: 390,
+              child: _sectionTitle(
+                p,
+                '7. Marges Bénéficiaires Brutes (Top Articles)',
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Base coût : ',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: p.textMuted),
+                ),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                      value: 'PMP',
+                      label: Text('PMP', style: TextStyle(fontSize: 11.5)),
+                    ),
+                    ButtonSegment(
+                      value: 'LAST_PURCHASE',
+                      label: Text('Dernier Achat',
+                          style: TextStyle(fontSize: 11.5)),
+                    ),
+                  ],
+                  selected: {mkt.marginCostBasis},
+                  onSelectionChanged: (s) {
+                    mkt.setMarginCostBasis(s.first);
+                    setState(() {});
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFF059669).withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+                color: const Color(0xFF059669).withValues(alpha: 0.35)),
+          ),
+          child: Text(
+            'CA : ${totCa.toStringAsFixed(0)} MRU · '
+            '${isLast ? 'Coût (Dernier Achat)' : 'Coût (PMP)'} : ${totCost.toStringAsFixed(0)} MRU · '
+            'Marge Brute : ${totMargin.toStringAsFixed(0)} MRU (${totPct.toStringAsFixed(1)} %)',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 12.5,
+              color: p.textPrimary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _buildTableCard(
+          p,
+          headers: [
+            ('Article', 4, TextAlign.left),
+            ('Qté', 1, TextAlign.right),
+            ('P.V Moy.', 2, TextAlign.right),
+            (isLast ? 'Dernier Achat' : 'Coût PMP', 2, TextAlign.right),
+            ('CA (MRU)', 2, TextAlign.right),
+            ('Marge Brute', 2, TextAlign.right),
+            ('Marge %', 1, TextAlign.right),
+          ],
+          rows: list.take(25).map((e) {
+            final q = e.value.qty;
+            final pvMoy = q.abs() > 0.001 ? e.value.ca / q : 0.0;
+            final m = e.value.ca - e.value.cost;
+            final pct = e.value.ca > 0 ? (m * 100 / e.value.ca) : 0.0;
+            return [
+              e.key,
+              q.toStringAsFixed(q % 1 == 0 ? 0 : 2),
+              pvMoy.toStringAsFixed(1),
+              e.value.cost.toStringAsFixed(0),
+              e.value.ca.toStringAsFixed(0),
+              m.toStringAsFixed(0),
+              '${pct.toStringAsFixed(1)} %',
+            ];
+          }).toList(),
+          footer: [
+            'TOTAL (${list.length} art.)',
+            '',
+            '',
+            totCost.toStringAsFixed(0),
+            totCa.toStringAsFixed(0),
+            totMargin.toStringAsFixed(0),
+            '${totPct.toStringAsFixed(1)} %',
+          ],
+          footerColor: const Color(0xFF065F46),
+          footerBg: const Color(0xFFECFDF5),
+        ),
+      ],
     );
   }
 
