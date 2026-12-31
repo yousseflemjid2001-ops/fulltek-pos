@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.5-fast-scale-erp-hwid'
+$Version = '2.7.6-rocksolid-lan-erp-hwid'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -618,13 +618,16 @@ public static class FtLanTcpForwarder {
   public static bool StartAny(int listenPort, int targetPort) {
     try {
       TcpListener tl = new TcpListener(IPAddress.Any, listenPort);
+      tl.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
       tl.Start();
       ThreadPool.QueueUserWorkItem(_ => {
         while (true) {
           try {
             TcpClient incoming = tl.AcceptTcpClient();
             ThreadPool.QueueUserWorkItem(__ => HandleClient(incoming, targetPort));
-          } catch { break; }
+          } catch {
+            Thread.Sleep(50);
+          }
         }
       });
       return true;
