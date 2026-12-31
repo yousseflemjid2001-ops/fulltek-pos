@@ -834,7 +834,9 @@ class MarketStore extends ChangeNotifier {
             // Appliquer le delta de stock de tout mouvement distant (ex: vente B2B ou caisse faite sur PC3)
             if (applyStockDeltas && item.qtyDeltaBase.abs() > 0.00001) {
               final aIdx = articles.indexWhere((a) => a.id == item.articleId);
-              if (aIdx != -1 && articles[aIdx].trackStock) {
+              if (aIdx != -1 &&
+                  !dirtyCloudArticleIds.contains(item.articleId) &&
+                  !_shouldSkipReplayingMovement(articles[aIdx], item)) {
                 articles[aIdx] = articles[aIdx].copyWith(
                   currentStockBaseUnit:
                       articles[aIdx].currentStockBaseUnit + item.qtyDeltaBase,
@@ -1201,7 +1203,9 @@ class MarketStore extends ChangeNotifier {
         if (prevMoveIds.contains(mv.id)) continue;
         if (newlyImportedArticleIds.contains(mv.articleId)) continue;
         final aIdx = artIdxById[mv.articleId];
-        if (aIdx != null && articles[aIdx].trackStock) {
+        if (aIdx != null &&
+            !dirtyCloudArticleIds.contains(mv.articleId) &&
+            !_shouldSkipReplayingMovement(articles[aIdx], mv)) {
           articles[aIdx] = articles[aIdx].copyWith(
             currentStockBaseUnit:
                 articles[aIdx].currentStockBaseUnit + mv.qtyDeltaBase,
@@ -1328,6 +1332,23 @@ class MarketStore extends ChangeNotifier {
     return changed;
   }
 
+  bool _shouldSkipReplayingMovement(MarketArticle art, MarketStockMovement mv) {
+    if (!art.trackStock || mv.qtyDeltaBase.abs() <= 0.00001) return true;
+    // Si le stock courant reflète déjà stockAfterBase, ne jamais ré-appliquer le delta (évite les doublons Cloud/LAN)
+    if (mv.stockAfterBase.isFinite &&
+        (art.currentStockBaseUnit - mv.stockAfterBase).abs() < 0.001) {
+      return true;
+    }
+    // Pour une réception/entrée positive, si le stock courant est déjà >= stockAfterBase, ne jamais doubler
+    if ((mv.type == 'RECEPTION' || mv.type == 'OPENING') &&
+        mv.qtyDeltaBase > 0 &&
+        mv.stockAfterBase.isFinite &&
+        art.currentStockBaseUnit >= mv.stockAfterBase - 0.001) {
+      return true;
+    }
+    return false;
+  }
+
   /// Hydrate le catalogue & stock Market depuis le serveur Cloud VPS (sans reboucler un push).
   void importSnapshot(Map<String, dynamic> snapshot, {bool notify = true}) {
     _suppressCloudNotify = true;
@@ -1343,8 +1364,27 @@ class MarketStore extends ChangeNotifier {
       final prevReceipts = List<MarketGoodsReceipt>.from(receipts);
       final prevInvs = List<MarketInventorySession>.from(inventorySessions);
       final prevVoids = List<MarketVoidLog>.from(voidLogs);
+      final prevDirtyArticles = <String, MarketArticle>{
+        for (final a in articles)
+          if (dirtyCloudArticleIds.contains(a.id)) a.id: a,
+      };
 
       _applyJsonMap(snapshot);
+
+      // Restaurer les articles modifiés localement et pas encore confirmés par le Cloud
+      if (prevDirtyArticles.isNotEmpty) {
+        final idxById = <String, int>{
+          for (int i = 0; i < articles.length; i++) articles[i].id: i,
+        };
+        for (final entry in prevDirtyArticles.entries) {
+          final i = idxById[entry.key];
+          if (i != null) {
+            articles[i] = entry.value;
+          } else {
+            articles.add(entry.value);
+          }
+        }
+      }
 
       if (prevActiveTermId.isNotEmpty &&
           terminals.any((t) => t.id == prevActiveTermId)) {
@@ -1392,7 +1432,9 @@ class MarketStore extends ChangeNotifier {
           restoredLocalMoves = true;
           if (m.qtyDeltaBase.abs() > 0.00001) {
             final aIdx = articles.indexWhere((a) => a.id == m.articleId);
-            if (aIdx != -1 && articles[aIdx].trackStock) {
+            if (aIdx != -1 &&
+                !prevDirtyArticles.containsKey(m.articleId) &&
+                !_shouldSkipReplayingMovement(articles[aIdx], m)) {
               articles[aIdx] = articles[aIdx].copyWith(
                 currentStockBaseUnit:
                     articles[aIdx].currentStockBaseUnit + m.qtyDeltaBase,
@@ -2753,6 +2795,13 @@ class MarketStore extends ChangeNotifier {
         purchasePriceHtMru: unitCostBase,
         pmpCostMru: newPmp,
       );
+      dirtyCloudArticleIds.add(art.id);
+      recentLanEditedArticleIds.remove(art.id);
+      recentLanEditedArticleIds.insert(0, art.id);
+      if (recentLanEditedArticleIds.length > 100) {
+        recentLanEditedArticleIds.removeRange(
+            100, recentLanEditedArticleIds.length);
+      }
       final recDepot = (destinationDepotId != null &&
               destinationDepotId.trim().isNotEmpty)
           ? DepotPosLinkService.load(_tenantKey, isMarket: true)
