@@ -1029,6 +1029,8 @@ class MarketStore extends ChangeNotifier {
           final remoteArt =
               MarketArticle.fromJson(Map<String, dynamic>.from(raw));
           if (deletedArticleIds.contains(remoteArt.id)) continue;
+          // Ne JAMAIS écraser un article modifié localement tant que son envoi Cloud Delta n'est pas confirmé !
+          if (dirtyCloudArticleIds.contains(remoteArt.id)) continue;
           final idx = artIdxById[remoteArt.id];
           if (idx == null) {
             artIdxById[remoteArt.id] = articles.length;
@@ -1046,7 +1048,12 @@ class MarketStore extends ChangeNotifier {
                     0.01 ||
                 cur.nameFr != remoteArt.nameFr ||
                 cur.retailPriceMru != remoteArt.retailPriceMru ||
-                cur.familleId != remoteArt.familleId;
+                cur.familleId != remoteArt.familleId ||
+                cur.primaryBarcode != remoteArt.primaryBarcode ||
+                cur.pluCode != remoteArt.pluCode ||
+                cur.status != remoteArt.status ||
+                cur.aliasBarcodes.join('|') !=
+                    remoteArt.aliasBarcodes.join('|');
             if (diff) {
               articles[idx] = remoteArt.copyWith(
                 currentStockBaseUnit: nextStock,

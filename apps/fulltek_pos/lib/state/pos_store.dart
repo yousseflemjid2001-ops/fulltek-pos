@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v240';
+const String kFullTekWebVersion = 'v241';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -826,7 +826,8 @@ class PosStore extends ChangeNotifier {
         final cloudReceiptIds = extractIds(cloudMap['receipts']);
         final cloudMoveIds = extractIds(cloudMap['movements']);
         final localHasUnsynced =
-            market.saleRecords.any((s) => !cloudSaleIds.contains(s.id)) ||
+            market.dirtyCloudArticleIds.isNotEmpty ||
+                market.saleRecords.any((s) => !cloudSaleIds.contains(s.id)) ||
                 market.receipts.any((r) => !cloudReceiptIds.contains(r.id)) ||
                 market.movements.any((m) => !cloudMoveIds.contains(m.id));
 
