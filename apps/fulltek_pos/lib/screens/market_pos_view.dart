@@ -132,6 +132,7 @@ class MarketPosView extends StatefulWidget {
 class _MarketPosViewState extends State<MarketPosView> {
   final _scanCtrl = TextEditingController();
   final _scanFocus = FocusNode();
+  Timer? _scanRefocusTimer;
   final _manualSearchCtrl = TextEditingController();
   final _cashReceivedCtrl = TextEditingController();
   final _cashReceivedFocus = FocusNode();
@@ -223,6 +224,7 @@ class _MarketPosViewState extends State<MarketPosView> {
     _kioskSyncTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _mkt.removeListener(_onStoreChanged);
+    _scanRefocusTimer?.cancel();
     _scanCtrl.dispose();
     _scanFocus.dispose();
     _manualSearchCtrl.dispose();
@@ -746,6 +748,7 @@ class _MarketPosViewState extends State<MarketPosView> {
   void _handleScanSubmit(String raw) {
     final code = raw.trim();
     if (code.isEmpty) return;
+    final azCode = MarketStore.normalizeAzertyDigits(code);
 
     // 0. Recall Self-Checkout Borne ticket (BRN-1001...) in 1 scan!
     if (code.toUpperCase().startsWith('BRN-')) {
@@ -760,9 +763,9 @@ class _MarketPosViewState extends State<MarketPosView> {
       return;
     }
 
-    // 0b. Keyboard multiplier prefix (e.g. "15*" + Enter before scanning barcode)
+    // 0b. Keyboard multiplier prefix (e.g. "15*" + Enter before scanning barcode, AZERTY-safe)
     final multOnly =
-        RegExp(r'^(\d+(?:[.,]\d+)?)\s*[*xX]$').firstMatch(code);
+        RegExp(r'^(\d+(?:[.,]\d+)?)\s*[*xX]$').firstMatch(azCode);
     if (multOnly != null) {
       final m = double.tryParse(multOnly.group(1)!.replaceAll(',', '.'));
       if (m != null && m > 0 && m < 100000) {
@@ -4934,6 +4937,16 @@ class _MarketPosViewState extends State<MarketPosView> {
     return _cart.first;
   }
 
+  void _scheduleScanRefocus({int delayMs = 1300}) {
+    _scanRefocusTimer?.cancel();
+    _scanRefocusTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route != null && !route.isCurrent) return;
+      _scanFocus.requestFocus();
+    });
+  }
+
   void _tapKeypad(String key) {
     if (key == '×') {
       final raw = _keypadBuffer.trim().replaceAll(',', '.');
@@ -4968,6 +4981,9 @@ class _MarketPosViewState extends State<MarketPosView> {
         if (_keypadBuffer.length < 13) _keypadBuffer += key;
       }
     });
+    // Retour automatique du curseur vers le champ code-barres après 1,3 s
+    // pour pouvoir scanner immédiatement l'article avec la quantité saisie (ex: 7 -> scan)
+    _scheduleScanRefocus(delayMs: 1300);
   }
 
   Future<void> _openQuantityDialog() async {
@@ -6576,6 +6592,11 @@ class _MarketPosViewState extends State<MarketPosView> {
                     controller: _scanCtrl,
                     focusNode: _scanFocus,
                     autofocus: true,
+                    // Supprime le clavier virtuel sur les bornes/tablettes tactiles tout en
+                    // acceptant à 100 % les douchettes USB HID et claviers physiques.
+                    keyboardType: widget.store.market.posInputMode == 'TOUCH'
+                        ? TextInputType.none
+                        : TextInputType.text,
                     onSubmitted: _handleScanSubmit,
                     onChanged: (val) {
                       final t = val.trim();

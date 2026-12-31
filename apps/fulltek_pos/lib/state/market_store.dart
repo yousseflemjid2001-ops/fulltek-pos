@@ -2101,19 +2101,49 @@ class MarketStore extends ChangeNotifier {
     return null;
   }
 
+  /// Converts unshifted French AZERTY top-row characters (`&é"'(-è_çà`) into digits (`1234567890`)
+  /// so USB HID barcode scanners work 100% identically whether Caps Lock is ON or OFF.
+  static String normalizeAzertyDigits(String raw) {
+    const map = <String, String>{
+      '&': '1',
+      'é': '2',
+      'É': '2',
+      '"': '3',
+      "'": '4',
+      '(': '5',
+      '-': '6',
+      '§': '6',
+      'è': '7',
+      'È': '7',
+      '_': '8',
+      'ç': '9',
+      'Ç': '9',
+      'à': '0',
+      'À': '0',
+      'µ': '*',
+    };
+    final sb = StringBuffer();
+    for (int i = 0; i < raw.length; i++) {
+      final ch = raw[i];
+      sb.write(map[ch] ?? ch);
+    }
+    return sb.toString();
+  }
+
   /// Universal Supermarket Scanner Decoder:
   /// 1. Quantity multiplier prefix: `5*6130001000012` or `5x6130001000012`
   /// 2. Weighing scale EAN-13 barcodes (`20`–`25` weight in grams, `26`–`29` price in MRU)
   ///    Format: PP (2) + PLU (5) + VALUE (5) + CHECK (1)
   /// 3. Standard EAN-13, alias barcodes, & Multi-UoM Pack/Carton barcodes
   /// 4. Direct PLU code (4-5 digits) or SKU fallback
+  /// 5. Auto-fallback for French AZERTY scanners when Caps Lock is OFF (`&é"'(-è_çà` → `1234567890`)
   ({
     MarketArticle article,
     MarketPackagingUnit? packaging,
     double qty,
     double? overrideUnitPriceMru,
     bool fromScaleBarcode,
-  })? decodeAndResolveScan(String rawInput) {
+  })? decodeAndResolveScan(String rawInput, {bool isAzertyRetry = false}) {
     var input = rawInput.trim();
     if (input.isEmpty) return null;
 
@@ -2249,6 +2279,13 @@ class MarketStore extends ChangeNotifier {
           overrideUnitPriceMru: null,
           fromScaleBarcode: false,
         );
+      }
+    }
+    // 5. French AZERTY auto-fallback when Caps Lock is OFF (`&é"'(-è_çà` -> `1234567890`)
+    if (!isAzertyRetry) {
+      final normalized = normalizeAzertyDigits(rawInput);
+      if (normalized != rawInput) {
+        return decodeAndResolveScan(normalized, isAzertyRetry: true);
       }
     }
     return null;
