@@ -2162,7 +2162,11 @@ $termLinesWa
                 },
               ),
               const SizedBox(height: 16),
-              _buildGrossMarginsSection(p),
+              _buildGrossMarginsSection(
+                p,
+                expTotal: expTotal,
+                salTotal: salTotal,
+              ),
             ],
           ),
         );
@@ -2170,7 +2174,11 @@ $termLinesWa
     );
   }
 
-  Widget _buildGrossMarginsSection(PosPalette p) {
+  Widget _buildGrossMarginsSection(
+    PosPalette p, {
+    required double expTotal,
+    required double salTotal,
+  }) {
     final mkt = widget.store.market;
     final isLast = mkt.marginCostBasis == 'LAST_PURCHASE';
     final artById = {for (final a in mkt.articles) a.id: a};
@@ -2332,7 +2340,149 @@ $termLinesWa
           footerColor: const Color(0xFF065F46),
           footerBg: const Color(0xFFECFDF5),
         ),
+        const SizedBox(height: 14),
+        Builder(builder: (_) {
+          final totalCharges = expTotal + salTotal;
+          final netProfit = totMargin - totalCharges;
+          final netPct = totCa > 0 ? (netProfit * 100 / totCa) : 0.0;
+          final isPositive = netProfit >= 0;
+          final accent =
+              isPositive ? const Color(0xFF059669) : const Color(0xFFDC2626);
+          return Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: accent.withValues(alpha: 0.40), width: 1.4),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _sectionTitle(
+                  p,
+                  '8. Bénéfice Net Théorique (Marge Brute − Toutes Dépenses)',
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _netMetricChip(
+                      'Marge Brute (${isLast ? 'Dernier Achat' : 'PMP'})',
+                      '${totMargin >= 0 ? '+' : ''}${totMargin.toStringAsFixed(0)} MRU',
+                      const Color(0xFF059669),
+                      p,
+                    ),
+                    Text('−',
+                        style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: p.textMuted)),
+                    _netMetricChip(
+                      'Dépenses & Charges',
+                      '${expTotal.toStringAsFixed(0)} MRU',
+                      const Color(0xFFD97706),
+                      p,
+                    ),
+                    Text('−',
+                        style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: p.textMuted)),
+                    _netMetricChip(
+                      'Salaires & Avances',
+                      '${salTotal.toStringAsFixed(0)} MRU',
+                      const Color(0xFF7C3AED),
+                      p,
+                    ),
+                    Text('=',
+                        style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: p.textMuted)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'BÉNÉFICE NET THÉORIQUE',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                          Text(
+                            '${netProfit >= 0 ? '+' : ''}${netProfit.toStringAsFixed(0)} MRU (${netPct.toStringAsFixed(1)} %)',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Calcul sur la période sélectionnée : Total Charges = ${totalCharges.toStringAsFixed(0)} MRU (Dépenses ${expTotal.toStringAsFixed(0)} + Salaires/Avances ${salTotal.toStringAsFixed(0)})',
+                  style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                ),
+              ],
+            ),
+          );
+        }),
       ],
+    );
+  }
+
+  Widget _netMetricChip(
+    String label,
+    String value,
+    Color color,
+    PosPalette p,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: p.textMuted,
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w900,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
