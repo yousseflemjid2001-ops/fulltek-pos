@@ -830,12 +830,11 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
             icon: const Icon(Icons.check_circle_rounded, size: 17),
             label: Text(
                 isFamilies ? 'Importer Familles' : 'Importer Articles'),
-            onPressed: () {
+            onPressed: () async {
+              final rawText = csvCtrl.text;
               final res = isFamilies
-                  ? MarketCsvReplenishService.importFamiliesCsv(
-                      _mkt, csvCtrl.text)
-                  : MarketCsvReplenishService.importCatalogCsv(
-                      _mkt, csvCtrl.text);
+                  ? MarketCsvReplenishService.importFamiliesCsv(_mkt, rawText)
+                  : MarketCsvReplenishService.importCatalogCsv(_mkt, rawText);
               Navigator.of(ctx).pop();
               if (res.created == 0 && res.updated == 0) {
                 _toast(
@@ -844,11 +843,154 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
                       : 'Aucune ligne importée.',
                   isError: true,
                 );
-              } else {
-                _toast(
-                  '✅ Import réussi : ${res.created} créé(s), ${res.updated} mis à jour${res.skipped > 0 ? ', ${res.skipped} ignoré(s)' : ''}.',
-                );
+                return;
               }
+              // Si connecté au Cloud, attendre & afficher la progression réelle d'enregistrement Cloud
+              // pour éviter que l'utilisateur ne ferme la fenêtre avant la fin des lots !
+              final hasCloud = (widget.store.cloudJwtToken ?? '').isNotEmpty &&
+                  !widget.store.accountOffline;
+              if (!hasCloud || !mounted) {
+                _toast(
+                  '✅ Import local réussi : ${res.created} créé(s), ${res.updated} mis à jour.',
+                );
+                return;
+              }
+              await showDialog<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (pCtx) {
+                  int sentArts = 0;
+                  int totalArts = res.created + res.updated;
+                  int curChunk = 0;
+                  int totChunks = 1;
+                  bool uploading = true;
+                  bool doneOk = false;
+                  String statusLine =
+                      'Préparation de l\'enregistrement Cloud (${res.created + res.updated} éléments)...';
+                  bool started = false;
+
+                  Future<void> runUpload(
+                      void Function(void Function()) setP) async {
+                    setP(() {
+                      uploading = true;
+                      doneOk = false;
+                      statusLine =
+                          '☁️ Envoi sécurisé vers le Cloud en cours... Ne fermez pas la fenêtre.';
+                    });
+                    final ok = await widget.store.pushMarketCloudState(
+                      waitIfInFlight: true,
+                      onChunkProgress: (s, t, ci, tc) {
+                        if (!pCtx.mounted) return;
+                        setP(() {
+                          sentArts = s;
+                          totalArts = t;
+                          curChunk = ci;
+                          totChunks = tc;
+                          statusLine =
+                              '☁️ Envoi Cloud : $s / $t articles (Lot $ci / $tc) — Ne fermez pas la fenêtre !';
+                        });
+                      },
+                    );
+                    if (!pCtx.mounted) return;
+                    setP(() {
+                      uploading = false;
+                      doneOk = ok;
+                      statusLine = ok
+                          ? '✅ Enregistrement Cloud confirmé ! ${res.created} créé(s), ${res.updated} mis à jour (${_mkt.articles.length} articles au total sur le Cloud).'
+                          : '❌ Échec de sauvegarde Cloud : ${widget.store.lastMarketCloudError ?? 'Connexion interrompue'}. Cliquez sur Réessayer.';
+                    });
+                  }
+
+                  return StatefulBuilder(
+                    builder: (pCtx, setP) {
+                      if (!started) {
+                        started = true;
+                        Future.microtask(() => runUpload(setP));
+                      }
+                      final ratio = totalArts > 0
+                          ? (sentArts / totalArts).clamp(0.0, 1.0)
+                          : 0.0;
+                      return AlertDialog(
+                        backgroundColor: p.surface,
+                        title: Row(
+                          children: [
+                            Icon(
+                              uploading
+                                  ? Icons.cloud_upload_rounded
+                                  : (doneOk
+                                      ? Icons.cloud_done_rounded
+                                      : Icons.cloud_off_rounded),
+                              color: uploading
+                                  ? const Color(0xFF0EA5E9)
+                                  : (doneOk ? p.success : p.danger),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                uploading
+                                    ? 'Sauvegarde Cloud en cours...'
+                                    : (doneOk
+                                        ? 'Import & Sauvegarde Cloud réussis !'
+                                        : 'Erreur Sauvegarde Cloud'),
+                                style: const TextStyle(
+                                    fontSize: 15, fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                          ],
+                        ),
+                        content: SizedBox(
+                          width: 440,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                statusLine,
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.textPrimary),
+                              ),
+                              const SizedBox(height: 14),
+                              if (uploading)
+                                LinearProgressIndicator(
+                                  value: curChunk > 0 ? ratio : null,
+                                  minHeight: 8,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              if (uploading) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  '⚠️ Attendez 100 % avant de fermer l\'application pour garantir la synchronisation sur tous vos postes (C1, C2, C3).',
+                                  style: TextStyle(
+                                      fontSize: 11.5, color: p.textMuted),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        actions: [
+                          if (!uploading && !doneOk)
+                            FilledButton.icon(
+                              onPressed: () => runUpload(setP),
+                              icon: const Icon(Icons.refresh_rounded, size: 17),
+                              label: const Text('Réessayer l\'envoi Cloud'),
+                            ),
+                          if (!uploading)
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor:
+                                    doneOk ? p.success : p.textMuted,
+                              ),
+                              onPressed: () => Navigator.of(pCtx).pop(),
+                              child: Text(doneOk ? 'Terminer' : 'Fermer'),
+                            ),
+                        ],
+                      );
+                    },
+                  );
+                },
+              );
             },
           ),
         ],

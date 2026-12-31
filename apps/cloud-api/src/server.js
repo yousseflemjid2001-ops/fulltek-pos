@@ -2523,70 +2523,111 @@ function createApp(options = {}) {
           });
         }
 
-        // 2a-chunk. Atomic Chunked & Delta bulk articles upload (500 articles ~250KB per request)
-        // Stages multi-chunk uploads in RAM and commits ONLY when ALL chunks arrive so C2/C3 can NEVER see a partial 2,000-article state!
+        // 2a-chunk. Atomic SQLite-Staged Chunked & Delta bulk articles upload (1000 articles ~350KB per request)
+        // Stages multi-chunk uploads in SQLite `market_chunk_staging` and commits ONLY when ALL chunks arrive
+        // so C2/C3 can NEVER see a partial 2,000-article state and restarts cannot drop staged chunks!
         if (req.method === 'POST' && p === '/api/pos/market/articles/chunk') {
           ensureMarketMdmStateTable(database);
-          const b = (await readJsonBody(req, 4 * 1024 * 1024)) || {};
+          database.exec(`
+            CREATE TABLE IF NOT EXISTS market_chunk_staging (
+              tenant_id INTEGER NOT NULL,
+              upload_id TEXT NOT NULL,
+              chunk_index INTEGER NOT NULL,
+              total_chunks INTEGER NOT NULL,
+              articles_json TEXT NOT NULL,
+              meta_json TEXT NOT NULL DEFAULT '{}',
+              created_at_ms INTEGER NOT NULL,
+              PRIMARY KEY (tenant_id, upload_id, chunk_index)
+            );
+          `);
+          const b = (await readJsonBody(req, 6 * 1024 * 1024)) || {};
           const chunkIndex = Math.max(0, Number(b.chunkIndex || 0));
           const totalChunks = Math.max(1, Number(b.totalChunks || 1));
-          const uploadId = String(b.uploadId || `legacy_${currentTenant.id}`).trim();
+          const uploadId = String(b.uploadId || `legacy_${currentTenant.id}`).trim().slice(0, 120);
           const inArts = Array.isArray(b.articles) ? b.articles : [];
           const replaceAll = b.replaceAll === true;
           const updatedBy = String(b.terminalName || b.deviceId || 'POS Market').trim().slice(0, 120);
           const nowIso = new Date().toISOString();
-
-          if (!global.__ftMarketChunkStaging) {
-            global.__ftMarketChunkStaging = new Map();
-          }
-          const stagingMap = global.__ftMarketChunkStaging;
-          // Purge expired incomplete uploads (> 10 min old)
           const nowMs = Date.now();
-          for (const [k, v] of stagingMap.entries()) {
-            if (nowMs - (v.startedAtMs || 0) > 10 * 60 * 1000) stagingMap.delete(k);
-          }
+
+          // Purge expired incomplete uploads (> 15 min old)
+          database
+            .prepare('DELETE FROM market_chunk_staging WHERE created_at_ms < ?')
+            .run(nowMs - 15 * 60 * 1000);
 
           let readyArticles = inArts;
           let stagedMeta = b;
           if (totalChunks > 1) {
-            const stageKey = `${currentTenant.id}:${uploadId}`;
-            let stage = stagingMap.get(stageKey);
-            if (!stage || chunkIndex === 0) {
-              stage = {
-                startedAtMs: nowMs,
+            const metaToStore = chunkIndex === 0
+              ? {
+                  replaceAll,
+                  catalogUpdatedAtMs: b.catalogUpdatedAtMs,
+                  taxonomy: b.taxonomy,
+                  brands: b.brands,
+                  promotions: b.promotions,
+                  deletedArticleIds: b.deletedArticleIds,
+                }
+              : {
+                  catalogUpdatedAtMs: b.catalogUpdatedAtMs,
+                  deletedArticleIds: b.deletedArticleIds,
+                };
+            database
+              .prepare(`
+                INSERT INTO market_chunk_staging (tenant_id, upload_id, chunk_index, total_chunks, articles_json, meta_json, created_at_ms)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(tenant_id, upload_id, chunk_index)
+                DO UPDATE SET articles_json = excluded.articles_json, meta_json = excluded.meta_json, created_at_ms = excluded.created_at_ms
+              `)
+              .run(
+                currentTenant.id,
+                uploadId,
+                chunkIndex,
                 totalChunks,
-                replaceAll,
-                catalogUpdatedAtMs: b.catalogUpdatedAtMs,
-                taxonomy: b.taxonomy,
-                brands: b.brands,
-                promotions: b.promotions,
-                deletedArticleIds: b.deletedArticleIds,
-                chunks: new Map(),
-              };
-              stagingMap.set(stageKey, stage);
-            }
-            stage.chunks.set(chunkIndex, inArts);
-            if (b.catalogUpdatedAtMs) stage.catalogUpdatedAtMs = b.catalogUpdatedAtMs;
-            if (Array.isArray(b.deletedArticleIds)) stage.deletedArticleIds = b.deletedArticleIds;
+                JSON.stringify(inArts),
+                JSON.stringify(metaToStore),
+                nowMs,
+              );
 
-            if (stage.chunks.size < totalChunks) {
-              // Do NOT touch SQLite yet — wait until all chunks have arrived!
+            const cntRow = database
+              .prepare('SELECT COUNT(*) AS cnt FROM market_chunk_staging WHERE tenant_id = ? AND upload_id = ?')
+              .get(currentTenant.id, uploadId);
+            const receivedCount = Number((cntRow && cntRow.cnt) || 0);
+            if (receivedCount < totalChunks) {
               return sendJson(res, 200, {
                 ok: true,
                 staged: true,
                 chunkIndex,
-                receivedChunks: stage.chunks.size,
+                receivedChunks: receivedCount,
                 totalChunks,
               });
             }
+
             // All chunks received! Assemble in order and commit atomically once.
+            const rows = database
+              .prepare('SELECT chunk_index, articles_json, meta_json FROM market_chunk_staging WHERE tenant_id = ? AND upload_id = ? ORDER BY chunk_index ASC')
+              .all(currentTenant.id, uploadId);
             readyArticles = [];
-            for (let ci = 0; ci < totalChunks; ci++) {
-              const part = stage.chunks.get(ci);
-              if (Array.isArray(part)) readyArticles.push(...part);
+            stagedMeta = { replaceAll: false };
+            for (const r of rows) {
+              try {
+                const part = JSON.parse(r.articles_json || '[]');
+                if (Array.isArray(part)) readyArticles.push(...part);
+              } catch (_) {}
+              try {
+                const m = JSON.parse(r.meta_json || '{}');
+                if (m && typeof m === 'object') {
+                  if (Array.isArray(m.taxonomy) && m.taxonomy.length > 0) stagedMeta.taxonomy = m.taxonomy;
+                  if (Array.isArray(m.brands) && m.brands.length > 0) stagedMeta.brands = m.brands;
+                  if (Array.isArray(m.promotions)) stagedMeta.promotions = m.promotions;
+                  if (m.catalogUpdatedAtMs) stagedMeta.catalogUpdatedAtMs = m.catalogUpdatedAtMs;
+                  if (Array.isArray(m.deletedArticleIds)) stagedMeta.deletedArticleIds = m.deletedArticleIds;
+                  if (m.replaceAll === true) stagedMeta.replaceAll = true;
+                }
+              } catch (_) {}
             }
-            stagedMeta = stage;
-            stagingMap.delete(stageKey);
+            database
+              .prepare('DELETE FROM market_chunk_staging WHERE tenant_id = ? AND upload_id = ?')
+              .run(currentTenant.id, uploadId);
           }
 
           const existing = database

@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v239';
+const String kFullTekWebVersion = 'v240';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -541,18 +541,35 @@ class PosStore extends ChangeNotifier {
 
   bool _marketCloudSyncPending = false;
   int _lastCloudChunkedCatalogTs = -1;
+  String? lastMarketCloudError;
 
-  Future<bool> pushMarketCloudState() async {
+  Future<bool> pushMarketCloudState({
+    void Function(int sentArticles, int totalArticles, int chunkIndex, int totalChunks)?
+        onChunkProgress,
+    bool waitIfInFlight = false,
+  }) async {
     final jwt = cloudJwtToken;
-    if (jwt == null || jwt.isEmpty) return false;
+    if (jwt == null || jwt.isEmpty) {
+      lastMarketCloudError = 'Non connecté au Cloud (JWT absent).';
+      return false;
+    }
     if (tenantCode.trim().isNotEmpty) {
       market.bindTenant(tenantCode);
     }
     if (_marketCloudSyncInFlight) {
-      _marketCloudSyncPending = true;
-      return false;
+      if (waitIfInFlight) {
+        for (int w = 0; w < 60 && _marketCloudSyncInFlight; w++) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+      }
+      if (_marketCloudSyncInFlight) {
+        _marketCloudSyncPending = true;
+        return false;
+      }
     }
+    _marketCloudPushDebounce?.cancel();
     _marketCloudSyncInFlight = true;
+    lastMarketCloudError = null;
     final sw = Stopwatch()..start();
     try {
       // Laisser la frame UI se terminer avant l'encodage JSON pour éviter tout freeze
@@ -562,15 +579,15 @@ class PosStore extends ChangeNotifier {
       if (isLargeCatalog &&
           (market.dirtyCloudArticleIds.isNotEmpty ||
               market.catalogUpdatedAtMs != _lastCloudChunkedCatalogTs)) {
-        // Delta Upload intelligent + Staging Atomique :
-        // - Si 1 seul article modifié (ex. code-barres) -> envoie UNIQUEMENT cet article (~600 octets en 40ms) !
-        // - Si import massif 15 000 articles -> envoie par lots de 500 avec un uploadId atomique (jamais de remplacement partiel !).
+        // Delta Upload intelligent + Staging SQLite Atomique :
+        // - 1 article modifié -> 1 requête (~600 octets en 40ms)
+        // - 15 000 articles -> 15 lots de 1 000 articles (~350 Ko/lot) avec 3 tentatives auto par lot
         final dirtySet = Set<String>.from(market.dirtyCloudArticleIds);
         final artsToSend = dirtySet.isNotEmpty
             ? market.articles.where((a) => dirtySet.contains(a.id)).toList()
             : List<MarketArticle>.from(market.articles);
         if (artsToSend.isNotEmpty) {
-          const chunkSize = 500;
+          const chunkSize = 1000;
           final totalArts = artsToSend.length;
           final totalChunks = (totalArts / chunkSize).ceil();
           final uploadId =
@@ -579,6 +596,7 @@ class PosStore extends ChangeNotifier {
           for (int ci = 0; ci < totalChunks; ci++) {
             final start = ci * chunkSize;
             final end = (start + chunkSize).clamp(0, totalArts);
+            onChunkProgress?.call(start, totalArts, ci + 1, totalChunks);
             final chunkArts = artsToSend
                 .sublist(start, end)
                 .map((e) => e.toJson())
@@ -600,19 +618,28 @@ class PosStore extends ChangeNotifier {
                 'promotions': market.promotions.map((e) => e.toJson()).toList(),
               'articles': chunkArts,
             });
-            final cRes = await _httpRequest(
-              'POST',
-              '$apiBaseUrl/api/pos/market/articles/chunk',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $jwt',
-              },
-              body: chunkBody,
-            );
-            if (cRes.statusCode < 200 || cRes.statusCode >= 300) {
+            HttpBridgeResponse? cRes;
+            for (int attempt = 0; attempt < 3; attempt++) {
+              cRes = await _httpRequest(
+                'POST',
+                '$apiBaseUrl/api/pos/market/articles/chunk',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer $jwt',
+                },
+                body: chunkBody,
+              );
+              if (cRes.statusCode >= 200 && cRes.statusCode < 300) break;
+              await Future<void>.delayed(
+                  Duration(milliseconds: 500 * (attempt + 1)));
+            }
+            if (cRes == null || cRes.statusCode < 200 || cRes.statusCode >= 300) {
               allChunksOk = false;
+              lastMarketCloudError =
+                  'Échec envoi lot ${ci + 1}/$totalChunks (HTTP ${cRes?.statusCode ?? 0})';
               break;
             }
+            onChunkProgress?.call(end, totalArts, ci + 1, totalChunks);
             if (ci == totalChunks - 1) {
               try {
                 final cd = jsonDecode(cRes.body);
