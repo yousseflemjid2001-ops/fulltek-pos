@@ -91,6 +91,9 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   final Set<String> _restockSelectedIds = {};
   final List<Map<String, dynamic>> _inventoryVarianceLogs = [];
   int _accountingSubTab = 0; // 0 = Résultat & TVA, 1 = Charges, 2 = Grand Livre
+  String _expPeriodFilter = 'ALL'; // TODAY | WEEK | MONTH | EXACT | ALL
+  DateTime? _expExactDay;
+  String _expSearchQuery = '';
   int _treasurySubTab = 0; // 0 = Comptes & Flux, 1 = Clôtures Z
   String _treasuryTerminalFilter = 'ALL'; // ALL | C1 | C2 | C3 | BACK-OFFICE
   int _teamSubTab = 0; // 0 = Équipe & Droits, 1 = Identité Fiscale (NIF/RC)
@@ -7348,19 +7351,143 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                     ],
                   )
                 : _accountingSubTab == 1
-                    ? (store.restoExpenses.isEmpty
-                        ? Center(
-                            child: Text(
-                              'Aucune charge enregistrée (Loyer, Salaires, SOMELEC, Gaz...).',
-                              style: TextStyle(color: p.textMuted),
+                    ? Builder(builder: (_) {
+                        final now = DateTime.now();
+                        final todayStr =
+                            '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+                        final q = _expSearchQuery.trim().toLowerCase();
+                        final filteredExps = store.restoExpenses.where((exp) {
+                          if (q.isNotEmpty) {
+                            final hay =
+                                '${exp.label} ${exp.category} ${exp.payMethod} ${exp.notes} ${exp.expenseDate}'
+                                    .toLowerCase();
+                            if (!hay.contains(q)) return false;
+                          }
+                          if (_expPeriodFilter == 'ALL') return true;
+                          final dStr = exp.expenseDate.trim();
+                          if (_expPeriodFilter == 'TODAY') {
+                            return dStr == todayStr;
+                          }
+                          if (_expPeriodFilter == 'EXACT' &&
+                              _expExactDay != null) {
+                            final ex = _expExactDay!;
+                            final exStr =
+                                '${ex.year}-${ex.month.toString().padLeft(2, '0')}-${ex.day.toString().padLeft(2, '0')}';
+                            return dStr == exStr;
+                          }
+                          final parsed = DateTime.tryParse(dStr);
+                          if (parsed == null) return true;
+                          final diffDays = now.difference(parsed).inDays;
+                          if (_expPeriodFilter == 'WEEK') return diffDays <= 7;
+                          if (_expPeriodFilter == 'MONTH') return diffDays <= 30;
+                          return true;
+                        }).toList();
+                        final filteredTotal = filteredExps
+                            .where((e) => !e.notes.contains('[ANNULÉE'))
+                            .fold<double>(0.0, (s, e) => s + e.amountMru);
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                for (final opt in const [
+                                  ('TODAY', 'Aujourd\'hui'),
+                                  ('WEEK', '7 jours'),
+                                  ('MONTH', '30 jours'),
+                                  ('ALL', 'Tout'),
+                                ])
+                                  ChoiceChip(
+                                    selected: _expPeriodFilter == opt.$1,
+                                    onSelected: (_) => setState(
+                                        () => _expPeriodFilter = opt.$1),
+                                    label: Text(opt.$2,
+                                        style: const TextStyle(fontSize: 12)),
+                                  ),
+                                ActionChip(
+                                  avatar: const Icon(
+                                      Icons.calendar_today_rounded,
+                                      size: 14),
+                                  backgroundColor: _expPeriodFilter == 'EXACT'
+                                      ? p.primary.withValues(alpha: 0.18)
+                                      : null,
+                                  label: Text(
+                                    _expPeriodFilter == 'EXACT' &&
+                                            _expExactDay != null
+                                        ? '${_expExactDay!.day.toString().padLeft(2, '0')}/${_expExactDay!.month.toString().padLeft(2, '0')}/${_expExactDay!.year}'
+                                        : 'Jour précis',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  onPressed: () async {
+                                    final picked = await showDatePicker(
+                                      context: context,
+                                      initialDate: _expExactDay ?? now,
+                                      firstDate: DateTime(2024),
+                                      lastDate: DateTime(2035),
+                                    );
+                                    if (picked != null) {
+                                      setState(() {
+                                        _expExactDay = picked;
+                                        _expPeriodFilter = 'EXACT';
+                                      });
+                                    }
+                                  },
+                                ),
+                                SizedBox(
+                                  width: 240,
+                                  child: TextField(
+                                    onChanged: (v) =>
+                                        setState(() => _expSearchQuery = v),
+                                    decoration: const InputDecoration(
+                                      isDense: true,
+                                      hintText:
+                                          'Rechercher motif, catégorie, mode...',
+                                      prefixIcon: Icon(Icons.search_rounded,
+                                          size: 18),
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: p.danger.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                        color:
+                                            p.danger.withValues(alpha: 0.35)),
+                                  ),
+                                  child: Text(
+                                    '${filteredExps.length} charge(s) · Total : -${filteredTotal.toStringAsFixed(0)} MRU',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                      color: p.danger,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          )
-                        : ListView.separated(
-                            itemCount: store.restoExpenses.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (_, idx) {
-                              final exp = store.restoExpenses[idx];
+                            const SizedBox(height: 10),
+                            Expanded(
+                              child: filteredExps.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        store.restoExpenses.isEmpty
+                                            ? 'Aucune charge enregistrée (Loyer, Salaires, SOMELEC, Gaz...).'
+                                            : 'Aucune charge trouvée pour ce filtre.',
+                                        style: TextStyle(color: p.textMuted),
+                                      ),
+                                    )
+                                  : ListView.separated(
+                                      itemCount: filteredExps.length,
+                                      separatorBuilder: (_, _) =>
+                                          const SizedBox(height: 8),
+                                      itemBuilder: (_, idx) {
+                                        final exp = filteredExps[idx];
                               return Container(
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
@@ -7706,7 +7833,11 @@ ${notes.isNotEmpty ? '<h2>Notes Chef / Conservation</h2><p>${esc.convert(notes)}
                                 ),
                               );
                             },
-                          ))
+                          ),
+                            ),
+                          ],
+                        );
+                      })
                     : _buildGeneralLedgerView(store, p),
           ),
         ],

@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v269';
+const String kFullTekWebVersion = 'v270';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -7828,6 +7828,27 @@ class PosStore extends ChangeNotifier {
     if (amountMru <= 0) return 'Montant invalide.';
     final treasErr = checkTreasurySufficientForPayout(payMethod, amountMru);
     if (treasErr != null) return treasErr;
+    void recordCaisseExpenseInXzIfNeeded() {
+      if (!notes.toLowerCase().contains('sortie caisse')) return;
+      final now = DateTime.now();
+      thirdPartySettlements.insert(
+        0,
+        ThirdPartySettlement(
+          id: 'DEP-${now.millisecondsSinceEpoch % 100000}',
+          tierType: 'SUPPLIER_401',
+          tierRef: '600',
+          tierName: 'Depense · ${label.trim()}',
+          amountMru: amountMru,
+          paymentMethod: payMethod,
+          source: 'CAISSE',
+          staffName: _currentStaff?.name ?? 'Caissier',
+          note: 'Sortie Caisse · $category',
+          createdAt: now,
+        ),
+      );
+      _saveThirdPartySettlements();
+    }
+
     if (cloudJwtToken != null && cloudJwtToken!.isNotEmpty && !accountOffline) {
       try {
         final res = await _httpRequest(
@@ -7852,7 +7873,9 @@ class PosStore extends ChangeNotifier {
         }
         if (res.statusCode >= 400) return 'Erreur serveur (HTTP ${res.statusCode})';
         if (res.statusCode >= 200 && res.statusCode < 300) {
+          recordCaisseExpenseInXzIfNeeded();
           await fetchBackOfficeData();
+          unawaited(pushLanRelayState());
           return null;
         }
       } catch (_) {
@@ -7874,6 +7897,7 @@ class PosStore extends ChangeNotifier {
         notes: notes.trim(),
       ),
     );
+    recordCaisseExpenseInXzIfNeeded();
     _saveBackOfficeLedgers();
     unawaited(pushLanRelayState());
     notifyListeners();
@@ -15439,8 +15463,9 @@ TOTAL TEST :                     250 MRU
       }
       return normalizeTreasuryAccount(t.treasuryAccount) == 'Cash (Tiroir POS)';
     }).toList(growable: false);
-    final xPayrollCashOut =
-        xPayrollOut.fold<double>(0.0, (sum, t) => sum + t.amountMru);
+    final xPayrollCashOut = xPayrollOut
+        .where((t) => !t.treasuryAccount.toLowerCase().contains('compensation'))
+        .fold<double>(0.0, (sum, t) => sum + t.amountMru);
 
     final xClientSettl = settlementsList
         .where((s) => s.tierType == 'CLIENT_411')
