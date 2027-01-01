@@ -9928,6 +9928,11 @@ $words.
         : 'F';
 
     String buildPrintableHtml({bool a5 = false}) {
+      const esc = HtmlEscape();
+      final mktById = {for (final a in store.market.articles) a.id: a};
+      final mktByName = {
+        for (final a in store.market.articles) a.nameFr.trim().toLowerCase(): a,
+      };
       final rowsHtml = (inv.items.isNotEmpty
               ? inv.items
               : [
@@ -9939,12 +9944,25 @@ $words.
                     unitPriceMru: inv.totalTtcMru,
                   )
                 ])
-          .map((l) => '<tr>'
-              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">${l.label}</td>'
-              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(0)}</td>'
-              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${_fmtPrice(l.unitPriceMru)} MRU</td>'
-              '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${l.lineTotalMru.toStringAsFixed(0)} MRU</td>'
-              '</tr>')
+          .map((l) {
+            final art = (l.articleId.isNotEmpty ? mktById[l.articleId] : null) ??
+                mktByName[l.label.trim().toLowerCase()];
+            final cb = (art?.primaryBarcode ?? '').trim();
+            final sku = (art?.sku ?? '').trim();
+            final idParts = <String>[
+              if (cb.isNotEmpty) '<b>${esc.convert(cb)}</b>',
+              if (sku.isNotEmpty)
+                '<span style="color:#64748b;">${esc.convert(sku)}</span>',
+            ];
+            final idHtml = idParts.isEmpty ? '—' : idParts.join('<br/>');
+            return '<tr>'
+                '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">${esc.convert(l.label)}</td>'
+                '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:10px;font-family:Consolas,monospace;color:#0f172a;">$idHtml</td>'
+                '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(0)}</td>'
+                '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${_fmtPrice(l.unitPriceMru)} MRU</td>'
+                '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${l.lineTotalMru.toStringAsFixed(0)} MRU</td>'
+                '</tr>';
+          })
           .join('');
       final statusBadge = inv.remainingMru <= 0.01
           ? '<span style="background:#dcfce7;color:#166534;padding:3px 10px;border-radius:999px;font-weight:800;font-size:11px;">PAYÉE</span>'
@@ -9988,6 +10006,7 @@ $words.
     <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
       <tr>
         <th style="padding:8px;text-align:left;">Désignation</th>
+        <th style="padding:8px;text-align:left;width:130px;">Code-barres / Réf</th>
         <th style="padding:8px;text-align:center;width:60px;">Qté</th>
         <th style="padding:8px;text-align:right;width:110px;">P.U (MRU)</th>
         <th style="padding:8px;text-align:right;width:120px;">Total (MRU)</th>
