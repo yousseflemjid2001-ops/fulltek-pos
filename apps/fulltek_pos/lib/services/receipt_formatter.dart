@@ -862,6 +862,7 @@ class ReceiptFormatter {
     double supplierCashOutMru = 0,
     List<ThirdPartySettlement> clientSettlements = const [],
     List<ThirdPartySettlement> supplierSettlements = const [],
+    List<({String label, double amountMru})> accountSalesDetails = const [],
   }) {
     final now = DateTime.now();
     final dateStr =
@@ -927,6 +928,7 @@ class ReceiptFormatter {
     buf.writeln(_line('='));
     buf.writeln(_padRow('TOTAL CA VENTES (X):', formatMru(totalSales)));
     buf.writeln(_line('='));
+    _appendAccountSalesSection(buf, accountSalesDetails);
     _appendThirdPartySettlementsSections(
       buf,
       clientSettlements: clientSettlements,
@@ -1059,6 +1061,26 @@ class ReceiptFormatter {
     }
   }
 
+  static void _appendAccountSalesSection(
+    StringBuffer buf,
+    List<({String label, double amountMru})> items,
+  ) {
+    if (items.isEmpty) return;
+    buf.writeln(_center('--- VENTES SUR COMPTE (411/401/421) ---'));
+    double total = 0;
+    for (final it in items) {
+      total += it.amountMru;
+      final amtStr = formatMru(it.amountMru);
+      final maxLeft = width - amtStr.length - 1;
+      final lbl = it.label.length > maxLeft
+          ? '${it.label.substring(0, (maxLeft - 2).clamp(1, it.label.length))}..'
+          : it.label;
+      buf.writeln(_padRow(lbl, amtStr));
+    }
+    buf.writeln(_padRow('Total Credit Emis:', formatMru(total)));
+    buf.writeln(_line());
+  }
+
   static void _appendThirdPartySettlementsSections(
     StringBuffer buf, {
     required List<ThirdPartySettlement> clientSettlements,
@@ -1131,6 +1153,7 @@ class ReceiptFormatter {
     double? supplierCashOutMru,
     List<ThirdPartySettlement> clientSettlements = const [],
     List<ThirdPartySettlement> supplierSettlements = const [],
+    List<({String label, double amountMru})> accountSalesDetails = const [],
   }) {
     final effClientCashIn = clientCashInMru ?? z.clientCashInMru;
     final effSupplierCashOut = supplierCashOutMru ?? z.supplierCashOutMru;
@@ -1186,6 +1209,7 @@ class ReceiptFormatter {
     buf.writeln(_line('='));
     buf.writeln(_padRow('TOTAL CA JOUR:', formatMru(z.totalExpectedMru)));
     buf.writeln(_line('='));
+    _appendAccountSalesSection(buf, accountSalesDetails);
     _appendThirdPartySettlementsSections(
       buf,
       clientSettlements: clientSettlements,

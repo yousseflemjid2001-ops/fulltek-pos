@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v270';
+const String kFullTekWebVersion = 'v271';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -15338,6 +15338,83 @@ TOTAL TEST :                     250 MRU
   }
 
   final Map<String, List<ThirdPartySettlement>> _zSettlementsById = {};
+  final Map<String, List<({String label, double amountMru})>>
+      _zAccountSalesById = {};
+
+  List<({String label, double amountMru})> _computeAccountSalesDetails(
+      List<PosOrder> orders) {
+    final map = <String, double>{};
+    for (final o in orders) {
+      if (o.isTraining) continue;
+      final karniPays =
+          o.payments.where((p) => p.method == PaymentMethod.karni).toList();
+      if (karniPays.isEmpty) continue;
+      final amt = karniPays.fold<double>(0.0, (s, p) => s + p.amountMru);
+      if (amt <= 0.005) continue;
+
+      String label = '411 Client';
+      final isEmpComp = karniPays.any((p) =>
+              (p.reference ?? '').toLowerCase().contains('421')) ||
+          payrollTransactions.any((t) =>
+              t.id.startsWith('ACH-421-') &&
+              o.ticketNumber.isNotEmpty &&
+              t.note.contains(o.ticketNumber));
+      final isSupComp = karniPays.any((p) =>
+              (p.reference ?? '').toLowerCase().contains('411/401')) ||
+          thirdPartySettlements.any((s) =>
+              s.tierType == 'SUPPLIER_401' &&
+              s.source.toUpperCase() == 'COMPENSATION' &&
+              o.ticketNumber.isNotEmpty &&
+              s.note.contains(o.ticketNumber));
+
+      final cid = karniPays
+          .map((p) => p.karniCustomerId)
+          .whereType<String>()
+          .firstOrNull;
+      final cust = cid != null
+          ? karniCustomers.where((c) => c.id == cid).firstOrNull
+          : null;
+
+      if (isEmpComp) {
+        final empTx = payrollTransactions
+            .where((t) =>
+                t.id.startsWith('ACH-421-') &&
+                o.ticketNumber.isNotEmpty &&
+                t.note.contains(o.ticketNumber))
+            .firstOrNull;
+        final empRef = empTx?.employeeRef.isNotEmpty == true
+            ? empTx!.employeeRef
+            : '421';
+        final empName = empTx?.employeeName ?? cust?.name ?? 'Employe';
+        label = '$empRef $empName (Emp)';
+      } else if (isSupComp) {
+        final supSettl = thirdPartySettlements
+            .where((s) =>
+                s.tierType == 'SUPPLIER_401' &&
+                s.source.toUpperCase() == 'COMPENSATION' &&
+                o.ticketNumber.isNotEmpty &&
+                s.note.contains(o.ticketNumber))
+            .firstOrNull;
+        final sRef = supSettl?.tierRef.isNotEmpty == true
+            ? supSettl!.tierRef
+            : '401';
+        final sName = supSettl?.tierName ?? cust?.name ?? 'Fournisseur';
+        label = '$sRef $sName (Fourn)';
+      } else if (cust != null) {
+        final cRef =
+            cust.accountRef.isNotEmpty ? cust.accountRef : '411';
+        label = '$cRef ${cust.name}';
+      } else if ((o.customerName ?? '').trim().isNotEmpty) {
+        label = '411 ${o.customerName!.trim()}';
+      }
+      map[label] = (map[label] ?? 0.0) + amt;
+    }
+    final list = map.entries
+        .map((e) => (label: e.key, amountMru: e.value))
+        .toList()
+      ..sort((a, b) => b.amountMru.compareTo(a.amountMru));
+    return list;
+  }
 
   String formatClosingZ80mm(CashClosingZ z) {
     final bd = _zBreakdownsById[z.id];
@@ -15372,6 +15449,7 @@ TOTAL TEST :                     250 MRU
       supplierCashOutMru: z.supplierCashOutMru,
       clientSettlements: clientSettl,
       supplierSettlements: supplierSettl,
+      accountSalesDetails: _zAccountSalesById[z.id] ?? const [],
     );
     final zOrders = completedOrders.where((o) {
       if (o.isTraining) return false;
@@ -15537,6 +15615,7 @@ TOTAL TEST :                     250 MRU
       supplierCashOutMru: xSupplierCashOut,
       clientSettlements: xClientSettl,
       supplierSettlements: xSupplierSettl,
+      accountSalesDetails: _computeAccountSalesDetails(orders),
     );
     if (filterByTerminal) return baseX;
     final termBlock = _formatTerminalBreakdownBlock(orders);
@@ -15673,6 +15752,7 @@ TOTAL TEST :                     250 MRU
     }
     _lastZClosedAt = zTime;
     _zSettlementsById[z.id] = closedSettlementsForZ;
+    _zAccountSalesById[z.id] = _computeAccountSalesDetails(closedOrdersForZ);
     _zBreakdownsById[z.id] =
         _computeXzBreakdown(closedOrdersForZ, remakes: closedRemakesForZ);
     _closingsZ.insert(0, z);

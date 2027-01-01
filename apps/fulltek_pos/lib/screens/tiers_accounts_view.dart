@@ -1446,6 +1446,11 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final q = _search.trim().toLowerCase();
 
     final filteredClients = store.karniCustomers.where((c) {
+      if (c.id.startsWith('karni-emp-') &&
+          c.balanceDueMru.abs() < 0.01 &&
+          c.prepaidBalanceMru.abs() < 0.01) {
+        return false;
+      }
       final net = c.netSignedBalanceMru;
       if (_balanceFilter == 'DUE' && net >= -0.01) return false;
       if (_balanceFilter == 'ADVANCE' && net <= 0.01) return false;

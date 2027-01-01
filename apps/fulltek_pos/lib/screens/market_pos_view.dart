@@ -2118,6 +2118,11 @@ class _MarketPosViewState extends State<MarketPosView> {
         builder: (ctx, setDlg) {
           final q = searchCtrl.text.trim().toLowerCase();
           final clients = store.karniCustomers.where((c) {
+            if (c.id.startsWith('karni-emp-') &&
+                c.balanceDueMru.abs() < 0.01 &&
+                c.prepaidBalanceMru.abs() < 0.01) {
+              return false;
+            }
             if (q.isEmpty) return true;
             return c.name.toLowerCase().contains(q) ||
                 c.phone.toLowerCase().contains(q) ||
@@ -2499,10 +2504,13 @@ class _MarketPosViewState extends State<MarketPosView> {
                         final nq = val.trim().toLowerCase();
                         if (modeTab == 0) {
                           final filtered = store.karniCustomers.where((c) =>
-                              nq.isEmpty ||
-                              c.name.toLowerCase().contains(nq) ||
-                              c.phone.toLowerCase().contains(nq) ||
-                              c.accountRef.toLowerCase().contains(nq));
+                              !(c.id.startsWith('karni-emp-') &&
+                                  c.balanceDueMru.abs() < 0.01 &&
+                                  c.prepaidBalanceMru.abs() < 0.01) &&
+                              (nq.isEmpty ||
+                                  c.name.toLowerCase().contains(nq) ||
+                                  c.phone.toLowerCase().contains(nq) ||
+                                  c.accountRef.toLowerCase().contains(nq)));
                           if (filtered.isNotEmpty) {
                             selectedClientId = filtered.first.id;
                           }
