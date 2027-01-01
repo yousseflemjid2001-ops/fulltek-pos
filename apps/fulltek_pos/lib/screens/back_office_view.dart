@@ -2722,12 +2722,24 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
       final monogram = store.tenantName.trim().isNotEmpty
           ? store.tenantName.trim().substring(0, 1).toUpperCase()
           : 'F';
+      final mktById = {for (final a in store.market.articles) a.id: a};
+      final ingById = {for (final i in store.ingredients) i.id: i};
       final rowsHtml = pur.items.isEmpty
-          ? '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:10px;">Réception globale sans détail de lignes</td></tr>'
+          ? '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:10px;">Réception globale sans détail de lignes</td></tr>'
           : pur.items.map((l) {
               final lineTotal = l.qty * l.unitCostMru;
+              final mktArt = mktById[l.ingredientId];
+              final ingArt = ingById[l.ingredientId];
+              final barcode = (mktArt?.primaryBarcode ?? ingArt?.barcode ?? '').trim();
+              final sku = (mktArt?.sku ?? ingArt?.sku ?? '').trim();
+              final idParts = <String>[
+                if (barcode.isNotEmpty) '<b>${esc.convert(barcode)}</b>',
+                if (sku.isNotEmpty) '<span style="color:#64748b;">${esc.convert(sku)}</span>',
+              ];
+              final idHtml = idParts.isEmpty ? '—' : idParts.join('<br/>');
               return '<tr>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;">${esc.convert(l.name)}</td>'
+                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:10.5px;font-family:Consolas,monospace;color:#0f172a;">$idHtml</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(l.qty == l.qty.roundToDouble() ? 0 : 2)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${esc.convert(l.unit)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${_fmtPrice(l.unitCostMru)}</td>'
@@ -2791,6 +2803,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
     <thead>
       <tr>
         <th style="text-align:left;">Article / Matière première</th>
+        <th style="text-align:left;">Code-barres / Réf</th>
         <th style="text-align:center;">Qté</th>
         <th style="text-align:center;">Unité</th>
         <th style="text-align:right;">Coût Unit. (MRU)</th>

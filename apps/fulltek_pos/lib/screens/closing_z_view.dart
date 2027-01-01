@@ -120,7 +120,7 @@ class _ClosingZViewState extends State<ClosingZView> {
         }
       }
       if (o.changeDue > 0) {
-        cash = (cash - o.changeDue).clamp(0, double.infinity);
+        cash -= o.changeDue;
       }
     }
 

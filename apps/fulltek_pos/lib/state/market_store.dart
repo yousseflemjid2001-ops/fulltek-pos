@@ -3376,6 +3376,13 @@ class MarketStore extends ChangeNotifier {
 
           final newCompStock = comp.currentStockBaseUnit - compDeduct;
           articles[cIdx] = comp.copyWith(currentStockBaseUnit: newCompStock);
+          dirtyCloudArticleIds.add(comp.id);
+          recentLanEditedArticleIds.remove(comp.id);
+          recentLanEditedArticleIds.insert(0, comp.id);
+          if (recentLanEditedArticleIds.length > 100) {
+            recentLanEditedArticleIds.removeRange(
+                100, recentLanEditedArticleIds.length);
+          }
           movements.insert(
             0,
             MarketStockMovement(
@@ -3446,7 +3453,14 @@ class MarketStore extends ChangeNotifier {
           allowNegative: !blockZeroNegativeStockSale,
         );
 
-        // 3. Write Stock Card movement (SALE)
+        // 3. Write Stock Card movement (SALE) + mark article dirty for Cloud/LAN delta sync
+        dirtyCloudArticleIds.add(art.id);
+        recentLanEditedArticleIds.remove(art.id);
+        recentLanEditedArticleIds.insert(0, art.id);
+        if (recentLanEditedArticleIds.length > 100) {
+          recentLanEditedArticleIds.removeRange(
+              100, recentLanEditedArticleIds.length);
+        }
         movements.insert(
           0,
           MarketStockMovement(
