@@ -87,7 +87,9 @@ class _TiersAccountsViewState extends State<TiersAccountsView> {
     final nameLower = c.name.trim().toLowerCase();
     final phoneDigits = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
     return store.completedOrders.where((o) {
-      if (o.isTraining) return false;
+      if (o.isTraining || store.isOrderSettledViaNonClientAccount(o)) {
+        return false;
+      }
       final byPayment = o.payments.any((pay) => pay.karniCustomerId == c.id);
       if (byPayment) return true;
       final oName = (o.customerName ?? '').trim().toLowerCase();

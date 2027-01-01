@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v268';
+const String kFullTekWebVersion = 'v269';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -11026,28 +11026,48 @@ class PosStore extends ChangeNotifier {
   // ═══════════════════════════════════════════════════════════════════════════
 
   /// Associe ou crée automatiquement le compte Client (411) lié à un Employé Paie (421).
+  /// Retourne `true` si ce ticket caisse a été imputé sur un Compte Employé (421)
+  /// ou un Compte Fournisseur (401) par compensation interne — il NE DOIT PAS
+  /// figurer en débit dans le Relevé / Grand Livre Client (411).
+  bool isOrderSettledViaNonClientAccount(PosOrder o) {
+    final hasCompRef = o.payments.any((p) {
+      final ref = (p.reference ?? '').toLowerCase();
+      return ref.contains('compensation 421') ||
+          ref.contains('compensation 411/401') ||
+          ref.contains('421/411');
+    });
+    if (hasCompRef) return true;
+    final tNo = o.ticketNumber.trim();
+    if (tNo.isEmpty) return false;
+    // Rétrocompatibilité immédiate pour les tickets 421/401 enregistrés avant v269
+    if (payrollTransactions
+        .any((t) => t.id.startsWith('ACH-421-') && t.note.contains(tNo))) {
+      return true;
+    }
+    if (thirdPartySettlements.any((s) =>
+        s.tierType == 'SUPPLIER_401' &&
+        s.source.toUpperCase() == 'COMPENSATION' &&
+        s.note.contains(tNo))) {
+      return true;
+    }
+    return false;
+  }
+
   KarniCustomer? ensureClientForEmployee(String employeeId) {
     final eIdx = payrollEmployees.indexWhere((e) => e.id == employeeId);
     if (eIdx == -1) return null;
     final emp = payrollEmployees[eIdx];
+    final dedicatedId = 'karni-emp-${emp.id}';
     final existing = karniCustomers.cast<KarniCustomer?>().firstWhere(
-          (c) => c?.linkedEmployeeId == emp.id,
+          (c) => c?.id == dedicatedId || c?.linkedEmployeeId == emp.id,
           orElse: () => null,
         );
     if (existing != null) return existing;
 
-    final byName = karniCustomers.indexWhere(
-        (c) => c.name.trim().toLowerCase() == emp.name.trim().toLowerCase());
-    if (byName != -1) {
-      karniCustomers[byName] =
-          karniCustomers[byName].copyWith(linkedEmployeeId: emp.id);
-      _saveKarniCustomers();
-      notifyListeners();
-      return karniCustomers[byName];
-    }
-
+    // IMPORTANT : Ne JAMAIS fusionner par simple homonymie de nom avec un Client 411
+    // externe (ex. Client TAHA 411002 != Employé TAHA 421001). Créer un compte technique dédié.
     final created = KarniCustomer(
-      id: 'karni-emp-${emp.id}',
+      id: dedicatedId,
       accountRef: '411${(karniCustomers.length + 1).toString().padLeft(3, '0')}',
       name: emp.name,
       phone: emp.phone,
@@ -11140,12 +11160,13 @@ class PosStore extends ChangeNotifier {
       );
     }
 
-    // 1. Clôturer la vente en caisse via Compte (411) -> déduit le stock & enregistre le CA, 0 Cash
+    // 1. Clôturer la vente en caisse via Compte interne (421/411) -> déduit le stock & enregistre le CA, 0 Cash
     final closed = completeCheckout([
       PaymentEntry(
         method: PaymentMethod.karni,
         amountMru: amount,
         karniCustomerId: client.id,
+        reference: 'Compensation 421/411',
       ),
     ]);
     if (closed == null) {

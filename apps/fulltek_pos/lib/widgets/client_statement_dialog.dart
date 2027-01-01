@@ -40,9 +40,9 @@ void showClientStatementDialog(
     return '${l.year}-${l.month.toString().padLeft(2, '0')}-${l.day.toString().padLeft(2, '0')}';
   }
 
-  // 1. Tickets Caisse / Commandes POS
+  // 1. Tickets Caisse / Commandes POS (hors achats Employé 421 & Fournisseur 401)
   for (final o in store.completedOrders) {
-    if (o.isTraining) continue;
+    if (o.isTraining || store.isOrderSettledViaNonClientAccount(o)) continue;
     final byKarni =
         karni != null && o.payments.any((pay) => pay.karniCustomerId == karni.id);
     final oName = (o.customerName ?? '').trim().toLowerCase();
