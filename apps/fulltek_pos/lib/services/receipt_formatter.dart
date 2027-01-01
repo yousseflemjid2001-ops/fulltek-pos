@@ -843,8 +843,10 @@ class ReceiptFormatter {
     }
     buf.writeln(_line());
     buf.writeln(_padRow('Ventes Especes:', formatMru(cashMru)));
-    buf.writeln(_padRow('+ Regl. Clients 411:', '+${formatMru(clientCashInMru)}'));
-    buf.writeln(_padRow('- Paiem. Fourn. 401:', '-${formatMru(supplierCashOutMru)}'));
+    buf.writeln(
+        _padRow('+ 411 Cash Caisse:', '+${formatMru(clientCashInMru)}'));
+    buf.writeln(
+        _padRow('- 401/421 Cash Cai:', '-${formatMru(supplierCashOutMru)}'));
     if (walletCashbackMru > 0) {
       buf.writeln(_padRow(
           '  dont rendu s/Wallets:', '-${formatMru(walletCashbackMru)}'));
@@ -1010,11 +1012,13 @@ class ReceiptFormatter {
         final rawName = '${s.tierRef} ${s.tierName}'.trim();
         final shortName =
             rawName.length > 17 ? '${rawName.substring(0, 15)}..' : rawName;
-        final meth = s.paymentMethod.length > 5
-            ? s.paymentMethod.substring(0, 5)
-            : s.paymentMethod;
-        buf.writeln(
-            _padRow('$shortName ($meth)', '+${formatMru(s.amountMru)}'));
+        final rawMeth = s.paymentMethod.trim();
+        final methShort = rawMeth.toLowerCase().startsWith('compe')
+            ? 'Comp.'
+            : (rawMeth.length > 5 ? rawMeth.substring(0, 5) : rawMeth);
+        final srcTag = s.isFromCaisse ? 'Cai' : 'BO';
+        buf.writeln(_padRow(
+            '$shortName ($methShort/$srcTag)', '+${formatMru(s.amountMru)}'));
       }
       buf.writeln(_padRow('Total Encaisse 411:', '+${formatMru(sumC)}'));
     }
@@ -1029,12 +1033,14 @@ class ReceiptFormatter {
         sumF += s.amountMru;
         final rawName = '${s.tierRef} ${s.tierName}'.trim();
         final shortName =
-            rawName.length > 17 ? '${rawName.substring(0, 15)}..' : rawName;
-        final meth = s.paymentMethod.length > 5
-            ? s.paymentMethod.substring(0, 5)
-            : s.paymentMethod;
-        buf.writeln(
-            _padRow('$shortName ($meth)', '-${formatMru(s.amountMru)}'));
+            rawName.length > 15 ? '${rawName.substring(0, 13)}..' : rawName;
+        final rawMeth = s.paymentMethod.trim();
+        final methShort = rawMeth.toLowerCase().startsWith('compe')
+            ? 'Comp.'
+            : (rawMeth.length > 5 ? rawMeth.substring(0, 5) : rawMeth);
+        final srcTag = s.isFromCaisse ? 'Cai' : 'BO';
+        buf.writeln(_padRow(
+            '$shortName ($methShort/$srcTag)', '-${formatMru(s.amountMru)}'));
       }
       buf.writeln(_padRow('Total Decaisse 401:', '-${formatMru(sumF)}'));
     }

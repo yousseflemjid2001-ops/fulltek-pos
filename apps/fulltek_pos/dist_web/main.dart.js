@@ -52830,9 +52830,9 @@ p+=B.a.af("-",36)+"\n"
 i.a=p
 p+=A.c2("Ventes Especes:",B.b.j(g,0)+" MRU")+"\n"
 i.a=p
-p+=A.c2("+ Regl. Clients 411:","+"+(B.b.j(a1,0)+" MRU"))+"\n"
+p+=A.c2("+ 411 Cash Caisse:","+"+(B.b.j(a1,0)+" MRU"))+"\n"
 i.a=p
-p=i.a=p+(A.c2("- Paiem. Fourn. 401:","-"+(B.b.j(c2,0)+" MRU"))+"\n")
+p=i.a=p+(A.c2("- 401/421 Cash Cai:","-"+(B.b.j(c2,0)+" MRU"))+"\n")
 if(c4>0)p=i.a=p+(A.c2("  dont rendu s/Wallets:","-"+(B.b.j(c4,0)+" MRU"))+"\n")
 p+=A.c2("TIROIR ESPECES THEOR.:",B.b.j(j,0)+" MRU")+"\n"
 i.a=p
@@ -52923,34 +52923,38 @@ o=m.a
 if(o.length>20)o=B.a.a9(o,0,18)+".."
 s=A.c2(o+" ("+m.b+")",B.b.j(m.c,0)+" MRU")+"\n"
 s=a.a+=s}a.a=s+(B.a.af("-",36)+"\n")}},
-d4U(a,b,c){var s,r,q,p,o,n,m,l,k=A.e6("--- REGLEMENTS CLIENTS (411) ---")+"\n"
-k=a.a+=k
+d4U(a,b,c){var s,r,q,p,o,n,m,l,k,j,i=A.e6("--- REGLEMENTS CLIENTS (411) ---")+"\n"
+i=a.a+=i
 s=b.length
-if(s===0)k=a.a=k+"  (Aucun reglement client)\n"
+if(s===0)i=a.a=i+"  (Aucun reglement client)\n"
 else{for(r=0,q=0;q<b.length;b.length===s||(0,A.E)(b),++q){p=b[q]
-k=p.e
-r+=k
+i=p.e
+r+=i
 o=B.a.k(p.c+" "+p.d)
 n=o.length>17?B.a.a9(o,0,15)+"..":o
-m=p.f
-if(m.length>5)m=B.a.a9(m,0,5)
-k=A.c2(n+" ("+m+")","+"+(B.b.j(k,0)+" MRU"))+"\n"
-a.a+=k}k=A.c2("Total Encaisse 411:","+"+(B.b.j(r,0)+" MRU"))+"\n"
-k=a.a+=k}a.a=k+(B.a.af("-",36)+"\n")
-k=A.e6("--- PAIEMENTS FOURNISSEURS (401) ---")+"\n"
-k=a.a+=k
+m=B.a.k(p.f)
+if(B.a.aY(m.toLowerCase(),"compe"))l="Comp."
+else l=m.length>5?B.a.a9(m,0,5):m
+k=p.r.toUpperCase()==="CAISSE"?"Cai":"BO"
+i=A.c2(n+" ("+l+"/"+k+")","+"+(B.b.j(i,0)+" MRU"))+"\n"
+a.a+=i}i=A.c2("Total Encaisse 411:","+"+(B.b.j(r,0)+" MRU"))+"\n"
+i=a.a+=i}a.a=i+(B.a.af("-",36)+"\n")
+i=A.e6("--- PAIEMENTS FOURNISSEURS (401) ---")+"\n"
+i=a.a+=i
 s=c.length
-if(s===0)k=a.a=k+"  (Aucun paiement fournisseur)\n"
-else{for(l=0,q=0;q<c.length;c.length===s||(0,A.E)(c),++q){p=c[q]
-k=p.e
-l+=k
+if(s===0)i=a.a=i+"  (Aucun paiement fournisseur)\n"
+else{for(j=0,q=0;q<c.length;c.length===s||(0,A.E)(c),++q){p=c[q]
+i=p.e
+j+=i
 o=B.a.k(p.c+" "+p.d)
-n=o.length>17?B.a.a9(o,0,15)+"..":o
-m=p.f
-if(m.length>5)m=B.a.a9(m,0,5)
-k=A.c2(n+" ("+m+")","-"+(B.b.j(k,0)+" MRU"))+"\n"
-a.a+=k}k=A.c2("Total Decaisse 401:","-"+(B.b.j(l,0)+" MRU"))+"\n"
-k=a.a+=k}a.a=k+(B.a.af("-",36)+"\n")},
+n=o.length>15?B.a.a9(o,0,13)+"..":o
+m=B.a.k(p.f)
+if(B.a.aY(m.toLowerCase(),"compe"))l="Comp."
+else l=m.length>5?B.a.a9(m,0,5):m
+k=p.r.toUpperCase()==="CAISSE"?"Cai":"BO"
+i=A.c2(n+" ("+l+"/"+k+")","-"+(B.b.j(i,0)+" MRU"))+"\n"
+a.a+=i}i=A.c2("Total Decaisse 401:","-"+(B.b.j(j,0)+" MRU"))+"\n"
+i=a.a+=i}a.a=i+(B.a.af("-",36)+"\n")},
 dhx(a,b,c,d,e,f,g,h,i,j,a0,a1,a2,a3,a4,a5,a6,a7,a8){var s,r,q,p=new A.dJ(""),o=a.b,n=B.a.N(B.m.n(A.aI(o)),2,"0"),m=B.a.N(B.m.n(A.az(o)),2,"0"),l=new A.aO4(),k=B.a.af("=",36)+"\n"
 p.a=k
 k+=A.e6("CLOTURE Z AVEUGLE \xb7 FULL-TEK")+"\n"
@@ -135801,7 +135805,7 @@ a7=b4.f
 a8=a7.p(0.14)
 a6=A.n(10)
 a9=A.M(a7.p(0.4),1)
-j.push(A.eP(A.q(b0,A.b("v256",b0,b0,b0,b0,b0,A.i(b0,b0,a7,b0,b0,b0,b0,b0,"monospace",b0,b0,10,b0,b0,B.u,b0,b0,!0,b0,b0,b0,b0,b0,b0,b0,b0),b0,b0,b0),B.i,b0,b0,new A.r(a8,b0,a9,a6,b0,b0,B.k),b0,b0,b0,b0,B.dY,b0,b0,b0),"Version Full\xb7Tek Web v256 (Ctrl + F5 pour actualiser)"))
+j.push(A.eP(A.q(b0,A.b("v257",b0,b0,b0,b0,b0,A.i(b0,b0,a7,b0,b0,b0,b0,b0,"monospace",b0,b0,10,b0,b0,B.u,b0,b0,!0,b0,b0,b0,b0,b0,b0,b0,b0),b0,b0,b0),B.i,b0,b0,new A.r(a8,b0,a9,a6,b0,b0,B.k),b0,b0,b0,b0,B.dY,b0,b0,b0),"Version Full\xb7Tek Web v257 (Ctrl + F5 pour actualiser)"))
 j.push(B.Y)
 a6=b2.w
 a7=b3.a4
