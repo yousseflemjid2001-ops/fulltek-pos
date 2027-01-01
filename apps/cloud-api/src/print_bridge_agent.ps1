@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.6-rocksolid-lan-erp-hwid'
+$Version = '2.7.7-autobackup-lan-erp-hwid'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -1428,6 +1428,82 @@ while ($listener.IsListening) {
             ok = $false
             error = "Erreur envoi modèle vers ${ip}:${rxPort} : $($_.Exception.Message)"
           }
+        }
+        continue
+      }
+
+      if ($req.HttpMethod -eq 'GET' -and $path -eq '/backup/list') {
+        $baseDir = 'C:\FullTek\Backups'
+        $folders = @()
+        if (Test-Path -LiteralPath $baseDir) {
+          $dirs = Get-ChildItem -LiteralPath $baseDir -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 90
+          foreach ($d in $dirs) {
+            $fls = Get-ChildItem -LiteralPath $d.FullName -File -ErrorAction SilentlyContinue
+            $sz = 0
+            if ($fls) {
+              $sumObj = ($fls | Measure-Object -Property Length -Sum)
+              if ($sumObj.Sum) { $sz = [long]$sumObj.Sum }
+            }
+            $folders += @{
+              date = $d.Name
+              path = $d.FullName
+              fileCount = @($fls).Count
+              totalBytes = $sz
+              updatedAt = $d.LastWriteTime.ToString('o')
+            }
+          }
+        }
+        Write-JsonResponse $res 200 @{
+          ok = $true
+          baseDir = $baseDir
+          folders = @($folders)
+        }
+        continue
+      }
+
+      if ($req.HttpMethod -eq 'POST' -and $path -eq '/backup/save-daily') {
+        $rawBody = Read-RequestBody $req
+        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
+        $rawDate = if ($b.date) { "$($b.date)".Trim() } else { (Get-Date).ToString('yyyy-MM-dd') }
+        $safeDate = ($rawDate -replace '[^0-9\-]', '')
+        if ([string]::IsNullOrWhiteSpace($safeDate)) { $safeDate = (Get-Date).ToString('yyyy-MM-dd') }
+        $rawTenant = if ($b.tenantCode) { "$($b.tenantCode)".Trim() } else { 'FT' }
+        $safeTenant = ($rawTenant -replace '[^a-zA-Z0-9_\-]', '')
+        if ([string]::IsNullOrWhiteSpace($safeTenant)) { $safeTenant = 'FT' }
+
+        $baseDir = 'C:\FullTek\Backups'
+        $targetDir = Join-Path $baseDir (Join-Path $safeTenant $safeDate)
+        if (-not (Test-Path -LiteralPath $targetDir)) {
+          New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+        }
+
+        $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+        $savedNames = @()
+        $totalBytes = [long]0
+        $filesList = @()
+        if ($b.files) { $filesList = @($b.files) }
+
+        foreach ($f in $filesList) {
+          if (-not $f -or -not $f.name) { continue }
+          $rawName = [System.IO.Path]::GetFileName("$($f.name)".Trim())
+          $safeName = ($rawName -replace '[^a-zA-Z0-9._\-]', '_')
+          if ([string]::IsNullOrWhiteSpace($safeName)) { continue }
+          $destPath = Join-Path $targetDir $safeName
+          $content = if ($null -ne $f.content) { "$($f.content)" } else { '' }
+          [System.IO.File]::WriteAllText($destPath, $content, $utf8Bom)
+          $fi = New-Object System.IO.FileInfo($destPath)
+          $savedNames += $safeName
+          $totalBytes += $fi.Length
+        }
+
+        Write-JsonResponse $res 200 @{
+          ok = $true
+          folder = $targetDir
+          savedCount = $savedNames.Count
+          files = @($savedNames)
+          totalBytes = $totalBytes
+          savedAt = (Get-Date).ToString('o')
+          message = "Sauvegarde locale enregistree dans $targetDir ($($savedNames.Count) fichier(s))"
         }
         continue
       }

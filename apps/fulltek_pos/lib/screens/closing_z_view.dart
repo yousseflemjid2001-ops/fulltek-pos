@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/pos_models.dart';
+import '../services/daily_backup_service.dart';
 import '../services/export_helper.dart';
 import '../services/receipt_formatter.dart';
 import '../state/pos_store.dart';
@@ -431,15 +433,23 @@ class _ClosingZViewState extends State<ClosingZView> {
     for (final c in _otherWalletCtrls.values) {
       c.text = '0';
     }
+    final zText = widget.store.formatClosingZ80mm(z);
     if (widget.store.autoLocalBackupOnZ) {
       downloadTextFile(
         'sauvegarde_auto_Z_${widget.store.tenantCode}_${z.id}.fulltek.json',
         widget.store.exportFullLocalBackupJson(),
       );
+      unawaited(
+        saveDailyBackupToBridge(
+          widget.store,
+          closingZText: zText,
+          closingZId: z.id,
+        ),
+      );
     }
     _printOrPreviewXzReport(
       widget.store.i18n.t('closing_z_report'),
-      widget.store.formatClosingZ80mm(z),
+      zText,
     );
   }
 
@@ -899,6 +909,39 @@ class _ClosingZViewState extends State<ClosingZView> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('save_daily_backup_bridge_btn'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF059669),
+                  side: const BorderSide(color: Color(0xFF059669)),
+                ),
+                onPressed: () async {
+                  final res = await saveDailyBackupToBridge(store);
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      backgroundColor: res.ok
+                          ? const Color(0xFF059669)
+                          : const Color(0xFFD97706),
+                      content: Text(
+                        res.ok
+                            ? '✅ ${res.savedCount} fichiers enregistrés dans ${res.folder}'
+                            : '⚠️ ${res.message}',
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.folder_copy_rounded, size: 17),
+                label: const Text(
+                  'Sauvegarde Locale Datée (C:\\FullTek\\Backups)',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                ),
+              ),
             ),
             const SizedBox(height: 10),
             Builder(builder: (_) {
