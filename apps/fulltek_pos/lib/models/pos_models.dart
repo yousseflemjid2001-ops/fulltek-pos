@@ -350,6 +350,7 @@ class PosProfile {
         'baseRole': baseRole.code,
         'permissions': permissions.map((e) => e.name).toList(),
         'isMaster': isMaster,
+        'permsSchemaV': 2,
       };
 
   factory PosProfile.fromJson(Map<String, dynamic> json) {
@@ -373,12 +374,28 @@ class PosProfile {
     if (perms.contains(PosPermission.closeCashZ)) {
       perms.add(PosPermission.printReportX);
     }
+    // One-time migration for profiles saved before v264 granular permissions
+    final schemaV = (json['permsSchemaV'] as num?)?.toInt() ?? 1;
+    if (schemaV < 2) {
+      const v264Perms = {
+        PosPermission.exportLocalBackup,
+        PosPermission.viewMarginsAndProfit,
+        PosPermission.runDiagnosticRepair,
+        PosPermission.printReportX,
+        PosPermission.manageNetworkTerminals,
+        PosPermission.issueCreditNote,
+      };
+      final roleDefaults = RbacMatrix.grants[role] ?? const <PosPermission>{};
+      for (final gp in v264Perms) {
+        if (roleDefaults.contains(gp)) perms.add(gp);
+      }
+    }
     return PosProfile(
       id: '${json['id'] ?? ''}',
       name: '${json['name'] ?? role.fr}',
       baseRole: role,
       permissions: perms,
-      isMaster: json['isMaster'] == true,
+      isMaster: json['isMaster'] == true || role == PosRole.owner,
     );
   }
 }

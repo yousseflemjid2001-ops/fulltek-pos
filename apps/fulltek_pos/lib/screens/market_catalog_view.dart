@@ -12,6 +12,7 @@ import '../theme/fulltek_themes.dart';
 import '../widgets/dish_image.dart';
 import '../widgets/pricing_assistants.dart';
 import '../widgets/stock_diagnostic_repair_dialog.dart';
+import '../widgets/permission_pin_guard.dart';
 import 'menu_stock_view.dart';
 
 /// Full·Tek Market — Étape 1 (Rayons / Familles / Sous-Familles / Marques / TVA)
@@ -314,19 +315,29 @@ class _MarketCatalogViewState extends State<MarketCatalogView> {
               label: const Text('Purge Totale / Options'),
               onPressed: () => showPurgeDatabaseDialog(context, widget.store),
             ),
-            if (widget.store.canCurrent(PosPermission.runDiagnosticRepair))
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF0EA5E9),
-                  side: const BorderSide(color: Color(0xFF0EA5E9)),
-                ),
-                icon: const Icon(Icons.health_and_safety_rounded, size: 18),
-                label: const Text('Diagnostic Stock'),
-                onPressed: () async {
-                  await showStockDiagnosticRepairDialog(context, widget.store);
-                  if (mounted) setState(() {});
-                },
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF0EA5E9),
+                side: const BorderSide(color: Color(0xFF0EA5E9)),
               ),
+              icon: const Icon(Icons.health_and_safety_rounded, size: 18),
+              label: Text(
+                widget.store.canCurrent(PosPermission.runDiagnosticRepair)
+                    ? 'Diagnostic Stock'
+                    : '🔒 Diagnostic Stock (PIN)',
+              ),
+              onPressed: () async {
+                final ok = await ensurePermissionOrPin(
+                  context,
+                  widget.store,
+                  permission: PosPermission.runDiagnosticRepair,
+                  actionTitle: 'Diagnostic & Réparation Stock',
+                );
+                if (!ok || !context.mounted) return;
+                await showStockDiagnosticRepairDialog(context, widget.store);
+                if (mounted) setState(() {});
+              },
+            ),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 foregroundColor: _mkt.reserveStockOnDraftInvoices

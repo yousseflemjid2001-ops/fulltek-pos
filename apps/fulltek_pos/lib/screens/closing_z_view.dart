@@ -7,6 +7,7 @@ import '../services/receipt_formatter.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
 import '../widgets/finance_diagnostic_audit_dialog.dart';
+import '../widgets/permission_pin_guard.dart';
 import '../widgets/touch_numpad.dart';
 import 'checkout_dialog.dart';
 import 'shift_handover_dialog.dart';
@@ -995,67 +996,80 @@ class _ClosingZViewState extends State<ClosingZView> {
               ],
             ),
             const SizedBox(height: 8),
-            if (store.canCurrent(PosPermission.exportLocalBackup) ||
-                store.canCurrent(PosPermission.runDiagnosticRepair))
-              Row(
-                children: [
-                  if (store.canCurrent(PosPermission.exportLocalBackup))
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        key: const Key('save_daily_backup_bridge_btn'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF059669),
-                          side: const BorderSide(color: Color(0xFF059669)),
-                        ),
-                        onPressed: () async {
-                          final res = await saveDailyBackupToBridge(store);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              backgroundColor: res.ok
-                                  ? const Color(0xFF059669)
-                                  : const Color(0xFFD97706),
-                              content: Text(
-                                res.ok
-                                    ? '✅ ${res.savedCount} fichiers enregistrés dans ${res.folder}'
-                                    : '⚠️ ${res.message}',
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.folder_copy_rounded, size: 17),
-                        label: const Text(
-                          'Sauvegarde Datée',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w800),
-                        ),
-                      ),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('save_daily_backup_bridge_btn'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF059669),
+                      side: const BorderSide(color: Color(0xFF059669)),
                     ),
-                  if (store.canCurrent(PosPermission.exportLocalBackup) &&
-                      store.canCurrent(PosPermission.runDiagnosticRepair))
-                    const SizedBox(width: 8),
-                  if (store.canCurrent(PosPermission.runDiagnosticRepair))
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        key: const Key('open_finance_audit_z_btn'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF0EA5E9),
-                          side: const BorderSide(color: Color(0xFF0EA5E9)),
+                    onPressed: () async {
+                      final ok = await ensurePermissionOrPin(
+                        context,
+                        store,
+                        permission: PosPermission.exportLocalBackup,
+                        actionTitle: 'Sauvegarde Locale Datée',
+                      );
+                      if (!ok || !context.mounted) return;
+                      final res = await saveDailyBackupToBridge(store);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          backgroundColor: res.ok
+                              ? const Color(0xFF059669)
+                              : const Color(0xFFD97706),
+                          content: Text(
+                            res.ok
+                                ? '✅ ${res.savedCount} fichiers enregistrés dans ${res.folder}'
+                                : '⚠️ ${res.message}',
+                          ),
                         ),
-                        onPressed: () =>
-                            showFinanceDiagnosticAuditDialog(context, store),
-                        icon: const Icon(Icons.fact_check_rounded, size: 17),
-                        label: const Text(
-                          'Diagnostic X/Z & 411/401',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w800),
-                        ),
-                      ),
+                      );
+                    },
+                    icon: const Icon(Icons.folder_copy_rounded, size: 17),
+                    label: Text(
+                      store.canCurrent(PosPermission.exportLocalBackup)
+                          ? 'Sauvegarde Datée'
+                          : '🔒 Sauvegarde Datée (PIN)',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w800),
                     ),
-                ],
-              ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('open_finance_audit_z_btn'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF0EA5E9),
+                      side: const BorderSide(color: Color(0xFF0EA5E9)),
+                    ),
+                    onPressed: () async {
+                      final ok = await ensurePermissionOrPin(
+                        context,
+                        store,
+                        permission: PosPermission.runDiagnosticRepair,
+                        actionTitle: 'Diagnostic X/Z & 411/401',
+                      );
+                      if (!ok || !context.mounted) return;
+                      await showFinanceDiagnosticAuditDialog(context, store);
+                    },
+                    icon: const Icon(Icons.fact_check_rounded, size: 17),
+                    label: Text(
+                      store.canCurrent(PosPermission.runDiagnosticRepair)
+                          ? 'Diagnostic X/Z & 411/401'
+                          : '🔒 Diagnostic X/Z (PIN)',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 10),
             Builder(builder: (_) {
               final byStaff = store.unclosedSalesByStaff;
