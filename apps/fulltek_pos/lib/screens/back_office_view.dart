@@ -12473,7 +12473,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
               ],
             ),
             content: SizedBox(
-              width: 480,
+              width: 680,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -13185,174 +13185,386 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                       ),
                       if (lines.isNotEmpty) ...[
                         const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: List.generate(lines.length, (i) {
+                        Builder(builder: (_) {
+                          final poolById = {
+                            for (final it in catalogPool) it.id: it,
+                          };
+                          Future<void> editLineAt(int i) async {
                             final l = lines[i];
-                            final meta = i < lineLotMeta.length
-                                ? lineLotMeta[i]
-                                : (lotNumber: '', expiryDate: null);
-                            final dlcTag = meta.expiryDate != null
-                                ? ' · 📅 DLC ${meta.expiryDate!.day.toString().padLeft(2, '0')}/${meta.expiryDate!.month.toString().padLeft(2, '0')}/${meta.expiryDate!.year}'
-                                : '';
-                            final lotTag = meta.lotNumber.isNotEmpty
-                                ? ' · Lot ${meta.lotNumber}'
-                                : '';
-                            return InputChip(
-                              avatar: const Icon(Icons.edit_rounded, size: 14),
-                              tooltip: 'Cliquer pour modifier Qté / Coût',
-                              label: Text(
-                                '${l.name}: ${l.qty} ${l.unit} × ${l.unitCostMru.toStringAsFixed(2)} = ${l.lineTotalMru.toStringAsFixed(0)} MRU$lotTag$dlcTag',
-                                style: const TextStyle(fontSize: 11.5),
-                              ),
-                              onPressed: () async {
-                                final qCtrl = TextEditingController(
-                                    text: l.qty.toStringAsFixed(
-                                        l.qty == l.qty.roundToDouble() ? 0 : 2));
-                                final pCtrl = TextEditingController(
-                                    text: l.unitCostMru.toStringAsFixed(2));
-                                final tCtrl = TextEditingController(
-                                    text: l.lineTotalMru.round().toString());
-                                bool editTotalByUser = false;
-                                final updated =
-                                    await showDialog<RestoPurchaseLine>(
-                                  context: ctx,
-                                  builder: (c2) => AlertDialog(
-                                    title: Text('✏️ Modifier · ${l.name}',
-                                        style: const TextStyle(fontSize: 15)),
-                                    content: Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextField(
-                                            controller: qCtrl,
-                                            autofocus: true,
-                                            keyboardType: const TextInputType
-                                                .numberWithOptions(decimal: true),
-                                            decoration: const InputDecoration(
-                                              labelText: 'Qté',
-                                              border: OutlineInputBorder(),
-                                            ),
-                                            onChanged: (v) {
-                                              final nq = parseNum(v);
-                                              if (editTotalByUser) {
-                                                final nt = parseNum(tCtrl.text);
-                                                if (nq > 0 && nt > 0) {
-                                                  pCtrl.text = (nt / nq)
-                                                      .toStringAsFixed(4);
-                                                }
-                                              } else {
-                                                final np = parseNum(pCtrl.text);
-                                                if (nq > 0 && np > 0) {
-                                                  tCtrl.text = (nq * np)
-                                                      .round()
-                                                      .toString();
-                                                }
-                                              }
-                                            },
-                                          ),
+                            final qCtrl = TextEditingController(
+                                text: l.qty.toStringAsFixed(
+                                    l.qty == l.qty.roundToDouble() ? 0 : 2));
+                            final pCtrl = TextEditingController(
+                                text: l.unitCostMru.toStringAsFixed(2));
+                            final tCtrl = TextEditingController(
+                                text: l.lineTotalMru.round().toString());
+                            bool editTotalByUser = false;
+                            final updated =
+                                await showDialog<RestoPurchaseLine>(
+                              context: ctx,
+                              builder: (c2) => AlertDialog(
+                                title: Text('✏️ Modifier · ${l.name}',
+                                    style: const TextStyle(fontSize: 15)),
+                                content: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: qCtrl,
+                                        autofocus: true,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(decimal: true),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Qté',
+                                          border: OutlineInputBorder(),
                                         ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: TextField(
-                                            controller: pCtrl,
-                                            keyboardType: const TextInputType
-                                                .numberWithOptions(decimal: true),
-                                            decoration: const InputDecoration(
-                                              labelText: 'P.U (MRU)',
-                                              border: OutlineInputBorder(),
-                                            ),
-                                            onChanged: (v) {
-                                              editTotalByUser = false;
-                                              final np = parseNum(v);
-                                              final nq = parseNum(qCtrl.text);
-                                              if (nq > 0 && np > 0) {
-                                                tCtrl.text =
-                                                    (nq * np).round().toString();
-                                              }
-                                            },
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: TextField(
-                                            controller: tCtrl,
-                                            keyboardType: const TextInputType
-                                                .numberWithOptions(decimal: true),
-                                            decoration: const InputDecoration(
-                                              labelText: 'Total Ligne',
-                                              border: OutlineInputBorder(),
-                                            ),
-                                            onChanged: (v) {
-                                              editTotalByUser =
-                                                  v.trim().isNotEmpty;
-                                              final nt = parseNum(v);
-                                              final nq = parseNum(qCtrl.text);
-                                              if (nq > 0 && nt > 0) {
-                                                pCtrl.text = (nt / nq)
-                                                    .toStringAsFixed(4);
-                                              }
-                                            },
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () => Navigator.of(c2).pop(),
-                                        child: const Text('Annuler'),
-                                      ),
-                                      FilledButton(
-                                        onPressed: () {
-                                          final nq = parseNum(qCtrl.text);
-                                          final nt = parseNum(tCtrl.text);
-                                          final pu = parseNum(pCtrl.text);
-                                          final np = (editTotalByUser &&
-                                                  nt > 0 &&
-                                                  nq > 0)
-                                              ? (nt / nq)
-                                              : (pu > 0
-                                                  ? pu
-                                                  : (nt > 0 && nq > 0
-                                                      ? nt / nq
-                                                      : 0.0));
-                                          if (nq > 0 && np > 0) {
-                                            Navigator.of(c2).pop(
-                                              RestoPurchaseLine(
-                                                ingredientId: l.ingredientId,
-                                                name: l.name,
-                                                unit: l.unit,
-                                                qty: nq,
-                                                unitCostMru: np,
-                                              ),
-                                            );
+                                        onChanged: (v) {
+                                          final nq = parseNum(v);
+                                          if (editTotalByUser) {
+                                            final nt = parseNum(tCtrl.text);
+                                            if (nq > 0 && nt > 0) {
+                                              pCtrl.text = (nt / nq)
+                                                  .toStringAsFixed(4);
+                                            }
+                                          } else {
+                                            final np = parseNum(pCtrl.text);
+                                            if (nq > 0 && np > 0) {
+                                              tCtrl.text =
+                                                  (nq * np).round().toString();
+                                            }
                                           }
                                         },
-                                        child: const Text('Modifier'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: pCtrl,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(decimal: true),
+                                        decoration: const InputDecoration(
+                                          labelText: 'P.U (MRU)',
+                                          border: OutlineInputBorder(),
+                                        ),
+                                        onChanged: (v) {
+                                          editTotalByUser = false;
+                                          final np = parseNum(v);
+                                          final nq = parseNum(qCtrl.text);
+                                          if (nq > 0 && np > 0) {
+                                            tCtrl.text =
+                                                (nq * np).round().toString();
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: tCtrl,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(decimal: true),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Total Ligne',
+                                          border: OutlineInputBorder(),
+                                        ),
+                                        onChanged: (v) {
+                                          editTotalByUser = v.trim().isNotEmpty;
+                                          final nt = parseNum(v);
+                                          final nq = parseNum(qCtrl.text);
+                                          if (nq > 0 && nt > 0) {
+                                            pCtrl.text = (nt / nq)
+                                                .toStringAsFixed(4);
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.of(c2).pop(),
+                                    child: const Text('Annuler'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () {
+                                      final nq = parseNum(qCtrl.text);
+                                      final nt = parseNum(tCtrl.text);
+                                      final pu = parseNum(pCtrl.text);
+                                      final np = (editTotalByUser &&
+                                              nt > 0 &&
+                                              nq > 0)
+                                          ? (nt / nq)
+                                          : (pu > 0
+                                              ? pu
+                                              : (nt > 0 && nq > 0
+                                                  ? nt / nq
+                                                  : 0.0));
+                                      if (nq > 0 && np > 0) {
+                                        Navigator.of(c2).pop(
+                                          RestoPurchaseLine(
+                                            ingredientId: l.ingredientId,
+                                            name: l.name,
+                                            unit: l.unit,
+                                            qty: nq,
+                                            unitCostMru: np,
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    child: const Text('Modifier'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            qCtrl.dispose();
+                            pCtrl.dispose();
+                            tCtrl.dispose();
+                            if (updated != null) {
+                              setD(() {
+                                userOverrodeTotal = false;
+                                lines[i] = updated;
+                              });
+                            }
+                          }
+
+                          final pal = FullTekThemes.paletteOf(ctx);
+                          return Container(
+                            decoration: BoxDecoration(
+                              color: pal.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: pal.border),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: pal.primary.withValues(alpha: 0.08),
+                                    borderRadius: const BorderRadius.vertical(
+                                        top: Radius.circular(9)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const SizedBox(
+                                        width: 28,
+                                        child: Text('#',
+                                            style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800)),
+                                      ),
+                                      const Expanded(
+                                        child: Text(
+                                          'Désignation · Code-barres / Réf',
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                      const SizedBox(
+                                        width: 64,
+                                        child: Text('Qté',
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800)),
+                                      ),
+                                      const SizedBox(
+                                        width: 60,
+                                        child: Text('P.U',
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800)),
+                                      ),
+                                      const SizedBox(
+                                        width: 72,
+                                        child: Text('Total',
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800)),
+                                      ),
+                                      SizedBox(
+                                        width: 50,
+                                        child: Text(
+                                          '${lines.length} l.',
+                                          textAlign: TextAlign.right,
+                                          style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w800,
+                                              color: pal.primary),
+                                        ),
                                       ),
                                     ],
                                   ),
-                                );
-                                qCtrl.dispose();
-                                pCtrl.dispose();
-                                tCtrl.dispose();
-                                if (updated != null) {
-                                  setD(() {
-                                    userOverrodeTotal = false;
-                                    lines[i] = updated;
-                                  });
-                                }
-                              },
-                              onDeleted: () => setD(() {
-                                userOverrodeTotal = false;
-                                lines.removeAt(i);
-                                if (i < lineLotMeta.length) {
-                                  lineLotMeta.removeAt(i);
-                                }
-                              }),
-                            );
-                          }),
-                        ),
+                                ),
+                                ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxHeight: 240),
+                                  child: ListView.separated(
+                                    shrinkWrap: true,
+                                    itemCount: lines.length,
+                                    separatorBuilder: (_, __) => Divider(
+                                        height: 1, color: pal.border),
+                                    itemBuilder: (_, i) {
+                                      final l = lines[i];
+                                      final meta = i < lineLotMeta.length
+                                          ? lineLotMeta[i]
+                                          : (lotNumber: '', expiryDate: null);
+                                      final art = poolById[l.ingredientId];
+                                      final cb = art?.barcode.trim() ?? '';
+                                      final sku = art?.sku.trim() ?? '';
+                                      final dlcTag = meta.expiryDate != null
+                                          ? 'DLC ${meta.expiryDate!.day.toString().padLeft(2, '0')}/${meta.expiryDate!.month.toString().padLeft(2, '0')}/${meta.expiryDate!.year}'
+                                          : '';
+                                      final lotTag = meta.lotNumber.isNotEmpty
+                                          ? 'Lot ${meta.lotNumber}'
+                                          : '';
+                                      final subParts = <String>[
+                                        if (cb.isNotEmpty) 'CB: $cb',
+                                        if (sku.isNotEmpty) sku,
+                                        if (lotTag.isNotEmpty) lotTag,
+                                        if (dlcTag.isNotEmpty) dlcTag,
+                                      ];
+                                      return InkWell(
+                                        onTap: () => editLineAt(i),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 6),
+                                          child: Row(
+                                            children: [
+                                              SizedBox(
+                                                width: 28,
+                                                child: Text(
+                                                  '${i + 1}',
+                                                  style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      color: pal.textMuted,
+                                                      fontWeight:
+                                                          FontWeight.w700),
+                                                ),
+                                              ),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      l.name,
+                                                      style: const TextStyle(
+                                                          fontSize: 11.5,
+                                                          fontWeight:
+                                                              FontWeight.w800),
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                    if (subParts.isNotEmpty)
+                                                      Text(
+                                                        subParts.join(' · '),
+                                                        style: TextStyle(
+                                                          fontSize: 10,
+                                                          fontFamily:
+                                                              'Consolas',
+                                                          color: pal.textMuted,
+                                                        ),
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                              SizedBox(
+                                                width: 64,
+                                                child: Text(
+                                                  '${l.qty.toStringAsFixed(l.qty == l.qty.roundToDouble() ? 0 : 2)} ${l.unit}',
+                                                  textAlign: TextAlign.right,
+                                                  style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w700),
+                                                ),
+                                              ),
+                                              SizedBox(
+                                                width: 60,
+                                                child: Text(
+                                                  l.unitCostMru
+                                                      .toStringAsFixed(2),
+                                                  textAlign: TextAlign.right,
+                                                  style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: pal.textMuted),
+                                                ),
+                                              ),
+                                              SizedBox(
+                                                width: 72,
+                                                child: Text(
+                                                  '${l.lineTotalMru.toStringAsFixed(0)} MRU',
+                                                  textAlign: TextAlign.right,
+                                                  style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w900),
+                                                ),
+                                              ),
+                                              SizedBox(
+                                                width: 50,
+                                                child: Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.end,
+                                                  children: [
+                                                    InkWell(
+                                                      onTap: () =>
+                                                          editLineAt(i),
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(3),
+                                                        child: Icon(
+                                                          Icons.edit_rounded,
+                                                          size: 14,
+                                                          color: pal.primary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    InkWell(
+                                                      onTap: () => setD(() {
+                                                        userOverrodeTotal =
+                                                            false;
+                                                        lines.removeAt(i);
+                                                        if (i <
+                                                            lineLotMeta
+                                                                .length) {
+                                                          lineLotMeta
+                                                              .removeAt(i);
+                                                        }
+                                                      }),
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(3),
+                                                        child: Icon(
+                                                          Icons
+                                                              .delete_outline_rounded,
+                                                          size: 14,
+                                                          color: pal.danger,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
                       ],
                       const Divider(height: 20),
                     ],
