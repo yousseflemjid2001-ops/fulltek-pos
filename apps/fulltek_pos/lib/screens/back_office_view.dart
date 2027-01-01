@@ -12923,6 +12923,15 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                           hit.defaultCostMru.toStringAsFixed(0);
                                     }
                                   });
+                                  WidgetsBinding.instance.addPostFrameCallback(
+                                    (_) {
+                                      lineQtyFocus.requestFocus();
+                                      lineQtyCtrl.selection = TextSelection(
+                                        baseOffset: 0,
+                                        extentOffset: lineQtyCtrl.text.length,
+                                      );
+                                    },
+                                  );
                                 },
                               );
                             }),
@@ -14755,6 +14764,15 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                                       1.0;
                                   applyTierPricingForQty(curQ > 0 ? curQ : 1.0);
                                 });
+                                WidgetsBinding.instance.addPostFrameCallback(
+                                  (_) {
+                                    invLineQtyFocus.requestFocus();
+                                    lineQtyCtrl.selection = TextSelection(
+                                      baseOffset: 0,
+                                      extentOffset: lineQtyCtrl.text.length,
+                                    );
+                                  },
+                                );
                               },
                             ),
                           ),
