@@ -436,16 +436,19 @@ class _ClosingZViewState extends State<ClosingZView> {
     }
     final zText = widget.store.formatClosingZ80mm(z);
     if (widget.store.autoLocalBackupOnZ) {
-      downloadTextFile(
-        'sauvegarde_auto_Z_${widget.store.tenantCode}_${z.id}.fulltek.json',
-        widget.store.exportFullLocalBackupJson(),
-      );
       unawaited(
         saveDailyBackupToBridge(
           widget.store,
           closingZText: zText,
           closingZId: z.id,
-        ),
+        ).then((res) {
+          if (!res.ok) {
+            downloadTextFile(
+              'sauvegarde_auto_Z_${widget.store.tenantCode}_${z.id}.fulltek.json',
+              widget.store.exportFullLocalBackupJson(),
+            );
+          }
+        }),
       );
     }
     _printOrPreviewXzReport(

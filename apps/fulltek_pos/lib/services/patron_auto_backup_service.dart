@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import '../state/pos_store.dart';
+import 'daily_backup_service.dart';
 import 'export_helper.dart';
 import 'local_storage.dart';
 
@@ -302,27 +304,32 @@ class PatronAutoBackupService {
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
     final safeSlug = slug.isEmpty ? 'fulltek' : slug;
-    final generatedFiles = <String>[];
+    final generatedFiles = <String>[
+      'C:\\FullTek\\Backups\\${store.tenantCode}\\${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+    ];
 
-    if (cfg.includeDatabaseJson) {
-      final dbName = 'FullTek_Base_${safeSlug}_$stamp.fulltek.json';
-      final ok = downloadTextFile(
-        dbName,
-        store.exportFullLocalBackupJson(),
-        mimeType: 'application/json;charset=utf-8',
-      );
-      if (ok) generatedFiles.add(dbName);
-    }
-
-    if (cfg.includeReportsPack) {
-      final repName = 'FullTek_Rapports_${safeSlug}_$stamp.html';
-      final ok = downloadTextFile(
-        repName,
-        _buildErpReportsPackHtml(store, now),
-        mimeType: 'text/html;charset=utf-8',
-      );
-      if (ok) generatedFiles.add(repName);
-    }
+    // Priorité absolue : sauvegarde silencieuse dans C:\FullTek\Backups\<TENANT>\<DATE>\ via Print Bridge v2.7.9+
+    // (évite de saturer Téléchargements ; fallback navigateur uniquement si le Bridge est absent).
+    unawaited(
+      saveDailyBackupToBridge(store).then((res) {
+        if (!res.ok) {
+          if (cfg.includeDatabaseJson) {
+            downloadTextFile(
+              'FullTek_Base_${safeSlug}_$stamp.fulltek.json',
+              store.exportFullLocalBackupJson(),
+              mimeType: 'application/json;charset=utf-8',
+            );
+          }
+          if (cfg.includeReportsPack) {
+            downloadTextFile(
+              'FullTek_Rapports_${safeSlug}_$stamp.html',
+              _buildErpReportsPackHtml(store, now),
+              mimeType: 'text/html;charset=utf-8',
+            );
+          }
+        }
+      }),
+    );
 
     final entry = PatronAutoBackupEntry(
       timestampIso: now.toIso8601String(),
