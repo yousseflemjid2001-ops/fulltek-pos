@@ -232,6 +232,7 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   @override
   void initState() {
     super.initState();
+    widget.store.setActiveBackOfficeOperator(widget.operatorStaff);
     _showVisualHq = widget.initialSectionId == null &&
         widget.store.market.enableVisualHqBackoffice;
     _prevTouchKbAutoOpen = TouchKeyboardController.instance.autoOpenEnabled;
@@ -241,7 +242,16 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant BackOfficeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.operatorStaff?.id != widget.operatorStaff?.id) {
+      widget.store.setActiveBackOfficeOperator(widget.operatorStaff);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.store.setActiveBackOfficeOperator(null);
     TouchKeyboardController.instance.setAutoOpen(_prevTouchKbAutoOpen);
     super.dispose();
   }

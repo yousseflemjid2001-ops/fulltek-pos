@@ -7,6 +7,7 @@ import '../theme/fulltek_themes.dart';
 class _UnifiedDepotItem {
   final String id;
   final String sku;
+  final String barcode;
   final String nameFr;
   final String nameAr;
   final String unit;
@@ -17,6 +18,7 @@ class _UnifiedDepotItem {
   const _UnifiedDepotItem({
     required this.id,
     required this.sku,
+    this.barcode = '',
     required this.nameFr,
     required this.nameAr,
     required this.unit,
@@ -58,6 +60,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
           .map((a) => _UnifiedDepotItem(
                 id: a.id,
                 sku: a.sku,
+                barcode: a.primaryBarcode,
                 nameFr: a.nameFr,
                 nameAr: a.nameAr,
                 unit: a.baseUnit,
@@ -921,7 +924,8 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
           if (q.isEmpty) return true;
           return i.nameFr.toLowerCase().contains(q) ||
               i.nameAr.toLowerCase().contains(q) ||
-              i.sku.toLowerCase().contains(q);
+              i.sku.toLowerCase().contains(q) ||
+              i.barcode.toLowerCase().contains(q);
         }).toList();
 
         return Column(
@@ -1073,7 +1077,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                   decoration: const InputDecoration(
                     isDense: true,
                     prefixIcon: Icon(Icons.search_rounded, size: 18),
-                    hintText: 'Rechercher un article / SKU...',
+                    hintText: 'Rechercher un article, code-barres ou SKU...',
                   ),
                   onChanged: (v) => setState(() => _search = v),
                 ),
@@ -1141,7 +1145,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                   Expanded(
                                     flex: 3,
                                     child: Text(
-                                      'Article / SKU',
+                                      'Article / Code-barres / SKU',
                                       style: TextStyle(
                                           fontWeight: FontWeight.w900,
                                           fontSize: 12,
@@ -1209,7 +1213,7 @@ class _MultiDepotPanelState extends State<MultiDepotPanel> {
                                                     color: p.textPrimary),
                                               ),
                                               Text(
-                                                '${it.sku.isNotEmpty ? '${it.sku} · ' : ''}${it.unit} · PMP : ${it.pmpCostMru.toStringAsFixed(0)} MRU',
+                                                '${it.sku.isNotEmpty ? '${it.sku} · ' : ''}${it.barcode.isNotEmpty ? 'CB: ${it.barcode} · ' : ''}${it.unit} · PMP : ${it.pmpCostMru.toStringAsFixed(0)} MRU',
                                                 style: TextStyle(
                                                     fontSize: 10.5,
                                                     color: p.textMuted),

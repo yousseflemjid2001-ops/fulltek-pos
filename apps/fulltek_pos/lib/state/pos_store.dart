@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v271';
+const String kFullTekWebVersion = 'v272';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -3987,7 +3987,14 @@ class PosStore extends ChangeNotifier {
     return found.isEmpty ? null : found.first;
   }
 
+  StaffMember? _activeBackOfficeOperator;
+
+  void setActiveBackOfficeOperator(StaffMember? op) {
+    _activeBackOfficeOperator = op;
+  }
+
   bool staffCan(StaffMember member, PosPermission perm) {
+    if (member.role == PosRole.owner) return true;
     final prof = profileForStaff(member);
     if (prof != null) return prof.can(perm);
     return member.can(perm);
@@ -4016,8 +4023,10 @@ class PosStore extends ChangeNotifier {
     return idx == -1 ? null : staff[idx];
   }
 
-  bool canCurrent(PosPermission perm) =>
-      _currentStaff != null && staffCan(_currentStaff!, perm);
+  bool canCurrent(PosPermission perm) {
+    final op = _activeBackOfficeOperator ?? _currentStaff;
+    return op != null && staffCan(op, perm);
+  }
 
   // --- Profils RBAC granulaires & Gestion Utilisateurs / Badges ---
 
