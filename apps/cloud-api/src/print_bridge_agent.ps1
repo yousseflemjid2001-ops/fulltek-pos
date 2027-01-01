@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.8-largebackup-lan-erp-hwid'
+$Version = '2.7.9-autobackup-ok-lan-erp-hwid'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -1462,7 +1462,9 @@ while ($listener.IsListening) {
       }
 
       if ($req.HttpMethod -eq 'POST' -and $path -eq '/backup/save-daily') {
-        $rawBody = Read-RequestBody $req
+        $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+        $rawBody = $reader.ReadToEnd()
+        $reader.Close()
         $b = @{}
         if (-not [string]::IsNullOrWhiteSpace($rawBody)) {
           try {
