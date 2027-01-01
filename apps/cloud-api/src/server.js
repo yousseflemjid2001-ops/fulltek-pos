@@ -10,6 +10,7 @@ const {
   createSqliteBackup,
   listSqliteBackups,
   ensureTenantRepairAuditsTable,
+  restoreTenantFromSqliteBackup,
   DEFAULT_DB_PATH,
   DEFAULT_DELIVERY_ZONES,
   hashPassword,
@@ -6547,7 +6548,7 @@ function createApp(options = {}) {
         const backups = listSqliteBackups(dbPath).map(({ fullPath, mtimeMs, ...rest }) => rest);
         const recentRepairs = database
           .prepare(`
-            SELECT tra.id, tra.tenant_id, t.code AS tenant_code, t.name AS tenant_name,
+            SELECT tra.id, tra.tenant_id, t.tenant_code AS tenant_code, t.name AS tenant_name,
                    tra.repair_uid, tra.actor, tra.reason, tra.affected_count, tra.created_at
             FROM tenant_repair_audits tra
             LEFT JOIN tenants t ON t.id = tra.tenant_id
@@ -6556,6 +6557,43 @@ function createApp(options = {}) {
           `)
           .all();
         return sendJson(res, 200, { ok: true, backups, recentRepairs });
+      }
+
+      if (req.method === 'POST' && p === '/api/admin/system/backups/restore-tenant') {
+        const body = (await readJsonBody(req, standardLimit)) || {};
+        try {
+          const result = restoreTenantFromSqliteBackup(database, {
+            dbPath,
+            backupFilename: body.backupFilename || body.filename,
+            tenantId: body.tenantId,
+            tenantCode: body.tenantCode,
+            dryRun: body.dryRun !== false,
+            actor: body.actor || currentAdmin.fullName || currentAdmin.username,
+          });
+          if (!result.dryRun) {
+            try {
+              database
+                .prepare(`
+                  INSERT INTO audit_logs (
+                    tenant_id, actor, action, title, subtitle, entity_type, entity_id, time_label
+                  ) VALUES (?, ?, 'TENANT_SQLITE_RESTORE', ?, ?, 'sqlite_backup', ?, ?)
+                `)
+                .run(
+                  result.tenant.id,
+                  currentAdmin.fullName || currentAdmin.username,
+                  `Restauration ciblée ${result.tenant.code} (${result.restoredRows} lignes)`,
+                  `Source : ${result.backup.filename} · Pré-backup : ${result.preBackup?.filename || 'N/A'}`,
+                  result.repairUid,
+                  nowHM(),
+                );
+            } catch (_) {}
+          }
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            error: err?.message || 'Erreur lors de la restauration ciblée',
+          });
+        }
       }
 
       if (req.method === 'POST' && p === '/api/admin/system/backups') {

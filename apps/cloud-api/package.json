@@ -8,6 +8,7 @@
     "dev": "node --no-warnings src/server.js",
     "start": "node --no-warnings src/server.js",
     "test": "node --no-warnings --test test/*.test.js",
+    "test:regression": "node --no-warnings --test test/market_regression_suite.test.js",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push"
   },

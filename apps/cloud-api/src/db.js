@@ -2190,6 +2190,248 @@ function ensureTenantRepairAuditsTable(database) {
   `);
 }
 
+function _tableColumns(database, tableName) {
+  const safe = String(tableName).replace(/"/g, '""');
+  return database
+    .prepare(`PRAGMA table_info("${safe}")`)
+    .all()
+    .map((c) => c.name);
+}
+
+/**
+ * Restauration ciblée d'un seul client (tenant_id ou tenantCode) depuis un fichier
+ * backup SQLite, sans toucher aux autres tenants.
+ * - dryRun=true : simulation uniquement (aucune écriture)
+ * - dryRun=false : backup automatique pré-restauration + transaction atomique + audit
+ */
+function restoreTenantFromSqliteBackup(database, options = {}) {
+  const targetDbPath = options.dbPath || (database && database.dbPath) || DB_PATH;
+  const rawFilename = String(options.backupFilename || '').trim();
+  if (
+    !rawFilename ||
+    rawFilename.includes('/') ||
+    rawFilename.includes('\\') ||
+    rawFilename.includes('..')
+  ) {
+    const err = new Error('Nom de fichier backup invalide');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const backups = listSqliteBackups(targetDbPath);
+  const backupEntry = backups.find((b) => b.filename === rawFilename);
+  if (!backupEntry || !fs.existsSync(backupEntry.fullPath)) {
+    const err = new Error(`Backup introuvable : ${rawFilename}`);
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const dryRun = options.dryRun !== false;
+  const actor = String(options.actor || 'SuperAdmin').trim() || 'SuperAdmin';
+  ensureTenantRepairAuditsTable(database);
+
+  const bakDb = new DatabaseSync(backupEntry.fullPath, { readOnly: true });
+  try {
+    // 1. Résoudre le tenant dans le backup
+    let bakTenant = null;
+    if (options.tenantId !== undefined && options.tenantId !== null && String(options.tenantId).trim() !== '') {
+      const tid = Number(options.tenantId);
+      if (Number.isFinite(tid) && tid > 0) {
+        bakTenant = bakDb
+          .prepare('SELECT id, tenant_code AS code, name FROM tenants WHERE id = ? LIMIT 1')
+          .get(tid);
+      }
+    }
+    if (!bakTenant && options.tenantCode) {
+      const code = String(options.tenantCode).trim();
+      bakTenant = bakDb
+        .prepare('SELECT id, tenant_code AS code, name FROM tenants WHERE UPPER(tenant_code) = UPPER(?) LIMIT 1')
+        .get(code);
+    }
+    if (!bakTenant) {
+      const err = new Error('Client (tenant) introuvable dans cette sauvegarde');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const tenantId = Number(bakTenant.id);
+    const liveTables = new Set(
+      database
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .all()
+        .map((r) => r.name),
+    );
+    const bakTables = bakDb
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .all()
+      .map((r) => r.name);
+
+    // Tables à restaurer : tenants (par id) + toutes les tables ayant tenant_id
+    const plan = [];
+    for (const table of bakTables) {
+      if (!liveTables.has(table)) continue;
+      if (SYSTEM_TABLES_TO_KEEP.has(table)) continue;
+      if (table === 'tenant_repair_audits') continue;
+
+      const liveCols = _tableColumns(database, table);
+      const bakCols = _tableColumns(bakDb, table);
+      const liveColSet = new Set(liveCols);
+      const commonCols = bakCols.filter((c) => liveColSet.has(c));
+      if (commonCols.length === 0) continue;
+
+      let filterCol = null;
+      if (table === 'tenants') {
+        filterCol = 'id';
+      } else if (commonCols.includes('tenant_id')) {
+        filterCol = 'tenant_id';
+      }
+      if (!filterCol) continue;
+
+      const safeTable = table.replace(/"/g, '""');
+      const currentCount = Number(
+        database
+          .prepare(`SELECT COUNT(*) AS cnt FROM "${safeTable}" WHERE "${filterCol}" = ?`)
+          .get(tenantId)?.cnt || 0,
+      );
+      const backupCount = Number(
+        bakDb
+          .prepare(`SELECT COUNT(*) AS cnt FROM "${safeTable}" WHERE "${filterCol}" = ?`)
+          .get(tenantId)?.cnt || 0,
+      );
+      if (currentCount === 0 && backupCount === 0) continue;
+
+      plan.push({
+        table,
+        filterCol,
+        commonCols,
+        currentCount,
+        backupCount,
+        delta: backupCount - currentCount,
+      });
+    }
+
+    const totalCurrentRows = plan.reduce((s, x) => s + x.currentCount, 0);
+    const totalBackupRows = plan.reduce((s, x) => s + x.backupCount, 0);
+
+    if (dryRun) {
+      return {
+        ok: true,
+        dryRun: true,
+        backup: {
+          filename: backupEntry.filename,
+          createdAt: backupEntry.createdAt,
+          sizeBytes: backupEntry.sizeBytes,
+        },
+        tenant: {
+          id: tenantId,
+          code: bakTenant.code,
+          name: bakTenant.name,
+        },
+        tables: plan.map(({ commonCols, ...rest }) => rest),
+        totalCurrentRows,
+        totalBackupRows,
+      };
+    }
+
+    // 2. Sauvegarde automatique pré-restauration (filet de sécurité)
+    const preBackup = createSqliteBackup(database, {
+      dbPath: targetDbPath,
+      reason: `pre-restore-${String(bakTenant.code || tenantId).toLowerCase()}`,
+      minIntervalMs: 0,
+    });
+
+    // 3. Restauration atomique strictement limitée à tenantId
+    let restoredRows = 0;
+    database.exec('PRAGMA foreign_keys = OFF;');
+    try {
+      database.exec('BEGIN IMMEDIATE;');
+      for (const item of plan) {
+        const safeTable = item.table.replace(/"/g, '""');
+        const colListSql = item.commonCols
+          .map((c) => `"${c.replace(/"/g, '""')}"`)
+          .join(', ');
+        const placeholders = item.commonCols.map(() => '?').join(', ');
+
+        database
+          .prepare(`DELETE FROM "${safeTable}" WHERE "${item.filterCol}" = ?`)
+          .run(tenantId);
+
+        const rows = bakDb
+          .prepare(`SELECT ${colListSql} FROM "${safeTable}" WHERE "${item.filterCol}" = ?`)
+          .all(tenantId);
+
+        if (rows.length > 0) {
+          const insertStmt = database.prepare(
+            `INSERT INTO "${safeTable}" (${colListSql}) VALUES (${placeholders})`,
+          );
+          for (const row of rows) {
+            const values = item.commonCols.map((c) => row[c]);
+            insertStmt.run(...values);
+            restoredRows += 1;
+          }
+        }
+      }
+      database.exec('COMMIT;');
+    } catch (err) {
+      try {
+        database.exec('ROLLBACK;');
+      } catch (_) {}
+      throw err;
+    } finally {
+      database.exec('PRAGMA foreign_keys = ON;');
+    }
+
+    // 4. Audit permanent
+    const repairUid = `tenant-restore-${tenantId}-${Date.now()}`;
+    const summaryBefore = plan.map((x) => ({ table: x.table, count: x.currentCount }));
+    const summaryAfter = plan.map((x) => ({ table: x.table, count: x.backupCount }));
+    database
+      .prepare(`
+        INSERT INTO tenant_repair_audits (
+          tenant_id, repair_uid, actor, reason, affected_count, before_json, after_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        tenantId,
+        repairUid,
+        actor,
+        `Restauration ciblée tenant depuis ${backupEntry.filename}`,
+        restoredRows,
+        JSON.stringify(summaryBefore),
+        JSON.stringify(summaryAfter),
+      );
+
+    return {
+      ok: true,
+      dryRun: false,
+      repairUid,
+      preBackup: preBackup
+        ? {
+            filename: preBackup.filename,
+            createdAt: preBackup.createdAt,
+            sizeBytes: preBackup.sizeBytes,
+          }
+        : null,
+      backup: {
+        filename: backupEntry.filename,
+        createdAt: backupEntry.createdAt,
+        sizeBytes: backupEntry.sizeBytes,
+      },
+      tenant: {
+        id: tenantId,
+        code: bakTenant.code,
+        name: bakTenant.name,
+      },
+      tables: plan.map(({ commonCols, ...rest }) => rest),
+      restoredRows,
+    };
+  } finally {
+    try {
+      bakDb.close();
+    } catch (_) {}
+  }
+}
+
 function resetDatabaseForProduction(database) {
   try {
     createSqliteBackup(database, { reason: 'pre-reset-production', minIntervalMs: 0 });
@@ -2295,6 +2537,7 @@ module.exports = {
   listSqliteBackups,
   getBackupsDir,
   ensureTenantRepairAuditsTable,
+  restoreTenantFromSqliteBackup,
   get db() {
     return getDb();
   },
