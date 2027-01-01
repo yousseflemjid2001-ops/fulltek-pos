@@ -5,6 +5,7 @@ import '../models/pos_models.dart';
 import '../services/export_helper.dart';
 import '../state/pos_store.dart';
 import '../theme/fulltek_themes.dart';
+import '../widgets/finance_diagnostic_audit_dialog.dart';
 
 /// 📊 Tableau de Bord Financier & Trésorerie Patron (Supermarché — Temps Réel)
 /// - Ventes séparées par Poste / Caisse (C1, C2, Back-Office Gros/B2B) × Portefeuilles
@@ -1263,6 +1264,19 @@ $termLinesWa
                           label: Text(
                               _t('Sync Multi-Caisses', 'مزامنة الصناديق'),
                               style: const TextStyle(fontSize: 12)),
+                        ),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0284C7),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                          ),
+                          onPressed: () =>
+                              showFinanceDiagnosticAuditDialog(context, store),
+                          icon: const Icon(Icons.fact_check_rounded, size: 16),
+                          label: const Text('Audit Finances & X/Z',
+                              style: TextStyle(fontSize: 12)),
                         ),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(

@@ -1904,9 +1904,13 @@ class ThirdPartySettlement {
     required this.createdAt,
   });
 
-  bool get isCash =>
-      paymentMethod.toLowerCase().contains('esp') ||
-      paymentMethod.toLowerCase().contains('tiroir');
+  bool get isCash {
+    final low = paymentMethod.trim().toLowerCase();
+    if (low.contains('comp') || low.contains('cashback')) return false;
+    return low.contains('cash') ||
+        low.contains('esp') ||
+        low.contains('tiroir');
+  }
   bool get isFromCaisse => source.toUpperCase() == 'CAISSE';
 
   Map<String, dynamic> toJson() => {
