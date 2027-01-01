@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.9-autobackup-ok-lan-erp-hwid'
+$Version = '2.8.0-pdf-excel-backup-lan-erp-hwid'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -1510,6 +1510,50 @@ while ($listener.IsListening) {
           $fi = New-Object System.IO.FileInfo($destPath)
           $savedNames += $safeName
           $totalBytes += $fi.Length
+        }
+
+        # Generation automatique de vrai fichier PDF A4 depuis *_PDF.html via Edge / Chrome headless
+        $browserExe = $null
+        $candidates = @(
+          'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+          'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+          'C:\Program Files\Google\Chrome\Application\chrome.exe',
+          'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe'
+        )
+        foreach ($cand in $candidates) {
+          if (Test-Path -LiteralPath $cand) { $browserExe = $cand; break }
+        }
+        if ($browserExe) {
+          foreach ($sn in @($savedNames)) {
+            if ($sn -like '*_PDF.html') {
+              try {
+                $htmlFull = Join-Path $targetDir $sn
+                $pdfName = ($sn -replace '_PDF\.html$', '.pdf')
+                $pdfFull = Join-Path $targetDir $pdfName
+                $fileUri = (New-Object System.Uri($htmlFull)).AbsoluteUri
+                $argList = @(
+                  '--headless',
+                  '--disable-gpu',
+                  '--no-sandbox',
+                  '--no-pdf-header-footer',
+                  "--print-to-pdf=`"$pdfFull`"",
+                  "`"$fileUri`""
+                )
+                $proc = Start-Process -FilePath $browserExe -ArgumentList $argList -WindowStyle Hidden -PassThru
+                if ($proc) {
+                  [void]$proc.WaitForExit(15000)
+                  if (-not $proc.HasExited) { try { $proc.Kill() } catch {} }
+                }
+                if (Test-Path -LiteralPath $pdfFull) {
+                  $pdfFi = New-Object System.IO.FileInfo($pdfFull)
+                  if ($pdfFi.Length -gt 500) {
+                    $savedNames += $pdfName
+                    $totalBytes += $pdfFi.Length
+                  }
+                }
+              } catch {}
+            }
+          }
         }
 
         Write-JsonResponse $res 200 @{
