@@ -48727,7 +48727,10 @@ m=p==null
 l=m?null:p.b
 if(l==null)l="Caisse"
 k=!0
-if((m?null:p.c)!==B.br)if((m?null:p.c)!==B.jB){p=(m?null:p.c)===B.fh
+if(a0)if(!m){p=p.c
+if(p!==B.br)if(p!==B.jB)p=p===B.fh
+else p=k
+else p=k
 k=p}s=3
 return A.w(A.av(null,null,!a0,null,new A.cTa(j,h,k,b,i,new A.cTd(j,n,f,e,d,c),new A.cTb(),f,e,d,c,n,o,l,new A.cTc(j,b,o,f,e,d,c)),a,null,!0,!0,t.H),$async$wT)
 case 3:f.q$=g
@@ -136044,7 +136047,7 @@ a7=b4.f
 a8=a7.p(0.14)
 a6=A.n(10)
 a9=A.M(a7.p(0.4),1)
-j.push(A.eP(A.q(b0,A.b("v261",b0,b0,b0,b0,b0,A.i(b0,b0,a7,b0,b0,b0,b0,b0,"monospace",b0,b0,10,b0,b0,B.u,b0,b0,!0,b0,b0,b0,b0,b0,b0,b0,b0),b0,b0,b0),B.i,b0,b0,new A.r(a8,b0,a9,a6,b0,b0,B.k),b0,b0,b0,b0,B.dZ,b0,b0,b0),"Version Full\xb7Tek Web v261 (Ctrl + F5 pour actualiser)"))
+j.push(A.eP(A.q(b0,A.b("v262",b0,b0,b0,b0,b0,A.i(b0,b0,a7,b0,b0,b0,b0,b0,"monospace",b0,b0,10,b0,b0,B.u,b0,b0,!0,b0,b0,b0,b0,b0,b0,b0,b0),b0,b0,b0),B.i,b0,b0,new A.r(a8,b0,a9,a6,b0,b0,B.k),b0,b0,b0,b0,B.dZ,b0,b0,b0),"Version Full\xb7Tek Web v262 (Ctrl + F5 pour actualiser)"))
 j.push(B.Y)
 a6=b2.w
 a7=b3.a4

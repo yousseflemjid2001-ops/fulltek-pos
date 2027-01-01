@@ -419,7 +419,9 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
   MarketTerminal? chosenTerminal;
 
   final currentStaffName = store.currentStaff?.name ?? 'Caisse';
-  final isAdminOrManager = store.currentStaff?.role == PosRole.owner ||
+  final isAdminOrManager = !isInitialPrompt ||
+      store.currentStaff == null ||
+      store.currentStaff?.role == PosRole.owner ||
       store.currentStaff?.role == PosRole.adminSite ||
       store.currentStaff?.role == PosRole.manager;
 

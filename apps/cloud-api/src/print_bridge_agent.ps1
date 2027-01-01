@@ -10,7 +10,7 @@ if ($env:FULLTEK_PRINT_PORT) {
     $Port = $parsedPort
   }
 }
-$Version = '2.7.7-autobackup-lan-erp-hwid'
+$Version = '2.7.8-largebackup-lan-erp-hwid'
 
 # 1. Compile native Win32 RAW Printer helper once at startup
 $rawPrintCode = @"
@@ -1463,11 +1463,22 @@ while ($listener.IsListening) {
 
       if ($req.HttpMethod -eq 'POST' -and $path -eq '/backup/save-daily') {
         $rawBody = Read-RequestBody $req
-        $b = if ([string]::IsNullOrWhiteSpace($rawBody)) { @{} } else { $rawBody | ConvertFrom-Json }
-        $rawDate = if ($b.date) { "$($b.date)".Trim() } else { (Get-Date).ToString('yyyy-MM-dd') }
+        $b = @{}
+        if (-not [string]::IsNullOrWhiteSpace($rawBody)) {
+          try {
+            Add-Type -AssemblyName System.Web.Extensions -ErrorAction SilentlyContinue
+            $js = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+            $js.MaxJsonLength = [int]::MaxValue
+            $js.RecursionLimit = 100
+            $b = $js.DeserializeObject($rawBody)
+          } catch {
+            $b = $rawBody | ConvertFrom-Json
+          }
+        }
+        $rawDate = if ($b['date']) { "$($b['date'])".Trim() } else { (Get-Date).ToString('yyyy-MM-dd') }
         $safeDate = ($rawDate -replace '[^0-9\-]', '')
         if ([string]::IsNullOrWhiteSpace($safeDate)) { $safeDate = (Get-Date).ToString('yyyy-MM-dd') }
-        $rawTenant = if ($b.tenantCode) { "$($b.tenantCode)".Trim() } else { 'FT' }
+        $rawTenant = if ($b['tenantCode']) { "$($b['tenantCode'])".Trim() } else { 'FT' }
         $safeTenant = ($rawTenant -replace '[^a-zA-Z0-9_\-]', '')
         if ([string]::IsNullOrWhiteSpace($safeTenant)) { $safeTenant = 'FT' }
 
@@ -1481,15 +1492,18 @@ while ($listener.IsListening) {
         $savedNames = @()
         $totalBytes = [long]0
         $filesList = @()
-        if ($b.files) { $filesList = @($b.files) }
+        if ($b['files']) { $filesList = @($b['files']) }
 
         foreach ($f in $filesList) {
-          if (-not $f -or -not $f.name) { continue }
-          $rawName = [System.IO.Path]::GetFileName("$($f.name)".Trim())
+          if (-not $f) { continue }
+          $fNameRaw = if ($f -is [System.Collections.IDictionary]) { $f['name'] } else { $f.name }
+          if (-not $fNameRaw) { continue }
+          $rawName = [System.IO.Path]::GetFileName("$fNameRaw".Trim())
           $safeName = ($rawName -replace '[^a-zA-Z0-9._\-]', '_')
           if ([string]::IsNullOrWhiteSpace($safeName)) { continue }
           $destPath = Join-Path $targetDir $safeName
-          $content = if ($null -ne $f.content) { "$($f.content)" } else { '' }
+          $fContentRaw = if ($f -is [System.Collections.IDictionary]) { $f['content'] } else { $f.content }
+          $content = if ($null -ne $fContentRaw) { "$fContentRaw" } else { '' }
           [System.IO.File]::WriteAllText($destPath, $content, $utf8Bom)
           $fi = New-Object System.IO.FileInfo($destPath)
           $savedNames += $safeName
