@@ -184,6 +184,68 @@ class ReceiptFormatter {
     return buf.toString();
   }
 
+  /// 2e exemplaire 80mm automatique pour tout transfert sur compte (Client 411,
+  /// Fournisseur 401 ou Employé 421) : bon de retrait / décharge à faire signer
+  /// et à classer en caisse comme pièce justificative.
+  static String formatAccountTransferDischarge80mm({
+    required String ticketNumber,
+    required String storeName,
+    required String accountLabel,
+    required String cashierName,
+    required List<({String qtyLabel, String name, double totalMru})> lines,
+    required double netTotal,
+    String terminalCode = '',
+    DateTime? printedAt,
+  }) {
+    final buf = StringBuffer();
+    final now = printedAt ?? DateTime.now();
+    final dd =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+    final hh =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+    buf.writeln(_line('='));
+    buf.writeln(_center('*** EXEMPLAIRE CAISSE - A SIGNER ***'));
+    buf.writeln(_center('DECHARGE TRANSFERT SUR COMPTE'));
+    buf.writeln(_line('='));
+    if (storeName.trim().isNotEmpty) {
+      buf.writeln(_center(storeName.trim().toUpperCase()));
+    }
+    buf.writeln(_padRow('Ticket: $ticketNumber', '$dd $hh'));
+    buf.writeln(_padRow(
+      terminalCode.isNotEmpty ? 'Caisse: $terminalCode' : 'Caisse: Market',
+      'Par: $cashierName',
+    ));
+    buf.writeln(_line('-'));
+    buf.writeln('Compte : $accountLabel');
+    buf.writeln(_line('-'));
+    buf.writeln(_padRow('QTE  ARTICLE', 'TOTAL'));
+    for (final l in lines) {
+      final totalStr = formatMru(l.totalMru);
+      final leftMax = width - totalStr.length - 1;
+      final prefix = '${l.qtyLabel} ${l.name}';
+      final truncated = prefix.length > leftMax
+          ? prefix.substring(0, leftMax.clamp(1, prefix.length))
+          : prefix;
+      buf.writeln(_padRow(truncated, totalStr));
+    }
+    buf.writeln(_line('-'));
+    buf.writeln(_padRow('TOTAL MIS EN COMPTE', formatMru(netTotal)));
+    buf.writeln(_line('='));
+    buf.writeln('Je reconnais avoir recu les articles');
+    buf.writeln('ci-dessus pour imputation en compte.');
+    buf.writeln('');
+    buf.writeln('Signature du Beneficiaire :');
+    buf.writeln('');
+    buf.writeln('');
+    buf.writeln('....................................');
+    buf.writeln('Nom / Tel : ........................');
+    buf.writeln(_line('='));
+    buf.writeln(_center('A CLASSER EN CAISSE (PIECE COMPTABLE)'));
+    buf.writeln(_line('='));
+    return buf.toString();
+  }
+
   static String formatOrderReceipt80mm({
     required PosOrder order,
     String storeName = 'RESTAURANT OASIS · TEVRAGH-ZEINA',

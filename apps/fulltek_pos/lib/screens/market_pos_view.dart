@@ -2057,6 +2057,24 @@ class _MarketPosViewState extends State<MarketPosView> {
         paymentMethodLabel: 'Compte $methodLabel',
         showTva: store.tvaEnabled,
       );
+      final fullAccountLabel = 'Compte $methodLabel';
+      final dischargeLines = _cart.map((l) {
+        final b = l.displayBreakdown(forTicket: true);
+        return (
+          qtyLabel: b.qtyLabel,
+          name: b.designation,
+          totalMru: l.lineTotalTtc * exactNetFactor,
+        );
+      }).toList();
+      final dischargeText = ReceiptFormatter.formatAccountTransferDischarge80mm(
+        ticketNumber: ticketNo,
+        storeName: store.tenantName,
+        accountLabel: fullAccountLabel,
+        cashierName: store.currentStaff?.name ?? 'Caissier',
+        lines: dischargeLines,
+        netTotal: finalChargedMru,
+        terminalCode: _mkt.activeTerminal.code,
+      );
       setState(() {
         _lastReceiptText = receiptText;
         _lastReceiptNumber = ticketNo;
@@ -2073,10 +2091,18 @@ class _MarketPosViewState extends State<MarketPosView> {
             text: receiptText,
             openDrawerOverride: false,
           );
-          if (bridgeErr != null) {
+          if (bridgeErr == null) {
+            // 2e ticket automatique (coupe papier séparée) : Décharge à signer & classer en caisse
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+            await store.sendDirectPrintJob(
+              stationKey: 'CAISSE',
+              text: dischargeText,
+              openDrawerOverride: false,
+            );
+          } else {
             printThermal80mm(
-              'Ticket $ticketNo',
-              receiptText,
+              'Ticket $ticketNo + Décharge Caisse',
+              '$receiptText\n\n$dischargeText',
               logoDataUrl: store.receiptLogoDataUrl,
               logoPosition: store.receiptLogoPosition,
               includeBarcodeQr: _mkt.printBarcodeQrOnThermalTicket,
@@ -2196,7 +2222,7 @@ class _MarketPosViewState extends State<MarketPosView> {
               }
               finalizeMarketStockAndClear(
                 ticketNo,
-                'Client ${selClient.name}',
+                'Client ${selClient.name} (411)',
                 finalNet,
               );
               Navigator.of(ctx).pop();
@@ -2228,7 +2254,7 @@ class _MarketPosViewState extends State<MarketPosView> {
               }
               finalizeMarketStockAndClear(
                 ticketNo,
-                'Employé ${selEmp.name}',
+                'Employé ${selEmp.name} (421)',
                 r.order!.netTotal,
               );
               Navigator.of(ctx).pop();
@@ -2847,7 +2873,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     }
                                     finalizeMarketStockAndClear(
                                       ticketNo,
-                                      'Compte ${selClient.name}',
+                                      'Client ${selClient.name} (411)',
                                       closed.netTotal,
                                     );
                                     Navigator.of(ctx).pop();
@@ -2897,7 +2923,7 @@ class _MarketPosViewState extends State<MarketPosView> {
                                     }
                                     finalizeMarketStockAndClear(
                                       ticketNo,
-                                      'Employé ${selEmp.name}',
+                                      'Employé ${selEmp.name} (421)',
                                       r.order!.netTotal,
                                     );
                                     Navigator.of(ctx).pop();
