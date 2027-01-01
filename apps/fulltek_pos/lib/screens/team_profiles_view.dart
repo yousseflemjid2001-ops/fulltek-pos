@@ -58,25 +58,96 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
     super.dispose();
   }
 
+  ({IconData icon, Color color}) _permGroupStyle(String id, PosPalette p) {
+    return switch (id) {
+      'pos' => (icon: Icons.point_of_sale_rounded, color: p.primary),
+      'xz_backup' => (
+          icon: Icons.receipt_long_rounded,
+          color: const Color(0xFF0EA5E9),
+        ),
+      'stock_purchases' => (
+          icon: Icons.inventory_2_rounded,
+          color: const Color(0xFFF59E0B),
+        ),
+      'sales_b2b' => (
+          icon: Icons.description_rounded,
+          color: const Color(0xFF10B981),
+        ),
+      'finance_audit' => (
+          icon: Icons.analytics_rounded,
+          color: const Color(0xFFEC4899),
+        ),
+      _ => (
+          icon: Icons.admin_panel_settings_rounded,
+          color: const Color(0xFF7C3AED),
+        ),
+    };
+  }
+
   Future<void> _openNewProfileDialog() async {
     final store = widget.store;
+    final p = FullTekThemes.paletteOf(context);
+    final isMarket = store.tenantModule == 'market' ||
+        Uri.base.host.toLowerCase().contains('market.');
+    final visiblePerms =
+        PosPermissionMeta.visiblePermissions(isMarket: isMarket).toSet();
+    final visibleBoMods =
+        PosPermissionMeta.visibleBackOfficeModules(isMarket: isMarket);
+    final grouped =
+        PosPermissionMeta.groupedVisiblePermissions(isMarket: isMarket);
+    final roles = PosPermissionMeta.visibleRoles(isMarket: isMarket);
+
     final nameCtrl = TextEditingController();
-    PosRole baseRole = PosRole.cashier;
-    final selectedPerms = Set<PosPermission>.from(
-      RbacMatrix.grants[PosRole.cashier] ?? const {},
-    );
+    PosRole baseRole = roles.contains(PosRole.cashier)
+        ? PosRole.cashier
+        : (roles.isNotEmpty ? roles.first : PosRole.cashier);
+    final selectedPerms = (RbacMatrix.grants[baseRole] ?? const <PosPermission>{})
+        .where(visiblePerms.contains)
+        .toSet();
     String? err;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: const Text('Nouveau profil d\'accès'),
-          content: SingleChildScrollView(
-            child: SizedBox(
-              width: 440,
+          title: Row(
+            children: [
+              const Expanded(child: Text('Nouveau profil d\'accès')),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (isMarket
+                          ? const Color(0xFF10B981)
+                          : const Color(0xFFF59E0B))
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: (isMarket
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFFF59E0B))
+                        .withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Text(
+                  isMarket ? 'Mode Market' : 'Mode Restaurant',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: isMarket
+                        ? const Color(0xFF059669)
+                        : const Color(0xFFD97706),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 560,
+            child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (err != null)
                     Padding(
@@ -87,9 +158,11 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                   TextField(
                     key: const Key('new_profile_name_input'),
                     controller: nameCtrl,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Nom du profil *',
-                      hintText: 'Ex: Caissier Superviseur, Serveur Soir...',
+                      hintText: isMarket
+                          ? 'Ex: Caissier, Responsable Stock, Facturation Ventes...'
+                          : 'Ex: Caissier Superviseur, Serveur Soir...',
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -97,8 +170,7 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                     initialValue: baseRole,
                     decoration: const InputDecoration(
                         labelText: 'Modèle de base (rôle)'),
-                    items: PosRole.values
-                        .where((r) => r != PosRole.owner)
+                    items: roles
                         .map((r) => DropdownMenuItem(
                               value: r,
                               child: Text(r.fr),
@@ -110,35 +182,138 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                         baseRole = r;
                         selectedPerms
                           ..clear()
-                          ..addAll(RbacMatrix.grants[r] ?? const {});
+                          ..addAll((RbacMatrix.grants[r] ?? const {})
+                              .where(visiblePerms.contains));
                       });
                     },
                   ),
-                  const SizedBox(height: 10),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Droits par option :',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Droits détaillés par catégorie :',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      Text(
+                        '${selectedPerms.length}/${visiblePerms.length} actifs',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: p.textMuted,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
-                  ...PosPermission.values.map(
-                    (perm) => CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(perm.labelFr,
-                          style: const TextStyle(fontSize: 13)),
-                      value: selectedPerms.contains(perm),
-                      onChanged: (v) => setD(() {
-                        if (v == true) {
-                          selectedPerms.add(perm);
-                        } else {
-                          selectedPerms.remove(perm);
-                        }
-                      }),
-                    ),
-                  ),
+                  ...grouped.map((g) {
+                    final style = _permGroupStyle(g.id, p);
+                    final enabledCount =
+                        g.permissions.where(selectedPerms.contains).length;
+                    final allChecked = enabledCount == g.permissions.length;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.only(top: 8, bottom: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: style.color.withValues(alpha: 0.11),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: style.color.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(style.icon, size: 16, color: style.color),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  '${g.title} ($enabledCount/${g.permissions.length})',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w900,
+                                    color: style.color,
+                                  ),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () => setD(() {
+                                  if (allChecked) {
+                                    selectedPerms.removeAll(g.permissions);
+                                    if (g.permissions
+                                        .contains(PosPermission.accessBackOffice)) {
+                                      selectedPerms.removeAll(visibleBoMods);
+                                    }
+                                  } else {
+                                    selectedPerms.addAll(g.permissions);
+                                    if (g.permissions
+                                        .any(visibleBoMods.contains)) {
+                                      selectedPerms
+                                          .add(PosPermission.accessBackOffice);
+                                    }
+                                  }
+                                }),
+                                borderRadius: BorderRadius.circular(6),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  child: Text(
+                                    allChecked ? 'Aucun' : 'Tout',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: style.color,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ...g.permissions.map(
+                          (perm) => CheckboxListTile(
+                            dense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 4),
+                            title: Text(
+                              perm.labelFor(isMarket: isMarket),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight:
+                                    perm == PosPermission.accessBackOffice
+                                        ? FontWeight.w800
+                                        : FontWeight.w500,
+                              ),
+                            ),
+                            value: selectedPerms.contains(perm),
+                            onChanged: (v) => setD(() {
+                              if (v == true) {
+                                selectedPerms.add(perm);
+                                if (visibleBoMods.contains(perm)) {
+                                  selectedPerms
+                                      .add(PosPermission.accessBackOffice);
+                                }
+                                if (perm == PosPermission.accessBackOffice &&
+                                    !visibleBoMods
+                                        .any(selectedPerms.contains)) {
+                                  selectedPerms.add(PosPermission.boDashboard);
+                                }
+                              } else {
+                                selectedPerms.remove(perm);
+                                if (perm == PosPermission.accessBackOffice) {
+                                  selectedPerms.removeAll(visibleBoMods);
+                                }
+                              }
+                            }),
+                          ),
+                        ),
+                      ],
+                    );
+                  }),
                 ],
               ),
             ),
@@ -581,13 +756,8 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
           const SizedBox(height: 8),
           Expanded(
             child: Builder(builder: (_) {
-              final posPerms = visibleAllPerms
-                  .where((e) => !e.isBackOfficePermission)
-                  .toList();
-              final boPerms = [
-                PosPermission.accessBackOffice,
-                ...visibleBoMods,
-              ];
+              final grouped = PosPermissionMeta.groupedVisiblePermissions(
+                  isMarket: isMarket);
 
               Widget buildPermSwitch(PosPermission perm) {
                 final enabled = activeProfile.can(perm);
@@ -643,7 +813,7 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                 Widget? trailing,
               }) {
                 return Container(
-                  margin: const EdgeInsets.only(top: 6, bottom: 4),
+                  margin: const EdgeInsets.only(top: 8, bottom: 4),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                   decoration: BoxDecoration(
@@ -671,62 +841,58 @@ class _TeamProfilesViewState extends State<TeamProfilesView> {
                 );
               }
 
-              final boSection = <Widget>[
-                sectionBanner(
-                  'Droits Back-Office ERP (Modules autorisés)',
-                  Icons.admin_panel_settings_rounded,
-                  const Color(0xFF7C3AED),
-                  trailing: activeProfile.isMaster
-                      ? null
-                      : TextButton(
-                          onPressed: () {
-                            final allBoEnabled =
-                                visibleBoMods.every(activeProfile.can);
-                            final next = Set<PosPermission>.from(
-                                activeProfile.permissions);
-                            if (allBoEnabled) {
-                              next.remove(PosPermission.accessBackOffice);
-                              next.removeAll(visibleBoMods);
-                            } else {
-                              next.add(PosPermission.accessBackOffice);
-                              next.addAll(visibleBoMods);
-                            }
-                            store.saveProfile(
-                              existingId: activeProfile.id,
-                              name: activeProfile.name,
-                              baseRole: activeProfile.baseRole,
-                              permissions: next,
-                            );
-                          },
-                          child: Text(
-                            visibleBoMods.every(activeProfile.can)
-                                ? 'Tout retirer'
-                                : 'Tout cocher BO',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                ),
-                ...boPerms.map(buildPermSwitch),
-              ];
-
-              final posSection = <Widget>[
-                sectionBanner(
-                  isMarket
-                      ? 'Droits Caisse Market (Scan, Prix, Lots, Promos & Encaissement)'
-                      : 'Droits Caisse POS (Salle, Vente & Encaissement)',
-                  Icons.point_of_sale_rounded,
-                  p.primary,
-                ),
-                ...posPerms.map(buildPermSwitch),
-              ];
-
               return ListView(
-                children: widget.backOfficeMode
-                    ? [...boSection, const SizedBox(height: 8), ...posSection]
-                    : [...posSection, const SizedBox(height: 8), ...boSection],
+                children: [
+                  for (final g in grouped) ...[
+                    Builder(builder: (_) {
+                      final style = _permGroupStyle(g.id, p);
+                      final enabledCount =
+                          g.permissions.where(activeProfile.can).length;
+                      final allEnabled = enabledCount == g.permissions.length;
+                      return sectionBanner(
+                        '${g.title} ($enabledCount/${g.permissions.length})',
+                        style.icon,
+                        style.color,
+                        trailing: activeProfile.isMaster
+                            ? null
+                            : TextButton(
+                                onPressed: () {
+                                  final next = Set<PosPermission>.from(
+                                      activeProfile.permissions);
+                                  if (allEnabled) {
+                                    next.removeAll(g.permissions);
+                                    if (g.permissions.contains(
+                                        PosPermission.accessBackOffice)) {
+                                      next.removeAll(visibleBoMods);
+                                    }
+                                  } else {
+                                    next.addAll(g.permissions);
+                                    if (g.permissions
+                                        .any(visibleBoMods.contains)) {
+                                      next.add(PosPermission.accessBackOffice);
+                                    }
+                                  }
+                                  store.saveProfile(
+                                    existingId: activeProfile.id,
+                                    name: activeProfile.name,
+                                    baseRole: activeProfile.baseRole,
+                                    permissions: next,
+                                  );
+                                },
+                                child: Text(
+                                  allEnabled ? 'Tout retirer' : 'Tout cocher',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: style.color,
+                                  ),
+                                ),
+                              ),
+                      );
+                    }),
+                    ...g.permissions.map(buildPermSwitch),
+                  ],
+                ],
               );
             }),
           ),

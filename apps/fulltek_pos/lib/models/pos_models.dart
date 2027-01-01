@@ -117,6 +117,115 @@ extension PosPermissionMeta on PosPermission {
     }).toList();
   }
 
+  static List<PosRole> visibleRoles({required bool isMarket}) {
+    return PosRole.values.where((r) {
+      if (r == PosRole.owner) return false;
+      if (isMarket && (r == PosRole.waiter || r == PosRole.kitchen)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  /// Retourne les permissions visibles regroupées par domaine métier,
+  /// strictement filtrées selon le mode actif (Market vs Restaurant).
+  static List<({String id, String title, List<PosPermission> permissions})>
+      groupedVisiblePermissions({required bool isMarket}) {
+    final visibleSet = visiblePermissions(isMarket: isMarket).toSet();
+    final rawGroups = <({String id, String title, List<PosPermission> items})>[
+      (
+        id: 'pos',
+        title: isMarket
+            ? 'Caisse Market, Scan, Prix & Encaissement'
+            : 'Caisse POS, Salle & Encaissement',
+        items: [
+          PosPermission.openTable,
+          PosPermission.serveTable,
+          PosPermission.editCovers,
+          PosPermission.takeOrders,
+          PosPermission.splitBill,
+          PosPermission.manageReservations,
+          PosPermission.openRegister,
+          PosPermission.checkout,
+          PosPermission.marketEditPrice,
+          PosPermission.applyDiscount,
+          PosPermission.voidOrComp,
+          PosPermission.manageKarni,
+        ],
+      ),
+      (
+        id: 'xz_backup',
+        title: 'Rapports X / Z, Trésorerie & Sauvegardes',
+        items: [
+          PosPermission.printReportX,
+          PosPermission.closeCashZ,
+          PosPermission.boTreasuryZ,
+          PosPermission.exportLocalBackup,
+        ],
+      ),
+      (
+        id: 'stock_purchases',
+        title: isMarket
+            ? 'Catalogue, Stock, Achats, Lots & Inventaire'
+            : 'Menu, Stock, Achats, Recettes & Inventaire',
+        items: [
+          PosPermission.manageMenuStock,
+          PosPermission.boMenuStock,
+          PosPermission.boSuppliersPurchases,
+          PosPermission.marketGoodsReceiptsLots,
+          PosPermission.boInventoryWaste,
+          PosPermission.marketPromosInventory,
+          PosPermission.marketLabelsScales,
+          PosPermission.boConsumablesControl,
+          PosPermission.marketImportExportPurge,
+          PosPermission.boRecipesFoodCost,
+        ],
+      ),
+      (
+        id: 'sales_b2b',
+        title: 'Ventes B2B, Facturation, Avoirs & Clients 411',
+        items: [
+          PosPermission.boB2bInvoices,
+          PosPermission.issueCreditNote,
+          PosPermission.boSalesJournal,
+          PosPermission.boKarni,
+        ],
+      ),
+      (
+        id: 'finance_audit',
+        title: 'Finances, Marges, Bénéfice Net & Diagnostic',
+        items: [
+          PosPermission.viewStats,
+          PosPermission.boDashboard,
+          PosPermission.viewMarginsAndProfit,
+          PosPermission.boAccounting,
+          PosPermission.runDiagnosticRepair,
+        ],
+      ),
+      (
+        id: 'admin_network',
+        title: 'Back-Office, Administration & Parc Postes',
+        items: [
+          PosPermission.accessBackOffice,
+          PosPermission.manageProfilesUsers,
+          PosPermission.boProfilesUsers,
+          PosPermission.manageNetworkTerminals,
+          PosPermission.syncCloud,
+        ],
+      ),
+    ];
+
+    final result =
+        <({String id, String title, List<PosPermission> permissions})>[];
+    for (final g in rawGroups) {
+      final filtered = g.items.where(visibleSet.contains).toList();
+      if (filtered.isNotEmpty) {
+        result.add((id: g.id, title: g.title, permissions: filtered));
+      }
+    }
+    return result;
+  }
+
   bool get isBackOfficePermission =>
       this == PosPermission.accessBackOffice ||
       backOfficeModulePermissions.contains(this);

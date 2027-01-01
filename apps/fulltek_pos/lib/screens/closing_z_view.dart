@@ -884,18 +884,31 @@ class _ClosingZViewState extends State<ClosingZView> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    key: const Key('open_report_x_btn'),
-                    onPressed: () => showReportXDialog(context, store),
-                    icon: Icon(Icons.assessment_outlined,
-                        size: 18, color: p.accent),
-                    label: const Text(
-                      'Rapport X Caissier',
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
-                    ),
-                  ),
+                  child: Builder(builder: (_) {
+                    final canPrintX =
+                        store.canCurrent(PosPermission.printReportX) ||
+                            canCloseZ;
+                    return Tooltip(
+                      message: canPrintX
+                          ? 'Imprimer un rapport X intermédiaire (sans clôture Z)'
+                          : 'Droit requis : Imprimer Rapport X intermédiaire',
+                      child: OutlinedButton.icon(
+                        key: const Key('open_report_x_btn'),
+                        onPressed: canPrintX
+                            ? () => showReportXDialog(context, store)
+                            : null,
+                        icon: Icon(Icons.assessment_outlined,
+                            size: 18,
+                            color: canPrintX ? p.accent : p.textMuted),
+                        label: const Text(
+                          'Rapport X Caissier',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 12.5, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    );
+                  }),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
