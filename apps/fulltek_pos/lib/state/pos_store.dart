@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v273';
+const String kFullTekWebVersion = 'v274';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -15349,6 +15349,7 @@ TOTAL TEST :                     250 MRU
   final Map<String, List<ThirdPartySettlement>> _zSettlementsById = {};
   final Map<String, List<({String label, double amountMru})>>
       _zAccountSalesById = {};
+  final Map<String, String> _zTerminalBreakdownById = {};
 
   List<({String label, double amountMru})> _computeAccountSalesDetails(
       List<PosOrder> orders) {
@@ -15460,12 +15461,17 @@ TOTAL TEST :                     250 MRU
       supplierSettlements: supplierSettl,
       accountSalesDetails: _zAccountSalesById[z.id] ?? const [],
     );
+    if (z.ordersCount <= 0) return baseZ;
+    final frozenTermBlock = _zTerminalBreakdownById[z.id];
+    if (frozenTermBlock != null) {
+      return frozenTermBlock.isEmpty ? baseZ : '$baseZ\n$frozenTermBlock';
+    }
+    if (bd?.firstSaleAt == null) return baseZ;
     final zOrders = completedOrders.where((o) {
       if (o.isTraining) return false;
       final dt = o.paidAt ?? o.createdAt;
       if (dt.isAfter(z.closedAt.add(const Duration(seconds: 2)))) return false;
-      if (bd?.firstSaleAt != null &&
-          dt.isBefore(bd!.firstSaleAt!.subtract(const Duration(seconds: 2)))) {
+      if (dt.isBefore(bd!.firstSaleAt!.subtract(const Duration(seconds: 2)))) {
         return false;
       }
       return true;
@@ -15762,6 +15768,8 @@ TOTAL TEST :                     250 MRU
     _lastZClosedAt = zTime;
     _zSettlementsById[z.id] = closedSettlementsForZ;
     _zAccountSalesById[z.id] = _computeAccountSalesDetails(closedOrdersForZ);
+    _zTerminalBreakdownById[z.id] =
+        _formatTerminalBreakdownBlock(closedOrdersForZ);
     _zBreakdownsById[z.id] =
         _computeXzBreakdown(closedOrdersForZ, remakes: closedRemakesForZ);
     _closingsZ.insert(0, z);
