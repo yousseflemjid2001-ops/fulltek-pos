@@ -14403,7 +14403,7 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     ? 'Nouveau Bordereau de Livraison (BL)'
                     : 'Nouvelle Facture de Vente (A4)')),
             content: SizedBox(
-              width: 480,
+              width: 680,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -15080,98 +15080,319 @@ Réglé : ${inv.paidMru.toStringAsFixed(0)} MRU · Reste : *${inv.remainingMru.t
                     ),
                     if (lines.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: List.generate(lines.length, (i) {
+                      Builder(builder: (_) {
+                        final mktById = {
+                          for (final a in store.market.articles) a.id: a,
+                        };
+                        final mktByName = {
+                          for (final a in store.market.articles)
+                            a.nameFr.trim().toLowerCase(): a,
+                        };
+                        Future<void> editInvLineAt(int i) async {
                           final l = lines[i];
-                          return InputChip(
-                            avatar: const Icon(Icons.edit_rounded, size: 14),
-                            tooltip: 'Cliquer pour modifier Qté ou P.U',
-                            label: Text(
-                              '${l.qty.toStringAsFixed(0)}× ${l.label} (${l.lineTotalMru.toStringAsFixed(0)} MRU)',
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                            onPressed: () async {
-                              final qCtrl = TextEditingController(
-                                  text: l.qty.toStringAsFixed(
-                                      l.qty == l.qty.roundToDouble() ? 0 : 2));
-                              final pCtrl = TextEditingController(
-                                  text: _fmtPrice(l.unitPriceMru));
-                              final updated =
-                                  await showDialog<RestoInvoiceLine>(
-                                context: ctx,
-                                builder: (c2) => AlertDialog(
-                                  title: Text('✏️ Modifier · ${l.label}',
-                                      style: const TextStyle(fontSize: 15)),
-                                  content: Row(
-                                    children: [
-                                      Expanded(
-                                        child: TextField(
-                                          controller: qCtrl,
-                                          autofocus: true,
-                                          keyboardType: const TextInputType
-                                              .numberWithOptions(decimal: true),
-                                          decoration: const InputDecoration(
-                                            labelText: 'Quantité',
-                                            border: OutlineInputBorder(),
-                                          ),
-                                        ),
+                          final qCtrl = TextEditingController(
+                              text: l.qty.toStringAsFixed(
+                                  l.qty == l.qty.roundToDouble() ? 0 : 2));
+                          final pCtrl = TextEditingController(
+                              text: _fmtPrice(l.unitPriceMru));
+                          final updated = await showDialog<RestoInvoiceLine>(
+                            context: ctx,
+                            builder: (c2) => AlertDialog(
+                              title: Text('✏️ Modifier · ${l.label}',
+                                  style: const TextStyle(fontSize: 15)),
+                              content: Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: qCtrl,
+                                      autofocus: true,
+                                      keyboardType: const TextInputType
+                                          .numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Quantité',
+                                        border: OutlineInputBorder(),
                                       ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: pCtrl,
-                                          keyboardType: const TextInputType
-                                              .numberWithOptions(decimal: true),
-                                          decoration: const InputDecoration(
-                                            labelText: 'P.U (MRU)',
-                                            border: OutlineInputBorder(),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.of(c2).pop(),
-                                      child: const Text('Annuler'),
                                     ),
-                                    FilledButton(
-                                      onPressed: () {
-                                        final nq = double.tryParse(
-                                                qCtrl.text.trim()) ??
-                                            0;
-                                        final np = double.tryParse(
-                                                pCtrl.text.trim()) ??
-                                            0;
-                                        if (nq > 0 && np >= 0) {
-                                          Navigator.of(c2).pop(RestoInvoiceLine(
-                                            label: l.label,
-                                            qty: nq,
-                                            unitPriceMru: np,
-                                            articleId: l.articleId,
-                                            sku: l.sku,
-                                            conversionFactor: l.conversionFactor,
-                                            depotId: l.depotId,
-                                          ));
-                                        }
-                                      },
-                                      child: const Text('Modifier'),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: pCtrl,
+                                      keyboardType: const TextInputType
+                                          .numberWithOptions(decimal: true),
+                                      decoration: const InputDecoration(
+                                        labelText: 'P.U (MRU)',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(c2).pop(),
+                                  child: const Text('Annuler'),
+                                ),
+                                FilledButton(
+                                  onPressed: () {
+                                    final nq =
+                                        double.tryParse(qCtrl.text.trim()) ?? 0;
+                                    final np =
+                                        double.tryParse(pCtrl.text.trim()) ?? 0;
+                                    if (nq > 0 && np >= 0) {
+                                      Navigator.of(c2).pop(RestoInvoiceLine(
+                                        label: l.label,
+                                        qty: nq,
+                                        unitPriceMru: np,
+                                        articleId: l.articleId,
+                                        sku: l.sku,
+                                        conversionFactor: l.conversionFactor,
+                                        depotId: l.depotId,
+                                      ));
+                                    }
+                                  },
+                                  child: const Text('Modifier'),
+                                ),
+                              ],
+                            ),
+                          );
+                          qCtrl.dispose();
+                          pCtrl.dispose();
+                          if (updated != null) {
+                            setD(() => lines[i] = updated);
+                          }
+                        }
+
+                        final pal = FullTekThemes.paletteOf(ctx);
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: pal.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: pal.border),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: pal.primary.withValues(alpha: 0.08),
+                                  borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(9)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const SizedBox(
+                                      width: 28,
+                                      child: Text('#',
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800)),
+                                    ),
+                                    const Expanded(
+                                      child: Text(
+                                        'Désignation · Code-barres / Réf',
+                                        style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                    ),
+                                    const SizedBox(
+                                      width: 58,
+                                      child: Text('Qté',
+                                          textAlign: TextAlign.right,
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800)),
+                                    ),
+                                    const SizedBox(
+                                      width: 66,
+                                      child: Text('P.U',
+                                          textAlign: TextAlign.right,
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800)),
+                                    ),
+                                    const SizedBox(
+                                      width: 78,
+                                      child: Text('Total',
+                                          textAlign: TextAlign.right,
+                                          style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800)),
+                                    ),
+                                    SizedBox(
+                                      width: 50,
+                                      child: Text(
+                                        '${lines.length} l.',
+                                        textAlign: TextAlign.right,
+                                        style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: pal.primary),
+                                      ),
                                     ),
                                   ],
                                 ),
-                              );
-                              qCtrl.dispose();
-                              pCtrl.dispose();
-                              if (updated != null) {
-                                setD(() => lines[i] = updated);
-                              }
-                            },
-                            onDeleted: () => setD(() => lines.removeAt(i)),
-                          );
-                        }),
-                      ),
+                              ),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxHeight: 240),
+                                child: ListView.separated(
+                                  shrinkWrap: true,
+                                  itemCount: lines.length,
+                                  separatorBuilder: (_, __) =>
+                                      Divider(height: 1, color: pal.border),
+                                  itemBuilder: (_, i) {
+                                    final l = lines[i];
+                                    final art = (l.articleId.isNotEmpty
+                                            ? mktById[l.articleId]
+                                            : null) ??
+                                        mktByName[
+                                            l.label.trim().toLowerCase()];
+                                    final cb =
+                                        (art?.primaryBarcode ?? '').trim();
+                                    final sku = (l.sku.isNotEmpty
+                                            ? l.sku
+                                            : (art?.sku ?? ''))
+                                        .trim();
+                                    final subParts = <String>[
+                                      if (cb.isNotEmpty) 'CB: $cb',
+                                      if (sku.isNotEmpty) sku,
+                                    ];
+                                    return InkWell(
+                                      onTap: () => editInvLineAt(i),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 6),
+                                        child: Row(
+                                          children: [
+                                            SizedBox(
+                                              width: 28,
+                                              child: Text(
+                                                '${i + 1}',
+                                                style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    color: pal.textMuted,
+                                                    fontWeight:
+                                                        FontWeight.w700),
+                                              ),
+                                            ),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    l.label,
+                                                    style: const TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w800),
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                  if (subParts.isNotEmpty)
+                                                    Text(
+                                                      subParts.join(' · '),
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontFamily: 'Consolas',
+                                                        color: pal.textMuted,
+                                                      ),
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: 58,
+                                              child: Text(
+                                                l.qty.toStringAsFixed(
+                                                    l.qty ==
+                                                            l.qty
+                                                                .roundToDouble()
+                                                        ? 0
+                                                        : 2),
+                                                textAlign: TextAlign.right,
+                                                style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight:
+                                                        FontWeight.w700),
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: 66,
+                                              child: Text(
+                                                _fmtPrice(l.unitPriceMru),
+                                                textAlign: TextAlign.right,
+                                                style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: pal.textMuted),
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: 78,
+                                              child: Text(
+                                                '${l.lineTotalMru.toStringAsFixed(0)} MRU',
+                                                textAlign: TextAlign.right,
+                                                style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight:
+                                                        FontWeight.w900),
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: 50,
+                                              child: Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.end,
+                                                children: [
+                                                  InkWell(
+                                                    onTap: () =>
+                                                        editInvLineAt(i),
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                              3),
+                                                      child: Icon(
+                                                        Icons.edit_rounded,
+                                                        size: 14,
+                                                        color: pal.primary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  InkWell(
+                                                    onTap: () => setD(
+                                                        () => lines.removeAt(i)),
+                                                    child: Padding(
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                              3),
+                                                      child: Icon(
+                                                        Icons
+                                                            .delete_outline_rounded,
+                                                        size: 14,
+                                                        color: pal.danger,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
                     ],
                     const Divider(height: 20),
                     Row(
