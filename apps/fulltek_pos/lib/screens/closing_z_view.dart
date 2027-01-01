@@ -887,23 +887,90 @@ class _ClosingZViewState extends State<ClosingZView> {
                   child: Builder(builder: (_) {
                     final canPrintX =
                         store.canCurrent(PosPermission.printReportX) ||
-                            canCloseZ;
+                            canCloseZ ||
+                            store.currentStaff == null;
                     return Tooltip(
                       message: canPrintX
-                          ? 'Imprimer un rapport X intermédiaire (sans clôture Z)'
-                          : 'Droit requis : Imprimer Rapport X intermédiaire',
+                          ? 'Aperçu & impression du Rapport X intermédiaire (sans clôture Z)'
+                          : 'Nécessite le PIN d\'un responsable autorisé (Rapport X)',
                       child: OutlinedButton.icon(
                         key: const Key('open_report_x_btn'),
-                        onPressed: canPrintX
-                            ? () => showReportXDialog(context, store)
-                            : null,
+                        onPressed: () async {
+                          if (canPrintX) {
+                            await showReportXDialog(context, store);
+                            return;
+                          }
+                          final pinCtrl = TextEditingController();
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('PIN requis — Rapport X'),
+                              content: TextField(
+                                controller: pinCtrl,
+                                obscureText: true,
+                                autofocus: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Code PIN Manager / Propriétaire',
+                                  prefixIcon: Icon(Icons.lock_outline_rounded),
+                                ),
+                                onSubmitted: (_) {
+                                  final pin = pinCtrl.text.trim();
+                                  final authorized = store.staff.any(
+                                    (s) =>
+                                        s.isActive &&
+                                        s.pinCode == pin &&
+                                        (store.staffCan(
+                                                s, PosPermission.printReportX) ||
+                                            store.staffCan(
+                                                s, PosPermission.closeCashZ)),
+                                  );
+                                  Navigator.of(ctx).pop(authorized);
+                                },
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(false),
+                                  child: Text(i18n.t('cancel')),
+                                ),
+                                ElevatedButton(
+                                  onPressed: () {
+                                    final pin = pinCtrl.text.trim();
+                                    final authorized = store.staff.any(
+                                      (s) =>
+                                          s.isActive &&
+                                          s.pinCode == pin &&
+                                          (store.staffCan(s,
+                                                  PosPermission.printReportX) ||
+                                              store.staffCan(
+                                                  s, PosPermission.closeCashZ)),
+                                    );
+                                    Navigator.of(ctx).pop(authorized);
+                                  },
+                                  child: const Text('Valider'),
+                                ),
+                              ],
+                            ),
+                          );
+                          pinCtrl.dispose();
+                          if (ok == true && context.mounted) {
+                            await showReportXDialog(context, store);
+                          } else if (ok == false && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                    'PIN invalide ou non autorisé pour le Rapport X.'),
+                              ),
+                            );
+                          }
+                        },
                         icon: Icon(Icons.assessment_outlined,
-                            size: 18,
-                            color: canPrintX ? p.accent : p.textMuted),
-                        label: const Text(
-                          'Rapport X Caissier',
+                            size: 18, color: p.accent),
+                        label: Text(
+                          canPrintX
+                              ? 'Aperçu / Rapport X'
+                              : 'Rapport X (PIN)',
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 12.5, fontWeight: FontWeight.w800),
                         ),
                       ),

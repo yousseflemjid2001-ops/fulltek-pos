@@ -369,6 +369,10 @@ class PosProfile {
         !PosPermissionMeta.backOfficeModulePermissions.any(perms.contains)) {
       perms.addAll(PosPermissionMeta.backOfficeModulePermissions);
     }
+    // Legacy compatibility: profiles with Z closing permission also keep Report X reading
+    if (perms.contains(PosPermission.closeCashZ)) {
+      perms.add(PosPermission.printReportX);
+    }
     return PosProfile(
       id: '${json['id'] ?? ''}',
       name: '${json['name'] ?? role.fr}',

@@ -245,7 +245,8 @@ Future<void> showShiftHandoverDialog(
   pinCtrl.dispose();
 }
 
-/// Opens the "Rapport X (X Caissier / X Général)" selector & 80mm preview.
+/// Opens the "Rapport X (X Caissier / X Général)" with LIVE 80mm screen preview
+/// before optional printing (zero paper waste).
 Future<void> showReportXDialog(
   BuildContext context,
   PosStore store,
@@ -258,94 +259,124 @@ Future<void> showReportXDialog(
     selectedScope = '__ALL__';
   }
 
-  final chosen = await showDialog<String>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setD) => AlertDialog(
-        backgroundColor: p.surface,
-        title: Row(
-          children: [
-            Icon(Icons.assessment_outlined, color: p.accent, size: 24),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                'Rapport X (Lecture sans clôture)',
-                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900),
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Affiche et imprime le bilan intermédiaire sans remettre les compteurs à zéro.',
-                style: TextStyle(fontSize: 12.5, color: p.textMuted),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const Key('report_x_scope_dropdown'),
-                initialValue: selectedScope,
-                decoration: const InputDecoration(
-                  labelText: 'Périmètre du Rapport X',
-                  prefixIcon: Icon(Icons.person_search_rounded),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '__ALL__',
-                    child: Text('📊 X Général (Tous terminaux · Consolidé)'),
-                  ),
-                  ...store.market.activeTerminals.map(
-                    (t) => DropdownMenuItem(
-                      value: '__TERM__:${t.code}',
-                      child: Text('🖥️ X Terminal · ${t.code} (${t.name})'),
-                    ),
-                  ),
-                  ...activeStaff.map(
-                    (s) => DropdownMenuItem(
-                      value: s.name,
-                      child: Text('👤 X Caissier · ${s.name} (Tous terminaux)'),
-                    ),
-                  ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setD(() => selectedScope = v);
-                },
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(store.i18n.t('cancel')),
-          ),
-          ElevatedButton.icon(
-            key: const Key('print_report_x_btn'),
-            onPressed: () => Navigator.of(ctx).pop(selectedScope),
-            icon: const Icon(Icons.print_rounded, size: 18),
-            label: const Text('Afficher / Imprimer X'),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  if (chosen != null && context.mounted) {
-    final isTerm = chosen.startsWith('__TERM__:');
-    final termCode = isTerm ? chosen.substring('__TERM__:'.length) : null;
-    final text = store.generateReportX80mm(
-      staffName: (chosen == '__ALL__' || isTerm) ? null : chosen,
+  String computeText(String scope) {
+    final isTerm = scope.startsWith('__TERM__:');
+    final termCode = isTerm ? scope.substring('__TERM__:'.length) : null;
+    return store.generateReportX80mm(
+      staffName: (scope == '__ALL__' || isTerm) ? null : scope,
       terminalCode: termCode,
     );
-    final title = chosen == '__ALL__'
+  }
+
+  String computeTitle(String scope) {
+    final isTerm = scope.startsWith('__TERM__:');
+    final termCode = isTerm ? scope.substring('__TERM__:'.length) : null;
+    return scope == '__ALL__'
         ? 'Rapport X Général (Consolidé)'
         : (isTerm
             ? 'Rapport X Terminal · $termCode'
-            : 'Rapport X Caissier · $chosen (Multi-Terminaux)');
+            : 'Rapport X Caissier · $scope (Multi-Terminaux)');
+  }
+
+  final wantPrint = await showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) {
+        final previewText = computeText(selectedScope);
+        return AlertDialog(
+          backgroundColor: p.surface,
+          title: Row(
+            children: [
+              Icon(Icons.assessment_outlined, color: p.accent, size: 24),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Aperçu Rapport X (Sans clôture · Éco-Papier)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  key: const Key('report_x_scope_dropdown'),
+                  initialValue: selectedScope,
+                  decoration: const InputDecoration(
+                    labelText: 'Périmètre du Rapport X',
+                    prefixIcon: Icon(Icons.person_search_rounded),
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '__ALL__',
+                      child: Text('📊 X Général (Tous terminaux · Consolidé)'),
+                    ),
+                    ...store.market.activeTerminals.map(
+                      (t) => DropdownMenuItem(
+                        value: '__TERM__:${t.code}',
+                        child: Text('🖥️ X Terminal · ${t.code} (${t.name})'),
+                      ),
+                    ),
+                    ...activeStaff.map(
+                      (s) => DropdownMenuItem(
+                        value: s.name,
+                        child: Text('👤 X Caissier · ${s.name} (Tous terminaux)'),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setD(() => selectedScope = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 420),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFDF7),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      previewText,
+                      style: const TextStyle(
+                        fontFamily: 'Consolas',
+                        fontSize: 11.5,
+                        height: 1.32,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Fermer (Sans imprimer)'),
+            ),
+            ElevatedButton.icon(
+              key: const Key('print_report_x_btn'),
+              onPressed: () => Navigator.of(ctx).pop(selectedScope),
+              icon: const Icon(Icons.print_rounded, size: 18),
+              label: const Text('Imprimer X (80mm)'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  if (wantPrint != null && context.mounted) {
+    final text = computeText(wantPrint);
+    final title = computeTitle(wantPrint);
     final caisseCfg = store.stationPrinters['CAISSE'];
     final canDirect = store.silentDirectPrintEnabled &&
         caisseCfg != null &&
