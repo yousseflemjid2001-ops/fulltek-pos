@@ -57,6 +57,13 @@ enum PosPermission {
   marketLabelsScales,
   marketPromosInventory,
   marketImportExportPurge,
+  // Granular Security, Audit, Margins & Operations permissions (v264)
+  exportLocalBackup,
+  viewMarginsAndProfit,
+  runDiagnosticRepair,
+  printReportX,
+  manageNetworkTerminals,
+  issueCreditNote,
 }
 
 extension PosPermissionMeta on PosPermission {
@@ -182,6 +189,18 @@ extension PosPermissionMeta on PosPermission {
           'Promotions Auto & Inventaire au Scan',
         PosPermission.marketImportExportPurge =>
           'Import / Export Excel & Purge Stock',
+        PosPermission.exportLocalBackup =>
+          'Sauvegarde Locale Datée & Export Base JSON',
+        PosPermission.viewMarginsAndProfit =>
+          'Voir Prix d\'Achat, Marges Brutes & Bénéfice Net',
+        PosPermission.runDiagnosticRepair =>
+          'Diagnostic & Réparation Stock (Dry-Run) + Audit',
+        PosPermission.printReportX =>
+          'Imprimer Rapport X intermédiaire (Sans clôture Z)',
+        PosPermission.manageNetworkTerminals =>
+          'Parc Postes (+ Poste, Renommer, Démarrage Auto)',
+        PosPermission.issueCreditNote =>
+          'Émettre Facture d\'Avoir / Retour Client & Fournisseur',
       };
 }
 
@@ -282,6 +301,12 @@ class RbacMatrix {
       PosPermission.boSalesJournal,
       PosPermission.boKarni,
       PosPermission.boProfilesUsers,
+      PosPermission.exportLocalBackup,
+      PosPermission.viewMarginsAndProfit,
+      PosPermission.runDiagnosticRepair,
+      PosPermission.printReportX,
+      PosPermission.manageNetworkTerminals,
+      PosPermission.issueCreditNote,
     },
     PosRole.adminSite: {
       PosPermission.openTable,
@@ -312,6 +337,12 @@ class RbacMatrix {
       PosPermission.boSalesJournal,
       PosPermission.boKarni,
       PosPermission.boProfilesUsers,
+      PosPermission.exportLocalBackup,
+      PosPermission.viewMarginsAndProfit,
+      PosPermission.runDiagnosticRepair,
+      PosPermission.printReportX,
+      PosPermission.manageNetworkTerminals,
+      PosPermission.issueCreditNote,
     },
     PosRole.manager: {
       PosPermission.openTable,
@@ -326,6 +357,9 @@ class RbacMatrix {
       PosPermission.manageReservations,
       PosPermission.manageKarni,
       PosPermission.closeCashZ,
+      PosPermission.printReportX,
+      PosPermission.viewMarginsAndProfit,
+      PosPermission.issueCreditNote,
       PosPermission.viewStats,
       PosPermission.manageMenuStock,
       PosPermission.syncCloud,
@@ -350,6 +384,7 @@ class RbacMatrix {
       PosPermission.splitBill,
       PosPermission.manageReservations,
       PosPermission.manageKarni,
+      PosPermission.printReportX,
       PosPermission.closeCashZ,
       PosPermission.syncCloud,
     },
@@ -372,6 +407,8 @@ class RbacMatrix {
       PosPermission.boMenuStock,
     },
     PosRole.accountant: {
+      PosPermission.printReportX,
+      PosPermission.viewMarginsAndProfit,
       PosPermission.closeCashZ,
       PosPermission.viewStats,
       PosPermission.syncCloud,

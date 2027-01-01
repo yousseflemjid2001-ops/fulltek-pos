@@ -1821,8 +1821,9 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
                         const Icon(Icons.assignment_return_rounded, size: 17),
                     label: const Text('Retour Fournisseur'),
                   ),
-                  if (store.tenantModule == 'market' ||
-                      Uri.base.host.toLowerCase().contains('market.'))
+                  if ((store.tenantModule == 'market' ||
+                          Uri.base.host.toLowerCase().contains('market.')) &&
+                      store.canCurrent(PosPermission.runDiagnosticRepair))
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF0EA5E9),

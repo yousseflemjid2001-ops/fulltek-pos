@@ -419,11 +419,10 @@ Future<MarketTerminal?> showPosTerminalSelectorDialog(
   MarketTerminal? chosenTerminal;
 
   final currentStaffName = store.currentStaff?.name ?? 'Caisse';
-  final isAdminOrManager = !isInitialPrompt ||
-      store.currentStaff == null ||
+  final isAdminOrManager = store.currentStaff == null ||
+      store.canCurrent(PosPermission.manageNetworkTerminals) ||
       store.currentStaff?.role == PosRole.owner ||
-      store.currentStaff?.role == PosRole.adminSite ||
-      store.currentStaff?.role == PosRole.manager;
+      store.currentStaff?.role == PosRole.adminSite;
 
   Color roleColor(String role) => switch (role) {
         'TABLET_POS' => const Color(0xFF10B981),

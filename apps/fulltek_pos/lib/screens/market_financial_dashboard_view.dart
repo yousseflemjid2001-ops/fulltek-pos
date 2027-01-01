@@ -1265,19 +1265,21 @@ $termLinesWa
                               _t('Sync Multi-Caisses', 'مزامنة الصناديق'),
                               style: const TextStyle(fontSize: 12)),
                         ),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0284C7),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 8),
+                        if (store.canCurrent(PosPermission.runDiagnosticRepair))
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0284C7),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                            ),
+                            onPressed: () => showFinanceDiagnosticAuditDialog(
+                                context, store),
+                            icon:
+                                const Icon(Icons.fact_check_rounded, size: 16),
+                            label: const Text('Audit Finances & X/Z',
+                                style: TextStyle(fontSize: 12)),
                           ),
-                          onPressed: () =>
-                              showFinanceDiagnosticAuditDialog(context, store),
-                          icon: const Icon(Icons.fact_check_rounded, size: 16),
-                          label: const Text('Audit Finances & X/Z',
-                              style: TextStyle(fontSize: 12)),
-                        ),
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF15803D),
@@ -2175,12 +2177,14 @@ $termLinesWa
                   );
                 },
               ),
-              const SizedBox(height: 16),
-              _buildGrossMarginsSection(
-                p,
-                expTotal: expTotal,
-                salTotal: salTotal,
-              ),
+              if (store.canCurrent(PosPermission.viewMarginsAndProfit)) ...[
+                const SizedBox(height: 16),
+                _buildGrossMarginsSection(
+                  p,
+                  expTotal: expTotal,
+                  salTotal: salTotal,
+                ),
+              ],
             ],
           ),
         );

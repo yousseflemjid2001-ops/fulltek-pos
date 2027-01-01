@@ -1244,7 +1244,8 @@ class _StockMovementsPanelState extends State<StockMovementsPanel> {
                               fontSize: 12, fontWeight: FontWeight.w800)),
                       onPressed: _openSupplierReturnDialog,
                     ),
-                    if (_isMarketMode)
+                    if (_isMarketMode &&
+                        store.canCurrent(PosPermission.runDiagnosticRepair))
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: const Color(0xFF0EA5E9),

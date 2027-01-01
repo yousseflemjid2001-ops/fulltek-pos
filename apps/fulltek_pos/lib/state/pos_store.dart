@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v263';
+const String kFullTekWebVersion = 'v264';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -18146,6 +18146,10 @@ TOTAL TEST :                     250 MRU
       _trainingOrders.clear();
       _remakeRecords.clear();
       _closingsZ.clear();
+      _closedOrderIdsInZ.clear();
+      _closedRemakeIdsInZ.clear();
+      _zBreakdownsById.clear();
+      _zSettlementsById.clear();
       _kdsTickets.clear();
       _lanClosedOrderIds.clear();
       _syncQueue.removeWhere((q) {

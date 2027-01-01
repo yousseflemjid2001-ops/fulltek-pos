@@ -4836,10 +4836,13 @@ class MarketStore extends ChangeNotifier {
       lots.clear();
       movements.clear();
       inventorySessions.clear();
+      stockRepairAudits.clear();
       for (int i = 0; i < articles.length; i++) {
         articles[i] = articles[i].copyWith(currentStockBaseUnit: 0);
       }
       DepotPosLinkService.zeroAllDepotStocks(_tenantKey, isMarket: true);
+      _touchCatalog();
+      _scheduleArticlesIdbSave(immediate: true);
     }
     if (purgePurchasesExpenses) {
       receipts.clear();
@@ -4859,6 +4862,13 @@ class MarketStore extends ChangeNotifier {
       movements.clear();
       receipts.clear();
       inventorySessions.clear();
+      stockRepairAudits.clear();
+      dirtyCloudArticleIds.clear();
+      recentLanEditedArticleIds.clear();
+      deletedArticleIds.clear();
+      pendingPriceLabelArticleIds.clear();
+      _touchCatalog();
+      unawaited(localLargeRemoveAsync(_articlesIdbKey));
     }
     _save(immediateCloud: true);
     _saveKioskTickets();
