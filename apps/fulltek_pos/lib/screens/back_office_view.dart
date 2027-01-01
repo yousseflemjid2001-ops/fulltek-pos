@@ -2738,8 +2738,8 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
               ];
               final idHtml = idParts.isEmpty ? '—' : idParts.join('<br/>');
               return '<tr>'
-                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;">${esc.convert(l.name)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:10.5px;font-family:Consolas,monospace;color:#0f172a;">$idHtml</td>'
+                  '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:600;">${esc.convert(l.name)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(l.qty == l.qty.roundToDouble() ? 0 : 2)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${esc.convert(l.unit)}</td>'
                   '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${_fmtPrice(l.unitCostMru)}</td>'
@@ -2802,8 +2802,8 @@ class _BackOfficeScreenState extends State<BackOfficeScreen> {
   <table class="items">
     <thead>
       <tr>
+        <th style="text-align:left;width:130px;">Code-barres / Réf</th>
         <th style="text-align:left;">Article / Matière première</th>
-        <th style="text-align:left;">Code-barres / Réf</th>
         <th style="text-align:center;">Qté</th>
         <th style="text-align:center;">Unité</th>
         <th style="text-align:right;">Coût Unit. (MRU)</th>
@@ -9956,8 +9956,8 @@ $words.
             ];
             final idHtml = idParts.isEmpty ? '—' : idParts.join('<br/>');
             return '<tr>'
-                '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">${esc.convert(l.label)}</td>'
                 '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-size:10px;font-family:Consolas,monospace;color:#0f172a;">$idHtml</td>'
+                '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;">${esc.convert(l.label)}</td>'
                 '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:center;">${l.qty.toStringAsFixed(0)}</td>'
                 '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">${_fmtPrice(l.unitPriceMru)} MRU</td>'
                 '<td style="padding:7px 8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:800;">${l.lineTotalMru.toStringAsFixed(0)} MRU</td>'
@@ -10005,8 +10005,8 @@ $words.
   <table border="0" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-bottom:14px;border:1px solid #cbd5e1;">
     <thead style="background:#e2e8f0;color:#0f172a;font-weight:800;">
       <tr>
-        <th style="padding:8px;text-align:left;">Désignation</th>
         <th style="padding:8px;text-align:left;width:130px;">Code-barres / Réf</th>
+        <th style="padding:8px;text-align:left;">Désignation</th>
         <th style="padding:8px;text-align:center;width:60px;">Qté</th>
         <th style="padding:8px;text-align:right;width:110px;">P.U (MRU)</th>
         <th style="padding:8px;text-align:right;width:120px;">Total (MRU)</th>
