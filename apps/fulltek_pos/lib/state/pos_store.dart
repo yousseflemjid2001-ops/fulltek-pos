@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v275';
+const String kFullTekWebVersion = 'v276';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -12235,6 +12235,75 @@ class PosStore extends ChangeNotifier {
       }
     }
 
+    // Merge multi-terminal X/Z state (lastZClosedAt, closedOrderIdsInZ, closingsZ)
+    final remoteZAtStr = '${data['lastZClosedAt'] ?? ''}'.trim();
+    if (remoteZAtStr.isNotEmpty) {
+      final remoteZAt = DateTime.tryParse(remoteZAtStr);
+      if (remoteZAt != null &&
+          (_lastZClosedAt == null || remoteZAt.isAfter(_lastZClosedAt!))) {
+        _lastZClosedAt = remoteZAt;
+        updated = true;
+      }
+    }
+    final rawClosedOrd = data['closedOrderIdsInZ'];
+    if (rawClosedOrd is List) {
+      for (final id in rawClosedOrd) {
+        final s = '$id'.trim();
+        if (s.isNotEmpty && _closedOrderIdsInZ.add(s)) {
+          updated = true;
+        }
+      }
+    }
+    final rawClosingsZ = data['closingsZ'];
+    if (rawClosingsZ is List && rawClosingsZ.isNotEmpty) {
+      final existingZIds = _closingsZ.map((z) => z.id).toSet();
+      bool addedZ = false;
+      for (final rawZ in rawClosingsZ.whereType<Map>()) {
+        final zm = Map<String, dynamic>.from(rawZ);
+        final zid = '${zm['id'] ?? ''}'.trim();
+        if (zid.isEmpty || !existingZIds.add(zid)) continue;
+        final rawOtherCnt = zm['other_wallets_counted'] as Map?;
+        final rawOtherExp = zm['other_wallets_expected'] as Map?;
+        _closingsZ.add(
+          CashClosingZ(
+            id: zid,
+            closedAt: DateTime.tryParse('${zm['closed_at'] ?? zm['closedAt'] ?? ''}') ??
+                DateTime.now(),
+            cashierName: '${zm['cashier_name'] ?? zm['cashierName'] ?? 'Caissier'}',
+            countedCashMru: ((zm['counted_cash_mru'] ?? zm['countedCashMru'] ?? 0) as num).toDouble(),
+            expectedCashMru: ((zm['expected_cash_mru'] ?? zm['expectedCashMru'] ?? 0) as num).toDouble(),
+            salesCashMru: ((zm['sales_cash_mru'] ?? zm['salesCashMru'] ?? 0) as num).toDouble(),
+            clientCashInMru: ((zm['client_cash_in_mru'] ?? zm['clientCashInMru'] ?? 0) as num).toDouble(),
+            supplierCashOutMru: ((zm['supplier_cash_out_mru'] ?? zm['supplierCashOutMru'] ?? 0) as num).toDouble(),
+            countedBankilyMru: ((zm['counted_bankily_mru'] ?? zm['countedBankilyMru'] ?? 0) as num).toDouble(),
+            expectedBankilyMru: ((zm['expected_bankily_mru'] ?? zm['expectedBankilyMru'] ?? 0) as num).toDouble(),
+            countedMasriviMru: ((zm['counted_masrivi_mru'] ?? zm['countedMasriviMru'] ?? 0) as num).toDouble(),
+            expectedMasriviMru: ((zm['expected_masrivi_mru'] ?? zm['expectedMasriviMru'] ?? 0) as num).toDouble(),
+            countedSedadMru: ((zm['counted_sedad_mru'] ?? zm['countedSedadMru'] ?? 0) as num).toDouble(),
+            expectedSedadMru: ((zm['expected_sedad_mru'] ?? zm['expectedSedadMru'] ?? 0) as num).toDouble(),
+            countedBimbankMru: ((zm['counted_bimbank_mru'] ?? zm['countedBimbankMru'] ?? 0) as num).toDouble(),
+            expectedBimbankMru: ((zm['expected_bimbank_mru'] ?? zm['expectedBimbankMru'] ?? 0) as num).toDouble(),
+            countedClickMru: ((zm['counted_click_mru'] ?? zm['countedClickMru'] ?? 0) as num).toDouble(),
+            expectedClickMru: ((zm['expected_click_mru'] ?? zm['expectedClickMru'] ?? 0) as num).toDouble(),
+            otherWalletsCounted: rawOtherCnt == null
+                ? const {}
+                : rawOtherCnt.map((k, v) => MapEntry('$k', (v as num?)?.toDouble() ?? 0.0)),
+            otherWalletsExpected: rawOtherExp == null
+                ? const {}
+                : rawOtherExp.map((k, v) => MapEntry('$k', (v as num?)?.toDouble() ?? 0.0)),
+            karniIssuedMru: ((zm['karni_issued_mru'] ?? zm['karniIssuedMru'] ?? 0) as num).toDouble(),
+            ordersCount: ((zm['orders_count'] ?? zm['ordersCount'] ?? 0) as num).toInt(),
+            remakesCount: ((zm['remakes_count'] ?? zm['remakesCount'] ?? 0) as num).toInt(),
+          ),
+        );
+        addedZ = true;
+      }
+      if (addedZ) {
+        _closingsZ.sort((a, b) => b.closedAt.compareTo(a.closedAt));
+        updated = true;
+      }
+    }
+
     if (updated) {
       if (persistLocal) _persistErpFinancialLocalOnly();
       if (notify) notifyListeners();
@@ -12296,6 +12365,12 @@ class PosStore extends ChangeNotifier {
               waiterOrdersRequireCashierApproval,
           if (waiterApprovalUpdatedAt != null)
             'waiterApprovalUpdatedAt': waiterApprovalUpdatedAt,
+          if (_lastZClosedAt != null)
+            'lastZClosedAt': _lastZClosedAt!.toIso8601String(),
+          if (_closedOrderIdsInZ.isNotEmpty)
+            'closedOrderIdsInZ': _closedOrderIdsInZ.take(500).toList(),
+          if (_closingsZ.isNotEmpty)
+            'closingsZ': _closingsZ.take(60).map((z) => z.toSyncJson()).toList(),
           'appliedPurgeIds': _appliedPurgeIds.toList(),
         }),
       );
@@ -15779,6 +15854,9 @@ TOTAL TEST :                     250 MRU
     _zBreakdownsById[z.id] =
         _computeXzBreakdown(closedOrdersForZ, remakes: closedRemakesForZ);
     _closingsZ.insert(0, z);
+    _erpFinancialDirty = true;
+    unawaited(pushLanRelayState());
+    unawaited(_syncErpFinancialStateToCloud());
     final transferAmt =
         countedCashMru > 0 ? countedCashMru : z.expectedCashMru;
     if (transferAmt > 0.01) {
@@ -19887,6 +19965,12 @@ TOTAL TEST :                     250 MRU
               waiterOrdersRequireCashierApproval,
           if (waiterApprovalUpdatedAt != null)
             'waiterApprovalUpdatedAt': waiterApprovalUpdatedAt,
+          if (_lastZClosedAt != null)
+            'lastZClosedAt': _lastZClosedAt!.toIso8601String(),
+          if (_closedOrderIdsInZ.isNotEmpty)
+            'closedOrderIdsInZ': _closedOrderIdsInZ.take(500).toList(),
+          if (_closingsZ.isNotEmpty)
+            'closingsZ': _closingsZ.take(60).map((z) => z.toSyncJson()).toList(),
         },
         'backoffice': {
           'suppliers': restoSuppliers.map((s) => s.toJson()).toList(),

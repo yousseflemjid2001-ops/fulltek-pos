@@ -31,6 +31,22 @@ class _ClosingZViewState extends State<ClosingZView> {
   bool _syncingBeforeZ = false;
   String? _lastPreZSyncMsg;
 
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      if (!mounted) return;
+      setState(() => _syncingBeforeZ = true);
+      final msg = await widget.store.syncAllDevicesBeforeZ();
+      if (mounted) {
+        setState(() {
+          _syncingBeforeZ = false;
+          _lastPreZSyncMsg = msg;
+        });
+      }
+    });
+  }
+
   // Period filter for Rapport Z / X consultation (today | yesterday | week | month | year | all | custom)
   String _zPeriod = 'today';
   DateTime _zFromDate = DateTime(

@@ -4788,6 +4788,9 @@ function createApp(options = {}) {
           customAssetCategories: Array.isArray(parsed.customAssetCategories) ? parsed.customAssetCategories : [],
           waiterOrdersRequireCashierApproval: parsed.waiterOrdersRequireCashierApproval === true,
           waiterApprovalUpdatedAt: parsed.waiterApprovalUpdatedAt || null,
+          lastZClosedAt: parsed.lastZClosedAt || null,
+          closedOrderIdsInZ: Array.isArray(parsed.closedOrderIdsInZ) ? parsed.closedOrderIdsInZ : [],
+          closingsZ: Array.isArray(parsed.closingsZ) ? parsed.closingsZ : [],
           purgeEvents: Array.isArray(parsed.purgeEvents) ? parsed.purgeEvents : [],
           updatedAt: parsed.updatedAt || null,
         });
@@ -4911,6 +4914,27 @@ function createApp(options = {}) {
         const blockEmployees = unacked.some((ev) => ev.options && ev.options.purgeEmployees);
         const blockAccounting = unacked.some((ev) => ev.options && ev.options.purgeAccounting);
 
+        // Safe merge for multi-terminal X/Z synchronization (lastZClosedAt, closedOrderIdsInZ, closingsZ)
+        const curLastZTs = Date.parse(cur.lastZClosedAt || '') || 0;
+        const incLastZTs = Date.parse(b.lastZClosedAt || '') || 0;
+        const nextLastZClosedAt = blockTreasury
+          ? (cur.lastZClosedAt || null)
+          : (incLastZTs > curLastZTs ? b.lastZClosedAt : (cur.lastZClosedAt || b.lastZClosedAt || null));
+        const nextClosedOrderIdsInZ = blockTreasury
+          ? (Array.isArray(cur.closedOrderIdsInZ) ? cur.closedOrderIdsInZ : [])
+          : Array.from(
+              new Set([
+                ...(Array.isArray(cur.closedOrderIdsInZ) ? cur.closedOrderIdsInZ : []),
+                ...(Array.isArray(b.closedOrderIdsInZ) ? b.closedOrderIdsInZ : []),
+              ].map((x) => String(x || '').trim()).filter(Boolean)),
+            ).slice(-800);
+        const nextClosingsZ = blockTreasury
+          ? (Array.isArray(cur.closingsZ) ? cur.closingsZ : [])
+          : mergeById(cur.closingsZ, b.closingsZ, {
+              maxItems: 80,
+              sortByDate: false,
+            }).sort((a, c) => (Date.parse((c && (c.closed_at || c.closedAt)) || '') || 0) - (Date.parse((a && (a.closed_at || a.closedAt)) || '') || 0));
+
         const nextState = {
           thirdPartySettlements: blockTreasury
             ? (Array.isArray(cur.thirdPartySettlements) ? cur.thirdPartySettlements : [])
@@ -4947,6 +4971,9 @@ function createApp(options = {}) {
             : mergedAssetCats,
           waiterOrdersRequireCashierApproval: nextWaiterApproval,
           waiterApprovalUpdatedAt: nextWaiterApprovalUpdatedAt,
+          lastZClosedAt: nextLastZClosedAt,
+          closedOrderIdsInZ: nextClosedOrderIdsInZ,
+          closingsZ: nextClosingsZ,
           purgeEvents: curPurgeEvents,
           updatedAt: new Date().toISOString(),
         };
