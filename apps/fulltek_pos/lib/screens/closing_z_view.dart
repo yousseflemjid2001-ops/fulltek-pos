@@ -1418,36 +1418,285 @@ class _ClosingZViewState extends State<ClosingZView> {
               const SizedBox(height: 16),
               Divider(color: p.border),
               const SizedBox(height: 8),
-              ...(store.closingsZ
-                      .where((z) => _inZPeriod(z.closedAt))
-                      .isNotEmpty
-                  ? store.closingsZ.where((z) => _inZPeriod(z.closedAt))
-                  : store.closingsZ.take(5))
-                  .map((z) {
-                final varianceColor = z.cashVarianceMru == 0
-                    ? p.success
-                    : (z.cashVarianceMru > 0 ? p.primary : p.danger);
-                return ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    '${z.id} · ${_fmtDate(z.closedAt)} · ${z.cashierName} (${z.ordersCount} tickets)',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w800, color: p.textPrimary),
-                  ),
-                  subtitle: Text(
-                    '${i18n.t('expected_cash')}: ${z.expectedCashMru.toStringAsFixed(0)} MRU · '
-                    '${i18n.t('variance')}: ${z.cashVarianceMru >= 0 ? '+' : ''}${z.cashVarianceMru.toStringAsFixed(0)} MRU',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w700, color: varianceColor),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.receipt_outlined, size: 18),
-                    onPressed: () => _printOrPreviewXzReport(
-                      i18n.t('closing_z_report'),
-                      store.formatClosingZ80mm(z),
+              Builder(builder: (_) {
+                final periodClosings = store.closingsZ
+                        .where((z) => _inZPeriod(z.closedAt))
+                        .isNotEmpty
+                    ? store.closingsZ
+                        .where((z) => _inZPeriod(z.closedAt))
+                        .toList()
+                    : store.closingsZ.take(10).toList();
+                final canAdminZ =
+                    store.canCurrent(PosPermission.closeCashZ) ||
+                        store.canCurrent(PosPermission.boTreasuryZ);
+
+                void exportClosingsExcel() {
+                  final sb = StringBuffer()
+                    ..writeln(
+                        'ID_Z;Date_Heure;Caissier;Tickets;CA_Total_MRU;Especes_Theoriques;Especes_Comptees;Ecart_Caisse;Bankily;Masrivi;Sedad;Bimbank;Click;Karni_Credit');
+                  int totTkt = 0;
+                  double totCa = 0,
+                      totExpCash = 0,
+                      totCntCash = 0,
+                      totVar = 0,
+                      totB = 0,
+                      totM = 0,
+                      totS = 0,
+                      totBm = 0,
+                      totCl = 0,
+                      totK = 0;
+                  for (final z in periodClosings) {
+                    totTkt += z.ordersCount;
+                    totCa += z.totalExpectedMru;
+                    totExpCash += z.expectedCashMru;
+                    totCntCash += z.countedCashMru;
+                    totVar += z.cashVarianceMru;
+                    totB += z.expectedBankilyMru;
+                    totM += z.expectedMasriviMru;
+                    totS += z.expectedSedadMru;
+                    totBm += z.expectedBimbankMru;
+                    totCl += z.expectedClickMru;
+                    totK += z.karniIssuedMru;
+                    sb.writeln(
+                      '${z.id};${_fmtDate(z.closedAt)};${z.cashierName.replaceAll(';', ' ')};${z.ordersCount};${z.totalExpectedMru.round()};${z.expectedCashMru.round()};${z.countedCashMru.round()};${z.cashVarianceMru.round()};${z.expectedBankilyMru.round()};${z.expectedMasriviMru.round()};${z.expectedSedadMru.round()};${z.expectedBimbankMru.round()};${z.expectedClickMru.round()};${z.karniIssuedMru.round()}',
+                    );
+                  }
+                  sb.writeln(
+                    'TOTAL (${periodClosings.length} Z);;;$totTkt;${totCa.round()};${totExpCash.round()};${totCntCash.round()};${totVar.round()};${totB.round()};${totM.round()};${totS.round()};${totBm.round()};${totCl.round()};${totK.round()}',
+                  );
+                  downloadTextFile(
+                    'rapport_z_archives_${DateTime.now().toIso8601String().substring(0, 10)}.csv',
+                    '\uFEFF${sb.toString()}',
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                          '📊 Rapport Z Excel exporté (${periodClosings.length} clôtures).'),
                     ),
-                  ),
+                  );
+                }
+
+                void exportClosingsPdf() {
+                  int totTkt = 0;
+                  double totCa = 0, totExp = 0, totCnt = 0, totVar = 0, totK = 0;
+                  final rowsHtml = StringBuffer();
+                  for (final z in periodClosings) {
+                    totTkt += z.ordersCount;
+                    totCa += z.totalExpectedMru;
+                    totExp += z.expectedCashMru;
+                    totCnt += z.countedCashMru;
+                    totVar += z.cashVarianceMru;
+                    totK += z.karniIssuedMru;
+                    final varColor =
+                        z.cashVarianceMru < 0 ? '#b91c1c' : '#065f46';
+                    rowsHtml.writeln(
+                      '<tr>'
+                      '<td><b>${z.id}</b></td>'
+                      '<td>${_fmtDate(z.closedAt)}</td>'
+                      '<td>${z.cashierName}</td>'
+                      '<td style="text-align:right;">${z.ordersCount}</td>'
+                      '<td style="text-align:right;"><b>${z.totalExpectedMru.round()} MRU</b></td>'
+                      '<td style="text-align:right;">${z.expectedCashMru.round()}</td>'
+                      '<td style="text-align:right;">${z.countedCashMru.round()}</td>'
+                      '<td style="text-align:right;color:$varColor;font-weight:800;">${z.cashVarianceMru >= 0 ? '+' : ''}${z.cashVarianceMru.round()}</td>'
+                      '<td style="text-align:right;">${z.karniIssuedMru.round()}</td>'
+                      '</tr>',
+                    );
+                  }
+                  final body = '''
+<h2 style="margin:0;color:#1e3a8a;">${store.tenantName} — Rapport Z (Archives Immuables)</h2>
+<p style="color:#475569;font-size:12px;">Archives certifiées non modifiables · ${periodClosings.length} clôture(s) Z · Généré le ${_fmtDate(DateTime.now())}</p>
+<table style="width:100%;border-collapse:collapse;font-size:11.5px;">
+  <thead>
+    <tr style="background:#0f172a;color:#fff;">
+      <th style="padding:6px;text-align:left;">ID Z</th>
+      <th style="padding:6px;text-align:left;">Date</th>
+      <th style="padding:6px;text-align:left;">Caissier</th>
+      <th style="padding:6px;text-align:right;">Tkt</th>
+      <th style="padding:6px;text-align:right;">CA Jour</th>
+      <th style="padding:6px;text-align:right;">Esp. Théor.</th>
+      <th style="padding:6px;text-align:right;">Compté</th>
+      <th style="padding:6px;text-align:right;">Écart</th>
+      <th style="padding:6px;text-align:right;">Karni</th>
+    </tr>
+  </thead>
+  <tbody>
+    $rowsHtml
+    <tr style="background:#ecfdf5;font-weight:900;color:#065f46;border-top:2px solid #0d9488;">
+      <td colspan="3" style="padding:7px;">TOTAL (${periodClosings.length} Z)</td>
+      <td style="padding:7px;text-align:right;">$totTkt</td>
+      <td style="padding:7px;text-align:right;">${totCa.round()} MRU</td>
+      <td style="padding:7px;text-align:right;">${totExp.round()}</td>
+      <td style="padding:7px;text-align:right;">${totCnt.round()}</td>
+      <td style="padding:7px;text-align:right;">${totVar >= 0 ? '+' : ''}${totVar.round()}</td>
+      <td style="padding:7px;text-align:right;">${totK.round()}</td>
+    </tr>
+  </tbody>
+</table>
+''';
+                  printReportA4Html('Rapport Z — ${store.tenantName}', body);
+                }
+
+                void printSingleZPdf(CashClosingZ z) {
+                  final exact = store.formatClosingZ80mm(z)
+                      .replaceAll('&', '&amp;')
+                      .replaceAll('<', '&lt;')
+                      .replaceAll('>', '&gt;');
+                  final body = '''
+<h2 style="margin:0;color:#1e3a8a;">${store.tenantName} — Copie Conforme Archive ${z.id}</h2>
+<p style="color:#475569;font-size:12px;">Archive immuable non modifiable · Clôturée le ${_fmtDate(z.closedAt)} par ${z.cashierName}</p>
+<pre style="font-family:Consolas,monospace;font-size:12px;line-height:1.35;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:16px;white-space:pre-wrap;">$exact</pre>
+''';
+                  printReportA4Html('Archive ${z.id} — ${store.tenantName}', body);
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.verified_user_outlined,
+                                size: 16, color: p.primary),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Rapport Z — Archives Immuables (${periodClosings.length})${canAdminZ ? '' : ' · 🔒 Admin'}',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w900,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(Icons.picture_as_pdf_outlined,
+                                  size: 15, color: Color(0xFFDC2626)),
+                              label: const Text('PDF A4',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800)),
+                              onPressed: () async {
+                                final ok = await ensurePermissionOrPin(
+                                  context,
+                                  store,
+                                  permission: PosPermission.closeCashZ,
+                                  actionTitle: 'Export PDF Rapport Z',
+                                );
+                                if (!ok || !context.mounted) return;
+                                exportClosingsPdf();
+                              },
+                            ),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              icon: const Icon(Icons.table_chart_outlined,
+                                  size: 15, color: Color(0xFF059669)),
+                              label: const Text('Excel',
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800)),
+                              onPressed: () async {
+                                final ok = await ensurePermissionOrPin(
+                                  context,
+                                  store,
+                                  permission: PosPermission.closeCashZ,
+                                  actionTitle: 'Export Excel Rapport Z',
+                                );
+                                if (!ok || !context.mounted) return;
+                                exportClosingsExcel();
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ...periodClosings.map((z) {
+                      final varianceColor = z.cashVarianceMru == 0
+                          ? p.success
+                          : (z.cashVarianceMru > 0 ? p.primary : p.danger);
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${z.id} · ${_fmtDate(z.closedAt)} · ${z.cashierName} (${z.ordersCount} tickets · CA ${z.totalExpectedMru.toStringAsFixed(0)} MRU)',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: p.textPrimary),
+                        ),
+                        subtitle: Text(
+                          '${i18n.t('expected_cash')}: ${z.expectedCashMru.toStringAsFixed(0)} MRU · '
+                          '${i18n.t('variance')}: ${z.cashVarianceMru >= 0 ? '+' : ''}${z.cashVarianceMru.toStringAsFixed(0)} MRU',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: varianceColor),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip:
+                                  'Copie conforme 80mm (Archive immuable · Admin)',
+                              icon: Icon(
+                                canAdminZ
+                                    ? Icons.receipt_outlined
+                                    : Icons.lock_outline_rounded,
+                                size: 18,
+                              ),
+                              onPressed: () async {
+                                final ok = await ensurePermissionOrPin(
+                                  context,
+                                  store,
+                                  permission: PosPermission.closeCashZ,
+                                  actionTitle: 'Réimpression Archive ${z.id}',
+                                );
+                                if (!ok || !context.mounted) return;
+                                await _printOrPreviewXzReport(
+                                  'Copie Conforme ${z.id} (Immuable)',
+                                  store.formatClosingZ80mm(z),
+                                );
+                              },
+                            ),
+                            IconButton(
+                              tooltip: 'Exporter cette clôture en PDF A4 (Admin)',
+                              icon: const Icon(Icons.picture_as_pdf_outlined,
+                                  size: 18, color: Color(0xFFDC2626)),
+                              onPressed: () async {
+                                final ok = await ensurePermissionOrPin(
+                                  context,
+                                  store,
+                                  permission: PosPermission.closeCashZ,
+                                  actionTitle: 'PDF Archive ${z.id}',
+                                );
+                                if (!ok || !context.mounted) return;
+                                printSingleZPdf(z);
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
                 );
               }),
             ],

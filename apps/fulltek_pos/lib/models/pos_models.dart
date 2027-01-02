@@ -2159,6 +2159,8 @@ class CashClosingZ {
   final double karniIssuedMru;
   final int ordersCount;
   final int remakesCount;
+  /// Copie conforme immuable du ticket 80mm généré au moment exact de la clôture Z.
+  final String frozenReceipt80mm;
 
   const CashClosingZ({
     required this.id,
@@ -2184,6 +2186,7 @@ class CashClosingZ {
     required this.karniIssuedMru,
     required this.ordersCount,
     required this.remakesCount,
+    this.frozenReceipt80mm = '',
   });
 
   double get effectiveSalesCashMru => salesCashMru ?? expectedCashMru;
@@ -2234,6 +2237,8 @@ class CashClosingZ {
         'total_expected_mru': totalExpectedMru,
         'orders_count': ordersCount,
         'remakes_count': remakesCount,
+        if (frozenReceipt80mm.isNotEmpty)
+          'frozen_receipt_80mm': frozenReceipt80mm,
       };
 }
 

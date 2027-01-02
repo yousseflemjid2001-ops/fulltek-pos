@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v276';
+const String kFullTekWebVersion = 'v277';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -1902,6 +1902,8 @@ class PosStore extends ChangeNotifier {
                   ((zm['karni_issued_mru'] ?? 0) as num).toDouble(),
               ordersCount: ((zm['orders_count'] ?? 0) as num).toInt(),
               remakesCount: ((zm['remakes_count'] ?? 0) as num).toInt(),
+              frozenReceipt80mm:
+                  '${zm['frozen_receipt_80mm'] ?? zm['frozenReceipt80mm'] ?? ''}',
             ),
           );
         }
@@ -12294,6 +12296,8 @@ class PosStore extends ChangeNotifier {
             karniIssuedMru: ((zm['karni_issued_mru'] ?? zm['karniIssuedMru'] ?? 0) as num).toDouble(),
             ordersCount: ((zm['orders_count'] ?? zm['ordersCount'] ?? 0) as num).toInt(),
             remakesCount: ((zm['remakes_count'] ?? zm['remakesCount'] ?? 0) as num).toInt(),
+            frozenReceipt80mm:
+                '${zm['frozen_receipt_80mm'] ?? zm['frozenReceipt80mm'] ?? ''}',
           ),
         );
         addedZ = true;
@@ -15508,6 +15512,9 @@ TOTAL TEST :                     250 MRU
   }
 
   String formatClosingZ80mm(CashClosingZ z) {
+    if (z.frozenReceipt80mm.trim().isNotEmpty) {
+      return z.frozenReceipt80mm;
+    }
     final bd = _zBreakdownsById[z.id];
     final zSettl = _zSettlementsById[z.id] ?? const [];
     final clientSettl = zSettl
@@ -15853,7 +15860,34 @@ TOTAL TEST :                     250 MRU
         _formatTerminalBreakdownBlock(closedOrdersForZ);
     _zBreakdownsById[z.id] =
         _computeXzBreakdown(closedOrdersForZ, remakes: closedRemakesForZ);
-    _closingsZ.insert(0, z);
+    final frozenText = formatClosingZ80mm(z);
+    final zFrozen = CashClosingZ(
+      id: z.id,
+      closedAt: z.closedAt,
+      cashierName: z.cashierName,
+      countedCashMru: z.countedCashMru,
+      expectedCashMru: z.expectedCashMru,
+      salesCashMru: z.salesCashMru,
+      clientCashInMru: z.clientCashInMru,
+      supplierCashOutMru: z.supplierCashOutMru,
+      countedBankilyMru: z.countedBankilyMru,
+      expectedBankilyMru: z.expectedBankilyMru,
+      countedMasriviMru: z.countedMasriviMru,
+      expectedMasriviMru: z.expectedMasriviMru,
+      countedSedadMru: z.countedSedadMru,
+      expectedSedadMru: z.expectedSedadMru,
+      countedBimbankMru: z.countedBimbankMru,
+      expectedBimbankMru: z.expectedBimbankMru,
+      countedClickMru: z.countedClickMru,
+      expectedClickMru: z.expectedClickMru,
+      otherWalletsCounted: z.otherWalletsCounted,
+      otherWalletsExpected: z.otherWalletsExpected,
+      karniIssuedMru: z.karniIssuedMru,
+      ordersCount: z.ordersCount,
+      remakesCount: z.remakesCount,
+      frozenReceipt80mm: frozenText,
+    );
+    _closingsZ.insert(0, zFrozen);
     _erpFinancialDirty = true;
     unawaited(pushLanRelayState());
     unawaited(_syncErpFinancialStateToCloud());
