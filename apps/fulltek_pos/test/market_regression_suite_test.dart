@@ -99,7 +99,7 @@ void main() {
 
     test(
         'Scénario 3 : Vente multi-caisses (C1 + C2) + retour fournisseur + diagnostic 100% intègre',
-        () {
+        () async {
       final store = MarketStore();
       store.articles.clear();
       store.movements.clear();
@@ -132,6 +132,7 @@ void main() {
           ),
         ],
       );
+      await Future<void>.delayed(const Duration(milliseconds: 2));
 
       // Vente C2 (-5, Cash)
       store.deductStockForSaleLines(
@@ -148,6 +149,7 @@ void main() {
           ),
         ],
       );
+      await Future<void>.delayed(const Duration(milliseconds: 2));
 
       // Retour fournisseur (-15) via ajustement stock audité
       final beforeReturn = store.articleById(artId)!;

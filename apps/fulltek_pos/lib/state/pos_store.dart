@@ -26,7 +26,7 @@ typedef HttpBridgeFn = Future<HttpBridgeResponse> Function(
 });
 
 /// Version visible dans la barre d'en-tête (alignée sur ft-offline-sw.js CACHE_NAME).
-const String kFullTekWebVersion = 'v274';
+const String kFullTekWebVersion = 'v275';
 
 class PosStore extends ChangeNotifier {
   final HttpBridgeFn _httpRequest;
@@ -11255,9 +11255,15 @@ class PosStore extends ChangeNotifier {
           staffName: _currentStaff?.name ?? 'Caisse',
           createdAt: now,
         );
-        payrollTransactions.insert(0, pTx);
-        _savePayrollEmployees();
-        _savePayrollTransactions();
+        final alreadyLogged = payrollTransactions.any((t) =>
+            t.id.startsWith('ACH-421-') &&
+            closed.ticketNumber.isNotEmpty &&
+            t.note.contains(closed.ticketNumber));
+        if (!alreadyLogged) {
+          payrollTransactions.insert(0, pTx);
+          _savePayrollEmployees();
+          _savePayrollTransactions();
+        }
       }
     }
 

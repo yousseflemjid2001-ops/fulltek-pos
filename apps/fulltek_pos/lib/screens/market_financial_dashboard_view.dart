@@ -1050,11 +1050,18 @@ class _MarketFinancialDashboardViewState
             salBankily = 0,
             salSedad = 0,
             salMasrivi = 0,
-            salBimbank = 0;
+            salBimbank = 0,
+            salCompTotal = 0;
         for (final tx in store.payrollTransactions) {
           if (_inPeriod(tx.createdAt) && tx.amountMru > 0) {
+            final accLow = tx.treasuryAccount.toLowerCase();
+            final isNonCashComp = accLow.contains('comp') ||
+                accLow.contains('421') ||
+                accLow.contains('réajust') ||
+                accLow.contains('reajust');
             final tLbl = switch (tx.type) {
-              'ADVANCE' => 'Avance salaire',
+              'ADVANCE' =>
+                isNonCashComp ? 'Achat interne (421)' : 'Avance salaire',
               'LOAN_NEW' => 'Prêt employé',
               'SALARY_PAYOUT' => 'Paiement salaire',
               _ => tx.type,
@@ -1066,12 +1073,9 @@ class _MarketFinancialDashboardViewState
               note: tx.note.isEmpty ? '—' : tx.note,
               amountMru: tx.amountMru,
             ));
-            final accLow = tx.treasuryAccount.toLowerCase();
-            final isNonCashComp = accLow.contains('comp') ||
-                accLow.contains('421') ||
-                accLow.contains('réajust') ||
-                accLow.contains('reajust');
-            if (!isNonCashComp) {
+            if (isNonCashComp) {
+              salCompTotal += tx.amountMru;
+            } else {
               switch (_channelKeyFromString(tx.treasuryAccount)) {
                 case 'bankily':
                   salBankily += tx.amountMru;
@@ -1912,19 +1916,28 @@ $termLinesWa
                                   '0 MRU',
                                 ]
                               ]
-                            : payrollRows
-                                .map((pr) => [
-                                      pr.employeeName,
-                                      pr.typeLabel,
-                                      pr.account,
-                                      '- ${_fmt(pr.amountMru)} MRU',
-                                    ])
-                                .toList(),
+                            : payrollRows.map((pr) {
+                                final accL = pr.account.toLowerCase();
+                                final isComp = accL.contains('comp') ||
+                                    accL.contains('421') ||
+                                    accL.contains('réajust') ||
+                                    accL.contains('reajust');
+                                return [
+                                  pr.employeeName,
+                                  pr.typeLabel,
+                                  pr.account,
+                                  isComp
+                                      ? 'Retenue ${_fmt(pr.amountMru)} MRU (0 Trés.)'
+                                      : '- ${_fmt(pr.amountMru)} MRU',
+                                ];
+                              }).toList(),
                         footer: [
-                          'TOTAL SALAIRES & AVANCES',
+                          salCompTotal > 0
+                              ? 'TOTAL TRÉSORERIE (421) · Retenues : ${_fmt(salCompTotal)} MRU'
+                              : 'TOTAL SALAIRES & AVANCES',
                           '',
                           '',
-                          '- ${_fmt(salTotal)} MRU',
+                          salTotal > 0 ? '- ${_fmt(salTotal)} MRU' : '0 MRU (Trés.)',
                         ],
                         footerColor: const Color(0xFF991B1B),
                         footerBg: const Color(0xFFFEF2F2),
